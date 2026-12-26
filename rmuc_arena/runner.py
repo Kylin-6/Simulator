@@ -311,7 +311,7 @@ class EncodedObservation:
 
 
 class Policy:
-    def __init__(self, path, seed, sandbox="docker", timeout=0.2, expected_digest=None, deadline=None, stop_event=None, dynamic_messages=False, shared_ground=False):
+    def __init__(self, path, seed, sandbox="docker", timeout=0.2, expected_digest=None, deadline=None, stop_event=None, dynamic_messages=False, shared_ground=False, navigation_engine=None):
         self.timeout, self.sandbox, self.disabled = timeout, sandbox, False
         self.deadline, self.stop_event = deadline, stop_event
         self.dynamic_messages = dynamic_messages
@@ -342,6 +342,8 @@ class Policy:
             command = [sys.executable, "-I", str(stage / "worker.py"), str(stage / "strategy.py"), str(seed)]
             if shared_ground:
                 command.append("--shared-ground")
+            if navigation_engine is not None:
+                command.extend(["--navigation-engine", str(navigation_engine)])
         else:
             self.temp.cleanup()
             raise ValueError("Unsupported sandbox")
@@ -471,6 +473,14 @@ class Policy:
     def close(self):
         self.disabled = True
         if hasattr(self, "process"):
+            if self.sandbox == "trusted-local" and self.digest in NATIVE_NAVIGATION:
+                # The bundled worker exits its read loop on EOF. Let it release
+                # its working directory before falling back to a process-tree kill.
+                try:
+                    self.process.stdin.close()
+                    self.process.wait(timeout=1)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
             if self.sandbox == "docker":
                 # Killing docker's client alone does not always kill its container.
                 try:
@@ -517,6 +527,14 @@ GROUND_ADAPTERS = frozenset({
     "6456207befa11f56e9e5054c5ab74b9692782ca066e95d5a8a2d86ffec908d6d",  # 2773
     "75f54e5aa6474dcf75df018580a57df93ccc20c28d362a791aec27d082ebbf60",  # 2774
     "f3ed8b9701050725f1cb11c58f95e0d75325a94242fb0283893bec08313b00ee",  # 305
+})
+
+
+# Keep the engine path out of external strategy processes. The two heavy
+# controllers build SDK graphs too but retain independent interpreters.
+NATIVE_NAVIGATION = GROUND_ADAPTERS | frozenset({
+    "e7db22d53333bfe53101c042b418ea97dfde4de33e425160772892c11099167d",  # 2711
+    "db0390a2310d0b56b4789b8c4802424b5b369592a3ccec53d138e7120688ce6f",  # 2712
 })
 
 
@@ -711,10 +729,12 @@ class Battle:
                                     raise ValueError("Submitted strategy changed before staging")
                                 job, lock = ground_workers[team]
                             else:
+                                native = season == "2027" and digest in NATIVE_NAVIGATION
                                 job = self.pool.submit(Policy, path, worker_seed, sandbox, timeout,
                                                        expected_digest=digest, deadline=deadline,
                                                        stop_event=stop_event, dynamic_messages=True,
-                                                       shared_ground=share)
+                                                       shared_ground=share,
+                                                       navigation_engine=self.match.binary if native else None)
                                 lock = threading.Lock() if share else None
                                 if share:
                                     ground_workers[team] = job, lock

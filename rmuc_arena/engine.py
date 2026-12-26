@@ -60,7 +60,8 @@ class Match:
         binary = ROOT / "legacy/v2/simulation/target/release" / ("rmuc-sim.exe" if os.name == "nt" else "rmuc-sim") if replay_version == 2 else binary_path()
         if not binary.is_file():
             raise RuntimeError("Build legacy/v2/simulation/Cargo.toml to verify a v2 replay")
-        self.process = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.binary = binary.resolve()
+        self.process = subprocess.Popen([str(self.binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.DEVNULL)
         self.closed = False
         self._responses = queue.Queue()

@@ -578,6 +578,41 @@ def terrain_height(arena,x,y):
 
 
 _NAV_GRAPHS={}
+# Only the trusted driving worker is given the installed engine. Standalone
+# strategies and Docker keep the fully self-contained Python implementation.
+_navigation_engine = None
+
+
+def _native_graph(engine, nodes, boxes, margin, terrain, height, slope, heights):
+    import struct
+    import subprocess
+
+    request = dict(nodes=nodes, boxes=boxes, margin=margin, terrain=terrain, height=height, slope=slope)
+    try:
+        result = subprocess.run([engine, "--navigation-graph"],
+                                input=json.dumps(request, allow_nan=False, separators=(",", ":")).encode(),
+                                capture_output=True, timeout=1, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        # Leave time in the driving worker's decision budget for the portable builder.
+        return None
+    data = result.stdout
+    # A previous release reads stdin as its normal JSON-lines protocol.
+    if not result.returncode and data.strip() == b'{"error":"missing op"}':
+        return None
+    if result.returncode or len(data) < 8 or data[:4] != b"NAV1":
+        raise RuntimeError("Navigation graph failed: " + result.stderr.decode("utf-8", "replace")[:256])
+    count, = struct.unpack_from("<I", data, 4)
+    end = 8 + count * 8
+    if end > len(data) or (len(data) - end) % 16:
+        raise ValueError("Truncated navigation graph")
+    edges = [[] for _ in nodes]
+    for i, j in struct.iter_unpack("<II", memoryview(data)[8:end]):
+        d = math.dist(nodes[i], nodes[j])
+        edges[i].append((j, d))
+        edges[j].append((i, d))
+    # Use the two packed signed 32-bit coordinates directly as cache keys.
+    heights.update(struct.iter_unpack("<8sd", memoryview(data)[end:]))
+    return edges
 
 
 def _nav_tiles(terrain):
@@ -635,8 +670,14 @@ def _prepare_chapter4(arena,team,folded=True,*,waypoints=None,margin=.36):
     # lines (a strict check also walks both footprint edges), so one decoded cell feeds
     # every caller. 2 cm buckets are far below the 13 cm slope threshold.
     heights={}
+    if _navigation_engine is not None:
+        import struct
+        pack_cell = struct.Struct("<ii").pack
+    else:
+        pack_cell = None
     def height(x,y):
-        key=(round(x*50),round(y*50))
+        ix, iy = round(x*50), round(y*50)
+        key = pack_cell(ix, iy) if pack_cell else (ix, iy)
         cached=heights.get(key)
         if cached is not None:return cached
         h=0
@@ -744,11 +785,17 @@ def _prepare_chapter4(arena,team,folded=True,*,waypoints=None,margin=.36):
             for y in (-hh-.04,hh+.04):
                 p=(cx+x*c-y*s,cy+x*s+y*c)
                 if .37<p[0]<27.63 and .37<p[1]<14.63:nodes.append(p)
-    edges=[[] for _ in nodes]
-    for i,a in enumerate(nodes):
-        for j in range(i):
-            if math.dist(a,nodes[j])<7 and clear(a,nodes[j]):
-                d=math.dist(a,nodes[j]);edges[i].append((j,d));edges[j].append((i,d))
+    edges = None
+    if _navigation_engine is not None:
+        edges = _native_graph(_navigation_engine, nodes, boxes, margin, arena["terrain"],
+                              field_height, slope, heights)
+    if edges is None:
+        pack_cell = None
+        edges=[[] for _ in nodes]
+        for i,a in enumerate(nodes):
+            for j in range(i):
+                if math.dist(a,nodes[j])<7 and clear(a,nodes[j]):
+                    d=math.dist(a,nodes[j]);edges[i].append((j,d));edges[j].append((i,d))
     value=(nodes,edges,clear,inside)
     if waypoints is None:_NAV_GRAPHS[key]=value
     return value

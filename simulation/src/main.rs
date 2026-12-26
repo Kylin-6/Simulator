@@ -87,6 +87,7 @@ fn observation_batch(
     })
 }
 
+mod navigation;
 mod replay;
 
 fn initialize(request: &Value) -> Result<Engine, String> {
@@ -112,7 +113,15 @@ fn initialize(request: &Value) -> Result<Engine, String> {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--verify-replay")) {
+    let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--navigation-graph")) {
+        if let Err(error) = navigation::run() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--verify-replay")) {
         let result = args.next().ok_or_else(|| "Missing replay path".to_string())
             .and_then(|path| replay::verify(std::path::Path::new(&path)));
         match result {

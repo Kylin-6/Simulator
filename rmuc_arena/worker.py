@@ -28,7 +28,10 @@ def main():
     except (ImportError, ValueError, OSError):
         pass
     output = sys.stdout
-    shared = sys.argv[3:] == ["--shared-ground"]
+    shared = "--shared-ground" in sys.argv[3:]
+    if "--navigation-engine" in sys.argv[3:]:
+        import sdk
+        sdk._navigation_engine = sys.argv[sys.argv.index("--navigation-engine", 3) + 1]
     states = {}
     # Match-constant observation fields (the arena map), delivered once with the first
     # observation and merged into every later one by the host's request.

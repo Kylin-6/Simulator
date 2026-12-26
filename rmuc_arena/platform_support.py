@@ -41,8 +41,12 @@ def file_lock(path):
 
 def kill_process_tree(process):
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        try:
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            # The caller must still be able to reap the worker and close its pipes.
+            pass
         if process.poll() is None:
             process.kill()
     else:

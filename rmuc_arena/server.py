@@ -239,7 +239,12 @@ class PracticeRequest(BaseModel):
     swap_sides: bool = False
 
 
-class ArenaService:
+class GameResources:
+    """Installed data and the pristine map preview, independent of the live room."""
+
+    # Older hosts query app.state.arena.busy. Only DriveRoom can own a match.
+    busy = False
+
     def __init__(self, sandbox="docker", submission_root=None, data_root=None, test_mode=False, workspace_registry=None):
         self.sandbox = sandbox
         self.submission_root = Path(submission_root or data_path("submissions"))
@@ -250,56 +255,13 @@ class ArenaService:
         with Match(duration=420, map_name=season_rules.map_of(season_rules.DEFAULT_SEASON)) as match:
             initial = match.snapshot()
         self.strategy_library = StrategyLibrary(self.store.directory / "strategy-library", enabled=False)
-        self._init_session(initial, test_mode)
+        self.lock = threading.Lock()
+        self.frame = initial
+        self.test_mode = test_mode
+        # This installed catalog is opened offline and never synced in a live session.
+        self.strategy_version = self.strategy_library.status()["version"]
         # An untouched arena per map (robots on their start pads), for the field between matches.
         self.previews = {season_rules.map_of(season_rules.DEFAULT_SEASON): self.frame}
-
-    def _init_session(self, initial, test_mode):
-        self.lock = threading.RLock()
-        self.battle, self.thread, self.error = None, None, None
-        self.speed, self.paused, self.stopping, self.revision = 1, False, False, 0
-        self.stream_lock = threading.Lock()
-        self.streams = set()
-        self.driver = None
-        self.seat = None
-        self.lobby = None
-        self.waiting_for_scene = False
-        self.frame = initial
-        # Snapshots travel to the browser up to 20 times a second, and the static half of a frame
-        # (arena geometry, hardware tables, rule text) never changes during a match. It is published
-        # once per match instead of being re-sent with every tick.
-        self.public_frame = {key: value for key, value in self.frame.items() if key not in STATIC_FRAME_KEYS}
-        self.static_frame = {key: self.frame[key] for key in STATIC_FRAME_KEYS if key in self.frame}
-        self.metadata, self.match_id = None, None
-        self.busy = False
-        self.test_mode = test_mode
-        self.strategy_version = self.strategy_library.status()["version"]
-        # Rule 6.4/6.5: 15 s referee self-check, then a 5 s countdown before the 7 minutes start.
-        # None: the self-check lasts as long as the lineup intro (intro_seconds).
-        self.prematch_stages = () if test_mode else (("self_check", None), ("countdown", 5.0))
-        self.prematch, self.skip_prematch = None, False
-        # Seconds the client asked to add to the running self-check: the walk-on must never be squeezed
-        # below `min_cut` per segment, so its clock is stretched instead of its cards being cut short.
-        self.prematch_extra = 0.0
-
-    def advance_revision(self):
-        # Called under the room lock. Each subscriber coalesces updates while
-        # writing a snapshot, and reads the newest revision and all unseen events.
-        self.revision += 1
-        with self.stream_lock:
-            for loop, wake in self.streams:
-                try:
-                    loop.call_soon_threadsafe(wake.set)
-                except RuntimeError:
-                    # An event loop closing during shutdown cannot stop a match.
-                    continue
-
-    def _publish(self, frame):
-        """Keep the full frame for HTTP clients and the slim one for the snapshot stream."""
-        self.frame = frame
-        self.public_frame = {key: value for key, value in frame.items() if key not in STATIC_FRAME_KEYS}
-        self.static_frame = {key: frame[key] for key in STATIC_FRAME_KEYS if key in frame}
-        return frame
 
     def catalog(self, modes=("team", "squad", "distributed"), season=None):
         """Saved strategies by key; `season` keeps only strategies written for that season."""
@@ -343,6 +305,89 @@ class ArenaService:
                 continue
         return choices
 
+    def preview(self, map_name):
+        """The empty arena of `map_name`: shown once a finished match has been left behind."""
+        with self.lock:
+            frame = self.previews.get(map_name)
+        if frame is None:
+            with Match(duration=420, map_name=map_name) as match:
+                frame = match.snapshot()
+            with self.lock:
+                self.previews[map_name] = frame
+        return frame
+
+    def strategies(self):
+        """Every playable strategy with its classification, presentation summary and Elo, for the gallery."""
+        standings = {(s["name"], s["version"]): s for s in self.store.leaderboard()}
+        result = {}
+        for key, entry in {**self.catalog(), **self.catalog(("adaptive",))}.items():
+            # Each entry already names its rules season.
+            path = entry["path"]
+            profile, showcase = load_profile(path, bundled=entry["source"] != "local"), load_showcase(path)
+            item = {k: v for k, v in entry.items() if k != "path"}
+            item.update(key=key, bundled=entry["source"] != "local", profile=profile,
+                        showcase={k: showcase[k] for k in ("title", "tagline", "style")} if showcase else None,
+                        created_at=profile.get("created_at") or (path / "manifest.json").stat().st_mtime)
+            standing = standings.get((entry["name"], entry["version"]))
+            if standing:
+                item["standing"] = {k: standing[k] for k in ("rating", "games", "wins", "losses", "draws")}
+            result[key] = (item, path)
+        return result
+
+    def shutdown(self):
+        self.strategy_library.shutdown()
+
+
+class MatchSession:
+    """Own the clock, controls, stream revisions and recording for one room."""
+
+    def __init__(self, resources: GameResources):
+        self.resources = resources
+        self.sandbox, self.store = resources.sandbox, resources.store
+        self.settings, self.custom_models = resources.settings, resources.custom_models
+        self.catalog = resources.catalog
+        self.test_mode = resources.test_mode
+        self.lock = threading.RLock()
+        self.battle, self.thread, self.error = None, None, None
+        self.speed, self.paused, self.stopping, self.revision = 1, False, False, 0
+        self.stream_lock = threading.Lock()
+        self.streams = set()
+        self.driver = None
+        self.seat = None
+        self.lobby = None
+        self.waiting_for_scene = False
+        self.frame = resources.frame
+        # Snapshots travel to the browser up to 20 times a second, and the static half of a frame
+        # (arena geometry, hardware tables, rule text) never changes during a match. It is published
+        # once per match instead of being re-sent with every tick.
+        self.public_frame = {key: value for key, value in self.frame.items() if key not in STATIC_FRAME_KEYS}
+        self.static_frame = {key: self.frame[key] for key in STATIC_FRAME_KEYS if key in self.frame}
+        self.metadata, self.match_id = None, None
+        self.busy = False
+        self.prematch, self.skip_prematch = None, False
+        # Seconds the client asked to add to the running self-check: the walk-on must never be squeezed
+        # below `min_cut` per segment, so its clock is stretched instead of its cards being cut short.
+        self.prematch_extra = 0.0
+
+    def advance_revision(self):
+        # Called under the room lock. Each subscriber coalesces updates while
+        # writing a snapshot, and reads the newest revision and all unseen events.
+        self.revision += 1
+        with self.stream_lock:
+            for loop, wake in self.streams:
+                try:
+                    loop.call_soon_threadsafe(wake.set)
+                except RuntimeError:
+                    # An event loop closing during shutdown cannot stop a match.
+                    continue
+
+    def _publish(self, frame):
+        """Keep the full frame for HTTP clients and the slim one for the snapshot stream."""
+        self.frame = frame
+        self.public_frame = {key: value for key, value in frame.items() if key not in STATIC_FRAME_KEYS}
+        self.static_frame = {key: frame[key] for key in STATIC_FRAME_KEYS if key in frame}
+        return frame
+
     def pilot(self):
         """The robot a human is driving right now, or None once their commands go stale."""
         battle = self.battle
@@ -356,10 +401,6 @@ class ArenaService:
 
     def state(self, since=-1, slim=False):
         with self.lock:
-            strategy_version = self.strategy_library.status()["version"]
-            if strategy_version != self.strategy_version:
-                self.strategy_version = strategy_version
-                self.advance_revision()
             events = []
             if self.battle:
                 events = self.battle.frames.events_since(since)
@@ -369,18 +410,7 @@ class ArenaService:
             return {"frame": self.public_frame if slim else self.frame, "revision": self.revision, "paused": self.paused,
                     "speed": self.speed, "error": self.error, "metadata": self.metadata, "sandbox": self.sandbox,
                     "match_id": self.match_id, "events": events, "player": self.pilot(),
-                    "busy": self.busy, "prematch": copy.copy(self.prematch), "strategy_version": strategy_version}
-
-    def preview(self, map_name):
-        """The empty arena of `map_name`: shown once a finished match has been left behind."""
-        with self.lock:
-            frame = self.previews.get(map_name)
-        if frame is None:
-            with Match(duration=420, map_name=map_name) as match:
-                frame = match.snapshot()
-            with self.lock:
-                self.previews[map_name] = frame
-        return frame
+                    "busy": self.busy, "prematch": copy.copy(self.prematch), "strategy_version": self.resources.strategy_version}
 
     def static_state(self):
         with self.lock:
@@ -730,40 +760,17 @@ class ArenaService:
                 self.advance_revision()
             return player
 
-    def strategies(self):
-        """Every playable strategy with its classification, presentation summary and Elo, for the gallery."""
-        standings = {(s["name"], s["version"]): s for s in self.store.leaderboard()}
-        result = {}
-        for key, entry in {**self.catalog(), **self.catalog(("adaptive",))}.items():
-            # Each entry already names its rules season.
-            path = entry["path"]
-            profile, showcase = load_profile(path, bundled=entry["source"] != "local"), load_showcase(path)
-            item = {k: v for k, v in entry.items() if k != "path"}
-            item.update(key=key, bundled=entry["source"] != "local", profile=profile,
-                        showcase={k: showcase[k] for k in ("title", "tagline", "style")} if showcase else None,
-                        created_at=profile.get("created_at") or (path / "manifest.json").stat().st_mtime)
-            standing = standings.get((entry["name"], entry["version"]))
-            if standing:
-                item["standing"] = {k: standing[k] for k in ("rating", "games", "wins", "losses", "draws")}
-            result[key] = (item, path)
-        return result
-
     def shutdown(self):
         self.stopping = True
-        self.strategy_library.shutdown()
         if self.thread:
             self.thread.join(timeout=30)
 
 
-class DriveRoom(ArenaService):
-    """Independent live clock and battle. The journal and installed assets belong to the host."""
-    def __init__(self, host):
-        self.sandbox, self.store = host.sandbox, host.store
-        self.custom_models, self.strategy_library = host.custom_models, host.strategy_library
-        self.catalog = host.catalog
-        self._init_session(host.frame, host.test_mode)
+class DriveRoom(MatchSession):
+    def __init__(self, resources):
+        super().__init__(resources)
         self.radar_relay = RadarRelay(rules_config["rulebook_2027"])
-        self.prematch_stages = () if host.test_mode else (("lineup", None), ("self_check", 15.), ("countdown", 5.))
+        self.prematch_stages = () if self.test_mode else (("lineup", None), ("self_check", 15.), ("countdown", 5.))
 
     def _publish(self, frame):
         self.radar_relay.publish(frame)
@@ -836,28 +843,24 @@ class DriveRoom(ArenaService):
                 self.seat = None
                 self.advance_revision()
 
-    def shutdown(self):
-        self.stopping = True
-        if self.thread:
-            self.thread.join(timeout=30)
-
 
 def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=False,workspace_registry=None,
                *, lan_host=None, dedicated_host=False, frontend_dir=None, room_code=None, local_hosting=False,
                local_discovery=False, clients_only=False):
     if dedicated_host and not lan_host:
         raise ValueError("专职主持需要局域网地址")
-    service = ArenaService(sandbox,submission_root,data_root,test_mode,workspace_registry)
-    drive = DriveRoom(service)
+    resources = GameResources(sandbox, submission_root, data_root, test_mode, workspace_registry)
+    drive = DriveRoom(resources)
     directory = None
     @asynccontextmanager
     async def lifespan(app):
         yield
         if directory:
             await asyncio.to_thread(directory.close)
-        await asyncio.gather(asyncio.to_thread(drive.shutdown), asyncio.to_thread(service.shutdown))
+        await asyncio.gather(asyncio.to_thread(drive.shutdown), asyncio.to_thread(resources.shutdown))
     app = FastAPI(title="ARTINX-Soul (A-SOUL)",version=__version__,lifespan=lifespan)
-    app.state.arena = service
+    app.state.resources = resources
+    app.state.arena = resources  # compatibility for existing host cleanup hooks
     app.state.drive = drive
     if lan_host:
         drive.lobby = lan.Lobby(drive, dedicated_host)
@@ -918,7 +921,7 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
             heat[season]={kind:rule.get("heat_per_shot",0) for kind,rule in projectiles.items() if isinstance(rule,dict)}
         return {"lan":bool(lan_host),"local_hosting":bool(local_hosting and not lan_host),"local_discovery":directory is not None,
                 "version":__version__,"rules":season_rules.rules_profile(default),"season":default,"roster":list(season_rules.slots(default)),
-                "team_size":len(season_rules.slots(default)),"seasons":driving.roster_rules(),"duration":420,"engine":service.frame["engine"],
+                "team_size":len(season_rules.slots(default)),"seasons":driving.roster_rules(),"duration":420,"engine":resources.frame["engine"],
                 "simulation_hz":20,"policy_hz":10,"transport":"websocket","sandbox":sandbox,
                 # Level spans, so a first-person HUD can draw the experience bar from the rules.
                 "experience":{"thresholds":rules_config["rulebook"]["experience"]["thresholds"]},
@@ -928,7 +931,7 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
 
     @app.get("/api/matches/{match_id}/video")
     def match_video(match_id: str):
-        path = service.store.video_path(match_id)
+        path = resources.store.video_path(match_id)
         if not path or not path.is_file():
             raise HTTPException(404, "MP4 not found")
         return FileResponse(path, media_type="video/mp4", filename=f"rmuc-{match_id}.mp4", content_disposition_type="inline")
@@ -957,18 +960,18 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
 
     @app.get("/api/custom-models")
     def custom_models():
-        return service.custom_models.list()
+        return resources.custom_models.list()
 
     @app.get("/api/custom-models/{model_id}.glb")
     def custom_model_file(model_id:str):
-        path = service.custom_models.path(model_id)
+        path = resources.custom_models.path(model_id)
         if not path or not path.is_file():
             raise HTTPException(404, "Model not found")
         return FileResponse(path, media_type="model/gltf-binary", headers={"Cache-Control": "public, max-age=86400, immutable"})
 
     @app.get("/api/arena-preview")
     def arena_preview(map: Literal["rmuc2027"] = "rmuc2027"):
-        return {"frame": service.preview(map)}
+        return {"frame": resources.preview(map)}
 
     @app.websocket("/api/drive/ws")
     async def drive_broadcast(websocket:WebSocket):
@@ -1138,11 +1141,11 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
 
     @app.get("/api/matches")
     def matches():
-        return service.store.matches()
+        return resources.store.matches()
 
     @app.get("/api/matches/{match_id}")
     def match_record(match_id:str):
-        value=service.store.match(match_id)
+        value=resources.store.match(match_id)
         if not value:
             raise HTTPException(404,"Unknown match")
         return value
@@ -1152,7 +1155,7 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
             if drive.busy and drive.match_id==match_id:
                 raise HTTPException(409,"Stop the match before deleting it")
         try:
-            deleted=service.store.delete(match_id)
+            deleted=resources.store.delete(match_id)
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
         if not deleted:
@@ -1164,11 +1167,11 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
 
     @app.get("/api/replays")
     def replays():
-        return [m for m in service.store.matches() if m["has_replay"]]
+        return [m for m in resources.store.matches() if m["has_replay"]]
 
     @app.get("/api/replays/{match_id}")
     def replay_file(match_id:str):
-        path=service.store.replay_path(match_id)
+        path=resources.store.replay_path(match_id)
         if not path or not path.is_file():
             raise HTTPException(404,"Replay not found")
         return FileResponse(path,media_type="application/json",filename=f"rmuc-{match_id}.json")

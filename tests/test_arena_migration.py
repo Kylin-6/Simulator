@@ -79,7 +79,7 @@ class ArenaMigrationTests(unittest.TestCase):
                 self.assertFalse(battle.diagnostics)
                 return len(workers), battle.actions, battle.match.digest()
 
-        with patch.object(runner, "GROUND_ADAPTERS", frozenset()):
+        with patch.multiple(runner, GROUND_ADAPTERS=frozenset(), NATIVE_NAVIGATION=frozenset()):
             old = run()
         new = run()
         self.assertEqual((old[0], new[0]), (7, 4))
