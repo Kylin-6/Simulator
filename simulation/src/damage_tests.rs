@@ -101,6 +101,67 @@ fn shoot(m: &mut Engine, victim: usize, point: Vector3<f64>, normal: Vector3<f64
 }
 
 #[test]
+fn player_heavy_visible_plates_take_damage_through_the_projectile_sweep() {
+    let mut failures = Vec::new();
+    for model in [2711, 2712] {
+        let squad = vec![Deployment { slot: 1, model }, Deployment { slot: 4, model: 305 }];
+        let lineups = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+        let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(lineups), None, true).unwrap();
+        let i = m.robots.iter().position(|r| r.id == "red-1").unwrap();
+        let r = &mut m.robots[i];
+        r.x = 1.42;
+        r.y = 5.35;
+        r.heading = std::f64::consts::FRAC_PI_4;
+        r.aim = r.heading;
+        r.quaternion = [0., 0., (r.heading / 2.).sin(), (r.heading / 2.).cos()];
+        r.z = height_at(&m.arena, r.x, r.y);
+        m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+        m.advance(&json!({"player_drive":true, "player_field":true}));
+        m.tick = 4000;
+        for _ in 0..10 { m.advance(&json!({})); }
+        assert!(!m.robot_invulnerable_2027(i));
+        assert_eq!(m.robots[i].defense_buff, 0.);
+        // Probe the GLBs, independently of the detector and the vehicle collision shape.
+        let tilt = 15_f64.to_radians();
+        for face in 0..4 {
+            let a = face as f64 * std::f64::consts::FRAC_PI_2;
+            let out = Vector3::new(a.cos(), a.sin(), 0.);
+            let normal = out * tilt.cos() + Vector3::z() * tilt.sin();
+            let center = if model == 2711 {
+                Vector3::from([
+                    [0.305247, 0., 0.267564], [0.049775, 0.266972, 0.227564],
+                    [-0.228697, 0., 0.172564], [0.049775, -0.266972, 0.227564],
+                ][face])
+            } else {
+                out * 0.286 + Vector3::z() * 0.202 + normal * 0.010
+            };
+            for heavy in [false, true] {
+                for (u, v, skew) in [(0., 0., 0.), (0.055, 0.052, 0.), (-0.055, -0.052, 0.),
+                                     (0., 0., 0.5), (0., 0., -0.5), (0.075, 0., 0.)] {
+                    let r = &mut m.robots[i];
+                    r.hp = r.max_hp;
+                    r.armor_hit_times.fill(-1000.);
+                    let right = Vector3::new(-a.sin(), a.cos(), 0.);
+                    let local = center + right * u
+                        + (Vector3::z() * tilt.cos() - out * tilt.sin()) * v;
+                    let point = Vector3::new(r.x, r.y, r.z) + rotation(r) * local;
+                    let direction = rotation(r) * (normal + right * skew).normalize();
+                    let hp = r.hp;
+                    shoot(&mut m, i, point, direction, heavy);
+                    let expected = if u > 0.0675 { 0. } else if heavy { 200. } else { 20. };
+                    if hp - m.robots[i].hp != expected {
+                        failures.push(format!("{model} face={face} heavy={heavy} ({u},{v},{skew}) damage={} expected={expected}", hp - m.robots[i].hp));
+                    }
+                    assert_eq!(m.events.iter().any(|e| e["type"] == "hit" && e["robot"] == "red-1"), hp > m.robots[i].hp);
+                    m.projectiles.clear();
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn every_visible_ground_armor_face_takes_17mm_and_42mm_damage() {
     let mut failures = Vec::new();
     for team in ["red", "blue"] {

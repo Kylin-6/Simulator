@@ -1650,6 +1650,7 @@
     "1": {
       "slot": 1,
       "role": "hero",
+      "friction_wheels": 2,
       "name": "H42 重型英雄",
       "focus": "远程支援",
       "revision": "construction-2026-v3",
@@ -1985,6 +1986,7 @@
     "3": {
       "slot": 3,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "W3 双轮足步兵",
       "focus": "越障与机动",
       "revision": "construction-2026-v3",
@@ -2214,6 +2216,7 @@
     "4": {
       "slot": 4,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I4 突击步兵",
       "focus": "短时爆发",
       "revision": "construction-2026-v3",
@@ -2420,6 +2423,7 @@
     "7": {
       "slot": 7,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I7 稳健步兵",
       "focus": "生存与持续压制",
       "revision": "construction-2026-v3",
@@ -2626,6 +2630,7 @@
     "6": {
       "slot": 6,
       "role": "aerial",
+      "friction_wheels": 2,
       "name": "A13 护罩四旋翼",
       "focus": "空中支援",
       "revision": "construction-2026-v2",
@@ -2765,6 +2770,7 @@
     "101": {
       "slot": 101,
       "role": "hero",
+      "friction_wheels": 2,
       "name": "H-S 舵轮支援英雄",
       "focus": "转向轮组、稳态精射",
       "revision": "construction-2026-model-v2",
@@ -2898,6 +2904,7 @@
     "102": {
       "slot": 102,
       "role": "hero",
+      "friction_wheels": 2,
       "name": "H-O 全向突击英雄",
       "focus": "轻量全向底盘、近战火力",
       "revision": "construction-2026-model-v2",
@@ -3030,6 +3037,7 @@
     "103": {
       "slot": 103,
       "role": "hero",
+      "friction_wheels": 2,
       "name": "H-W 双轮足英雄",
       "focus": "飞坡与跨越、无部署机构",
       "revision": "construction-2026-model-v2",
@@ -3893,6 +3901,7 @@
     "301": {
       "slot": 301,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I-T 变形隧道步兵",
       "focus": "折叠炮塔、穿过两侧低矮隧道",
       "revision": "construction-2026-model-v2",
@@ -4105,6 +4114,7 @@
     "302": {
       "slot": 302,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I-S 舵轮重装步兵",
       "focus": "高抓地力、定向加速与爆发",
       "revision": "construction-2026-model-v2",
@@ -4315,6 +4325,7 @@
     "303": {
       "slot": 303,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I-O 全向轻步兵",
       "focus": "轻量全向、快速横移与持续射击",
       "revision": "construction-2026-model-v2",
@@ -4524,6 +4535,7 @@
     "304": {
       "slot": 304,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I-W 长行程轮足步兵",
       "focus": "更高跃升、较慢转向与较小续航",
       "revision": "construction-2026-model-v2",
@@ -4758,6 +4770,7 @@
     "305": {
       "slot": 305,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I-L 串联腿步兵",
       "focus": "髋关节整周旋转、翻倒后自行翻正",
       "revision": "construction-2026-model-v2",
@@ -4998,6 +5011,7 @@
     "601": {
       "slot": 601,
       "role": "aerial",
+      "friction_wheels": 2,
       "name": "A-Q 轻量四旋翼",
       "focus": "紧凑护罩、高机动与较小电池",
       "revision": "construction-2026-model-v1",
@@ -5140,6 +5154,7 @@
     "602": {
       "slot": 602,
       "role": "aerial",
+      "friction_wheels": 2,
       "name": "A-H 六旋翼支援机",
       "focus": "六旋翼稳定平台、长续航与较慢机动",
       "revision": "construction-2026-model-v1",
@@ -5282,6 +5297,7 @@
     "2711": {
       "slot": 2711,
       "role": "heavy",
+      "friction_wheels": 2,
       "name": "HV-A 单臂重装",
       "focus": "单臂取放能量单元、工作台装模块化42mm",
       "revision": "construction-2027-v1",
@@ -5596,6 +5612,7 @@
     "2712": {
       "slot": 2712,
       "role": "heavy",
+      "friction_wheels": 2,
       "name": "HV-D 双臂重装",
       "focus": "双臂同时操作两枚能量单元，适合四级双核心",
       "revision": "construction-2027-v1",
@@ -5991,6 +6008,7 @@
     "2713": {
       "slot": 2713,
       "role": "heavy",
+      "friction_wheels": 2,
       "name": "HV-O 全向轻装重装",
       "focus": "轻量全向底盘、快速腕部与较轻发射模块",
       "revision": "construction-2027-v1",
@@ -6305,6 +6323,7 @@
     "2731": {
       "slot": 2731,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I27-W 登阶轮足步兵",
       "focus": "强跳腿组，登上制高点三级台阶、跨越隧道顶",
       "revision": "construction-2027-v1",
@@ -6547,6 +6566,7 @@
     "2732": {
       "slot": 2732,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I27-T 折叠麦轮步兵",
       "focus": "折叠炮塔钻过250mm隧道，取得穿越隧道冷却增益",
       "revision": "construction-2027-v1",
@@ -6769,6 +6789,7 @@
     "2771": {
       "slot": 2771,
       "role": "sentry",
+      "friction_wheels": 2,
       "name": "S27-O 全向自动哨兵",
       "focus": "全向底盘、快速云台与大弹仓，自主巡防",
       "revision": "construction-2027-v1",
@@ -6993,9 +7014,306 @@
         "obstruction_boxes_m": []
       }
     },
+    "2774": {
+      "slot": 2774,
+      "role": "sentry",
+      "friction_wheels": 3,
+      "name": "东北大学 TDT 四轴越隧哨兵",
+      "focus": "全向轮底盘，双偏航、横滚和俯仰联动，背舱保持水平",
+      "revision": "construction-2027-v1",
+      "asset": "/assets/rm27/TDT.glb",
+      "bare_mass_kg": 23.9,
+      "referee_mass_kg": 3.25,
+      "mass_kg": 27.15,
+      "battery_wh": 290,
+      "voltage_v": 24,
+      "stowed_m": [
+        0.648513,
+        0.596647,
+        0.246328086
+      ],
+      "extended_m": [
+        0.67026,
+        0.67026,
+        0.445316
+      ],
+      "chassis_size_m": [
+        0.437,
+        0.397,
+        0.087
+      ],
+      "ground_clearance_m": 0.0345,
+      "com_m": [
+        0,
+        0,
+        0.175
+      ],
+      "wheelbase_m": 0.432,
+      "track_m": 0.406,
+      "wheel_radius_m": 0.078,
+      "wheel_width_m": 0.03998,
+      "chassis_type": "omni",
+      "speed_reference_mps": 3.9,
+      "tire_friction": 0.9,
+      "lateral_friction_ratio": 0.75,
+      "drive_efficiency": 0.85,
+      "rolling_resistance": 0.025,
+      "drag_area_m2": 0.18,
+      "motor_force_max_n": 105,
+      "brake_force_max_n": 220,
+      "yaw_torque_max_nm": 8,
+      "velocity_gain_per_s": 4,
+      "yaw_gain_per_s": 5,
+      "suspension_rest_m": 0.09,
+      "suspension_travel_m": 0.06,
+      "suspension_static_compression_m": 0.018,
+      "suspension_sag_m": 0.035,
+      "suspension_free_length_m": 0.107,
+      "suspension_stiffness_npm": 1902.439,
+      "suspension_damping_nspm": 142.043,
+      "inertia_kgm2": [
+        0.68803,
+        0.68803,
+        1.36881
+      ],
+      "supercap_nominal_j": 1800,
+      "supercap_max_current_a": 12,
+      "chassis_profile": "hp",
+      "weapon_profile": "cooling",
+      "armor_count": 4,
+      "armor_width_m": 0.135,
+      "armor_height_m": 0.125,
+      "armor_center_z_m": 0.105,
+      "armor_inset_m": 0,
+      "armor_normal_to_up_deg": 75,
+      "armor_mount_offset_m": 0,
+      "armor_hit_face_offset_m": 0.009,
+      "turret_yaw_rate_rad_s": 8.0,
+      "turret_pitch_rate_rad_s": 3.0,
+      "pitch_limits_rad": [
+        -0.5410520681182421,
+        0.6108652381980153
+      ],
+      "muzzle_z_m": 0.332,
+      "muzzle_reach_m": 0.159,
+      "trigger_interval_s": 0.05,
+      "finish_gloss_gs": 20,
+      "contact_restitution": 0.08,
+      "source_status": "Simulator adaptation of the supplied NEU TDT footage F009, F815, F885 and F979-991. Dimensions from the td75-cross visual rig. Dynamics, controls and referee presets inherited from A234, not official performance or construction certification.",
+      "coast_friction": 0.22,
+      "name_en": "Northeastern University TDT Four-Axis Sentry",
+      "focus_en": "Dual yaw, roll and pitch with a level rear bay",
+      "transform_allowed": true,
+      "arm_count": 0,
+      "rotor_count": 0,
+      "capabilities": {
+        "deployment": false,
+        "transformation": true,
+        "jump": false,
+        "self_righting": false,
+        "tunnel": true,
+        "arms": 0,
+        "drive": "omni",
+        "launcher": "one_17mm",
+        "drones": 0,
+        "step_climb_m": 0
+      },
+      "seasons": {
+        "2026": {
+          "legal": false,
+          "role": "sentry",
+          "issues": [
+            {
+              "code": "role",
+              "zh": "2026版本未启用哨兵，7号按步兵规则出场",
+              "en": "The 2026 adaptation fields slot 7 as an infantry robot, not a sentry"
+            }
+          ]
+        },
+        "2027": {
+          "legal": true,
+          "role": "sentry",
+          "issues": []
+        }
+      },
+      "step_climb_m": 0,
+      "referee_modules": [
+        "main_controller",
+        "power_management",
+        "light_bar",
+        "small_armor_x4",
+        "speed_17mm",
+        "field_interaction",
+        "positioning",
+        "uv_charger",
+        "supercap_manager",
+        "video_transmitter"
+      ],
+      "launcher": "one_17mm",
+      "muzzle_speed_mps": 24.6,
+      "control": "automatic",
+      "magazine_capacity": 700,
+      "season": "2027",
+      "base_model": 303,
+      "deploy_allowed": false,
+      "charge_receiver": false,
+      "hero_profile": "ranged",
+      "transform_time_s": 0.4,
+      "folded_height_m": 0.246328086,
+      "folded_muzzle_z_m": 0.186
+    },
+    "2773": {
+      "slot": 2773,
+      "role": "sentry",
+      "friction_wheels": 2,
+      "name": "A234 过洞大小 yaw 哨兵",
+      "focus": "全向轮改悬挂，大小 yaw 联动，双俯仰折叠过洞",
+      "revision": "construction-2027-v1",
+      "asset": "/assets/rm27/A234.glb",
+      "bare_mass_kg": 23.9,
+      "referee_mass_kg": 3.25,
+      "mass_kg": 27.15,
+      "battery_wh": 290,
+      "voltage_v": 24,
+      "stowed_m": [
+        0.565,
+        0.569,
+        0.3191
+      ],
+      "extended_m": [
+        0.728,
+        0.728,
+        0.3191
+      ],
+      "chassis_size_m": [
+        0.5,
+        0.5,
+        0.02
+      ],
+      "ground_clearance_m": 0.1,
+      "com_m": [
+        0,
+        0,
+        0.175
+      ],
+      "wheelbase_m": 0.367118,
+      "track_m": 0.367118,
+      "wheel_radius_m": 0.075,
+      "wheel_width_m": 0.039,
+      "chassis_type": "omni",
+      "speed_reference_mps": 3.9,
+      "tire_friction": 0.9,
+      "lateral_friction_ratio": 0.75,
+      "drive_efficiency": 0.85,
+      "rolling_resistance": 0.025,
+      "drag_area_m2": 0.18,
+      "motor_force_max_n": 105,
+      "brake_force_max_n": 220,
+      "yaw_torque_max_nm": 8,
+      "velocity_gain_per_s": 4,
+      "yaw_gain_per_s": 5,
+      "suspension_rest_m": 0.09,
+      "suspension_travel_m": 0.06,
+      "suspension_static_compression_m": 0.018,
+      "suspension_sag_m": 0.035,
+      "suspension_free_length_m": 0.107,
+      "suspension_stiffness_npm": 1902.439,
+      "suspension_damping_nspm": 142.043,
+      "inertia_kgm2": [
+        0.68803,
+        0.68803,
+        1.36881
+      ],
+      "supercap_nominal_j": 1800,
+      "supercap_max_current_a": 12,
+      "chassis_profile": "hp",
+      "weapon_profile": "cooling",
+      "armor_count": 4,
+      "armor_width_m": 0.135,
+      "armor_height_m": 0.125,
+      "armor_center_z_m": 0.102158,
+      "armor_inset_m": 0,
+      "armor_normal_to_up_deg": 74.56173081313992,
+      "armor_mount_offset_m": 0,
+      "armor_hit_face_offset_m": 0,
+      "turret_yaw_rate_rad_s": 8.0,
+      "turret_pitch_rate_rad_s": 3.0,
+      "pitch_limits_rad": [
+        -0.2617993878,
+        0.7853981634
+      ],
+      "muzzle_z_m": 0.2892,
+      "muzzle_reach_m": 0.21933,
+      "trigger_interval_s": 0.05,
+      "finish_gloss_gs": 20,
+      "contact_restitution": 0.08,
+      "source_status": "A234 drawings/sentry 42a06f9. CAD pivots and armor. Test control and envelope, existing sentry dynamics and 2733 suspension dimensions. No construction inspection.",
+      "coast_friction": 0.22,
+      "name_en": "A234 Folding Sentry",
+      "focus_en": "Offset dual yaw with a folding pitch arm and omni wheels",
+      "transform_allowed": true,
+      "arm_count": 0,
+      "rotor_count": 0,
+      "capabilities": {
+        "deployment": false,
+        "transformation": true,
+        "jump": false,
+        "self_righting": false,
+        "tunnel": true,
+        "arms": 0,
+        "drive": "omni",
+        "launcher": "one_17mm",
+        "drones": 0,
+        "step_climb_m": 0
+      },
+      "seasons": {
+        "2026": {
+          "legal": false,
+          "role": "sentry",
+          "issues": [
+            {
+              "code": "role",
+              "zh": "2026版本未启用哨兵，7号按步兵规则出场",
+              "en": "The 2026 adaptation fields slot 7 as an infantry robot, not a sentry"
+            }
+          ]
+        },
+        "2027": {
+          "legal": true,
+          "role": "sentry",
+          "issues": []
+        }
+      },
+      "step_climb_m": 0,
+      "referee_modules": [
+        "main_controller",
+        "power_management",
+        "light_bar",
+        "small_armor_x4",
+        "speed_17mm",
+        "field_interaction",
+        "positioning",
+        "uv_charger",
+        "supercap_manager",
+        "video_transmitter"
+      ],
+      "launcher": "one_17mm",
+      "muzzle_speed_mps": 24.6,
+      "control": "automatic",
+      "magazine_capacity": 700,
+      "season": "2027",
+      "base_model": 303,
+      "deploy_allowed": false,
+      "charge_receiver": false,
+      "hero_profile": "ranged",
+      "transform_time_s": 0.8,
+      "folded_height_m": 0.232622,
+      "folded_muzzle_z_m": 0.1996940210624068
+    },
     "2772": {
       "slot": 2772,
       "role": "sentry",
+      "friction_wheels": 2,
       "name": "S27-L 串联腿哨兵",
       "focus": "串联腿自翻正、登阶，可守制高点",
       "revision": "construction-2027-v1",
@@ -7718,9 +8036,416 @@
         }
       }
     },
+    "2734": {
+      "slot": 2734,
+      "role": "infantry",
+      "friction_wheels": 2,
+      "name": "南京理工主动悬挂步兵",
+      "focus": "四角平行臂主动悬挂，轮组外展与瞄具侧收联动",
+      "revision": "construction-2027-v1",
+      "asset": "/assets/rm27/NJUST.glb",
+      "bare_mass_kg": 21.1,
+      "referee_mass_kg": 3.25,
+      "mass_kg": 24.35,
+      "battery_wh": 260,
+      "voltage_v": 24,
+      "stowed_m": [
+        0.560356,
+        0.560356,
+        0.348348
+      ],
+      "extended_m": [
+        0.629346,
+        0.629346,
+        0.348348
+      ],
+      "chassis_size_m": [
+        0.382,
+        0.362,
+        0.09
+      ],
+      "ground_clearance_m": 0.106,
+      "com_m": [
+        0,
+        0,
+        0.13
+      ],
+      "wheelbase_m": 0.371409499,
+      "track_m": 0.371409499,
+      "wheel_radius_m": 0.065,
+      "wheel_width_m": 0.043,
+      "chassis_type": "omni",
+      "speed_reference_mps": 5.0,
+      "tire_friction": 0.9,
+      "lateral_friction_ratio": 0.75,
+      "drive_efficiency": 0.85,
+      "rolling_resistance": 0.025,
+      "drag_area_m2": 0.18,
+      "motor_force_max_n": 105,
+      "brake_force_max_n": 220,
+      "yaw_torque_max_nm": 8,
+      "velocity_gain_per_s": 4,
+      "yaw_gain_per_s": 5,
+      "suspension_rest_m": 0.09,
+      "suspension_travel_m": 0.06,
+      "suspension_static_compression_m": 0.018,
+      "suspension_sag_m": 0.035,
+      "suspension_free_length_m": 0.107,
+      "suspension_stiffness_npm": 1706.239,
+      "suspension_damping_nspm": 127.394,
+      "inertia_kgm2": [
+        0.5081,
+        0.5081,
+        1.01458
+      ],
+      "supercap_nominal_j": 1800,
+      "supercap_max_current_a": 12,
+      "chassis_profile": "hp",
+      "weapon_profile": "burst",
+      "armor_count": 4,
+      "armor_width_m": 0.135,
+      "armor_height_m": 0.125,
+      "armor_center_z_m": 0.153329371,
+      "armor_inset_m": 0,
+      "armor_normal_to_up_deg": 75,
+      "armor_mount_offset_m": 0,
+      "armor_hit_face_offset_m": 0.009,
+      "turret_yaw_rate_rad_s": 5.5,
+      "turret_pitch_rate_rad_s": 2.5,
+      "pitch_limits_rad": [
+        -0.20943951023931956,
+        0.4188790204786391
+      ],
+      "muzzle_z_m": 0.282,
+      "muzzle_reach_m": 0.1355,
+      "trigger_interval_s": 0.05,
+      "finish_gloss_gs": 20,
+      "contact_restitution": 0.08,
+      "source_status": "Video-fitted simulation geometry. Existing 2733 omni drive and 2027 infantry profile. No physical inspection or manufacturer performance data.",
+      "coast_friction": 0.22,
+      "transform_allowed": true,
+      "folded_muzzle_z_m": 0.212,
+      "folded_height_m": 0.249193,
+      "transform_time_s": 0.75,
+      "name_en": "NJUST Active Suspension Infantry",
+      "focus_en": "Omni wheels, active suspension and folding sight",
+      "arm_count": 0,
+      "rotor_count": 0,
+      "capabilities": {
+        "deployment": false,
+        "transformation": true,
+        "jump": false,
+        "self_righting": false,
+        "tunnel": true,
+        "arms": 0,
+        "drive": "omni",
+        "launcher": "one_17mm",
+        "drones": 0,
+        "step_climb_m": 0
+      },
+      "step_climb_m": 0,
+      "referee_modules": [
+        "main_controller",
+        "power_management",
+        "light_bar",
+        "small_armor_x4",
+        "speed_17mm",
+        "video_transmitter",
+        "field_interaction",
+        "positioning",
+        "uv_charger",
+        "supercap_manager"
+      ],
+      "launcher": "one_17mm",
+      "muzzle_speed_mps": 24.6,
+      "season": "2027",
+      "base_model": 2733,
+      "deploy_allowed": false,
+      "charge_receiver": false,
+      "hero_profile": "ranged",
+      "seasons": {
+        "2026": {
+          "legal": false,
+          "role": "infantry",
+          "issues": [
+            {
+              "code": "season",
+              "zh": "仅在 2027 模拟对局开放",
+              "en": "2027 simulation only"
+            }
+          ]
+        },
+        "2027": {
+          "legal": true,
+          "role": "infantry",
+          "issues": []
+        }
+      }
+    },
+    "2735": {
+      "slot": 2735,
+      "role": "infantry",
+      "friction_wheels": 2,
+      "name": "华东理工 ORIGIN 串联腿平衡步兵",
+      "focus": "双轮平衡，双侧气弹簧串联腿后撑降姿过洞",
+      "revision": "construction-2027-v1",
+      "asset": "/assets/rm27/ORIGIN.glb",
+      "bare_mass_kg": 19.8,
+      "referee_mass_kg": 3.25,
+      "mass_kg": 23.05,
+      "battery_wh": 260,
+      "voltage_v": 24,
+      "stowed_m": [
+        0.504,
+        0.527764,
+        0.32505
+      ],
+      "extended_m": [
+        0.65458,
+        0.527764,
+        0.395361
+      ],
+      "chassis_size_m": [
+        0.432,
+        0.477,
+        0.104
+      ],
+      "ground_clearance_m": 0.116,
+      "com_m": [
+        -0.014,
+        0,
+        0.168
+      ],
+      "wheelbase_m": 0,
+      "track_m": 0.393878333,
+      "wheel_radius_m": 0.053,
+      "wheel_width_m": 0.026,
+      "chassis_type": "wheel_legged",
+      "speed_reference_mps": 5.0,
+      "tire_friction": 1.0,
+      "lateral_friction_ratio": 1.0,
+      "drive_efficiency": 0.8,
+      "rolling_resistance": 0.015,
+      "drag_area_m2": 0.18,
+      "motor_force_max_n": 170,
+      "brake_force_max_n": 220,
+      "yaw_torque_max_nm": 8,
+      "velocity_gain_per_s": 4,
+      "yaw_gain_per_s": 5,
+      "suspension_rest_m": 0.09,
+      "suspension_travel_m": 0.06,
+      "suspension_static_compression_m": 0.018,
+      "suspension_sag_m": 0.035,
+      "suspension_free_length_m": 0.107,
+      "suspension_stiffness_npm": 1706.239,
+      "suspension_damping_nspm": 127.394,
+      "inertia_kgm2": [
+        0.2766,
+        0.36649,
+        0.58777
+      ],
+      "supercap_nominal_j": 1800,
+      "supercap_max_current_a": 12,
+      "chassis_profile": "power",
+      "weapon_profile": "burst",
+      "armor_count": 4,
+      "armor_width_m": 0.135,
+      "armor_height_m": 0.125,
+      "armor_center_z_m": 0.167329371,
+      "armor_inset_m": 0,
+      "armor_normal_to_up_deg": 75,
+      "armor_mount_offset_m": 0,
+      "armor_hit_face_offset_m": 0.009,
+      "turret_yaw_rate_rad_s": 5.5,
+      "turret_pitch_rate_rad_s": 2.5,
+      "pitch_limits_rad": [
+        -0.20943951023931956,
+        0.4188790204786391
+      ],
+      "muzzle_z_m": 0.268,
+      "muzzle_reach_m": 0.169,
+      "trigger_interval_s": 0.05,
+      "finish_gloss_gs": 20,
+      "contact_restitution": 0.08,
+      "source_status": "Video-fitted simulation geometry. Existing 305 balance drive and 2027 infantry profile. No physical inspection or manufacturer performance data.",
+      "coast_friction": 0.22,
+      "transform_allowed": true,
+      "folded_muzzle_z_m": 0.192202122,
+      "folded_height_m": 0.240659,
+      "transform_time_s": 1.25,
+      "name_en": "ECUST ORIGIN Serial-Leg Infantry",
+      "focus_en": "Two-wheel balance with trailing tunnel stance",
+      "arm_count": 0,
+      "rotor_count": 0,
+      "capabilities": {
+        "deployment": false,
+        "transformation": true,
+        "jump": true,
+        "self_righting": true,
+        "tunnel": true,
+        "arms": 0,
+        "drive": "wheel_legged",
+        "launcher": "one_17mm",
+        "drones": 0,
+        "step_climb_m": 0
+      },
+      "step_climb_m": 0,
+      "referee_modules": [
+        "main_controller",
+        "power_management",
+        "light_bar",
+        "small_armor_x4",
+        "speed_17mm",
+        "video_transmitter",
+        "field_interaction",
+        "positioning",
+        "uv_charger",
+        "supercap_manager"
+      ],
+      "launcher": "one_17mm",
+      "muzzle_speed_mps": 24.6,
+      "season": "2027",
+      "base_model": 305,
+      "deploy_allowed": false,
+      "charge_receiver": false,
+      "hero_profile": "ranged",
+      "seasons": {
+        "2026": {
+          "legal": false,
+          "role": "infantry",
+          "issues": [
+            {
+              "code": "season",
+              "zh": "仅在 2027 模拟对局开放",
+              "en": "2027 simulation only"
+            }
+          ]
+        },
+        "2027": {
+          "legal": true,
+          "role": "infantry",
+          "issues": []
+        }
+      },
+      "leg_type": "serial",
+      "hip_height_m": 0.178,
+      "leg_min_m": 0.12,
+      "leg_max_m": 0.3445,
+      "leg_nominal_m": 0.195,
+      "leg_speed_mps": 1.3,
+      "leg_stiffness_npm": 1615.1464285714285,
+      "leg_damping_nspm": 220,
+      "leg_passive_ratio": 0.2,
+      "jump_duration_s": 0.16,
+      "jump_thrust_gain": 2.9,
+      "jump_cooldown_s": 0.95,
+      "jump_tuck_s": 0.35,
+      "balance_kp_nm_per_rad": 180,
+      "balance_kd_nms_per_rad": 19,
+      "balance_torque_max_nm": 45,
+      "pitch_hold_rad": 0.12,
+      "pitch_recover_kp_nm_per_rad": 800,
+      "drive_slew_mps2": 18,
+      "drive_response_scale": 0.769,
+      "air_torque_max_nm": 5,
+      "stand_torque_max_nm": 80,
+      "leg_holding_power_w": 18,
+      "leg_upper_m": 0.17,
+      "leg_lower_m": 0.2,
+      "armor_side_center_z_m": 0.168329371,
+      "hip_speed_rad_s": 8.0,
+      "self_right_delay_s": 0.4,
+      "self_right_torque_max_nm": 70,
+      "self_right_roll_torque_max_nm": 60,
+      "construction_inspection": {
+        "source": "built-in cardinal armor mounts; analytic chassis geometry; declared clearance cones",
+        "armor_geometry_sha256": "563497ea77b02334fdf7b6f8853cebceffd8938fa62d4445ce45d3fe08ec32c9",
+        "armor_mounts": [
+          {
+            "center_m": [
+              0.21862518408917975,
+              0.0,
+              0.28284700949612773
+            ],
+            "normal": [
+              0.9659258262890683,
+              0.0,
+              0.25881904510252074
+            ],
+            "edge_tilt_deg": 0,
+            "unobstructed_cone_deg": {
+              "lower": 105,
+              "upper": 120,
+              "left": 145,
+              "right": 145
+            }
+          },
+          {
+            "center_m": [
+              2.367396470822851e-17,
+              0.38662518408917973,
+              0.21784700949612773
+            ],
+            "normal": [
+              5.914589856893349e-17,
+              0.9659258262890683,
+              0.25881904510252074
+            ],
+            "edge_tilt_deg": 0,
+            "unobstructed_cone_deg": {
+              "lower": 105,
+              "upper": 120,
+              "left": 145,
+              "right": 145
+            }
+          },
+          {
+            "center_m": [
+              -0.21862518408917975,
+              2.6773863190781483e-17,
+              0.28284700949612773
+            ],
+            "normal": [
+              -0.9659258262890683,
+              1.1829179713786698e-16,
+              0.25881904510252074
+            ],
+            "edge_tilt_deg": 0,
+            "unobstructed_cone_deg": {
+              "lower": 105,
+              "upper": 120,
+              "left": 145,
+              "right": 145
+            }
+          },
+          {
+            "center_m": [
+              -7.102189412468552e-17,
+              -0.38662518408917973,
+              0.21784700949612773
+            ],
+            "normal": [
+              -1.7743769570680046e-16,
+              -0.9659258262890683,
+              0.25881904510252074
+            ],
+            "edge_tilt_deg": 0,
+            "unobstructed_cone_deg": {
+              "lower": 105,
+              "upper": 120,
+              "left": 145,
+              "right": 145
+            }
+          }
+        ],
+        "obstruction_boxes_m": []
+      },
+      "armor_side_mount_m": 0.376
+    },
     "2733": {
       "slot": 2733,
       "role": "infantry",
+      "friction_wheels": 2,
       "name": "I27-O 折叠全向轮步兵",
       "focus": "全向轮底盘与折叠云台",
       "revision": "construction-2027-v1",

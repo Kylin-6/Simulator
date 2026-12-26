@@ -2,14 +2,15 @@ import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type Rea
 import {Coins,Layers,Sword,ShieldCheck,Swords,Shield,Move} from 'lucide-react';
 import {unitsOnBoard,frameSeason,ROLE_NAMES,is42,type RenderFeed,type Arena,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
 import {CoreConsole,DriveMenu,DriveStart,FoldStatus,RuneProgress} from './DriveHud';
-import {RunePress,runeAvailability} from './pilotRune';
+import {RunePress,runeAvailability,runeHitReport,runeOperator} from './pilotRune';
 import {assemblyActive,canExtractCore,coreInput,jobActive,onAssemblyCard,pairDeadlines,coreName,type AssemblySnapshot,type CoreJob} from './pilotHud';
 import {directFold,fortressHint,fortressReserve,nextFold} from './pilotHud';
 import {RespawnPanel} from './RespawnPanel';
 import {FPV_EYE_LIFT,liveAlpha} from './world';
 import {logisticsOf} from './logistics';
 import {ammoLimit,ammoPrices,assemblyExitLeft,disengageWait,impactSector,inSupply,respawnClock,supplyHint,pilotMask,postureWindow,remoteHealCostFor,reviveCostFor,type AmmoEconomy} from './pilotHud';
-import {lobScope,pilotAim} from './scope';
+import {groundSight,lobScope,pilotAim,tdtSight} from './scope';
+import {tdtLockOrigins} from './tdt';
 import {robotBuffs,type BuffChip} from './buffs';
 import {BuffChips} from './BuffChips';
 import {assemblyFailText,assemblyRefusedText} from './assemblyNotes';
@@ -64,8 +65,7 @@ const LOCK_FOLLOW=16.8;
 // yaw motors' burst authority (`yaw_boost`), which is what makes the hull twice as fast as the
 // rated motors allow: measured 10.3 rad/s against 5.0 rad/s for the same chassis without it.
 const SPIN_MAX=12,SPIN_MARGIN=.9,SPIN_LUNGE=1.9;
-// Supercapacitor dump: the engine's chassis budget is capped at 200 W and anything above the
-// robot's own limit is drawn from the supercap (1800 J), so holding C asks for the full budget.
+// C requests maximum assist. The balance controller uses its own converter and current limits.
 const SUPERCAP_POWER=200;
 // Wheel-legged jump, tuned to the engine's leg thrust: crouch, push, then absorb. The latest
 // spec halves the jump authority to keep the leap manageable while the chassis remains stable in air.
@@ -177,7 +177,7 @@ function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{fire:b
     }
   }
   // The pilot uses the robot's current power budget while driving and spinning. A dedicated
-  // supercap dump is only used when C is held; otherwise the engine runs on the chassis' own limit.
+  // burst uses C. The two 2027 balancing chassis also provide automatic short peaks.
   if(options.boost)action.power=SUPERCAP_POWER;
   else if(driving)action.power=Math.min(SUPERCAP_POWER,Math.max(1,Math.round(options.limit)));
   // Small-spin burst authority is only unlocked by the capacitor dump; otherwise the hull follows the
@@ -192,8 +192,9 @@ function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{fire:b
 
 // The assist itself lives in `aiming.ts` (pure geometry, tested without a browser); this only pins
 // the cockpit's own eye height to it.
+const pilotLens=(robot:Robot)=>groundSight.id===robot.id?groundSight:undefined;
 export const lockTarget=(robot:Robot,robots:Robot[],arena:Arena,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null)=>
-  lockTargetAt(robot,robots,arena,view,frame,keep,FPV_EYE_LIFT);
+  lockTargetAt(robot,robots,arena,pilotLens(robot)??view,frame,keep,FPV_EYE_LIFT,pilotLens(robot)??tdtLockOrigins(robot));
 
 // Lock readout: a structure has no slot number, and its colour follows the actual owner (an
 // outpost rebuilt by the other team is labelled with the team that holds it).
@@ -209,7 +210,7 @@ function lockLabel(id:string,frame:Frame,side?:TeamId){
 }
 
 // The impact point under the crosshair for a lobbed shell, at the cockpit's own eye height.
-const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number)=>lobPointAt(robot,frame,yaw,pitch,FPV_EYE_LIFT);
+const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number)=>lobPointAt(robot,frame,yaw,pitch,FPV_EYE_LIFT,pilotLens(robot)?.eye);
 
 
 
@@ -266,10 +267,11 @@ export const shotBudgetFor=(robot:Robot|null,rules:HeatRules|null,season:string,
   return Math.max(measured,rule??0)||Math.max(1,(robot?.max_heat||0)/2);
 };
 export const heatReserveFor=(budget:number,maxHeat:number):number=>budget>0?Math.max(budget*1.15,maxHeat*.05):0;
+const usesBalanceDrive=(frame:Frame,robot:Robot|null)=>frame.arena.name==='rmuc2027'&&(robot?.model_slot===305||robot?.model_slot===2735);
 // 小陀螺 rate for this model: the engine's chassis yaw cap, scaled from the model's own gimbal slew
 // so a slow turret does not out-turn its hull. The supercap behind C asks for the whole 12 rad/s.
 function spinRateFor(frame:Frame,robot:Robot|null,boost=false){
-  if(boost)return SPIN_MAX;
+  if(boost||usesBalanceDrive(frame,robot))return SPIN_MAX;
   const slot=String(robot?.model_slot??robot?.slot??'');
   const design=(frame.robot_models as Record<string,{turret_yaw_rate_rad_s?:number}>|undefined)?.[slot];
   const turret=design?.turret_yaw_rate_rad_s??5.5;
@@ -314,6 +316,7 @@ export function VideoInterruption({title,seconds}:{title:string;seconds?:number}
   </>;
 }
 
+function bindTdtMarker(node:HTMLDivElement|null){tdtSight.marker=node;}
 function AimRing({robot,heatBlocked,lob,launcherUnlocked,time,reserve,children,speed}:{
   speed?:number;children?:ReactNode;time:number;reserve:number;
   robot:Robot;heatBlocked:boolean;lob:boolean;launcherUnlocked:boolean;
@@ -330,6 +333,12 @@ function AimRing({robot,heatBlocked,lob,launcherUnlocked,time,reserve,children,s
   const tone=robot.overheated||robot.heat_permanent_lock?'#ff7161':heatBlocked?'#ffbc52':'#f9e195';
   return <>
     {!lob&&<GroundSight heat={heat} armed={!!kind&&(robot.role!=='heavy'||robot.launcher==='installed'||robot.launcher==='fitted'&&launcherUnlocked)} guides={robot.role==='infantry'}/>}
+    {!lob&&robot.model_slot===2774&&<div ref={bindTdtMarker} aria-label="枪口轴线 10 米参考点"
+      style={{position:'absolute',zIndex:9,visibility:'hidden',pointerEvents:'none',transform:'translate(-50%,-50%)',
+        color:'#65fff5',fontSize:13,fontWeight:700,textShadow:'0 1px 2px #000'}}>
+      <div style={{width:9,height:9,border:'2px solid',transform:'rotate(45deg)',boxShadow:'0 0 2px #09121b'}}/>
+      <span style={{position:'absolute',left:18,top:-3,whiteSpace:'nowrap'}}>10 m</span>
+    </div>}
     {children}
     {kind&&<div className={`pilot-readout ${lob?'scoped':''}`} aria-label="弹量与热量">
       <span>射击初速度</span><b>{shot==null||shot<0?'0.0':speed?.toFixed(1)??'—'}</b>
@@ -361,6 +370,7 @@ function DriveStrip({robot,capNominal,boost,headingRef,disengage}:{
       <div><b>{Math.hypot(robot.vx,robot.vy).toFixed(1)}</b> m/s</div>
     </div>
     <div className={power>limit?'excess':''}>
+      {(robot.model_slot===305||robot.model_slot===2735)&&robot.motor_power_w!=null&&<span>电机 {Math.round(robot.motor_power_w)} W</span>}
       <span>底盘功率</span>
       <div><b>{Math.round(power)}</b> / {Math.round(limit)} W</div>
       <i><em style={{width:pct(power,limit)}}/></i>
@@ -452,6 +462,15 @@ const launcherUnlockedFor=(frame:Frame,robot:Robot|null)=>
 const PICK_STAGE:{[stage:string]:string}={approaching:'对准能量单元外壁',gripping:'夹爪侧向抱紧外壁',lifting:'沿对称轴取出',stowing:'收入弹仓'};
 function WorkProgress({robot}:{robot:Robot}){
   const grab=robot.unit_pickup,installing=robot.launcher==='installing';
+  const gun=robot.dual_launcher;
+  if(gun&&gun.rise>0&&!gun.ready&&!grab&&!installing){
+    const title=gun.trigger?(gun.rise<1?'胸炮起身':'胸炮对准中'):'胸炮复位';
+    return <div className="pilot-work install" role="status">
+      <div className="pilot-work-head"><b>{title}</b><em>{Math.round(gun.rise*100)}%</em></div>
+      <div className="pilot-work-track"><i style={{width:gun.rise*100+'%'}}/></div>
+      <small>{gun.trigger?'持续按住开火键 · 松开取消':'立杆回中后自动收纳'}</small>
+    </div>;
+  }
   if(robot.role!=='heavy'||(!grab&&!installing)||grab?.stage==='carrying')return null;
   const share=grab?Math.max(0,Math.min(1,grab.progress??0)):Math.max(0,Math.min(1,robot.launcher_progress??0));
   const title=grab?'取矿':`装配 42 mm 发射机构`;
@@ -473,6 +492,7 @@ export function SpectatorVitals({frame,robot,portrait}:{frame:Frame;robot:Robot;
 
 
 type CockpitProps={
+  feedback?:Pick<import('./media').ArenaAudio,'ui'>;
   frame:Frame;feed:MutableRefObject<RenderFeed>;active:string;view:MutableRefObject<PilotView|null>;
   jumpMarks:MutableRefObject<boolean>;
   open:boolean;onOpen:(open:boolean)=>void;paused:boolean;onError:(message:string)=>void;
@@ -487,7 +507,7 @@ export function PlayerCockpit(props:CockpitProps){
   return <DriveSession key={props.matchId} {...props}/>;
 }
 
-function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscreen,onFullscreen,
+function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscreen,onFullscreen,feedback:interfaceAudio,
   portrait,countdown,countdownSample,broadcastCountdown,lan,matchId,onExit,onWatch,sound,onSound,sendInput,jumpMarks}:CockpitProps){
   const [seat]=useState(()=>active);
   const piloted=frame.robots.find(r=>r.id===seat&&r.role!=='aerial')??null;
@@ -787,7 +807,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         if(e.type==='assembly_units_recovered')setNotice(`科技核心已回收 ${e.units} 个能量单元`);
         if(e.type==='assembly_unit_extracted')setNotice('能量单元已取出 · 本次装配失败');
         if(e.type==='core_overload')setNotice('科技核心过载 · 运动路径受阻，请让出空间');
-        if(e.type==='rune_hit'&&e.robot===robot.id)setNotice(e.valid?'能量机关 · 有效命中':'能量机关 · 未计分，须击中亮靶且法向弹速超过 12 m/s');
+        if(e.type==='rune_hit'&&e.robot===robot.id){
+          setReport(runeHitReport(e));lastReport.current=time;
+        }
         if(e.type==='rune_reset')setNotice('能量机关进度重置 · 重新击打亮起的装甲');
         if(e.type==='rune_timeout')setNotice('能量机关激活超时');
         if(e.type==='rune_activated')setNotice('己方激活能量机关');
@@ -945,11 +967,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const aimNow=sent.current??wrap(current.yaw);
       // Lock against the gun/camera pose the pilot is actually looking through, not the raw mouse
       // target: while the turret slews the input can point at a plate that is still off screen.
-      const lockView={yaw:robot.aim??robot.heading??current.yaw,pitch:Math.min(PITCH_MAX,Math.max(PITCH_MIN,robot.pitch??current.pitch))};
+      const lockView=pilotLens(robot)??{yaw:robot.aim??robot.heading??current.yaw,pitch:Math.min(PITCH_MAX,Math.max(PITCH_MIN,robot.pitch??current.pitch))};
       const videoAvailable=pilotMask(robot,frameRef.current.time)===null&&pilotMask(pose,live.time)===null;
-      const runeAim=runeModeRef.current&&pose.role==='infantry';
+      const runeAim=runeModeRef.current&&runeOperator(pose);
       const tracking=videoAvailable&&keys.current.has('MouseRight');
-      const target=runeAim&&tracking?lockRune(pose,live,lockView,runeLock.current,FPV_EYE_LIFT):null;
+      const target=runeAim&&tracking?lockRune(pose,live,lockView,runeLock.current,FPV_EYE_LIFT,pilotLens(robot)?.eye??tdtLockOrigins(pose)?.eye):null;
       runeLock.current=target;
       const shot=runeShot.current;
       if(shot&&(!target||shot.arm!==target.arm||shot.hit_deadline!==target.hit_deadline||
@@ -973,8 +995,10 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       // snapping, so releasing the button never jumps the camera.
       if(assisted||target){
         const blend=Math.min(1,LOCK_FOLLOW*elapsed);
-        current.yaw=wrap(current.yaw+shortest(current.yaw,robot.aim)*blend);
-        current.pitch+=(Math.min(PITCH_MAX,Math.max(PITCH_MIN,robot.pitch??0))-current.pitch)*blend;
+        current.yaw=wrap(current.yaw+shortest(current.yaw,lockView.yaw)*blend);
+        // TDT's fixed camera cannot supply the gun elevation on assist release.
+        const followPitch=robot.model_slot===2774?robot.pitch:lockView.pitch;
+        current.pitch+=(Math.min(PITCH_MAX,Math.max(PITCH_MIN,followPitch))-current.pitch)*blend;
         sent.current=wrap(current.yaw);
       }
       const aim=sent.current??aimNow;
@@ -982,8 +1006,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       // the commanded world aim, so the crosshair stays on the target while the hull turns. The
       // supercap behind C lets the hull outrun the gimbal a little, which speeds the spin up.
       const spinning=keys.current.has('ShiftLeft')||keys.current.has('ShiftRight');
-      // C dumps the supercapacitor into the chassis: a 200 W budget lets the drive and the yaw
-      // motors pull the 1800 J buffer instead of the battery.
+      // C requests faster response. The referee still measures the actual battery draw.
       const boost=keys.current.has('KeyC')&&(robot.supercap_energy_j??0)>0;
       const spin=spinning?spinRateFor(frameRef.current,robot,boost)*(keys.current.has('KeyA')?1:keys.current.has('KeyD')?-1:1):0;
       // Track the pilot cycle on simulation time. Retry only until acknowledgement
@@ -1034,7 +1057,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const queued=lobShot.current;
       const queuedDone=queued?(robot.ammo<queued.ammo||performance.now()-queued.at>2500):false;
       if(queuedDone)lobShot.current=null;
-      const wantsFire=runeAim?!!runeShot.current:tapFire.current||(queued!==null&&!queuedDone)||keys.current.has('MouseLeft')||(!legs&&keys.current.has('Space'));
+      const heldFire=keys.current.has('MouseLeft')||(!legs&&keys.current.has('Space'));
+      const wantsFire=runeAim?!!runeShot.current:heldFire||(!robot.dual_launcher&&(tapFire.current||(queued!==null&&!queuedDone)));
       tapFire.current=false;
       const perShot=shotBudgetFor(robot,heatRulesRef.current,frameSeason(frameRef.current),shotHeat.current);
       const reserve=heatReserveFor(perShot,robot.max_heat||0);
@@ -1234,7 +1258,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       flush();
     };
     nudge.current=nudgeNow;
-    const openBoard=()=>{
+    const openBoard=(event:KeyboardEvent)=>{
+      if(event.isTrusted)interfaceAudio?.ui('open');
       reacquire.current=!!surface&&document.pointerLockElement===surface;
       openRef.current=true;clearControls();releasePointer();
       nudgeNow(performance.now());
@@ -1257,7 +1282,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         jumpMarks.current=!jumpMarks.current;
         return;
       }
-      if(event.code==='KeyQ'&&robotRef.current?.role==='infantry'&&!cardRef.current){
+      if(event.code==='KeyQ'&&robotRef.current&&runeOperator(robotRef.current)&&!cardRef.current){
         event.preventDefault();
         runeModeRef.current=!runeModeRef.current;
         setRuneMode(runeModeRef.current);
@@ -1330,7 +1355,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           // The board is where the launcher note lives, so I never tries to install from a distance.
           // The order board opens anywhere so the levels and their rewards can be read; the engine
           // only accepts the order inside the assembly zone, which the board refuses up front.
-          openBoard();
+          openBoard(event);
           if(!assemblyActive(frameRef.current.assemblies?.[robot.team]))selectedCore.current=0;
           setAssembly(true);
           return;
@@ -1377,7 +1402,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           setNotice('请前往己方补给区或基地买弹，也可按 H 远程补给');
           return;
         }
-        openBoard();
+        openBoard(event);
         setStore({mode:'local',tab:'ammo',amount:0});
         return;
       }
@@ -1385,7 +1410,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(event.code==='KeyH'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(!robot.alive){setNotice('阵亡状态不能远程购买');return;}
-        openBoard();
+        openBoard(event);
         setStore({mode:'remote',tab:canOrderAmmo(robot,frameRef.current)?'ammo':'heal',amount:0});
         return;
       }
@@ -1394,7 +1419,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(event.code==='KeyY'&&!event.repeat){
         const robot=robotRef.current;
         if(!robot||robot.role!=='sentry'||!robot.alive||frameSeason(frameRef.current)!=='2027')return;
-        openBoard();
+        openBoard(event);
         setPosturePanel(true);
         return;
       }
@@ -1461,7 +1486,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           const live=feed.current.frame,robot=live?.robots.find(r=>r.id===activeId);
           if(!live||!robot||pilotMask(robot,live.time)||countdownClock.current!==undefined)return;
           if(!keys.current.has('MouseRight')){setNotice('能量机关自瞄 · 按住右键追踪亮靶');return;}
-          const target=lockRune(robot,live,{yaw:robot.aim,pitch:robot.pitch},runeLock.current,FPV_EYE_LIFT);
+          const target=lockRune(robot,live,pilotLens(robot)??{yaw:robot.aim,pitch:robot.pitch},runeLock.current,FPV_EYE_LIFT,pilotLens(robot)?.eye??tdtLockOrigins(robot)?.eye);
           if(!target||robot.last_shot_time===undefined){setNotice('未锁定己方亮靶');return;}
           if(robot.ammo<=0&&!fortressReserve(live,robot)){setNotice('弹量为零 · 按 O 购买弹药');return;}
           runeShot.current={...target,last_shot_time:robot.last_shot_time};
@@ -1469,8 +1494,10 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           return;
         }
         keys.current.add('MouseLeft');
-        if(lobRef.current)lobShot.current={ammo:robotRef.current?.ammo??0,at:performance.now()};
-        else tapFire.current=true;
+        if(!robotRef.current?.dual_launcher){
+          if(lobRef.current)lobShot.current={ammo:robotRef.current?.ammo??0,at:performance.now()};
+          else tapFire.current=true;
+        }
         nudgeNow(performance.now());
       }
       if(event.button===2){keys.current.add('MouseRight');nudgeNow(performance.now());}
@@ -1566,7 +1593,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       document.removeEventListener('mouseup',onUp);
       surface?.removeEventListener('contextmenu',onContext);
     };
-  },[enabled,activeId,matchId,view,feed,jumpMarks]);
+  },[enabled,activeId,matchId,view,feed,jumpMarks,interfaceAudio]);
 
   useLayoutEffect(()=>{syncPointer.current?.();},[enabled,modal,frozen,activeId]);
 
@@ -1577,6 +1604,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const esc=event.code==='Escape';
       if(!esc&&event.code!=='KeyP'&&!(event.code==='KeyY'&&posturePanel)&&!(event.code==='KeyI'&&assembly))return;
       event.preventDefault();
+      if(event.isTrusted)interfaceAudio?.ui(confirming||menu||(event.code!=='KeyP'&&(store||assembly||posturePanel))?'back':'open');
       if(confirming){setConfirming(false);return;}
       if(menu){resume(false);return;}
       if((esc||event.code==='KeyY'||event.code==='KeyI')&&(store||assembly||posturePanel)){closeBoards();return;}
@@ -1584,7 +1612,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     };
     window.addEventListener('keydown',onKey);
     return()=>window.removeEventListener('keydown',onKey);
-  },[menu,confirming,store,assembly,posturePanel,frame.status,onOpen]);
+  },[menu,confirming,store,assembly,posturePanel,frame.status,onOpen,interfaceAudio]);
 
   // Read straight off the key set: the HUD already re-renders with every frame, so the badge
   // appears within one tick of the key being pressed.
@@ -1850,7 +1878,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           spinning={spinning} climbing={climbing} boost={boostActive} jumping={jumping} landing={jump.current.stage==='land'}
           high={jump.current.mode==='high'} marks={!!jumpMarks?.current} units={unitsOnBoard(piloted)} canBuy={canBuy} assembly={!!assembling}/>}
         <AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
-          {piloted.role==='infantry'&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
+          {runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
             <kbd>Q</kbd>{runeMode?'能量机关自瞄':'装甲板自瞄'}
             {runeMode&&<em>{!spinKeys.has('MouseRight')?'右键追踪 · 左键单发':runeLock.current?'预测追踪中':'等待亮靶'}</em>}
           </div>}
@@ -1870,8 +1898,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         {lockInfo&&!dead&&!mask&&<div className="pilot-lock">
           <i className="bracket"/><span>锁定 {lockLabel(lockInfo.id,frame,lockInfo.side)}</span><em>{lockInfo.distance.toFixed(1)} m</em>
         </div>}
-        {spinning&&<div className="pilot-spin"><i/>{`小陀螺 · ${spinDir} · ${spinRateFor(frame,piloted,boostActive).toFixed(1)} rad/s${boostActive?' · 超电加速':''}`}</div>}
-        {boostActive&&<div className="pilot-boost"><i/>超电输出 · 200 W · {Math.round(piloted.supercap_energy_j??0)} J</div>}
+        {spinning&&<div className="pilot-spin"><i/>{`小陀螺 · ${spinDir} · ${(usesBalanceDrive(frame,piloted)&&piloted.angular_velocity?Math.abs(piloted.angular_velocity[2]):spinRateFor(frame,piloted,boostActive)).toFixed(1)} rad/s${boostActive?' · 超电加速':''}`}</div>}
+        {boostActive&&<div className="pilot-boost"><i/>{usesBalanceDrive(frame,piloted)?'超电加速':'超电输出 · 200 W'} · {Math.round(piloted.supercap_energy_j??0)} J</div>}
         {jumping&&<div className="pilot-jump"><i/>{jump.current.stage==='crouch'?'下蹲蓄力':piloted.grounded===false?'腾空'
           :jump.current.stage==='land'?'腿部缓冲':jump.current.seen?'落地缓冲':'等待起跳'}</div>}
         {climbing&&!jumping&&<div className="pilot-jump"><i/>{stepActive?'正在登阶':'登阶模式 · 抵住台阶自动抬腿上台阶'}</div>}

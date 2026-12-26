@@ -14,6 +14,11 @@
 .is-hangar .command-alert{top:24%}
 .command-view-title{top:12px;display:flex;align-items:center;gap:14px}
 .command-view-title strong{font:700 15px ui-monospace,monospace;color:var(--signal)}
+.command-view-title .control-score{font-size:15px;width:12.5em;border:0;background:none}
+@container(max-width:760px){
+  .command-view-title{flex-wrap:wrap;justify-content:center;width:230px;gap:4px 10px;font-size:11px}
+  .command-station:not(.is-hangar) .command-alert{top:80px}
+}
 .command-incoming{position:absolute;transform:translate(-50%,-50%);color:#ffc348;font-size:24px;text-shadow:0 0 8px #f00;pointer-events:none}
 .viewport:has(.command-station:not(.is-hangar)) :is(.bc-stage,.kill-announcement){visibility:hidden}
 .command-station .command-toggle,.command-health,.command-station .command-ordnance{
@@ -84,6 +89,8 @@
 .command-darts progress::-webkit-progress-bar{background:#ffffff22}
 .command-darts progress::-webkit-progress-value{background:var(--signal)}
 .command-darts p{margin:9px 0;color:var(--muted);font-size:12px;line-height:1.6}
+.command-ordnance .command-target{color:var(--signal);font-weight:700}
+.command-darts .command-open:focus-visible,.command-darts .command-fire:focus-visible{outline:2px solid white;outline-offset:2px}
 .command-drawer :is(.command-open,.command-fire){width:100%;justify-content:center;padding:12px;background:var(--signal);color:#0f1a14;font-size:14px}
 .command-drawer .command-fire{background:#ffcf79}
 .command-drawer :is(.command-open,.command-fire):is(:hover:enabled,.is-current){background:#e1ffcc;color:#102214}

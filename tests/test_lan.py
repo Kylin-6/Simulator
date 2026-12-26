@@ -43,6 +43,17 @@ class WindowTests(unittest.TestCase):
             with self.subTest(latency=path(0)):
                 self.assertGreaterEqual(min(self.simulate(path, lambda t: 0)[4:]), 19)
 
+    def test_cold_wan_recovers_after_two_delayed_acks(self):
+        def path(t):
+            if 240 <= t < 250:
+                return 420
+            if 250 <= t < 260:
+                return 600
+            return 246
+
+        sent = self.simulate(path, lambda t: 0)
+        self.assertGreaterEqual(min(sent[4:]), 19, sent)
+
     def test_slow_reader_and_recovery(self):
         sent = self.simulate(lambda t: 60, lambda t: 167 if 2000 <= t < 7000 else 0)
         self.assertTrue(all(5 <= n <= 7 for n in sent[3:7]), sent)
@@ -291,6 +302,41 @@ class LanTests(unittest.TestCase):
             self.room.expire_abandoned_seat()
         self.verify(*keys)
 
+    def test_mixed_sentries_fold_and_replay(self):
+        self.check_mixed_sentries(2773)
+
+    def test_tdt_fold_and_replay(self):
+        self.check_mixed_sentries(2774)
+
+    def check_mixed_sentries(self, model):
+        red = self.join("red", 7, model)
+        blue = self.join("blue", 7, 2771)
+        self.start(red, blue)
+        self.control(red, "ready")
+        self.control(blue, "ready")
+        self.wait(lambda: self.room.frame["tick"] >= 2)
+
+        def sentry(team):
+            return next(r for r in self.room.frame["robots"] if r["id"] == team + "-7")
+
+        self.assertEqual(sentry("red")["model_slot"], model)
+        self.assertEqual(sentry("blue")["model_slot"], 2771)
+        self.post("drive/input", 409, **self.envelope(blue), team="red", slot=7,
+                  tick=self.room.frame["tick"], action={"transform": True})
+        for fold in (True, False):
+            for _ in range(35):
+                tick = self.room.frame["tick"]
+                self.post("drive/input", **self.envelope(red), team="red", slot=7,
+                          tick=tick, action={"transform": fold})
+                self.wait(lambda: self.room.frame["tick"] >= tick + 2)
+                if abs(sentry("red")["transform_progress"] - int(fold)) < .001:
+                    break
+            self.assertAlmostEqual(sentry("red")["transform_progress"], int(fold), places=3)
+            self.assertFalse(sentry("blue")["transform_allowed"])
+        self.control(red, "stop")
+        self.control(blue, "stop")
+        self.verify(red, blue)
+
     def test_both_commanders_and_human_sentry(self):
         red, blue, sentry = self.join("red", 6, 2762), self.join("blue", 6, 2762), self.join("red", 7, 2771)
         self.start(red, blue, sentry)
@@ -304,6 +350,16 @@ class LanTests(unittest.TestCase):
                   request_id="marker", action={"marker": [5, 5]})
         self.post("commander", 409, **self.envelope(red), team="blue", slot=6,
                   request_id="foreign", action={"drone_mode": "attack"})
+        # Only blue's AI sentry can be dispatched, even with both seats occupied.
+        battle.queue_referee({"kind": "coins", "team": "blue", "set": 100})
+        bot = next(r for r in self.room.frame["robots"] if r["id"] == "blue-7")
+        self.post("commander", **self.envelope(blue), team="blue", slot=7,
+                  request_id="patrol", action={"marker": [bot["x"], bot["y"]]})
+        self.wait(lambda: "patrol" in battle.commander.receipts)
+        self.assertEqual(battle.commander.receipts["patrol"]["type"], "commander_applied")
+        self.assertEqual(battle.commander.receipts["patrol"]["fee"], 50)
+        self.wait(lambda: "blue-7" in battle.sentry_patrols)
+        self.assertNotIn("red-7", battle.commander.destinations)
         for key, team in ((red, "red"), (blue, "blue")):
             self.post("commander", **self.envelope(key), team=team, slot=6, request_id=team, action={"drone_mode": "scout"})
         self.wait(lambda: all(k in battle.commander.receipts for k in ("red", "blue")))

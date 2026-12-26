@@ -12,6 +12,10 @@ const menu={url:'/assets/audio/arena-theme.m4a',fallback:['/assets/audio/arena-t
 // Playback levels every recording at decode time to the same measured loudness, so a cue change
 // never jumps in volume. The per-cue gain is one shared trim; no cue is intentionally louder.
 const LEVEL=1;
+// The five original pips start at 421.78 … 425.78 s. Cut 10 ms before
+// each attack so the final window excludes the embedded horn at 426.78.
+// Until the referee reaches 5, repeat the matching backing at sample 8732258.
+export const MATCH_BODY={start:6.77,loopStart:8732258/44100,loopEnd:420,finish:426.77};
 export const MUSIC:Record<BgmCue,{url:string;loop:boolean;gain:number;override?:string|string[];fallback?:string|string[];then?:BgmCue;once?:boolean}>={
   home:{...menu,loop:true,gain:LEVEL},
   setup:{url:'/assets/audio/home.mp3',loop:true,gain:LEVEL},
@@ -23,8 +27,7 @@ export const MUSIC:Record<BgmCue,{url:string;loop:boolean;gain:number;override?:
     fallback:[theme('pick'),themeMp3('pick')]},
   self_check_free:{url:'/assets/audio/intro-free.m4a',loop:true,gain:LEVEL},
   countdown:{url:'/assets/audio/countdown.m4a',loop:false,gain:LEVEL,fallback:['/assets/audio/countdown.mp3']},
-  // Every minute of the match runs on one continuous loop: the prep music hands over to the in-match
-  // track, which is long enough (7:24) to cover a whole 420 s match without repeating itself.
+  // Only this exact file uses MATCH_BODY. Overrides and fallback tracks keep their full loops.
   match:{url:'/assets/audio/match-bgm.mp3',loop:true,gain:LEVEL,override:custom('match'),
     fallback:[theme('match'),themeMp3('match'),'/assets/audio/summoning-glory.m4a','/assets/audio/summoning-glory.mp3']},
   // The previous in-match sting, kept as the loop for a replay of an older match and as the last link

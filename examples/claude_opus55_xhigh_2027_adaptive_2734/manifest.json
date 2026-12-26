@@ -1,0 +1,13 @@
+{
+  "api_version": 3,
+  "rules_profile": "rmuc-2027-v1.0.0-arena-v1",
+  "mode": "adaptive",
+  "robot": 2734,
+  "entries": {
+    "2734": "strategy.py"
+  },
+  "hashes": {
+    "strategy.py": "dc5343b186c86dbc95f4a826c600fa50d1e4258e2d0a7729bcf7209fae32711c"
+  },
+  "version": "fb2c04503292f132"
+}

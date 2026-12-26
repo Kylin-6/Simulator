@@ -1674,3 +1674,204 @@ fn solo_2027_pairing_recovery_and_new_record_only_budget_reset() {
         }
     }
 }
+
+#[test]
+fn a234_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
+    let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2773)]), None, true).unwrap();
+    let i = robot(&m, "red-7");
+    let x = 9.32;
+    let yaw = std::f64::consts::FRAC_PI_2;
+    place(&mut m, i, x, 11.7);
+    let r = &mut m.robots[i];
+    r.heading = yaw;
+    r.quaternion = [0.0, 0.0, (yaw/2.).sin(), (yaw/2.).cos()];
+    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    for _ in 0..60 {
+        m.step(&json!({"player_drive":true,"red":{"7":{"transform":true,"heading":yaw}}}));
+    }
+    let r = &m.robots[i];
+    assert!(r.transform_progress > 0.999 && r.pitch.abs()<1e-7);
+    assert!((r.muzzle_height_m - (0.1762 + 0.113 * 78_f64.to_radians().cos())).abs()<1e-7);
+    let mut under_roof = false;
+    for _ in 0..400 {
+        let r = &m.robots[i];
+        let steer = (x-r.x)*1.5;
+        if !under_roof && r.y >= 12.84 {
+            for _ in 0..10 {
+                m.step(&json!({"player_drive":true,"red":{"7":{"heading":yaw,"transform":false}}}));
+            }
+            let r = &m.robots[i];
+            println!("A234 roof progress {} at y {} z {}", r.transform_progress,r.y,r.z);
+            // Compare with the same command over ten ticks in free space.
+            let free = 1.0 - 10.0 * DT / config().robot_designs["2773"]["transform_time_s"].as_f64().unwrap();
+            assert!(r.transform_progress > free + 1e-6);
+            assert!(r.muzzle_height_m + 0.0299 + r.z < 0.522616);
+            under_roof=true;
+        }
+        m.step(&json!({"player_drive":true,"red":{"7":{"move":[steer,0.6],"heading":yaw,"transform":true,"power":120}}}));
+        if m.robots[i].y > 13.62 {break;}
+    }
+    let r = &m.robots[i];
+    println!("A234 exit {} {} {} up {} buffs {:?}", r.x,r.y,r.z,r.upright,r.crossing_buffs);
+    assert!(under_roof && r.y > 13.4 && r.z > 0.15 && r.upright > 0.8 && !r.tipped);
+    assert!(r.crossing_buffs.contains_key("tunnel_through"));
+    for _ in 0..60 {
+        m.step(&json!({"player_drive":true,"red":{"7":{"transform":false,"heading":yaw}}}));
+    }
+    assert!(m.robots[i].transform_progress<1e-7);
+}
+
+#[test]
+fn tdt_friction_scales_real_launch_cone_and_ten_metre_pattern_once() {
+    for (key, design) in config().robot_designs {
+        if design["role"] != "engineer" && design["launcher"] != "none" {
+            assert_eq!(design["friction_wheels"], if key == "2774" { 3 } else { 2 });
+        }
+    }
+    let make = || Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+    let mut three = make();
+    let mut two = make();
+    two.robot_models.get_mut("2774").unwrap()["friction_wheels"] = json!(2);
+    let i = robot(&three, "red-7");
+    let mut actions = vec![Action::default(); three.robots.len()];
+    actions[i].fire = true;
+    let mut sums = [0.0_f64; 2];
+    for _ in 0..2048 {
+        let mut radii = [0.0; 2];
+        for (k, m) in [&mut two, &mut three].into_iter().enumerate() {
+            let r = &mut m.robots[i];
+            r.ammo = 1;
+            r.cooldown = 0.;
+            r.heat = 0.;
+            r.vx = 1.;
+            r.vy = -0.5;
+            let (origin, axis) = physics::muzzle(r);
+            m.fire_2027(&actions);
+            let p = m.projectiles.pop().unwrap();
+            assert_eq!(origin, [p.x, p.y, p.z]);
+            let v = rapier3d::na::Vector3::new(p.vx - 1., p.vy + 0.5, p.vz - m.robots[i].vz);
+            assert!((v.norm() - m.robot_models["2774"]["muzzle_speed_mps"].as_f64().unwrap()).abs() < 1e-9);
+            let theta = v.normalize().dot(&rapier3d::na::Vector3::from(axis)).clamp(-1., 1.).acos();
+            assert!(theta.to_degrees() <= [0.3, 0.2][k]);
+            radii[k] = 10. * theta.tan();
+            sums[k] += radii[k].powi(2);
+        }
+        assert!((radii[0] - radii[1] * 1.5).abs() < 0.000001);
+    }
+    eprintln!("10 m RMS (mm) {:?}", sums.map(|s| (s/2048.).sqrt()*1000.));
+    assert!(((sums[0]/sums[1]).sqrt()-1.5).abs() < 0.00002);
+}
+
+#[test]
+fn tdt_upright_elevation_reaches_and_stops_at_35_degrees() {
+    let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+    let i = robot(&m, "red-7");
+    for _ in 0..20 {
+        m.step(&json!({"player_drive":true,"red":{"7":{"aim":0.0,"pitch":0.78}}}));
+    }
+    let mut r = m.robots[i].clone();
+    assert_eq!(r.transform_progress, 0.);
+    assert!((r.pitch.to_degrees()-35.).abs()<1e-8, "pitch {}",r.pitch.to_degrees());
+    // Compare the local mechanical stop independently of any terrain roll.
+    r.quaternion = [0.,0.,0.,1.];
+    let (_,axis) = physics::muzzle(&r);
+    assert!((axis[2].asin().to_degrees()-35.).abs()<1e-8);
+    r.heading = 0.;
+    r.aim = 0.;
+    r.tdt_major_yaw = Some(std::f64::consts::FRAC_PI_2);
+    let eye = Engine::eye(&r);
+    assert!((eye[0]-r.x-0.24061936463882685).abs()<1e-9);
+    assert!((eye[1]-r.y-0.0565).abs()<1e-9);
+    assert!((eye[2]-r.z-0.1949232784136819).abs()<1e-9);
+    for degrees in [-31_f64, 0., 35.] {
+        r.pitch = degrees.to_radians();
+        assert_eq!(Engine::eye(&r),eye);
+        assert_eq!(physics::sight_direction(&r),[1.,0.,0.]);
+        assert!((physics::muzzle(&r).1[2].asin().to_degrees()-degrees).abs()<1e-8);
+    }
+}
+
+#[test]
+fn tdt_folded_axis_follows_the_left_side_of_the_rig() {
+    let m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+    let mut r = m.robots[robot(&m, "red-7")].clone();
+    r.quaternion = [0.,0.,0.,1.];
+    r.transform_progress = 1.;
+    let (origin, axis) = physics::muzzle(&r);
+    // GLB rolls the 146 mm yoke towards Three -Z, beside the left armour.
+    let tilt = (-9_f64).to_radians();
+    assert!((origin[1]-r.y+0.146 + r.muzzle_reach_m*tilt.sin() + 0.010*tilt.cos()).abs() < 1e-9);
+    assert!((axis[1]+tilt.sin()).abs()<1e-9);
+    assert!((axis[2]-3_f64.to_radians().sin()*tilt.cos()).abs()<1e-9);
+}
+
+#[test]
+fn tdt_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
+    let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+    let i = robot(&m, "red-7");
+    let x = 9.32;
+    let yaw = std::f64::consts::FRAC_PI_2;
+    place(&mut m, i, x, 11.7);
+    let r = &mut m.robots[i];
+    r.heading = yaw;
+    r.quaternion = [0.0, 0.0, (yaw/2.).sin(), (yaw/2.).cos()];
+    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    for _ in 0..60 {
+        m.step(&json!({"player_drive":true,"red":{"7":{"transform":true,"heading":yaw}}}));
+    }
+    let r = &m.robots[i];
+    assert!(r.transform_progress > 0.999 && r.pitch.abs()<1e-7);
+    assert!((r.muzzle_height_m - 0.186).abs()<1e-7);
+    let mut under_roof = false;
+    for _ in 0..400 {
+        let r = &m.robots[i];
+        let steer = (x-r.x)*1.5;
+        if !under_roof && r.y >= 12.84 {
+            for _ in 0..10 {
+                m.step(&json!({"player_drive":true,"red":{"7":{"heading":yaw,"transform":false}}}));
+            }
+            let r = &m.robots[i];
+            println!("TDT roof progress {} at y {} z {}", r.transform_progress,r.y,r.z);
+            // Compare with the same command over ten ticks in free space.
+            let free = 1.0 - 10.0 * DT / config().robot_designs["2774"]["transform_time_s"].as_f64().unwrap();
+            assert!(r.transform_progress > free + 1e-6);
+            assert!({let heights:[f64;49]=include!("tdt_envelope.in"); heights[(r.transform_progress*48.).round() as usize]} + r.z < 0.522616);
+            under_roof=true;
+        }
+        m.step(&json!({"player_drive":true,"red":{"7":{"move":[steer,0.6],"heading":yaw,"transform":true,"power":120}}}));
+        if m.robots[i].y > 13.62 {break;}
+    }
+    let r = &m.robots[i];
+    println!("TDT exit {} {} {} up {} buffs {:?}", r.x,r.y,r.z,r.upright,r.crossing_buffs);
+    assert!(under_roof && r.y > 13.4 && r.z > 0.15 && r.upright > 0.8 && !r.tipped);
+    assert!(r.crossing_buffs.contains_key("tunnel_through"));
+    for _ in 0..60 {
+        m.step(&json!({"player_drive":true,"red":{"7":{"transform":false,"heading":yaw}}}));
+    }
+    assert!(m.robots[i].transform_progress<1e-7);
+}
+
+#[test]
+fn a234_muzzle_uses_offset_yaw_and_compensated_arm() {
+    let m = Engine::new_with_lineups(42, 60.0, "rmuc2027", lineup(&[(7, 2773)])).unwrap();
+    let mut r=m.robots[robot(&m,"red-7")].clone();
+    r.quaternion=[0.,0.,0.,1.];
+    r.aim=r.heading;
+    r.pitch=0.;
+    for p in [0.,0.2,0.6,1.] {
+        r.transform_progress=p;
+        let arm=78_f64.to_radians()*((p-0.2)/0.8).max(0.);
+        let big=-10_f64.to_radians()*(5.*p).min(1.);
+        r.muzzle_height_m=0.1762 + 0.113*arm.cos();
+        let (o,d)=physics::muzzle(&r);
+        assert!((o[0]-r.x-0.0001-0.03*big.cos()-0.113*arm.sin()-0.21933).abs()<1e-8);
+        assert!((o[1]-r.y-0.03*big.sin()-0.0139).abs()<1e-8);
+        assert!((o[2]-r.z-r.muzzle_height_m+0.00005).abs()<1e-8);
+        assert_eq!(d,[1.,0.,0.]);
+    }
+}

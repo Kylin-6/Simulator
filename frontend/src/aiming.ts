@@ -4,6 +4,7 @@
 // so the assist and the shot can never disagree with the field that is drawn.
 import type {Arena,Frame,Robot,Structure,TeamId} from './types';
 import {terrainHeight} from './terrain';
+import {runeOperator} from './pilotRune';
 
 // The first-person lens is 64°, so the assist only considers plates inside it; 12 m is the hard
 // ceiling, which is what the rules use for close-quarters assisted fire.
@@ -151,10 +152,10 @@ export type PlateCandidate={id:string;angle:number;distance:number;priority:numb
   plate?:{point:[number,number,number];normal:number[]|null}};
 
 export type RuneLock={arm:number;hit_deadline:number;pair_deadline:number};
-export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},keep:RuneLock|null,eyeLift:number):RuneLock|null{
+export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},keep:RuneLock|null,eyeLift:number,opticalCenter?:[number,number,number]):RuneLock|null{
   const rune=frame.arena.rune,state=frame.runes?.[robot.team];
-  if(!rune||rune.axis_yaw===undefined||state?.status!=='activating'||robot.role!=='infantry'||!robot.alive||robot.weak)return null;
-  const eye:[number,number,number]=[robot.x,robot.y,robot.z+(robot.muzzle_height_m??.5)*eyeLift];
+  if(!rune||rune.axis_yaw===undefined||state?.status!=='activating'||!runeOperator(robot)||!robot.alive||robot.red_card||robot.weak)return null;
+  const eye:[number,number,number]=opticalCenter??[robot.x,robot.y,robot.z+(robot.muzzle_height_m??.5)*eyeLift];
   const sign=robot.team==='red'?1:-1;
   let result:RuneLock|null=null,best=Infinity;
   for(const t of state.targets){
@@ -173,14 +174,14 @@ export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},
 
 // Which enemy plate the assisted lock takes: gather every plate inside the lens with a clear line
 // from both the eye and the muzzle, measure how exposed each face is, then rank them.
-export function lockTarget(robot:Robot,robots:Robot[],arena:Arena,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null,eyeLift=1.27){
+export function lockTarget(robot:Robot,robots:Robot[],arena:Arena,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null,eyeLift=1.27,origins?:{eye:[number,number,number];muzzle:[number,number,number]}){
   const hits:PlateCandidate[]=[];
   const muzzleHeight=robot.muzzle_height_m??.5;
   const baseZ=robot.z||0;
   // The eye the pilot actually looks through; the barrel sits lower. A plate must be visible from
   // the eye and reachable from the muzzle, so neither the camera nor the shot can see through cover.
-  const eye:[number,number,number]=[robot.x,robot.y,baseZ+muzzleHeight*eyeLift];
-  const muzzle:[number,number,number]=[robot.x,robot.y,baseZ+muzzleHeight+.08];
+  const eye:[number,number,number]=origins?.eye??[robot.x,robot.y,baseZ+muzzleHeight*eyeLift];
+  const muzzle:[number,number,number]=origins?.muzzle??[robot.x,robot.y,baseZ+muzzleHeight+.08];
   const consider=(id:string,point:[number,number,number],normal:number[]|null,priority:number,side?:TeamId)=>{
     const dx=point[0]-eye[0],dy=point[1]-eye[1];
     const distance=Math.hypot(dx,dy);
@@ -265,8 +266,8 @@ export function pickPlate<T extends PlateCandidate>(candidates:T[],keep?:string|
 // wall, a deck, a barrier, the plinth — and finally the terrain or the arena floor. Without the
 // boxes, aiming at the wall between the shooter and the target put the round on the ground behind
 // it, which is not where the crosshair was.
-export const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number,eyeLift:number):[number,number,number]|null=>{
-  const eye:[number,number,number]=[robot.x,robot.y,(robot.z??0)+(robot.muzzle_height_m??.5)*eyeLift];
+export const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number,eyeLift:number,opticalCenter?:[number,number,number]):[number,number,number]|null=>{
+  const eye:[number,number,number]=opticalCenter??[robot.x,robot.y,(robot.z??0)+(robot.muzzle_height_m??.5)*eyeLift];
   const dir:[number,number,number]=[Math.cos(yaw)*Math.cos(pitch),Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch)];
   // Every solid the ray meets, so the nearest one wins regardless of the order they were tested in.
   const hits:{t:number;point:[number,number,number]}[]=[];

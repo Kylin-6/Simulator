@@ -2,6 +2,8 @@ import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Gamepad2,History,Network,RotateCw,ScanLine,Settings2,Volume2,VolumeX} from 'lucide-react';
 import {SEASON_MAPS,type Frame,type RobotSkin,type TeamId} from './types';
 import {ArenaAudio} from './media';
+import {useInterfaceFeedback} from './interfaceFeedback';
+import {modelSound} from './interactionSound';
 import {Hangar} from './player/Hangar';
 import {useReducedMotion} from './RobotPreview';
 import {Assembly} from './player/Assembly';
@@ -38,6 +40,18 @@ export function Launcher(){
     try{const v=Number(localStorage.getItem('arena.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
   });
   const [audio]=useState(()=>new ArenaAudio());
+  const [effects,setEffects]=useState(()=>{
+    try{
+      const saved=Number(localStorage.getItem('arena.player.effects.v1')??1);
+      return Number.isFinite(saved)?Math.min(1,Math.max(0,saved)):1;
+    }catch{return 1;}
+  });
+  useInterfaceFeedback(audio);
+  useEffect(()=>{audio.setMenuEnabled(sound);},[audio,sound]);
+  useEffect(()=>{
+    audio.setEffectsVolume(effects);
+    try{localStorage.setItem('arena.player.effects.v1',String(effects));}catch{/* Session only. */}
+  },[audio,effects]);
   useEffect(()=>{
     if(route==='history')return;
     try{
@@ -49,7 +63,7 @@ export function Launcher(){
   const inHistory=route==='history';
   const navigate=useCallback((to:Route)=>{
     if(locked.current)return;
-    if(audio.enabled)audio.disable();
+    if(audio.enabled)audio.disableMatch();
     setArrival(false);setInspect(false);setEditing(undefined);setError('');setSession(undefined);setRoute(to);
     history.replaceState(null,'',location.pathname+location.search+(to==='home'?'':'#'+(to==='seat'?'drive':to)));
   },[audio]);
@@ -84,13 +98,16 @@ export function Launcher(){
       if(inHistory||health.lan)return;
       const preview=await request<{frame:Frame}>('/api/arena-preview?map='+SEASON_MAPS[hardware.default_season],undefined,signal);
       if(!signal.aborted)host.arenaDiagnostics=()=>({page:entry(),mode:'launcher',connected:true,engine:preview.frame.engine,
-        robots:preview.frame.robots.length,tick:preview.frame.tick,audioEnabled:audio.enabled});
+        robots:preview.frame.robots.length,tick:preview.frame.tick,audioEnabled:audio.enabled,audio:audio.diagnostics});
     }).catch(e=>{if(!signal.aborted)setError(e.message);});
     return()=>{abort.abort();delete host.arenaDiagnostics;};
   },[inHistory,session,reload,audio]);
   function toggleSound(){
     if(sound)audio.disable();
-    else void audio.enable().catch(e=>setError(e.message));
+    else{
+      audio.setMenuEnabled(true);audio.ui('select');
+      if(session)void audio.enable().catch(e=>setError(e.message));
+    }
     setSound(!sound);
   }
   async function launch(config:Formation){
@@ -108,19 +125,25 @@ export function Launcher(){
   useEffect(()=>{
     if(lan||inHistory||session||!catalog||!plan||dialog||multiplayer)return;
     const key=(e:KeyboardEvent)=>{
-      if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||pending)return;
+      if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.isComposing||pending)return;
       if(e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
       if(arrival&&['Escape','Tab','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))setArrival(false);
       if(e.key==='Escape'){
+        if(e.isTrusted&&(inspect||route!=='home'))audio.ui('back');
         if(inspect)setInspect(false);
         else if(route!=='home')navigate(route==='drive'?'seat':'home');
       }
       if(e.key==='Enter'&&!(e.target instanceof HTMLButtonElement)){
+        if(e.isTrusted)audio.ui('confirm');
         if(route==='seat')void launch(formation(plan,catalog));
         else if(route==='home')prepare();
         else navigate('seat');
       }
-      if(route==='home'&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))setShowIndex(i=>i+(e.key==='ArrowLeft'?-1:1));
+      if(route==='home'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+        const step=e.key==='ArrowLeft'?-1:1;
+        if(e.isTrusted)audio.ui(modelSound(adjacent(step)));
+        setShowIndex(i=>i+step);
+      }
     };
     window.addEventListener('keydown',key);
     return()=>window.removeEventListener('keydown',key);
@@ -145,6 +168,7 @@ export function Launcher(){
   const {season}=plan,team=editing??plan.team,squad=plan.squads[season][team],rules=catalog.seasons[season],wide=route==='home';
   const showcase=[squad.seat,...rules.slots.filter(slot=>slot!==squad.seat)];
   const index=(showIndex%showcase.length+showcase.length)%showcase.length;
+  const adjacent=(step:number)=>squad.lineup[showcase[(index+step+showcase.length)%showcase.length]];
   const focus=wide?showcase[index]:route==='seat'?squad.seat:squad.focus;
   const model=catalog.models[squad.lineup[focus]];
   const pilot=plan.squads[season][plan.team];
@@ -159,7 +183,8 @@ export function Launcher(){
 
   return <div className={'bay '+(wide?'bay-home':'bay-prepare')+' side-'+team+(inspect?' inspecting':'')}>
     <Backdrop/>
-    <Hangar model={skin?{...model,asset:skin.asset}:model} slot={focus} team={team} wide={wide}/>
+    <Hangar model={skin?{...model,asset:skin.asset}:model} slot={focus} team={team} wide={wide}
+      onInspect={()=>audio.ui(modelSound(model.slot))}/>
     <div className="bay-veil"/>
     <div className="bay-top">
       {wide?<div className="bay-brand"><Mark/><div><Signature/><span>LABORATORY</span></div></div>:
@@ -169,7 +194,7 @@ export function Launcher(){
       <div className="bay-tools">
         <button aria-label="操作说明" onClick={()=>setDialog('help')}><Gamepad2 size={19}/><span>操作说明</span></button>
         <button title="游戏设置" aria-label="游戏设置" onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>游戏设置</span></button>
-        <button title={sound?'关闭驾驶音效':'开启驾驶音效'} aria-label={sound?'关闭驾驶音效':'开启驾驶音效'} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
+        <button data-sound="none" title={sound?'关闭驾驶音效':'开启驾驶音效'} aria-label={sound?'关闭驾驶音效':'开启驾驶音效'} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
       </div>
     </div>
     {wide?<><main className="bay-title" key={inspect?'details':'menu'}>
@@ -197,11 +222,11 @@ export function Launcher(){
       </nav>
     </main>
     <div className="bay-rotator">
-      <button aria-label="上一台机体" onClick={()=>setShowIndex(i=>i-1)}><ChevronLeft/></button>
+      <button data-sound-model={adjacent(-1)} aria-label="上一台机体" onClick={()=>setShowIndex(i=>i-1)}><ChevronLeft/></button>
       <div className="bay-unit" key={focus} aria-live="polite"><small>{focus} 号　/　{roleTitle(model)}</small>
         <strong>{model.name}</strong></div>
-      <button aria-label="下一台机体" onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
-      <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
+      <button data-sound-model={adjacent(1)} aria-label="下一台机体" onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
+      <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
     <div className="bay-bottom"><span><i/>{localMode==='legacy'?'旧版单人服务':'本机单人模式'}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
       <span><RotateCw size={15}/>拖动旋转</span><span><kbd>←</kbd><kbd>→</kbd>切换机体</span></div></>:
@@ -215,6 +240,6 @@ export function Launcher(){
     </button>}
     {wide&&multiplayer&&<Multiplayer mode={localMode} discovery={discovery} close={()=>{setMultiplayer(false);history.replaceState(null,'',location.pathname+location.search);}}/>}
     {dialog&&<MenuDialog kind={dialog} model={route==='drive'?catalog.models[pilot.lineup[pilot.seat]]:model} close={()=>setDialog(undefined)}
-      sound={sound} onSound={toggleSound} hud={hud} setHud={setHud}/>}
+      sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud}/>}
   </div>;
 }

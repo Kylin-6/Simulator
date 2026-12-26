@@ -432,6 +432,11 @@ def heavy(robot, ctx):
                 grip = grip_xy(ctx, core)
                 offset = sum((grip[i] - frame['origin'][i]) * frame['y_axis'][i] for i in range(2))
                 work = paired_stop(ctx, offset)
+                if core['operation'] == 'flipping' and core['target_rotation'] > 0:
+                    # With the waist parked, reserve one grip tolerance for
+                    # the high point of P before following the Q rotation.
+                    inset = core['requirements']['tip_tolerance_m']
+                    work = tuple(work[j] - inset * frame['x_axis'][j] for j in range(2))
                 if core['operation'] in ('rotating', 'verifying', 'complete'):
                     # Once the pin swings sideways, align the chassis diagonal
                     # with the grip instead of pushing a wheel into the lip.

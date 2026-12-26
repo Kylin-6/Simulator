@@ -27,15 +27,18 @@ export function teamMaterial(source:THREE.Material,team?:TeamId){
   return material;
 }
 
-// The RM27 cars export one rear diffuser on the rear plate mount or
-// Turret. Reuse that primitive and its per-robot material. Never attach a
-// second lamp or apply the HP mask to a shared armour-light material.
+// Only dedicated LI01 main lenses carry HP. The original four unprepared
+// RM27 templates can also be rendered directly by the asset tools.
 const barLevels=new WeakMap<THREE.MeshStandardMaterial,{value:number}>();
 function healthBar(asset:THREE.Object3D){
-  const model=asset.getObjectByName('Chassis')?.userData.rm27;
-  if(model!=='omni'&&model!=='balance'&&model!=='dogleg')return;
   const bar=asset.getObjectByName('LightBarMain');
-  if(!(bar instanceof THREE.Mesh)||bar.parent?.name!==(model==='omni'?'Turret':model==='dogleg'?'Chassis':'ArmorMount_2'))return;
+  if(!(bar instanceof THREE.Mesh))return;
+  const model=asset.getObjectByName('Chassis')?.userData.rm27;
+  const li01=bar.userData.li01Lens===true;
+  if(!li01){
+    if(model!=='omni'&&model!=='A234'&&model!=='balance'&&model!=='dogleg')return;
+    if(bar.parent?.name!==((model==='omni'||model==='A234')?'Turret':model==='dogleg'?'Chassis':'ArmorMount_2'))return;
+  }
   const m=bar.material;
   if(!(m instanceof THREE.MeshStandardMaterial)||m.name!=='TeamGlow')return;
   const existing=barLevels.get(m);
@@ -46,19 +49,23 @@ function healthBar(asset:THREE.Object3D){
   if(!bar.geometry.boundingBox)bar.geometry.computeBoundingBox();
   const bounds=bar.geometry.boundingBox;
   if(!bounds||!(bounds.max.z>bounds.min.z))return;
-  const level={value:1},center=(bounds.min.z+bounds.max.z)/2,half=(bounds.max.z-bounds.min.z)/2;
+  // Viewed face-on, +Z is the left end of the +X-facing LI01. Two
+  // original meshes used +Y as their normal with +Z pointing right.
+  const reversed=!li01&&(model==='omni'||model==='dogleg');
+  const left=reversed?bounds.min.z:bounds.max.z,right=reversed?bounds.max.z:bounds.min.z;
+  const level=bar.userData.li01Level??{value:1};
   barLevels.set(m,level);
   m.customProgramCacheKey=()=>'rm27-main-light';
   m.onBeforeCompile=shader=>{
     shader.uniforms.barLevel=level;
-    shader.uniforms.barExtent={value:new THREE.Vector2(center,half)};
+    shader.uniforms.barExtent={value:new THREE.Vector2(left,right-left)};
     shader.vertexShader='varying float vBarZ;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nvBarZ=position.z;');
-    // Symmetric proportional fill is a simulator convention. Keep the
-    // unlit lens opaque, including at zero HP and after replay seeks.
+    // 0% at the left edge, 100% at the right. As HP drops the right
+    // edge recedes leftwards. The dark portion remains opaque.
     shader.fragmentShader='varying float vBarZ; uniform float barLevel; uniform vec2 barExtent;\n'+
       shader.fragmentShader.replace('#include <opaque_fragment>',`
-        float fraction=abs(vBarZ-barExtent.x)/barExtent.y;
+        float fraction=(vBarZ-barExtent.x)/barExtent.y;
         float edge=max(fwidth(fraction)*.5,.0001);
         float onLevel=barLevel>=1.?1.:(barLevel<=0.?0.:1.-smoothstep(barLevel-edge,barLevel+edge,fraction));
         outgoingLight=mix(vec3(.005),outgoingLight,onLevel);
@@ -71,11 +78,14 @@ function healthBar(asset:THREE.Object3D){
 // shader, depth and alpha modes throughout a kill/revive cycle, and restore the
 // exact colours of the current skin (including shared materials) on revival.
 export function chassisLighting(asset:THREE.Object3D){
-  const materials=new Set<THREE.MeshStandardMaterial>();
+  const materials=new Set<THREE.MeshStandardMaterial>(),lenses=new Set<THREE.MeshStandardMaterial>();
   asset.traverse(o=>{
     if(!(o instanceof THREE.Mesh))return;
     for(const m of Array.isArray(o.material)?o.material:[o.material])
-      if(m instanceof THREE.MeshStandardMaterial)materials.add(m);
+      if(m instanceof THREE.MeshStandardMaterial){
+        materials.add(m);
+        if(o.userData.li01Lens===true)lenses.add(m);
+      }
   });
   const parts=Array.from(materials,m=>({m,color:m.color.clone(),emissive:m.emissive.clone(),intensity:m.emissiveIntensity}));
   const bar=healthBar(asset);
@@ -88,7 +98,12 @@ export function chassisLighting(asset:THREE.Object3D){
     for(const {m,color,emissive,intensity} of parts){
       m.color.copy(color);
       m.emissive.copy(emissive);
-      if(disabled)m.color.multiplyScalar(.32);
+      if(disabled){
+        // LI01 lenses have dedicated materials. Extinguish the team-coloured
+        // base as well as emission on both auxiliary lenses.
+        if(lenses.has(m))m.color.setScalar(.005);
+        else m.color.multiplyScalar(.32);
+      }
       m.emissiveIntensity=disabled?0:intensity;
     }
   }

@@ -44,7 +44,7 @@ export function DriveStart({robot,countdown,legs,climb,armed}:{robot:Robot;count
       :<strong>{countdown===0?'等待开赛':'正在准备驾驶舱'}</strong>}
     <div className="pilot-countdown-caption">{counting?'可自由驾驶 · 距己方基地超过 5 米判红牌':'等待比赛信号'}</div>
     <div className="drive-brief">WASD 移动　·　鼠标转向{armed&&'　·　左键开火'}
-      {legs&&'　·　空格跳跃'}{robot.model_slot===305&&'　·　Z 大跳'}{climb&&'　·　按住 X 登阶'}{runeOperator(robot)&&'　·　长按 F 2 秒启动能量机关'}　·　{directFold(robot)?'E 折叠 / 展开云台　·　P 菜单':robot.transform_allowed?'P 菜单内折叠或展开云台':'P 菜单'}</div>
+      {legs&&'　·　空格跳跃'}{robot.model_slot===305&&'　·　Z 大跳'}{climb&&'　·　按住 X 登阶'}{runeOperator(robot)&&'　·　长按 F 2 秒启动能量机关'}　·　{(robot.model_slot===2734||robot.model_slot===2735)?'E 降姿 / 复位　·　P 菜单':directFold(robot)?'E 折叠 / 展开云台　·　P 菜单':robot.transform_allowed?'P 菜单内折叠或展开云台':'P 菜单'}</div>
   </div>;
 }
 
@@ -61,7 +61,10 @@ export function FoldStatus({robot,wanted}:{robot:Robot;wanted:boolean|null}){
     const timer=window.setTimeout(()=>setRaised(false),1500);
     return ()=>window.clearTimeout(timer);
   },[progress,wanted]);
-  const text=progress===0?(wanted?'请求折叠云台':raised?'云台已展开':'')
+  const low=robot.model_slot===2734||robot.model_slot===2735;
+  const text=low?(progress===0?(wanted?'等待降姿':raised?'已恢复常态':'')
+    :wanted===false?'正在复位 · 留意上方净空':'降姿过洞')
+    :progress===0?(wanted?'请求折叠云台':raised?'云台已展开':'')
     :progress>=1?(wanted===false?'等待展开 · 留意上方净空':directFold(robot)?'云台已折叠 · E 展开':'云台已折叠')
     :wanted===false?`展开中 · 折叠量 ${Math.round(progress*100)}% · 留意上方净空`
     :`折叠量 ${Math.round(progress*100)}%`;
@@ -97,13 +100,13 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
       }}>
       <div className="pilot-heading"><Gamepad2 size={14}/><span>{confirming?lan?'退出当前机位？':'结束本局比赛？':robot.role==='aerial'?'指挥手':'第一视角驾驶'}</span>
         <em>{lan?'联机中':paused?'已暂停':'驾驶中'} · {robot.team==='red'?'红':'蓝'}方 {robot.slot} 号</em>
-        {!confirming&&<button className="pilot-x" onClick={onSound} aria-pressed={sound} aria-label={sound?'关闭声音':'开启声音'} title={sound?'关闭声音':'开启声音'}>{sound?<Volume2 size={13}/>:<VolumeX size={13}/>}</button>}
+        {!confirming&&<button className="pilot-x" data-sound="none" onClick={onSound} aria-pressed={sound} aria-label={sound?'关闭声音':'开启声音'} title={sound?'关闭声音':'开启声音'}>{sound?<Volume2 size={13}/>:<VolumeX size={13}/>}</button>}
         <button className="pilot-x" onClick={close} aria-label="关闭面板"><span className="pilot-x-glyph" aria-hidden="true">✕</span></button>
       </div>
       {confirming?<div className="drive-confirm">
         <p>{lan?'退出后本局无法重新加入。其他玩家仍可继续比赛。':'结束后将退出当前驾驶位，本局无法继续。'}</p>
         <div className="pilot-actions">
-          <button onClick={()=>onConfirm(false)}>返回菜单</button>
+          <button data-sound="back" onClick={()=>onConfirm(false)}>返回菜单</button>
           <button className="pilot-act-exit" onClick={onExit}><Flag size={16}/>{lan?'确认退出驾驶':'确认结束比赛'}</button>
         </div>
       </div>:<>
@@ -133,13 +136,13 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
           <span><kbd>按住 Tab</kbd>双方战况与雷达情报</span>
           <span><kbd>H</kbd>甲板近景</span><span><kbd>M / N</kbd>地图 / 四机图传</span><span><kbd>J</kbd>哨兵指挥</span>
           <span><kbd>I</kbd>飞镖目标</span><span><kbd>L</kbd>开舱 / 发射</span>
-          <p>菜单中按 ← → 选机，按 1 进攻、2 侦察、3 反导、4 召回。点击画面锁定云台，滚轮换侧。飞镖全开后再按 L 发射。</p>
+          <p>菜单中按 ← → 选机，按 1 进攻、2 侦察、3 反导、4 召回。点击画面锁定云台，滚轮换侧。按 L 选靶，1 至 5 选择，再按 L 确认开舱。全开后按 L 发射。</p>
         </div>:<>
         <div className="pilot-hints-title">驾驶操作</div>
         <div className="pilot-keys">
           <span><kbd>WASD</kbd>移动底盘</span><span><kbd>鼠标 / 方向键</kbd>转动云台</span>
-          {armed&&<><span><kbd>左键</kbd>开火</span><span><kbd>按住右键</kbd>{robot.role==='infantry'?'自瞄追踪':'辅助瞄准装甲'}</span></>}
-          <span><kbd>C</kbd>超电输出 200 W</span>
+          {armed&&<><span><kbd>左键</kbd>开火</span><span><kbd>按住右键</kbd>{runeOperator(robot)?'自瞄追踪':'辅助瞄准装甲'}</span></>}
+          <span><kbd>C</kbd>{robot.model_slot===305||robot.model_slot===2735?'超电加速':'超电输出 200 W'}</span>
           <span><kbd>Shift</kbd>自旋，A / D 换向</span>
           {(legs||armed)&&<span><kbd>空格</kbd>{legs?'跳跃':'开火'}</span>}
           {robot.model_slot===305&&<span><kbd>Z</kbd>大跳 · 松开可再跳</span>}
@@ -147,10 +150,10 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
           {canBuy&&<span><kbd>O</kbd>本地买弹</span>}
           <span><kbd>H</kbd>远程补给</span>
           <span><kbd>按住 Tab</kbd>双方战况与雷达情报</span>
-          {directFold(robot)&&<span><kbd>E</kbd>折叠 / 展开云台</span>}
+          {directFold(robot)&&<span><kbd>E</kbd>{robot.model_slot===2734||robot.model_slot===2735?'降姿过洞 / 复位':'折叠 / 展开云台'}</span>}
           {climb&&<span><kbd>按住 X</kbd>抵住台阶登阶</span>}
           {runeOperator(robot)&&<span><kbd>长按 F 2 秒</kbd>启动能量机关</span>}
-          {robot.role==='infantry'&&<span><kbd>Q</kbd>装甲板 / 能量机关自瞄</span>}
+          {runeOperator(robot)&&<span><kbd>Q</kbd>装甲板 / 能量机关自瞄</span>}
           {robot.role==='heavy'&&<>
             <span><kbd>I</kbd>按住取矿或选择装配</span><span><kbd>Shift + I</kbd>双臂重装归还一枚</span><span><kbd>按住 J</kbd>工位安装 42 mm</span>
             <span><kbd>R</kbd>吊射瞄具</span>

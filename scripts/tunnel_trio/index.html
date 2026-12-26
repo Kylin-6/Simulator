@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>ARTINX · 越隧试车场</title>
+<style>
+:root{color-scheme:dark;--line:#d0c6ff36;--hi:#afff00;--sub:#d4cde8;--pane:#130e23ec;--violet:#784cf6}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#0f091f;color:#fff;font:14px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;user-select:none}
+button,input{font:inherit;cursor:pointer;color:inherit}button{background:#ffffff0b;border:1px solid var(--line);border-radius:8px;padding:10px 17px;font-weight:600;transition:background .14s}button:hover{background:#49376c}
+button:focus-visible,input:focus-visible{outline:2px solid var(--hi);outline-offset:3px}button.active{background:#513697;border-color:#9478ec}button.primary{background:var(--hi);color:#1b1b20;border-color:transparent}button.primary:hover{background:#c9ff55}button:disabled{opacity:.5;cursor:default}
+[hidden]{display:none!important}#view{width:100vw;height:100dvh;display:block;touch-action:none;cursor:grab}#view:active{cursor:grabbing}
+header,footer,section,aside,nav,.row{display:flex;align-items:center}header,footer,#tint,aside,#title,#stats,#tip,#pad,#progress{position:absolute}
+#tint{inset:0;background:linear-gradient(#0e091fd9,transparent 32%,transparent 70%,#0c091deb);pointer-events:none}
+header{top:0;left:0;width:100%;padding:0 3%;height:74px;background:#100b20cf;border-bottom:1px solid var(--line);justify-content:space-between;gap:8px}
+header strong{display:inline-block;font:italic 1000 22px Arial;letter-spacing:-1px;margin-right:15px}
+header b{color:var(--sub);font-size:15px;white-space:nowrap}header strong i{color:var(--hi)}
+nav{gap:5px}nav button{border-color:transparent;background:none;color:#dad3f0;display:flex;align-items:center;gap:10px}nav button.active{color:white}
+nav span,.mono{font:600 13px Consolas,monospace;letter-spacing:1px}nav span{color:#bba9ed}nav .active span,.green{color:var(--hi)}
+#title,#stats{top:calc(75px + 4vh);pointer-events:none;text-shadow:0 2px 12px #0f0d25}
+#title{left:3%}#stats{right:3%;text-align:right}.kicker{color:#d5c5ff;font-size:13px;letter-spacing:1px;font-weight:bold}
+h1{font-size:clamp(24px,2.6vw,46px);margin:6px 0 9px;letter-spacing:.035em}#detail{font-size:13px;color:var(--sub)}
+#height{font:bold 46px/1.18 Consolas,monospace}#stats small{color:#ece6ff}#margin{color:#e6dbff;font-size:13px}
+#stats .ok{color:var(--hi)}.row{gap:8px}#tip{bottom:124px;text-align:center;width:100%;pointer-events:none}
+#message{display:inline-block;background:#0e0a1ec9;border:1px solid var(--line);border-radius:20px;padding:7px 19px;font-size:13px;letter-spacing:.4px;color:white}
+footer{bottom:17px;left:50%;transform:translateX(-50%);flex-direction:column;gap:11px;background:var(--pane);border-radius:14px;border:1px solid var(--line);box-shadow:0 7px 30px #08042054;padding:14px 18px;max-width:97%;white-space:nowrap}
+#controls{gap:9px}.slider{padding:0 10px;display:flex;align-items:center;gap:10px;color:#ddd2fb;font-size:13px}
+input{accent-color:var(--hi);width:clamp(94px,14vw,276px);height:5px}#percent{min-width:41px;color:var(--hi);text-align:right}
+#keys{color:#c5bbdb;font-size:12px;word-spacing:3px}kbd{font:600 12px Consolas,sans-serif;color:#fff}
+aside{top:86px;right:2%;width:min(485px,94vw);max-height:calc(100dvh - 217px);background:var(--pane);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 60px #05021281;padding:16px;display:block;overflow:auto}
+aside img{display:block;width:100%;border-radius:7px;margin:12px 0}aside p{color:#d4cbe8;line-height:1.7;margin-bottom:0;font-size:13px}
+.between{justify-content:space-between}#progress{top:95px;left:50%;transform:translateX(-50%);text-align:center;width:min(25vw,360px);pointer-events:none}
+#bar{background:#ffffff30;height:4px;margin-top:10px}#fill{background:var(--hi);width:0;height:100%}
+#pad{bottom:145px;left:3%;gap:5px;display:none}#pad button{touch-action:none;background:#15102cca}
+body.clean #tint,body.clean header,body.clean footer,body.clean aside,body.clean #pad,body.clean #progress,body.clean #tip,body.clean #title,body.clean #stats{display:none}
+@media(max-width:1110px){header b,#detail{display:none}button{padding:9px 11px}#controls{gap:6px}#keys{font-size:11px}.slider{padding:0 2px}#tip{bottom:132px}}
+@media(pointer:coarse){body.driving #pad{display:flex}body.driving #tip{bottom:195px}}
+@media(max-width:850px){header{height:55px}header strong{display:none}nav{gap:1px}nav span,#snap{display:none}button{padding:8px;font-size:12px}#title,#stats{top:72px}#height{font-size:32px}h1{font-size:20px}#controls{justify-content:center;flex-wrap:wrap}footer{width:97%;bottom:7px;padding:9px;gap:5px}#keys{white-space:normal;text-align:center}#progress{top:135px;width:62vw}#tip{bottom:138px}.slider{order:5;width:100%;justify-content:center}input{width:40vw}#message{font-size:12px}aside{top:62px;right:3%}}
+@media(max-height:570px){#title,#stats{top:60px}header{height:49px}#detail,#keys,.kicker,#progress{display:none}h1{font-size:18px}#height{font-size:24px}#tip,body.driving #tip{bottom:84px}footer{bottom:6px;padding:6px}.slider{width:auto}input{width:80px}#pad{bottom:89px}aside{max-height:75vh;top:46px}}
+@media(min-width:1000px){body.matching #view{width:63vw}body.matching aside{width:35vw;top:18vh}body.matching #detail{display:none}body.matching #stats{top:84px}body.matching #height{font-size:26px}}
+</style>
+<canvas id="view" aria-label="越隧机器人三维视图"></canvas><div id="tint"></div>
+<header><div><strong>ARTINX<i> /</i></strong><b>越隧试车场</b></div><nav id="models"></nav><div class="row"><button id="snap">保存快照</button><button id="refs">视频原帧</button></div></header>
+<div id="title"><div class="kicker" id="school"></div><h1 id="name"></h1><div id="detail"></div></div>
+<div id="stats"><div class="kicker">模型高度</div><span id="height"></span> <small>mm</small><div id="margin"></div></div>
+<div id="progress" hidden><span class="mono" id="clock"></span><div id="bar"><div id="fill"></div></div></div>
+<div id="tip"><span id="message"></span></div>
+<div id="pad"><button data-key="KeyA">左</button><button data-key="KeyW">前</button><button data-key="KeyS">后</button><button data-key="KeyD">右</button></div>
+<footer><section id="controls">
+<button id="fold">降姿 E</button><label class="slider"><span id="axis"></span><input id="slider" aria-label="低姿进度" type="range" min="0" max="1000"><span id="percent" class="mono"></span></label>
+<button id="feature"></button><button id="sight">降下瞄具</button><button id="play">▶ 动作演示</button><button id="reset">重置</button><button class="primary" id="drive">进入试驾 →</button>
+</section><div id="keys"></div></footer>
+<aside hidden id="drawer"><div class="row between"><b id="source"></b><button id="match">对照姿态</button><button id="close">关闭 ×</button></div>
+<img id="frame" alt="用户视频提取帧"><div class="row between"><button id="prev">上帧</button><b id="label"></b><button id="next">下帧</button></div>
+<p id="note"></p></aside>
+<script>/*BUNDLE*/</script></html>

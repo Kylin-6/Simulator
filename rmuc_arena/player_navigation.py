@@ -183,7 +183,7 @@ class PlayerNavigation:
                              and speed*response <= margin and team_state.get("resource_target") is not None)
         return dock
 
-    def route(self, commands, robots, manual, tick, teams=None):
+    def route(self, commands, robots, manual, tick, teams=None, *, patrolling=()):
         routed = {team: slots.copy() for team, slots in commands.items()}
         for bot in robots:
             team, slot = bot["team"], str(bot["slot"])
@@ -196,7 +196,7 @@ class PlayerNavigation:
                 dock = self._dock(bot, action, driven, teams[team], tick)
                 if dock is not None:
                     routed[team][slot] = action = dock
-            if driven:
+            if driven and bot["id"] not in patrolling:
                 continue
             if not action or any(action.get(op) for op in ("brake", "rescue", "jump", "climb", "assembly_insert")):
                 continue
@@ -213,6 +213,11 @@ class PlayerNavigation:
                 allies.extend(foes)
             adjusted = self._avoid(bot, move, magnitude, allies, (tick-stamp)*DT)
             if adjusted is not None:
+                if bot["id"] in patrolling:
+                    # Stay on the cleared patrol line, including for an idle
+                    # sentry temporarily moving under a commander order.
+                    routed[team][slot] = {**action, "move": [0., 0.], "brake": True}
+                    continue
                 # Yield in line under a low roof. Turning onto a tangent
                 # would drive the folded chassis into the tunnel wall.
                 routed[team][slot] = {**action, "move": [0., 0.] if action.get("transform") else adjusted}

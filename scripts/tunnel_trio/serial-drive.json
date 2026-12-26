@@ -1,0 +1,18 @@
+{
+  "slot": 305,
+  "leg_type": "serial",
+  "leg_upper_m": 0.17,
+  "leg_lower_m": 0.2,
+  "leg_min_m": 0.12,
+  "leg_max_m": 0.35,
+  "leg_nominal_m": 0.21,
+  "leg_passive_ratio": 0.2,
+  "leg_stiffness_npm": 1615.1464285714285,
+  "leg_damping_nspm": 220,
+  "hip_speed_rad_s": 8,
+  "leg_speed_mps": 1.3,
+  "motor_force_max_n": 170,
+  "mass_kg": 23.05,
+  "rolling_resistance": 0.015,
+  "velocity_gain_per_s": 4
+}

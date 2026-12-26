@@ -2,13 +2,13 @@ import * as T from 'three';
 import type {Frame,Robot,TeamId} from './types';
 import {dualLights} from './dualLights';
 import {heavyUnit} from './heavyConcept';
-import {axis,bay,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,waistLocal,waistReach,reachPitch} from './dualKinematics';
+import {axis,bay,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
 
 const {lerp,clamp,degToRad}=T.MathUtils;
 const UP=V(0,1,0), X=V(1,0,0);
 const folded=degToRad(80);
 const closed=.030; // Ø60 waist on the same 150 mm unit as the pin and dispenser.
-const stowed=sides.map(s=>deploy(0,s));
+const stowed=sides.map(s=>deploy(0,s)),braced=sides.map(tucked);
 const open=sides.map(openPose);
 const rest=sides.map(relaxed);
 const fit=(r:Robot)=>r.launcher==='installed'||r.launcher==='fitted';
@@ -84,7 +84,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       module.rotation.z=.18*Math.sin((t-11.8)*Math.PI/1.45);
     }
   }
-  function live(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,yaw:number,pitch:number,hidden:boolean,seats?:Seats){
+  function live(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,_yaw:number,_pitch:number,hidden:boolean,seats?:Seats){
     const t=clamp(phase,0,1),core=f.assemblies?.[r.team],pick=r.unit_pickup;
     const active=!!(r.alive&&core&&r.last_raw_zones?.includes(r.team+'_assembly')&&
       ['unloading','moving','inserting','buffered'].includes(core.stage));
@@ -95,7 +95,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const amount=ease(lerp(old.dual_cargo?.extension??extension,extension,t),0,1);
     light(f.time,r.alive,install(r));
     module.visible=fitted&&!hidden;
-    module.position.set(dock,0,0);module.rotation.z=fitted&&!working?pitch:0;
+    module.position.set(dock,0,0);module.rotation.z=0;
     let stock=r.carried_units;
     for(const [i,a] of arms.entries()){
       a.unit.quaternion.identity();
@@ -107,9 +107,21 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       attach(6*lerp(install(old),install(r),t),folded);
       return;
     }
-    if(!working&&amount===0){
-      posture(folded,fitted?yaw:0);
-      arms.forEach((a,i)=>a.set(stowed[i],a.unit.visible?closed:.009));
+    // Camera yaw and pitch never drive the chest. Interpolate only the
+    // authoritative mechanism state so live, spectator and replay agree.
+    const gun=fitted?r.dual_launcher:null;
+    const last=old.dual_launcher??gun;
+    const phaseGun=gun?.ready&&r.last_shot_time!==old.last_shot_time?1:t;
+    const rise=gun&&last?ease(lerp(last.rise,gun.rise,phaseGun),0,1):0;
+    if((!working&&amount===0)||rise>0){
+      let turn=0;
+      if(gun&&last&&rise>0){
+        const delta=gun.yaw-last.yaw;
+        turn=-(last.yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*phaseGun);
+        module.rotation.z=lerp(last.pitch,gun.pitch,phaseGun);
+      }
+      posture(folded*(1-rise),turn);
+      arms.forEach((a,i)=>a.set(rise?mix(stowed[i],braced[i],rise):stowed[i],a.unit.visible?closed:.009));
       return;
     }
     const inverse=root.getWorldQuaternion(new T.Quaternion()).invert();
@@ -175,9 +187,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const touching=goals.filter(g=>g.contact);
     const lean=forwardPitch(touching.length?touching:goals);
     const fold=lerp(folded,touching.length===1?reachPitch(touching[0],lean):lean,amount);
-    const turn=fold<0&&touching.length===1?waistReach(touching[0],fold)*amount:0;
-    if(turn)for(const goal of goals)waistLocal(goal,turn);
-    posture(fold,turn);
+    posture(fold);
     arms.forEach((a,i)=>{
       const goal=targets[i];
       if(!goal){

@@ -267,7 +267,7 @@ fn default_infantry_performance_is_hp_and_cooling() {
     }
 }
 
-fn rune_shot(m: &mut Engine, team: &str, offset: f64) {
+fn queue_rune_shot(m: &mut Engine, team: &str, offset: f64) {
     let arm = m.runes[team].lit[0];
     let [x, y, z] = m.rune_target_points(team)[arm];
     let yaw = n(&m.arena.rune, "axis_yaw");
@@ -279,8 +279,64 @@ fn rune_shot(m: &mut Engine, team: &str, offset: f64) {
         remaining: 10.0, damage: 20.0, radius: 0.0084, deployed: false,
     };
     m.projectiles.push(p);
+}
+
+fn rune_shot(m: &mut Engine, team: &str, offset: f64) {
+    queue_rune_shot(m, team, offset);
     m.micro_dt = physics::PHYSICS_DT;
-    m.fly_projectiles();
+    m.fly_projectiles(m.rune_angle, 0.);
+}
+
+#[test]
+fn rune_counts_the_moving_center_at_contact_on_both_faces() {
+    for seed in [42, 43] {
+        let mut m = Engine::new( seed, 420., "rmuc2027").unwrap();
+        m.advance(&json!({"player_drive":true,"player_field":true,
+            "red":{"3":{"rune_start":true}},"blue":{"7":{"rune_start":true}}}));
+        // Cross the wrap in both directions. A shot reaches the face in
+        // 4 ms, when the lamp is 3 mm away, not 37 mm as at the tick end.
+        m.rune_angle = (-0.002 * m.rune_direction).rem_euclid(std::f64::consts::TAU);
+        for team in ["red", "blue"] { queue_rune_shot(&mut m, team, 0.); }
+        m.advance(&json!({}));
+        for team in ["red", "blue"] {
+            let e = m.events.iter().find(|e| e["type"] == "rune_hit" && e["team"] == team).unwrap();
+            assert_eq!(e["valid"], true);
+            assert_eq!(e["ring"], 10.);
+            assert!((0.0025..0.0035).contains(&n(e, "distance_m")));
+            assert_eq!(m.runes[team].ring_sum, 10.);
+        }
+    }
+}
+
+#[test]
+fn rune_distinct_impacts_drive_the_event_score_and_large_buff() {
+    let mut m = Engine::new(42, 420., "rmuc2027").unwrap();
+    m.tick = 3600;
+    m.runes.get_mut("red").unwrap().large_chances = 1;
+    m.start_rune_2027("red");
+    // Grazing the rim is a physical impact only. No score or new lamp.
+    let lamps = m.runes["red"].lit.clone();
+    rune_shot(&mut m, "red", 0.155);
+    let graze = m.events.iter().find(|e| e["type"] == "rune_hit").unwrap();
+    assert_eq!(graze["ring"], 0.);
+    assert_eq!(graze["valid"], false);
+    assert_eq!(m.runes["red"].lit, lamps);
+    assert_eq!(m.runes["red"].hit_count, 0);
+    let mut total = 0.;
+    for score in 1..=10 {
+        m.events.clear();
+        rune_shot(&mut m, "red", (10.5 - score as f64) * 0.015);
+        let e = m.events.iter().find(|e| e["type"] == "rune_hit").unwrap();
+        assert_eq!(e["ring"], score as f64);
+        assert_eq!(e["valid"], true);
+        total += score as f64;
+        assert_eq!(m.runes["red"].ring_sum, total);
+        assert_eq!(m.runes["red"].hit_count, score);
+    }
+    let e = m.events.iter().find(|e| e["type"] == "rune_activated").unwrap();
+    assert_eq!(e["ring_sum"], 55.);
+    assert_eq!(e["hit_count"], 10);
+    assert_eq!((n(e,"attack"), n(e,"defense"), n(e,"cooling")), (1.5, 0.25, 2.));
 }
 
 #[test]
@@ -809,11 +865,25 @@ fn player_dual_arm_can_turn_positive_q_at_lift_stop() {
     m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
     m.player_field = true;
     m.tick = 3200;
-    // The entire operation up to and through the previous stall uses only
-    // the selected panel step, without ever setting joint angles or the tip.
+    // Preserve the recorded start and all panel steps. With the waist
+    // parked, the final grip at this heading lies beyond the left shoulder.
+    // Close the remaining gap by driving on the arm workspace diagonal.
+    // Keep the original stationary, reach and roll checks before turning Q.
+    let mut repositioned = false;
     for tick in 0..500 {
         let s = &m.assemblies["red"];
+        let r = &m.robots[h];
+        assert_eq!(r.dual_launcher.unwrap().yaw, 0.);
         let mut action = json!({"brake":true, "heading":heading});
+        if s.flipped >= 90. {
+            let (goal, _, _) = m.core_goal_2027("red", 0).unwrap();
+            let gap = physics::assembly_grip::dual_reach_error(r, goal, false);
+            if gap > 0. && !m.assembly_motion_blocked(h) {
+                let step = gap / (DT * r.speed_reference_mps);
+                action = json!({"heading":heading,"move":[step,step]});
+                repositioned = true;
+            }
+        }
         if tick == 0 {
             action["assembly"] = json!(3);
         } else if s.stage == "inserting" {
@@ -825,6 +895,7 @@ fn player_dual_arm_can_turn_positive_q_at_lift_stop() {
         m.advance(&json!({"red":{"1":action}}));
         if m.assemblies["red"].rotation > 6.0 { break; }
     }
+    assert!(repositioned);
     assert_eq!(m.assemblies["red"].target_rotation, 55.0);
     assert!(m.assemblies["red"].rotation > 6.0, "{}", m.assembly_snapshots()["red"]);
     assert_eq!(m.robots[h].units_on_board(), 1);

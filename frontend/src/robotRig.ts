@@ -6,7 +6,7 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
   const cadDigit=white&&(model==='balance'||model==='omni');
   const size=cadDigit?.12:white?.104:.043;
   const ctx=canvas.getContext('2d')!;ctx.fillStyle=white?'#f6f4ec':'#15202a';
-  if(asset.getObjectByName('Chassis')?.userData.rm27==='dogleg'){
+  if(model==='dogleg'||model==='A234'){
     // The roster uses 7. Trace the outlined sentry and its separate plinth
     // from the team's side view, including the stepped roof and hollow bore.
     ctx.lineWidth=6;ctx.strokeStyle=ctx.fillStyle;ctx.lineJoin='miter';

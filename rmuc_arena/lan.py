@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import driving, seasons
 from .engine import DT
+from .lan_wire import packed_delta
 
 
 @dataclass
@@ -53,11 +54,25 @@ class Subscription(Identity):
     match_id: str = Field(min_length=1, max_length=64)
     compact: StrictBool = False
     flow: StrictBool = False
+    static_parts: dict[str,str] = Field(default_factory=dict, max_length=8)
+
+
+class Spectator(BaseModel):
+    """One match only. No identity, control or team selection on this channel."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    match_id: str = Field(min_length=1, max_length=64)
+    compact: Literal[True] = True
+    flow: Literal[True] = True
+    static_parts: dict[str,str] = Field(default_factory=dict, max_length=8)
+
+
+WATCH_LIMIT = 4
 
 
 class SnapshotReceipt(BaseModel):
     model_config = ConfigDict(extra="forbid")
     seen: StrictInt = Field(ge=0)
+    packed: StrictBool = False
 
 
 class SnapshotWindow:
@@ -109,7 +124,10 @@ class SnapshotWindow:
                 self.probe_after = now + .45
             elif now >= self.probe_after:
                 if self.limit == 1:
-                    if delay <= self.recover_at:
+                    # At one in flight a cold WAN has no adjacent ACK pair
+                    # to establish its true RTT. Probe with a second frame
+                    # after a second even if the initial floor was too low.
+                    if delay <= self.recover_at or now >= self.probe_after + .55:
                         self.limit = 2
                         self.recover_at = None
                 elif regular:
@@ -150,18 +168,34 @@ class Lobby:
         self.room = room
         self.dedicated = dedicated
         self.members: dict[str, Member] = {}
+        self.spectators = {}
+        self.next_watch = 0.
+        self.watch_source = self.watch_metadata = None
         self.rules = driving.roster_rules()["2027"]
         self.started = 0.
         self._history = {}
         self._packets = {}
         self._revision = None
+        self._robots_source = self._robots_live = None
 
-    def encode_live(self, state, since, baseline=None):
+    def encode_live(self, state, since, baseline=None, *, packed=False):
         """Share each event window only within one radar audience. Receipts stay private."""
         public = state.copy()
         audience = public.pop("radar_side", None)
         ack = public.pop("input_ack", None)
+        # Profile, countdown limit and skip choices differ even between allies.
+        # Keep the private envelope outside both the frame history and packet cache.
+        stage = public.pop("prematch", None) if packed else None
         current = public["frame"]
+        # These physics probes have no live HUD, sound or animation consumer.
+        # Keep them in the authoritative frame and replay. Only project a
+        # shared robot list if it is the very same input object across views.
+        if self._robots_source is not current["robots"]:
+            self._robots_source = current["robots"]
+            self._robots_live = [{k: v for k,v in r.items()
+                                  if k not in ("wheel_loads_n", "upright", "zone_contacts")}
+                                 for r in self._robots_source]
+        current = public["frame"] = dict(current, robots=self._robots_live)
         identity = (public["match_id"], public["revision"])
         if self._revision != identity:
             self._packets.clear()
@@ -170,19 +204,29 @@ class Lobby:
             self._history[(*identity, audience)] = current, public["metadata"]
             # A 6 Hz consumer on the 20 Hz clock skips 3 or 4 ticks, and a
             # control event can also advance the revision between ticks.
-            if len(self._history) > 30:
+            if len(self._history) > 64:
                 del self._history[next(iter(self._history))]
         previous = self._history.get((public["match_id"], baseline, audience))
         # A newly disqualified seat may have received an authorized baseline,
         # even if a different seat was already disqualified at that revision.
-        if (audience is None or not previous or previous[0]["tick"] != since or not public["busy"] or
-                not 0 < current["tick"] - since <= 7 or current["tick"] // 40 != since // 40 or
+        if ((audience is None and not packed) or not previous or previous[0]["tick"] != since or not public["busy"] or
+                not (0 if packed else 1) <= current["tick"] - since <= 7 or
+                (not packed and current["tick"] // 40 != since // 40) or
                 previous[1] is not public["metadata"]):
             baseline = None
-        key = (since, baseline, audience)
+        key = (since, baseline, audience, packed)
         if key not in self._packets:
             if baseline is not None:
-                patch = frame_delta(previous[0], current)
+                if packed:
+                    changes = packed_delta(previous[0], current)
+                    patch = None
+                    if changes is not None:
+                        patch, public["pose"] = changes
+                        patch["tick"] = current["tick"]
+                        if public["events"] == current["events"]:
+                            public.pop("events")
+                else:
+                    patch = frame_delta(previous[0], current)
                 if patch is not None:
                     public.pop("metadata")
                     public["frame"] = patch
@@ -192,7 +236,10 @@ class Lobby:
         prefix = '{"type":"snapshot",'
         if ack:
             prefix += '"input_ack":' + json.dumps(ack, separators=(",", ":")) + ','
-        return prefix + '"state":' + self._packets[key] + '}'
+        body = self._packets[key]
+        if packed:
+            body = '{"prematch":' + json.dumps(stage, ensure_ascii=False, separators=(",", ":")) + ',' + body[1:]
+        return prefix + '"state":' + body + '}'
 
     def member(self, player_id):
         seat = self.members.get(player_id)
@@ -287,6 +334,9 @@ class Lobby:
         host = None if self.dedicated else next(iter(self.members.values()), None)
         result = dict(busy=self.room.busy, dedicated=self.dedicated, players=[dict(p.public(), ready=p.ready, host=p is host)
                       for p in self.members.values()], you=seat.public() if seat else None)
+        if not seat and self.room.busy and not self.room.stopping:
+            result["watch_match"] = self.room.match_id
+            result["watch_free"] = WATCH_LIMIT - sum(m == self.room.match_id for m in self.spectators.values())
         if seat and self.room.busy and not self.room.stopping:
             # The roster used by the client stays fixed even after a player leaves.
             result["match"] = dict(match_id=self.room.match_id, sequence=max(seat.sequence, seat.armor_sequence),

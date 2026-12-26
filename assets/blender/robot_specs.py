@@ -1,7 +1,7 @@
 """Six construction-manual robots, driven by the shared SI design file.
 
 Referee modules follow the published outlines (armor 135x125 / 230x127, A-type
-brackets, 285x85 light bar, 76x63 main control, muzzle speed modules); the rest
+brackets, 285 mm light bar, 76x63 main control, muzzle speed modules); the rest
 is a plausible RoboMaster build: mecanum modules with 12 rollers and M3508
 gearmotors, GM6020 gimbal axes, friction-wheel launchers, a five-bar
 wheel-legged chassis and a lift/boom/three-axis-wrist engineer arm.
@@ -114,13 +114,28 @@ def armor_module(slot,mount,width,height,parent_name='ArmorPlate'):
 
 
 def light_bar(name,location,yaw,parent,legs=.045):
-    """285 x 85 mm light bar module (figure 3-11) on its two fixing brackets."""
+    """LI01 on the original support. Blender uses +Z up and +Y across."""
     local=empty(name,parent);local.location=location;local.rotation_euler[2]=yaw
-    box('LightBarHousing',(.022,.285,.026),(0,0,legs+.013),ROBOT_MATTE,local,.004)
-    box('LightBarMain',(.004,.24,.008),(.012,0,legs+.012),GLOW,local,.001)
-    for y in (-.13,.13):
-        box('LightBarAux',(.016,.022,.006),(0,y,legs+.028),GLOW,local,.001)
-        box('LightBarEndCap',(.026,.016,.03),(0,y*1.07,legs+.013),ROBOT_MATTE,local,.004)
+    section=json.loads((ROOT/'frontend/src/li01.json').read_text(encoding='utf-8'))
+    # Preserve the front plane of the old 4 mm diffuser, at X = 12 + 2 mm.
+    # Keep the lamps isolated from other TeamGlow parts through batching.
+    module=empty('LI01',local)
+    module.location=(.014,0,legs+.012)
+    module['li01Module']=True
+    def body(label,profile,lo,hi):
+        points=[(d*.001,h*.001) for d,h in section[profile]]
+        c4_local_prism(label,points,(hi-lo)*.001,ROBOT_MATTE,module,'y',lo*.001)
+    def lens(label,profile,side):
+        points=[(side*w*.001,h*.001) for w,h in section[profile]]
+        depth=section['faceDepth']*.001
+        c4_local_prism(label,points,depth,GLOW,module,'x',-depth)
+    half=section['railHalfLength']
+    body('LightBarHousing','railSection',-half,half)
+    lens('LightBarMain','main',1)
+    for side in (-1,1):
+        lo,hi=sorted((side*section['endStart'],side*section['endLimit']))
+        body('LightBarEndCap','endSection',lo,hi)
+        lens('LightBarAux','aux',side)
     for y in (-.05,.05):
         c4_local_prism('LightBarBracket',[(-.012,0),(.012,0),(.008,legs),(-.008,legs)],.004,ROBOT_ALUMINUM,local,'y',y-.002)
     return local
@@ -392,7 +407,7 @@ def flatten_static(body):
     for obj in list(bpy.context.scene.objects):
         if obj.type!='MESH':continue
         parent=obj.parent
-        if parent and parent!=body and not parent.name.startswith(keep) and parent.name not in ('Robot','Chassis'):
+        if parent and parent!=body and not parent.name.startswith(keep) and parent.name not in ('Robot','Chassis','LI01'):
             # Re-parent to the closest animated ancestor (or the chassis).
             target=parent
             while target and target!=body and not target.name.startswith(keep):target=target.parent

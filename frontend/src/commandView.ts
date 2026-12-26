@@ -20,10 +20,75 @@ export function cycleSide(g:HangarGimbal,step:number){
 export const fleetDown=(r:Robot)=>!!r.drones?.length&&r.drones.every(d=>d.state==='down'||d.state==='disabled'||d.battery_wh<=0);
 export const commandChannels=[1,2,3,4] as const;
 
-// All four feeds share the live scene, interpolation, shadow map and drawing buffer.
+// Keep the two sensor sizes on the GPU between exposures and camera cuts.
+// Each aircraft occupies one quadrant, independent of canvas size and device DPR.
+const GIMBAL={width:1280,height:720,fps:30};
+const DRONE={width:192,height:108,fps:15};
+function createVideo(gl:THREE.WebGLRenderer){
+  const hdr=gl.extensions.has('EXT_color_buffer_half_float')||gl.extensions.has('EXT_color_buffer_float');
+  const type=hdr?THREE.HalfFloatType:THREE.UnsignedByteType;
+  const gimbal=new THREE.WebGLRenderTarget(GIMBAL.width,GIMBAL.height,{type});
+  const drones=new THREE.WebGLRenderTarget(2*DRONE.width,2*DRONE.height,{type});
+  const fit=new THREE.Vector2();
+  const material=new THREE.ShaderMaterial({
+    uniforms:{picture:{value:gimbal.texture},wall:{value:false},fit:{value:fit}},
+    depthTest:false,depthWrite:false,
+    vertexShader:`
+      varying vec2 vUv;
+      void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}
+    `,
+    fragmentShader:`
+      uniform sampler2D picture;
+      uniform bool wall;
+      uniform vec2 fit;
+      varying vec2 vUv;
+      void main(){
+        // Fit each 16:9 lens inside its own HUD cell without sampling its neighbours.
+        float grid=wall?2.:1.;
+        vec2 cell=vUv*grid;
+        vec2 p=(fract(cell)-.5)*fit+.5;
+        if(any(lessThan(p,vec2(0.)))||any(greaterThan(p,vec2(1.)))){
+          gl_FragColor=vec4(0.,0.,0.,1.);
+          return;
+        }
+        vec2 inset=.5*grid/vec2(textureSize(picture,0));
+        vec2 uv=(floor(cell)+clamp(p,inset,1.-inset))/grid;
+        gl_FragColor=vec4(texture2D(picture,uv).rgb,1.);
+        #include <tonemapping_fragment>
+        if(wall)gl_FragColor.rgb=vec3(dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722)));
+        #include <colorspace_fragment>
+      }
+    `
+  });
+  const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material);
+  quad.frustumCulled=false;
+  const screen=new THREE.Scene(),camera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  screen.add(quad);
+  return {
+    gimbal,drones,warmed:false,
+    show(w:number,h:number,wall:boolean){
+      const target=wall?drones:gimbal;
+      const ratio=Math.max(1,w)/Math.max(1,h)*target.height/target.width;
+      fit.set(Math.max(1,ratio),Math.max(1,1/ratio));
+      material.uniforms.picture.value=target.texture;
+      material.uniforms.wall.value=wall;
+      gl.render(screen,camera);
+    },
+    dispose(){gimbal.dispose();drones.dispose();material.dispose();quad.geometry.dispose();}
+  };
+}
+
 // Track the interpolated airframe with a stabilized camera. Legacy replays
 // have no angular rates and use course over ground for heading.
 export class CommandView{
+  private video?:ReturnType<typeof createVideo>;
+  private source='';
+  private nextFrame=0;
+  dispose(){
+    this.video?.dispose();
+    this.video=undefined;
+    this.source='';
+  }
   private eyes=commandChannels.map(()=>new THREE.PerspectiveCamera(78,1,.01,160));
   private lens=new THREE.PerspectiveCamera(78,1,.01,160);
   private deck=new THREE.PerspectiveCamera(52,1,.006,160);
@@ -41,12 +106,23 @@ export class CommandView{
   private top=new THREE.OrthographicCamera(-1,1,1,-1,.1,160);
 
   draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,w:number,h:number,gimbal?:HangarGimbal){
-    const now=performance.now(),dt=Math.min(.05,(now-this.last)/1000);
-    this.last=now;
     const mode=gimbal?.mode??'hangar';
     const map=mode==='map',wall=mode==='wall'&&!fleetDown(hangar);
     // Sample before the map masks enemy bodies and before the main view clears the buffer.
     gimbal?.dartCamera?.draw(gl,scene,frame,hangar);
+    const now=performance.now();
+    const video=map||(mode==='deck'&&frame.arena.hangars?.[hangar.team])?null:(this.video??=createVideo(gl));
+    if(video){
+      const source=hangar.team+':'+(wall?'wall':gimbal?.side??0);
+      const period=1000/(wall?DRONE.fps:GIMBAL.fps);
+      // Keep the sampling clock in phase across uneven display refreshes. A
+      // camera cut always gets a new exposure, even inside the current period.
+      if(source!==this.source){this.source=source;this.nextFrame=now;}
+      if(now+.001<this.nextFrame){video.show(w,h,wall);return;}
+      this.nextFrame+=(1+Math.floor((now+.001-this.nextFrame)/period))*period;
+    }else this.source='';
+    const dt=Math.min(wall ? .1 : .05,(now-this.last)/1000);
+    this.last=now;
     const hidden:THREE.Object3D[]=[];
     const hide=(id:string)=>{
       const obj=this.object(scene,id);
@@ -60,8 +136,26 @@ export class CommandView{
       }
     }
     if(!map&&!wall&&mode!=='deck')hide('Gimbal-'+hangar.team+'-'+(gimbal?.side??0));
-    try{this.render(gl,scene,frame,hangar,w,h,gimbal,map,wall,dt);}
-    finally{for(const obj of hidden)obj.visible=true;}
+    const previous=video?gl.getRenderTarget():null;
+    try{
+      if(video){
+        const target=wall?video.drones:video.gimbal;
+        target.viewport.set(0,0,target.width,target.height);
+        target.scissorTest=false;
+        gl.setRenderTarget(target);
+        // ArenaScene prewarms the canvas shaders. The video target uses linear
+        // output, so compile its variants too once the match models are mounted.
+        if(!video.warmed&&this.object(scene,'robot:'+hangar.id)){
+          video.warmed=true;
+          void gl.compileAsync(scene,this.lens).catch(()=>undefined);
+        }
+      }
+      this.render(gl,scene,frame,hangar,w,h,gimbal,map,wall,dt);
+    }finally{
+      if(video)gl.setRenderTarget(previous);
+      for(const obj of hidden)obj.visible=true;
+    }
+    video?.show(w,h,wall);
   }
   private render(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,w:number,h:number,
     gimbal:HangarGimbal|undefined,map:boolean,wall:boolean,dt:number){
@@ -112,14 +206,15 @@ export class CommandView{
       }
       gimbal?.indicator?.setAttribute('transform','rotate('+(-pan*180/Math.PI)+' 48 48)');
       eye.rotation.set(pitch,-Math.PI/2-mount-pan,0,'YXZ');
-      eye.aspect=w/h;
+      eye.aspect=GIMBAL.width/GIMBAL.height;
       eye.updateProjectionMatrix();
       gl.render(scene,eye);
       return;
     }
-    const width=w/2,half=height/2;
+    const target=this.video!.drones;
+    const {width,height:half}=DRONE;
     gl.clear();
-    gl.setScissorTest(true);
+    target.scissorTest=true;
     // All four lenses see one physics instant. Update world matrices once.
     const auto=scene.matrixWorldAutoUpdate;
     try{
@@ -151,16 +246,16 @@ export class CommandView{
         eye.aspect=width/half;
         eye.updateProjectionMatrix();
         const x=(i%2)*width,y=i<2?half:0;
-        gl.setViewport(x,y,width,half);
-        gl.setScissor(x,y,width,half);
+        // Render-target rectangles use physical pixels. Renderer viewport
+        // setters would multiply these dimensions by the display pixel ratio.
+        target.viewport.set(x,y,width,half);
+        target.scissor.copy(target.viewport);
+        gl.setRenderTarget(target);
         body.visible=false;
         try{gl.render(scene,eye);}finally{body.visible=true;}
       }
     }finally{
       scene.matrixWorldAutoUpdate=auto;
-      gl.setScissorTest(false);
-      gl.setViewport(0,0,w,h);
-      gl.setScissor(0,0,w,h);
     }
   }
 }

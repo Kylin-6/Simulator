@@ -6,7 +6,7 @@ import {pilotMask} from './pilotHud';
 import type {Arena,CameraMode,Frame,RenderFeed,Robot,Terrain} from './types';
 
 // Chassis centre at the button press, measured from each upright face.
-// verify_jump_approach.py --player-terrain: Space at 8.71 m, Z at 9.50–9.57 m.
+// Reference approach at 1.42 m/s: Space at 8.71 m, Z at 9.50–9.57 m.
 // Keep the paint fixed to the field throughout the run-up, jump and landing.
 const steps=[
   {distance:.50,halfWidth:.05},
@@ -39,6 +39,8 @@ function spanAt(t:Terrain,x:number){
 export function jumpLanes(arena:Arena){
   const lanes=[];
   if(arena.name!=='rmuc2027')return [];
+  const field=arena as Arena & {field_geometry?:{player_terrain?:boolean}};
+  const measured=field.field_geometry?.player_terrain===true;
   for(const side of ['red','blue'] as const){
     const sign=side==='red'?1:-1;
     const band=arena.terrain.find(t=>t.id==='central_'+side+'_band');
@@ -53,7 +55,7 @@ export function jumpLanes(arena:Arena){
         low=Math.max(low,base.low);
         high=Math.min(high,base.high);
       }
-      if(high>low)lanes.push({id:t.id,edge,sign,x,halfWidth,low,high});
+      if(high>low)lanes.push({id:t.id,edge,sign,x,halfWidth,low,high,quick:measured&&t===band});
     }
   }
   return lanes;
@@ -114,7 +116,11 @@ export function jumpPaint(arena:Arena,lane:Lane){
 
 export function jumpHighlight(lane:Lane,r:Robot){
   if(!r.grounded||r.tipped||r.self_righting||r.powered===false||r.y<lane.low||r.y>lane.high)return 0;
-  const gap=Math.abs(r.x-lane.x)-lane.halfWidth;
+  // Space takes 0.20 s to unload both tyres. Advance just the first
+  // chevrons by the extra travel during that interval on the faster run-up.
+  const speed=lane.sign*r.vx;
+  const lead=lane.quick&&speed>1.42?(speed-1.42)*.20:0;
+  const gap=Math.abs(r.x+lane.sign*lead-lane.x)-lane.halfWidth;
   return 1-MathUtils.smoothstep(gap,0,.16);
 }
 

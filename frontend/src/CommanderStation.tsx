@@ -3,6 +3,7 @@ import {ChevronRight,Coins,Eye,Grid2X2,Map,Maximize2,Menu,Pause,Radio,RadioTower
 import {clock} from './media';
 import {SentryCommander} from './SentryCommand';
 import {DartCommander} from './DartCommand';
+import {ControlScore} from './ControlScore';
 import {DartMonitor} from './DartMonitor';
 import {VideoInterruption,PITCH_SENSITIVITY,YAW_SENSITIVITY} from './pilot';
 import {commandChannels,cycleSide,sideNames,sideAngles,fleetDown,type HangarGimbal,type StationCamera} from './commandView';
@@ -15,6 +16,7 @@ const icons={attack:Swords,scout:Eye,intercept:ShieldCheck};
 type Panel='orders'|'sentry'|'dart';
 const modes=[['attack','进攻','分散接近建筑，识别装甲后俯冲撞击'],['scout','侦察','分散巡视敌方半场'],['intercept','反导','提前布防，撞上飞镖有 50% 概率报废']] as const;
 type Props={
+  feedback?:Pick<import('./media').ArenaAudio,'ui'>;
   gimbal:HangarGimbal;
   frame:Frame;hangar:Robot;matchId:string;events:MatchEvent[];paused:boolean;
   envelope:import('./sentryOrders').CommandEnvelope;onPause:()=>void;onFullscreen:()=>void;
@@ -98,7 +100,7 @@ function useGimbalPointer(active:boolean){
   return {surface,request,locked,denied};
 }
 
-export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen}:Props){
+export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen,feedback}:Props){
   const {team}=hangar;
   const [panel,setPanel]=useState<Panel|null>(null);
   const [destination,setDestination]=useState<[number,number]>();
@@ -196,12 +198,17 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
     }
   });
   useLayoutEffect(()=>{
-    const first=panel==='orders'?options().findIndex(item=>item.closest('.command-fleet')):0;
+    const first=panel==='orders'?options().findIndex(item=>item.closest('.command-fleet')):
+      panel==='dart'?options().findIndex(item=>item.getAttribute('aria-pressed')==='true'):0;
     setFocus(Math.max(0,first));travel.current=0;
   },[panel,unit]);
-  function activate(){
+  function activate(trusted:boolean){
     const items=options();
-    items[Math.min(focus,items.length-1)]?.click();
+    const item=items[Math.min(focus,items.length-1)];
+    if(!item)return;
+    // Pointer lock uses a programmatic click. Only its initiating gesture is audible.
+    if(trusted&&item.dataset.sound!=='none')feedback?.ui(item.closest('.command-units,.command-darts .command-list')?'select':'confirm');
+    item.click();
   }
   const close=()=>{setPanel(null);setDestination(undefined);};
   const toggle=(next:Panel)=>{setDestination(undefined);setPanel(panel===next?null:next);};
@@ -235,8 +242,10 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
         e.preventDefault();return;
       }
       if(e.repeat)return;
+      const play=(cue:'open'|'back'|'select'|'confirm')=>{if(e.isTrusted)feedback?.ui(cue);};
       if(e.code==='Escape'||e.code==='KeyP'){
         e.preventDefault();e.stopPropagation();
+        play(paused||panel&&e.code==='Escape'?'back':'open');
         if(panel&&e.code==='Escape')close();else onPause();
         return;
       }
@@ -245,29 +254,31 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
       if(quick&&pointer.locked){
         if(e.code==='ArrowUp'||e.code==='ArrowDown'||e.code==='Enter'){
           e.preventDefault();e.stopPropagation();
-          if(e.code==='Enter')activate();else moveFocus(e.code==='ArrowUp'?-1:1);
+          if(e.code==='Enter')activate(e.isTrusted);else moveFocus(e.code==='ArrowUp'?-1:1);
           return;
         }
       }
       if(panel==='orders'&&['ArrowLeft','ArrowRight','BracketLeft','BracketRight'].includes(e.code)){
         const ids=[0,...available.map(d=>d.index)],step=e.code.endsWith('Left')?-1:1;
+        if(ids.length>1)play('select');
         setUnit(ids[(ids.indexOf(unit)+step+ids.length)%ids.length]);
         e.preventDefault();e.stopPropagation();return;
       }
       if(panel==='orders'&&['Digit1','Digit2','Digit3','Digit4'].includes(e.code)){
+        if(canAssign&&(e.code!=='Digit4'||selected.some(d=>d.assignment&&d.assignment!=='dock')))play('confirm');
         e.preventDefault();e.stopPropagation();chooseMode(Number(e.code.slice(5))-1);return;
       }
       switch(e.code){
-        case 'KeyV':if(e.isComposing)return;menu();break;
-        case 'KeyQ':cycleView(-1);break;
-        case 'KeyE':cycleView(1);break;
-        case 'KeyM':switchView('map');break;
-        case 'KeyH':switchView('deck');break;
-        case 'BracketLeft':if(canLook)nextSide(-1);break;
-        case 'BracketRight':if(canLook)nextSide(1);break;
-        case 'KeyN':switchView('wall');break;
-        case 'KeyJ':if(sentries.length)toggle('sentry');break;
-        case 'KeyI':if(d)toggle('dart');break;
+        case 'KeyV':if(e.isComposing)return;play(panel?'back':'open');menu();break;
+        case 'KeyQ':play('select');cycleView(-1);break;
+        case 'KeyE':play('select');cycleView(1);break;
+        case 'KeyM':play('select');switchView('map');break;
+        case 'KeyH':play('select');switchView('deck');break;
+        case 'BracketLeft':if(canLook){play('select');nextSide(-1);}break;
+        case 'BracketRight':if(canLook){play('select');nextSide(1);}break;
+        case 'KeyN':if(!lost)play('select');switchView('wall');break;
+        case 'KeyJ':if(sentries.length){play(panel==='sentry'?'back':'open');toggle('sentry');}break;
+        case 'KeyI':if(d){play(panel==='dart'?'back':'open');toggle('dart');}break;
         case 'KeyF':onFullscreen();break;
         default:return;
       }
@@ -290,15 +301,16 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
       if(Math.abs(travel.current)>38){moveFocus(Math.sign(travel.current));travel.current=0;}
     }
   }} onContextMenu={e=>e.preventDefault()} onPointerDown={e=>{
-    if(e.button===2){e.preventDefault();menu();}
-    else if(e.button===0&&quick&&document.pointerLockElement===e.currentTarget)activate();
+    if(e.button===2){e.preventDefault();if(e.isTrusted)feedback?.ui(panel?'back':'open');menu();}
+    else if(e.button===0&&quick&&document.pointerLockElement===e.currentTarget)activate(e.isTrusted);
   }} onWheel={e=>{
     if(quick&&pointer.locked&&e.deltaY)moveFocus(Math.sign(e.deltaY));
     else if(canLook&&e.deltaY)nextSide(Math.sign(e.deltaY));
   }} className={`command-station ${team} ${base&&!hangar.red_card?'is-hangar':''} ${panel?'has-panel':''}`}>
     {!base&&<div className="command-view-title">
-      <strong>{clock(frame.duration-frame.time)}</strong>
+      <strong>{clock(frame.remaining)}</strong>
       {map?(sentries.length?'战术地图　点击指派哨兵':'战术地图'):'无人机图传　·　Q / E 切换'}
+      {!hangar.red_card&&<ControlScore frame={frame}/>}
     </div>}
     {!hangar.red_card&&(error||enemy?.flights.length||enemy?.phase==='opening'||intercepted.until>frame.time)?
       <div role="status" className="command-alert">{error||(enemy?.flights.length?'敌方飞镖来袭 · '+Math.max(0,enemy.flights[0].due-frame.time).toFixed(1)+' s':intercepted.until>frame.time?intercepted.text:'敌方正在开舱 · '+Math.ceil(enemy?.phase_left??0)+' s')}</div>:null}
@@ -368,7 +380,7 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
     </button>}
     {panel==='orders'&&<section className="command-drawer command-orders" role="dialog" aria-label="指挥菜单">
       <header><RadioTower size={19}/><b>指挥台</b><span><Coins size={14}/>{Math.floor(frame.teams[team].resources)}</span>
-        <button onClick={close} aria-label="关闭指挥菜单"><X size={17}/></button></header>
+        <button data-sound="back" onClick={close} aria-label="关闭指挥菜单"><X size={17}/></button></header>
       <h3>机位选择<span>← → 切换机号</span></h3>
       <div className="command-units" role="group" aria-label="机位选择">
         <button data-command aria-pressed={!unit} onClick={()=>setUnit(0)}>全队<small>{fleetTask}</small></button>
@@ -401,7 +413,7 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
       </div>
       <footer>{pointer.locked?'滚轮选择　左键确认　V / 右键收起':'按快捷键或点击选择　·　V 收起'}</footer>
     </section>}
-    {d&&<DartCommander {...common} station={{team,envelope,open:panel==='dart',focusTarget:setFocus,toggle:()=>toggle('dart'),locked:pointer.locked,back:()=>toggle('orders')}}/>}
+    {d&&!hangar.red_card&&<DartCommander {...common} feedback={feedback} station={{team,envelope,open:panel==='dart',focusTarget:setFocus,toggle:()=>toggle('dart'),locked:pointer.locked,back:()=>toggle('orders')}}/>}
     <SentryCommander {...common} station={{team,envelope,open:panel==='sentry',close,destination}}/>
   </div>
   </>;

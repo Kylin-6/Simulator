@@ -56,7 +56,7 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
   const socket=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/drive/input`);
   type Receipt={sequence:number;timer:number;resolve:()=>void;reject:(error:Error)=>void};
   const waiting:Receipt[]=[];
-  let closed=false;
+  let closed=false,short=false;
   let queued:{message:SteeringMessage;resolve:()=>void;reject:(e:Error)=>void;since:number}|undefined;
   const cancel=()=>{
     if(!queued)return;
@@ -76,9 +76,13 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
   socket.onmessage=event=>{
     const item=waiting[0];
     if(!item)return;
-    let reply:{sequence?:number;status:number;detail?:string};
-    try{reply=JSON.parse(event.data);}catch{close();return;}
+    let reply:{sequence?:number;status:number;detail?:string;short?:boolean};
+    try{
+      const value=JSON.parse(event.data);
+      reply=short&&typeof value==='number'?{sequence:value,status:200}:value;
+    }catch{close();return;}
     if(!reply||(reply.sequence!==item.sequence&&reply.status!==422)){close();return;}
+    if(network&&reply.status===200&&reply.short===true)short=true;
     waiting.shift();
     window.clearTimeout(item.timer);
     if(reply.status===200){network?.accepted(item.sequence);item.resolve();}
@@ -91,7 +95,16 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
   };
   function write(message:SteeringMessage,resolve:()=>void,reject:(error:Error)=>void){
     waiting.push({sequence:message.sequence,timer:window.setTimeout(close,350),resolve,reject});
-    try{socket.send(JSON.stringify(message));network?.sent(message.sequence);}catch{close();}
+    try{
+      let body:unknown=message;
+      if(short){
+        const {sequence,tick,action,assist,countdown}=message;
+        body=countdown!==undefined?[sequence,tick,action,assist,countdown]:
+          assist!==undefined?[sequence,tick,action,assist]:[sequence,tick,action];
+      }
+      socket.send(JSON.stringify(body));
+      network?.sent(message.sequence);
+    }catch{close();}
   }
   return {close,cancel,send(message:SteeringMessage,onOrdered?:()=>void){
     if(closed||socket.readyState!==WebSocket.OPEN)return;

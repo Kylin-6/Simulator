@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {Mark,Signature} from './player/Identity';
 import {clock,roleTitle,sides,teamTitle} from './player/formation';
 import {request} from './player/transport';
-import {PLAYER_TEAM_NAMES,type TeamId} from './types';
+import {PLAYER_TEAM_NAMES,formatControl,type TeamId} from './types';
 import {secondsLeft,type Live,type Panel,type Unit} from './hostTypes';
 import {RefereeControls,RulingLog} from './RefereeControls';
 import './player/identity.css';
@@ -27,6 +27,7 @@ function condition(r:Unit,t:number){
 function Score({live,team}:{live:Live;team:TeamId}){
   const s=live.teams[team];
   return <div className="score">
+    {s.control!=null&&<span>控制度 <b>{formatControl(s.control)}</b></span>}
     <span>基地 <b>{int(s.base)}</b></span><span>前哨站 <b>{int(s.outpost)}</b></span>
     <span>金币 <b>{s.resources}</b></span><span>击杀 <b>{s.kills}</b></span>
     <span>伤害 {int(s.attack_damage)}</span><span>等级上限 {s.level_cap}</span>
@@ -128,7 +129,7 @@ function Host(){
       </section>
       {live&&!panel.busy&&<section className="result"><strong>上局 · {live.reason==='stopped'?'比赛中止':live.winner?
         PLAYER_TEAM_NAMES[live.winner]+' 获胜':panel.error?'比赛中断':'平局'}</strong>
-        {sides.map(s=><span key={s}>{teamTitle(s)}　基地 {int(live.teams[s].base)}　伤害 {int(live.teams[s].attack_damage)}　击杀 {live.teams[s].kills}</span>)}</section>}
+        {sides.map(s=><span key={s}>{teamTitle(s)}{live.teams[s].control!=null&&'　控制度 '+formatControl(live.teams[s].control)}　基地 {int(live.teams[s].base)}　伤害 {int(live.teams[s].attack_damage)}　击杀 {live.teams[s].kills}</span>)}</section>}
       {live&&panel.busy&&watch&&!grant&&visible&&!offline&&<Suspense fallback={<p>正在加载战场…</p>}>
         <Watch key={live.match_id} match={live.match_id}/>
       </Suspense>}

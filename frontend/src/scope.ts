@@ -16,10 +16,11 @@ export const lobScope = {
   pitch: 0,
 };
 
-// Pilot input drives the local eye on each mouse event and drawing frame.
-// The physical turret and shot direction remain part of the engine snapshot.
+// Per-draw aiming geometry in simulation coordinates.
+export const groundSight={id:'',yaw:0,pitch:0,eye:[0,0,0] as [number,number,number],muzzle:[0,0,0] as [number,number,number]};
+export const tdtSight:{marker:HTMLDivElement|null}={marker:null};
 export const pilotAim = {
-  /** True while a pilot is aboard; the camera only borrows this angle when it is. */
+  /** Live input target. The ground camera reads the posed joints after interpolation. */
   live: false,
   yaw: 0,
   pitch: 0,

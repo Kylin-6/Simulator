@@ -11,10 +11,13 @@ root = Path(__file__).resolve().parents[1]
 def files():
     for item in (
         "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "docs/LAN.md", "docs/RULES_2027_IMPLEMENTATION.md",
-        "docs/LAN_NETLAB.md", "docs/LAN_NETLAB_RESULTS.json", "docs/LAN_PACKAGE_CHECK.json",
+        "docs/LAN_NETLAB.md", "docs/LAN_NETLAB_RESULTS.json", "docs/LAN_PACKAGE_CHECK.json", "docs/LAN_CLIENT.md",
         "docs/WORKLOG.md", "docs/ARTINX_VIS.md", "docs/menu.png", "docs/ready.png",
         "pyproject.toml", "uv.lock", "bun.lock", "simulation/Cargo.toml", "simulation/Cargo.lock",
-        "scripts/play_lan.py", "scripts/serve_lan.sh", "scripts/play_local.py",
+        "simulation/src/infantry_envelope.in", "simulation/src/tdt_envelope.in", "tests/test_lan_wire.py",
+        "scripts/play_lan.py", "scripts/serve_lan.sh", "scripts/play_local.py", "scripts/play_client.py",
+        "scripts/cloud_room.py", "scripts/artinx-room.service.in", "tests/test_cloud_room.py",
+        "docs/CLOUD_CLIENT.md", "docs/CLOUD_SERVER.md",
         "tests/test_player_intel.py", "tests/test_lan_discovery.py", "tests/test_local_hosting.py", "tests/test_referee_training.py",
         "tests/__init__.py", "tests/test_driving.py", "tests/test_lan.py", "tests/test_lan_host.py",
     ):

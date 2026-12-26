@@ -15,6 +15,11 @@ if errorlevel 1 goto failed
 if not errorlevel 1 exit /b 0
 goto failed
 :packaged
+if exist "runtime\python.exe" (
+  "runtime\python.exe" -I -B -X utf8 scripts\play_local.py --open
+  if errorlevel 1 goto failed
+  exit /b 0
+)
 uv run --locked python -X utf8 scripts\play_local.py --open
 if not errorlevel 1 exit /b 0
 :failed

@@ -5,15 +5,18 @@ import {dartTargets,isGuidedDart,type DartAction,type DartTarget} from './dartSc
 import {orderReceipt,postOrder} from './sentryOrders';
 
 const phases={closed:'已关闭',opening:'开启中',open:'完全开启',closing:'关闭中',cooldown:'冷却中',disabled:'已停用'};
+const choices=Object.entries(dartTargets) as [DartTarget,string][];
 type Props={matchId:string;frame:Frame;events:MatchEvent[];paused:boolean;piloting:boolean;
+  feedback?:Pick<import('./media').ArenaAudio,'ui'>;
   station:{envelope:import('./sentryOrders').CommandEnvelope;team:TeamId;open:boolean;toggle:()=>void;locked:boolean;focusTarget:(i:number)=>void;back:()=>void}};
 
-export function DartCommander({matchId,frame,events,paused,piloting,station}:Props){
+export function DartCommander({matchId,frame,events,paused,piloting,station,feedback}:Props){
   const {team}=station;
   const [target,setTarget]=useState<DartTarget>('outpost');
+  const [change,setChange]=useState<DartTarget|null>(null);
   const [message,setMessage]=useState('');
   const [pending,setPending]=useState<{id:string;start:number}|null>(null);
-  const last=useRef(0);
+  const last=useRef(events.length);
   const d=frame.darts![team];
   const active=d.phase==='open';
   const openable=d.phase==='closed'&&d.credits>0&&d.remaining>0;
@@ -51,42 +54,62 @@ export function DartCommander({matchId,frame,events,paused,piloting,station}:Pro
       }
     }catch{setPending(null);setMessage('回执未收到，请核对余弹与闸门状态');}
   }
-  const shown=d.phase==='closed'?target:d.target;
-  const guided=isGuidedDart(shown);
   const armed=active&&d.remaining>0;
+  const switchable=armed&&d.target==='outpost'&&d.can_switch;
+  const draft=station.open&&switchable?change:null;
+  useEffect(()=>{if(!station.open||!switchable)setChange(null);},[station.open,switchable]);
+  const shown=d.phase==='closed'?target:d.target;
+  const selected=draft??shown;
   const ready=!locked&&(openable||armed);
-  const choices=Object.entries(dartTargets) as [DartTarget,string][];
   const canSelect=(id:DartTarget)=>!locked&&d.remaining>0&&
-    (d.phase==='closed'||(d.can_switch&&id!=='outpost'));
+    (d.phase==='closed'||(switchable&&id!=='outpost'));
   function select(id:DartTarget){
     if(!canSelect(id))return;
     station.focusTarget(choices.filter(([key])=>canSelect(key)).findIndex(([key])=>key===id));
-    setTarget(id);
-    if(d.can_switch)void send({dart_switch:id});
+    if(switchable)setChange(id);
+    else setTarget(id);
   }
-  function execute(){
-    if(ready)void send(armed?{dart_fire:true}:{dart_open:target});
+  function execute(keyboard=false){
+    if(!ready)return;
+    if(openable&&!station.open){
+      if(keyboard)feedback?.ui('open');
+      station.toggle();
+      return;
+    }
+    if(keyboard&&(!armed||draft))feedback?.ui('confirm');
+    if(openable)void send({dart_open:target});
+    else if(draft)void send({dart_switch:draft});
+    else void send({dart_fire:true});
+    if(openable||draft)station.toggle();
   }
   useEffect(()=>{
     function key(e:KeyboardEvent){
-      if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||paused||
+      if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.isComposing||paused||
         (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
       if(e.code==='KeyL'){
         e.preventDefault();
-        execute();
+        execute(e.isTrusted);
       }else if(station.open&&['Digit1','Digit2','Digit3','Digit4','Digit5'].includes(e.code)){
         e.preventDefault();
-        select(choices[Number(e.code.slice(5))-1][0]);
+        const id=choices[Number(e.code.slice(5))-1][0];
+        if(canSelect(id)&&id!==selected&&e.isTrusted)feedback?.ui('select');
+        select(id);
       }
     }
     window.addEventListener('keydown',key,true);
     return ()=>window.removeEventListener('keydown',key,true);
   });
   const timer=d.phase_left>0?Math.ceil(d.phase_left)+'s':untilCredit?untilCredit+'s':'';
-  const action=!d.remaining?'已用完':armed?'发射飞镖':openable?'开舱':untilCredit?'开舱倒计时':phases[d.phase];
+  const action=!d.remaining?'已用完':draft?'确认改靶':armed?'发射飞镖':openable?(station.open?'确认开舱':'选择目标'):untilCredit?'开舱倒计时':phases[d.phase];
+  const hint=!d.remaining?'本局飞镖已用完。':switchable?'已命中前哨站，本次可改选一次基地目标。':
+    d.phase==='closed'?(openable?'确认后消耗一次机会，约 7 秒后可发射。':'开赛 30 秒和 4 分钟各获得一次开舱机会。'):
+    d.phase==='opening'?'目标已锁定，等待舱门完全开启。':
+    armed?(d.target==='outpost'?'命中前哨站后可改选一次基地目标。':'本次已锁定基地目标，不能再次改靶。'):
+    d.phase==='cooldown'?'冷却结束后可使用剩余开舱机会。':phases[d.phase];
   return <>
     <aside className={`pilot-readout command-ordnance ${armed?'armed':''}`} aria-label="飞镖状态">
       <div><Rocket size={16}/><b>{dartTargets[shown]}</b><kbd>I</kbd></div>
+      {switchable&&!station.open&&<span className="command-target">命中前哨站 · 按 I 改靶</span>}
       <div className="command-rounds">
         {[0,1,2,3].map(i=><i key={i} className={i<d.remaining?'loaded':''}/>)}<span>{d.remaining} 枚</span>
       </div>
@@ -96,7 +119,7 @@ export function DartCommander({matchId,frame,events,paused,piloting,station}:Pro
     {station.open&&<section className="command-drawer command-darts" role="dialog" aria-label="飞镖目标">
       <header>
         <button onClick={station.back} aria-label="返回指挥菜单"><ChevronLeft size={18}/></button>
-        <b>飞镖控制</b><span>开舱机会 × {d.credits}</span>
+        <b>{openable?'确认飞镖目标':switchable?'改选基地目标':'飞镖控制'}</b><span>开舱机会 × {d.credits}</span>
         <button onClick={station.toggle} aria-label="关闭飞镖面板"><X size={17}/></button>
       </header>
       <div className="command-telemetry">
@@ -104,20 +127,19 @@ export function DartCommander({matchId,frame,events,paused,piloting,station}:Pro
         <div>命中<b>{d.hits}</b></div><div>舱门<b>{Math.round(d.gate*100)}%</b></div>
       </div>
       <progress aria-label="舱门开度" max={1} value={d.gate}/>
-      <h3><Target size={14}/>选择目标<span>{guided?'高抛制导':'高抛'}</span></h3>
+      <h3><Target size={14}/>{draft?'当前目标 · 前哨站':d.phase==='closed'?'选择目标':'本次目标'}<span>{isGuidedDart(selected)?'制导 · 末端图传':'固定靶镖'}</span></h3>
       <div className="command-list">
-        {choices.map(([id,label],i)=><button key={id} data-command aria-label={label} aria-pressed={shown===id}
+        {choices.map(([id,label],i)=><button key={id} data-command aria-label={label} aria-pressed={selected===id}
           disabled={!canSelect(id)} onClick={()=>select(id)}>
-          <kbd>{i+1}</kbd>{label}<span/>{shown===id&&<Check size={16}/>}
+          <kbd>{i+1}</kbd>{label}<span/>{selected===id&&<Check size={16}/>}
         </button>)}
       </div>
-      <p>{d.can_switch?'已命中前哨站，可改选一次基地目标。':guided?'制导飞镖到达最高点后自动显示末端图传。':
-        d.phase==='closed'?'第 30 秒和第 240 秒各获得一次开舱机会。':'舱门全开后有 30 秒发射时间。'}</p>
+      <p>{hint}</p>
       {d.window>0&&<p>检测剩余 {d.window.toFixed(1)} s · {d.blocked_until>frame.time?'暂不检测':d.settled?'已静止':'移动中'}</p>}
-      <button data-command className={armed?'command-fire':'command-open'} disabled={!ready} onClick={execute}>
-        <Rocket size={17}/>{action} {timer}<kbd>L</kbd>
+      <button data-command data-sound={armed&&!draft?'none':'confirm'} className={armed&&!draft?'command-fire':'command-open'} disabled={!ready} onClick={()=>execute()}>
+        <Rocket size={17}/>{action}{openable||draft?' · '+dartTargets[selected]:timer&&' '+timer}<kbd>L</kbd>
       </button>
-      <footer role="status">{paused?'比赛已暂停':message||(station.locked?'滚轮选择　左键确认　右键收起':'L 开舱　·　全开后按 L 发射')}</footer>
+      <footer role="status">{paused?'比赛已暂停':message||(station.locked?'滚轮选择　左键确认　右键收起':'按数字键选靶　·　Esc 收起')}</footer>
     </section>}
   </>;
 }

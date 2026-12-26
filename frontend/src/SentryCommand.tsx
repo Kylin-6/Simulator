@@ -33,9 +33,9 @@ export function SentrySettings({value,disabled,onChange}:{value:SentrySetup;disa
   </section>;
 }
 
-type ComposeProps={destination?:[number,number];frame:Frame;robot:Robot;economy:Record<string,AmmoEconomy>|null;paused:boolean;waiting:boolean;
+type ComposeProps={station?:boolean;destination?:[number,number];frame:Frame;robot:Robot;economy:Record<string,AmmoEconomy>|null;paused:boolean;waiting:boolean;
   send:(action:SentryAction,description:string)=>void};
-export function SentryForm({frame,robot,economy,paused,waiting,send,destination}:ComposeProps){
+export function SentryForm({frame,robot,economy,paused,waiting,send,destination,station}:ComposeProps){
   const [page,setPage]=useState<Page>(destination||robot.alive?'标记':'复活');
   const [point,setPoint]=useState<[string,string]>(destination?[String(destination[0]),String(destination[1])]:['','']);
   const [remote,setRemote]=useState(false),[batches,setBatches]=useState('1');
@@ -85,7 +85,7 @@ export function SentryForm({frame,robot,economy,paused,waiting,send,destination}
           <label>X 米<input type="number" min={0} max={frame.arena.width} step=".01" value={point[0]} onChange={e=>setPoint([e.target.value,point[1]])}/></label>
           <label>Y 米<input type="number" min={0} max={frame.arena.height} step=".01" value={point[1]} onChange={e=>setPoint([point[0],e.target.value])}/></label>
         </div>
-        <p>点击地图或输入坐标。哨兵自动寻路，到达后恢复策略移动。</p>
+        <p>{station?'哨兵到点后在附近巡航 15 秒，再恢复原策略。受阻时就地驻守。':'点击地图或输入坐标。标记转发给哨兵，由策略决定如何行动。'}</p>
         {marked&&<p>上次转发 ({marked.point[0].toFixed(2)}, {marked.point[1].toFixed(2)}) m · {marked.time.toFixed(1)} s</p>}
       </>}
       {page==='购弹'&&<>
@@ -207,7 +207,7 @@ export function SentryCommander({matchId,frame,events,paused,piloting,station}:C
         </select>
         <button aria-label="关闭指挥面板" onClick={()=>station?station.close():dialog.current?.close()}><X size={15}/></button>
       </header>
-      <SentryForm key={robot.id+String(station?.destination)} destination={station?.destination} frame={frame} robot={robot} economy={economy} paused={paused} waiting={!!waiting}
+      <SentryForm key={robot.id+String(station?.destination)} station={!!station} destination={station?.destination} frame={frame} robot={robot} economy={economy} paused={paused} waiting={!!waiting}
         send={(action,description)=>void submit({firstEvent:events.length,label:`${nameOf(robot)} · ${description}`,
           order:makeOrder(matchId,robot,action)})}/>
       {receipt}

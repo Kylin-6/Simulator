@@ -217,7 +217,7 @@ export function RuneBurst({feed}:{feed:MutableRefObject<RenderFeed>}){
   useFrame(()=>{const f=feed.current.frame,rune=f?.arena.rune;if(!f||!rune||!group.current)return;group.current.position.set(rune.x-f.arena.width/2,rune.z,rune.y-f.arena.height/2);
     if(generation.current!==feed.current.generation){generation.current=feed.current.generation;seen.current.clear();}
     for(const e of feed.current.events){if(e.type!=='rune_activated'||!e.team)continue;const key=e.id||`${e.tick}:${e.team}`;if(seen.current.has(key))continue;seen.current.add(key);
-      const large=(e as MatchEvent&{mode?:string}).mode==='large',result=f.runes?.[e.team],count=result?.hit_count||0,sum=result?.ring_sum||0;
+      const large=(e as MatchEvent&{mode?:string}).mode==='large',result=f.runes?.[e.team],count=e.hit_count??result?.hit_count??0,sum=e.ring_sum??result?.ring_sum??0;
       const burst={key,team:e.team,large,rings:large&&count?sum/count:null};setBursts(list=>[...list.slice(-1),burst]);window.setTimeout(()=>setBursts(list=>list.filter(b=>b.key!==key)),3200);}
   });
   return <group ref={group}>{bursts.map(b=><Html key={b.key} zIndexRange={[3,1]} center style={{pointerEvents:'none'}}><div className={`rune-burst ${b.team}`}>

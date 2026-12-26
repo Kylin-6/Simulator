@@ -1,8 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 function compile(name,imports={},extras={}){
+ if(name==='media'){imports['./interactionSound']=compile('interactionSound');imports['./types']=compile('types');}
  const source=fs.readFileSync(path.join(__dirname,'../frontend/src/'+name+'.ts'),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const scope={exports:{},require:n=>{if(!(n in imports))throw new Error('Unexpected import '+n);return imports[n];},Float32Array,Map,Set,Math,Promise,Error,window:{setTimeout:()=>0},...extras};vm.runInNewContext(code,scope);return scope.exports;
+ const scope={exports:{},require:n=>{if(!(n in imports))throw new Error('Unexpected import '+n);return imports[n];},Float32Array,Map,Set,Math,Promise,Error,window:{setTimeout:()=>0,clearTimeout(){}},...extras};vm.runInNewContext(code,scope);return scope.exports;
 }
 const identity=compile('strategyIdentity'),playlist=compile('audioPlaylist'),killAnnouncements=compile('killAnnouncements'),{MUSIC,broadcastMusicCue,audibleEvents}=playlist;
 // Constant-level stand-ins for the masters: the shared target, a hot upload and the very quiet MVP
@@ -10,7 +11,8 @@ const identity=compile('strategyIdentity'),playlist=compile('audioPlaylist'),kil
 // path). The last one catches a clamp that would leave a quiet soundtrack inaudible.
 const LEVEL_AMPLITUDE=10**(-10/20),HOT_AMPLITUDE=10**(-6/20),QUIET_AMPLITUDE=10**(-39/20);
 class Param{value=0;setValueAtTime(v){this.value=v;}setTargetAtTime(v){this.value=v;}exponentialRampToValueAtTime(v){this.value=v;}cancelScheduledValues(){}}
-class Node{gain=new Param();frequency=new Param();Q=new Param();playbackRate=new Param();connections=[];connect(node){this.connections.push(node);return node;}disconnect(){}start(at,offset=0){this.started={at,offset};}
+class Node{gain=new Param();frequency=new Param();Q=new Param();playbackRate=new Param();connections=[];connect(node){this.connections.push(node);return node;}disconnect(){}start(at,offset=0,duration){this.started={at,offset};this.span=duration;}
+  addEventListener(event,handler){assert.equal(event,'ended');this.ended=handler;}
   // The browser throws InvalidStateError when a source is stopped before it is started, and the throw
   // escapes into the snapshot handler that queued the cue — so the stub enforces the same order.
   stop(at){if(!this.started)throw new Error('stop() before start(): the browser rejects this and the cue would abort the frame update');this.stopped=at;}}
@@ -21,7 +23,8 @@ class Context{
  createBuffer(channels,length,rate){return {duration:length/rate,getChannelData:()=>new Float32Array(length)};}
  createBufferSource(){const n=new Node();this.sources.push(n);return n;}createOscillator(){return new Node();}createWaveShaper(){return new Node();}createBiquadFilter(){return new Node();}
  decodeAudioData(data){
-  const duration=data.url.includes('/announcer/')?3:data.url.includes('countdown')?5:(data.url.includes('summoning')||data.url.includes('match-theme'))?113.92:32;
+  const duration=data.url===MUSIC.match.url?444.696:data.url.endsWith('/game-finish.mp3')?19.723:
+    data.url.includes('/announcer/')?3:data.url.includes('countdown')?5:(data.url.includes('summoning')||data.url.includes('match-theme'))?113.92:32;
   // A real decoded buffer, so the player's loudness pass runs. The default already sits on the
   // shared -10 dBFS target; victory is a hot upload and mvp-theme is the quiet real-world master.
   const amplitude=data.url.includes('victory')?HOT_AMPLITUDE:data.url.includes('mvp-')?QUIET_AMPLITUDE:LEVEL_AMPLITUDE;
@@ -31,8 +34,8 @@ class Context{
  resume(){this.state='running';return Promise.resolve();}suspend(){this.state='suspended';return Promise.resolve();}close(){this.state='closed';return Promise.resolve();}
  advance(seconds){if(this.state==='running')this.currentTime+=seconds;}
 }
-function harness(fetcher=async url=>({ok:true,arrayBuffer:async()=>({url})})){
- const {ArenaAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{AudioContext:Context,fetch:fetcher});return new ArenaAudio();
+function harness(fetcher=async url=>({ok:true,arrayBuffer:async()=>({url})}),extras={}){
+ const {ArenaAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{AudioContext:Context,fetch:fetcher,...extras});return new ArenaAudio();
 }
 async function flush(){for(let i=0;i<40;i++)await Promise.resolve();}
 test('recorded video headings use display names and the actual season and roster',()=>{
@@ -53,7 +56,7 @@ test('2027 recordings carry both control degrees, which decide timeouts, and 202
  const bases={red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}};
  recorder.draw({season:'2027',remaining:200,seed:42,status:'running',arena:{name:'rmuc2027'},robots:[],teams:{red:{score:0,control:37.8},blue:{score:0,control:12.2}},bases},null);
  assert.ok(labels.some(([t])=>t==='控制度'));
- assert.ok(labels.some(([t,x])=>t==='37'&&x<960)&&labels.some(([t,x])=>t==='12'&&x>960));
+ assert.ok(labels.some(([t,x])=>t==='37.8'&&x<960)&&labels.some(([t,x])=>t==='12.2'&&x>960));
  labels.length=0;
  recorder.draw({remaining:200,seed:42,status:'running',arena:{name:'rmuc2026'},robots:[],teams:{red:{score:0},blue:{score:0}},bases},null);
  assert.ok(!labels.some(([t])=>t==='控制度'));
@@ -120,7 +123,7 @@ test('the RM pre-match plays the pick cue while free battles keep their own walk
  assert.equal(MUSIC[broadcastMusicCue({...state,prematch:'self_check'})].url,'/assets/audio/pick-bgm.mp3');
  assert.equal(broadcastMusicCue({...state,prematch:'self_check',free:true}),'self_check_free');
  assert.equal(MUSIC.self_check_free.url,'/assets/audio/intro-free.m4a');
- // The 5-4-3-2-1 countdown is already scored with the competition theme: the beeps are layered on it.
+ // The 5-4-3-2-1 countdown selects the match track for preloading.
  assert.equal(broadcastMusicCue({...state,prematch:'countdown',free:true}),'match');
 });
 test('the judged plate hit replaces the generic contact, without hiding other impacts',()=>{
@@ -152,7 +155,10 @@ test('each event picks the clip for its rule, and events without one stay synthe
  assert.equal(cue({type:'control_changed',control:'full'}),'outpost-captured');
  assert.equal(cue({type:'control_changed',control:'partial'}),null);
  assert.equal(cue({type:'control_changed',control:'none'}),null);
- // 2027 has no dart launcher: the aerial strike borrows the 2026 launch/hit pair.
+ assert.equal(cue({type:'finish',reason:'stopped'}),null);
+ assert.equal(cue({type:'dart_launch'}),'dart-launch');
+ assert.equal(cue({type:'dart_hit'}),'dart-hit');
+ assert.equal(cue({type:'dart_miss'}),null);
  assert.equal(cue({type:'drone_strike',valid:true}),'dart-launch');
  assert.equal(cue({type:'drone_hit'}),'dart-hit');
  assert.equal(cue({type:'ammo_purchase'}),'ore-exchange');
@@ -200,19 +206,19 @@ test('the end of a match plays one recorded cue, not the old theme over it',asyn
  assert.equal(broadcastMusicCue({...state,page:'arena',status:'finished',post:'victory'}),null);
  const before=a.context.sources.length;
  a.bgm(broadcastMusicCue({...state,page:'arena',status:'finished',post:'victory'}),'game-1');
- a.play({type:'finish',reason:'base_destroyed',winner:'red',tick:9000});
+ let results=0;
+ const cancel=a.victory({reason:'base_destroyed',winner:'red',tick:9000},()=>results++);
+ await flush();
  const added=a.context.sources.slice(before);
  assert.deepEqual(added.map(s=>s.buffer.url),['/assets/audio/match/base-destroyed.mp3','/assets/audio/match/game-finish.mp3']);
  assert.ok(!added.some(s=>String(s.buffer.url).includes('victory')),'the old victory theme must not start under the end cue');
- // The end cue is twenty seconds long, but the victory card is six: it fades out so the data
- // panel's own theme is not scored underneath it.
  const end=added[1];
- assert.ok(end.stopped-end.started.at<6.2,`the end cue runs ${(end.stopped-end.started.at).toFixed(1)} s into the data panel`);
- assert.ok(end.stopped>end.started.at+4,`the end cue was cut at ${(end.stopped-end.started.at).toFixed(1)} s`);
- // The card hands over to the data panel after 6.2 s; by then the end cue has already faded out, so the
- // two never sound at the same time.
- a.context.advance(6.2);
- assert.ok(a.context.currentTime>=end.stopped,`the data panel appears at ${a.context.currentTime.toFixed(2)} s, before the end cue stops at ${end.stopped.toFixed(2)} s`);
+ assert.equal(end.stopped,undefined);
+ a.context.advance(6.2);added[0].onended();assert.equal(results,0);
+ a.context.advance(end.started.at+end.buffer.duration-6.2);
+ assert.equal(results,0);
+ end.onended();end.ended();assert.equal(results,1);
+ cancel();
  a.bgm(broadcastMusicCue({...state,page:'arena',status:'finished',post:'results'}),'game-1');await flush();
  assert.equal(a.diagnostics.track,'/assets/audio/results-theme.m4a');
 });
@@ -225,6 +231,90 @@ test('the killing blow on a base does not also play the structure hit under the 
  assert.deepEqual(audibleEvents([hit]).map(e=>e.type),['base_hit']);
  // A timeout has no explosion to make room for, so any hit keeps its sound.
  assert.deepEqual(audibleEvents([hit,{...finish,reason:'timeout'}]).map(e=>e.type),['base_hit','finish']);
+});
+test('the five recorded pips follow the displayed seconds even if snapshots repeat or stall',async()=>{
+ const a=harness(async url=>({ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})}));
+ a.bgm('match','live',6,1,414);await a.enable();await flush();
+ const track=a.source.node.buffer;
+ for(const second of [5,4,3,2,1]){
+   a.bgm('match','live',second,1,420-second);
+   const n=a.source.node,count=a.diagnostics.starts;
+   assert.equal(n.buffer,track);assert.equal(n.loop,false);assert.equal(n.playbackRate.value,1);
+   assert.equal(n.started.offset,426.77-second);assert.equal(n.span,1);
+   assert.ok(n.started.offset+n.span<426.78,'the embedded long horn must stay outside the window');
+   a.context.advance(.25);a.setPaused(true);a.context.advance(10);a.setPaused(false);await flush();
+   a.context.advance(1);n.onended();a.bgm('match','live',second-.1,1,420-second);
+   assert.equal(a.diagnostics.starts,count);
+ }
+ a.bgm(null);assert.equal(a.musicPlaying,false);
+ let results=0;
+ a.victory({tick:8400,reason:'timeout'},()=>results++);await flush();
+ const end=a.context.sources.at(-1);
+ assert.equal(end.buffer.url,mediaModule.MATCH_CUES['game-finish'].url);
+ assert.equal(end.started.offset,0);assert.equal(end.stopped,undefined);
+ assert.equal(results,0);end.onended();end.ended();assert.equal(results,1);
+});
+test('a late join plays just the current pip, and custom tracks never use the packaged offsets',async()=>{
+ const a=harness(async url=>({ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})}));
+ a.bgm('match','late',1.95,1,418);await a.enable();await flush();
+ assert.equal(a.diagnostics.starts,1);assert.equal(a.diagnostics.startOffset,424.77);
+ a.bgm('match','late',1,8,419);assert.equal(a.diagnostics.startOffset,425.77);
+ a.bgm('match','another',1,1,419);assert.equal(a.diagnostics.starts,3);
+ const b=harness();b.bgm('match','live',5,1,415);await b.enable();await flush();
+ const node=b.source.node;
+ b.bgm('match','live',4,1,416);
+ assert.equal(b.source.node,node);assert.equal(node.loop,true);assert.equal(node.started.offset,0);
+});
+test('stopped games stay silent and a cancelled badge cannot advance the next match',async()=>{
+ const a=harness();await a.enable();await flush();const before=a.context.sources.length;
+ a.play({type:'finish',reason:'stopped',tick:17});assert.equal(a.context.sources.length,before);
+ let results=0;const cancel=a.victory({tick:8400,reason:'timeout'},()=>results++);
+ await flush();const end=a.context.sources.at(-1);assert.equal(end.buffer.url,mediaModule.MATCH_CUES['game-finish'].url);
+ assert.equal(end.stopped,undefined);cancel();end.ended();assert.equal(results,0);
+});
+test('the 6.2 s badge timer is only a fallback for an unavailable finish recording',async()=>{
+ for(const mode of ['disabled','muted','missing','playing']){
+   const timers=new Map();
+   const window={setTimeout(fn,ms){timers.set(fn,ms);return fn},clearTimeout(fn){timers.delete(fn)}};
+   const a=harness(async url=>({ok:mode!=='missing'||!url.endsWith('/game-finish.mp3'),arrayBuffer:async()=>({url})}),{window});
+   if(mode!=='disabled'){await a.enable();await flush();}
+   if(mode==='muted')a.setEffectsVolume(0);
+   let results=0;const cancel=a.victory({tick:8400,reason:'timeout'},()=>results++);await flush();
+   const fallback=[...timers].filter(([,ms])=>ms===6200);
+   assert.equal(results,0);
+   if(mode==='playing'){
+     assert.equal(fallback.length,0);a.context.sources.at(-1).ended();
+   }else{
+     assert.equal(fallback.length,1);fallback[0][0]();
+   }
+   assert.equal(results,1);cancel();
+ }
+});
+test('only the packaged backing loops around the baked ending when play drifts or jumps',async()=>{
+ const a=harness(async url=>({ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})}));
+ a.bgm('match','live',5,1,null);await a.enable();await flush();
+ assert.equal(a.musicPlaying,false);
+ a.bgm('match','live',420,1,0);
+ const first=a.source.node;
+ assert.equal(first.started.offset,6.77);
+ assert.ok(first.loopStart>5&&first.loopStart<first.loopEnd);
+ assert.equal(first.loopEnd,420);
+ for(let t=1;t<=414;t++){
+  a.context.advance(1);
+  a.bgm('match','live',420-t,1,t);
+  assert.ok(a.diagnostics.position<421);
+  assert.equal(a.source.node,first);
+ }
+ a.context.advance(24);
+ assert.ok(a.diagnostics.position<421);
+ for(let t=1;t<=408;t+=8){
+  a.context.advance(1);a.bgm('match','live',420-t,8,t);
+  assert.equal(a.source.node,first);
+ }
+ a.bgm('match','live',10,1,410);
+ assert.equal(a.diagnostics.position,416.77);
+ a.bgm(null);
+ assert.ok(a.context.sources.at(-1).stopped-a.context.currentTime<.15);
 });
 test('the base armour opening plays the plate recording on the plates, not a second behind them',async()=>{
  const a=harness();await a.enable();await flush();
@@ -445,6 +535,88 @@ test('interface sounds are distinct, throttled, and independent of paused match 
 });
 test('muting during audio unlock cancels pending interface feedback',async()=>{
  const a=harness();await a.enable();a.ui('confirm');a.disable();await flush();assert.equal(a.diagnostics.interfaceSounds,0);
+});
+
+test('no interface or actuator audio before activation, out of focus or while hidden',async()=>{
+ let focused=true;
+ const document={hidden:false,hasFocus:()=>focused},navigator={userActivation:{hasBeenActive:false}};
+ const {ArenaAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},
+   {AudioContext:Context,document,navigator});
+ const a=new ArenaAudio();a.setMenuEnabled(true);
+ a.ui('open');assert.equal(a.interfaceContext,null);
+ navigator.userActivation.hasBeenActive=true;focused=false;
+ a.ui('jump');assert.equal(a.interfaceContext,null);
+ focused=true;document.hidden=true;a.ui('dualYaw');assert.equal(a.interfaceContext,null);
+ document.hidden=false;a.ui('confirm');document.hidden=true;await flush();
+ assert.equal(a.diagnostics.interfaceSounds,0);
+ a.silenceInterface();document.hidden=false;await flush();assert.equal(a.diagnostics.interfaceSounds,0);
+ a.ui('select');assert.equal(a.diagnostics.interfaceSounds,1);
+ a.silenceInterface();assert.equal(a.interfaceGain.gain.value,0);a.dispose();
+});
+
+test('the launcher needs no match mixer and effects gain is independent of music',async()=>{
+ const a=harness();
+ a.ui('click');assert.equal(a.interfaceContext,null);
+ a.setMenuEnabled(true);a.ui('open');await flush();
+ assert.equal(a.diagnostics.interfaceSounds,1);assert.equal(a.context,null);
+ const gain=a.interfaceGain.gain.value;
+ a.setEffectsVolume(.5);assert.equal(a.interfaceGain.gain.value,gain*.5);
+ await a.enable();const music=a.music.gain.value;
+ assert.equal(a.bus.gain.value,.29);assert.equal(a.wet.gain.value,.17);
+ a.setEffectsVolume(0);a.ui('confirm');
+ assert.equal(a.diagnostics.interfaceSounds,1);
+ for(const node of [a.bus,a.wet,a.stageGain,a.interfaceGain])assert.equal(node.gain.value,0);
+ assert.equal(a.music.gain.value,music);
+ a.setEffectsVolume(1);a.disableMatch();a.ui('back');
+ assert.equal(a.diagnostics.interfaceSounds,2);
+ a.disable();a.ui('select');assert.equal(a.diagnostics.interfaceSounds,2);
+});
+
+test('all player machines have distinct, bounded short mono effects with silent endpoints',()=>{
+ const {soundBuffer,modelSound}=compile('interactionSound');
+ const hardware=JSON.parse(fs.readFileSync(path.join(__dirname,'../config/player_models_2027.json'),'utf8'));
+ const names=Object.keys(hardware).map(id=>modelSound(Number(id)));
+ assert.equal(new Set(names).size,names.length);assert.ok(!names.includes('select'));
+ const context={createBuffer(channels,n,rate){
+   assert.equal(channels,1);const pcm=new Float32Array(n);
+   return {duration:n/rate,getChannelData:()=>pcm};
+ }};
+ const clips=new Set();
+ for(const cue of [...names,'click','select','back','open','confirm','jump','step','paw','latch','stance','yawLock','fold','unfold','yawFold','yawOpen','mount','release']){
+   const clip=soundBuffer(context,cue),pcm=clip.getChannelData(0);
+   assert.ok(clip.duration>0&&clip.duration<.35);
+   assert.ok(pcm[0]===0&&pcm[pcm.length-1]===0);
+   assert.ok(pcm.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+   assert.ok(pcm.some(x=>Math.abs(x)>.18),cue);
+   const hash=Buffer.from(pcm.buffer).toString('base64');assert.ok(!clips.has(hash),cue);clips.add(hash);
+ }
+});
+
+test('actuators follow own referee events and completed fold edges, without duplicating match effects',()=>{
+ const {mechanismSound:trigger}=compile('interactionSound');
+ const mechanismSound=(old,robot,batch)=>trigger(old,robot,batch.map(e=>({tick:32,...e})),32);
+ const me={id:'blue-7',model_slot:2773,transform_allowed:true,transform_progress:.4,alive:true};
+ const cue=(type,reason)=>mechanismSound(me,me,[{robot:me.id,type,reason}]);
+ assert.equal(mechanismSound(undefined,me,[]),null);
+ assert.equal(mechanismSound(me,me,[{tick:31,robot:me.id,type:'jump'}]),null);
+ assert.equal(mechanismSound(me,me,[{robot:'red-7',type:'jump'}]),null);
+ for(const type of ['shot','hit','unit_pickup','assembly_start','destroy','respawn','ammo_purchase','remote_heal','aerial_support'])
+   assert.equal(cue(type),null);
+ assert.equal(cue('posture'),'yawLock');assert.equal(cue('jump'),'jump');
+ assert.equal(cue('self_righted'),'latch');assert.equal(cue('step_climb'),'step');
+ assert.equal(cue('unit_returned','disabled'),null);assert.equal(cue('unit_returned','station'),'release');
+ assert.equal(cue('launcher_installed'),'mount');
+ const dog={...me,model_slot:2771,transform_allowed:false};
+ assert.equal(mechanismSound(dog,dog,[{robot:me.id,type:'posture'}]),'stance');
+ assert.equal(mechanismSound(dog,dog,[{robot:me.id,type:'step_climb'}]),'paw');
+ for(const [model_slot,fold,open] of [[2773,'yawFold','yawOpen'],[2733,'fold','unfold']]){
+   const moving={...me,model_slot},closed={...moving,transform_progress:.9999999999999986};
+   assert.equal(mechanismSound(moving,{...moving,transform_progress:.9},[]),null);
+   assert.equal(mechanismSound(moving,closed,[]),fold);
+   assert.equal(mechanismSound(closed,closed,[]),null);
+   assert.equal(mechanismSound(closed,{...moving,transform_progress:0},[]),open);
+   assert.equal(mechanismSound(moving,{...closed,red_card:true},[]),null);
+ }
 });
 
 const announcement=(cue,key=cue)=>({cue,key,team:'red',killer:'red-3',victim:'blue-3',at:1,count:2});

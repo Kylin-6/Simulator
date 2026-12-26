@@ -4,9 +4,18 @@ const source=fs.readFileSync(path.join(__dirname,'../frontend/src/liveSnapshot.t
 const code=ts.transpileModule(source,{fileName:'liveSnapshot.ts',compilerOptions:{
   module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX
 }}).outputText;
-const scope={exports:{},require:id=>id==='react'?require('react'):{}};
+const scope={exports:{},atob,require:id=>id==='react'?require('react'):{}};
 vm.runInNewContext(code,scope);
 const {liveSnapshotFeed}=scope.exports;
+
+test('server pose fixture restores vectors, exact health and coordinates without mutating baseline',()=>{
+  const before={robots:[{id:'red-1',hp:200,x:1,quaternion:[1,0,0,0]}]};
+  const packet={robots:['AgELAADEEwADxBMAAA==',190]};
+  const after=scope.exports.unpackPose(before,packet);
+  assert.deepEqual(JSON.parse(JSON.stringify(after)),{robots:[{id:'red-1',hp:190,x:1.125,quaternion:[1,0,.125,0]}]});
+  assert.equal(before.robots[0].x,1);
+  assert.throws(()=>scope.exports.unpackPose(before,{robots:['AgELAA==',190]}));
+});
 
 function stream(){
   const marks=[];

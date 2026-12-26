@@ -110,9 +110,9 @@ fn shot_cone_is_seeded_bounded_and_widens_with_range() {
             let mut far_sq = 0.0;
             let mut sum = rapier3d::na::Vector3::zeros();
             for _ in 0..1000 {
-                let d = a.dispersed_shot_direction(direction, role);
-                assert_eq!(d, b.dispersed_shot_direction(direction, role));
-                assert_ne!(d, different.dispersed_shot_direction(direction, role));
+                let d = a.dispersed_shot_direction(direction, role, 2);
+                assert_eq!(d, b.dispersed_shot_direction(direction, role, 2));
+                assert_ne!(d, different.dispersed_shot_direction(direction, role, 2));
                 let ray = rapier3d::na::Vector3::from(d);
                 assert!((ray.norm() - 1.0).abs() < 1e-12);
                 let cosine = ray.dot(&axis);
@@ -158,7 +158,7 @@ fn finite_plate_geometric_accuracy_falls_with_distance_for_both_calibres() {
         for range in [2.0,5.0,10.0,15.0] {
             let mut m=match_();let mut hits=0;
             for _ in 0..5000 {
-                let ray=m.dispersed_shot_direction([1.0,0.0,0.0],role);
+                let ray=m.dispersed_shot_direction([1.0,0.0,0.0],role, 2);
                 if (range*ray[1]/ray[0]).abs()<=width/2.0 && (range*ray[2]/ray[0]).abs()<=0.0625 {hits+=1;}
             }
             let rate=hits as f64/5000.0;rates.push(rate);
@@ -637,7 +637,7 @@ fn runtime_settings_change_actual_shot_spread_and_preserve_other_defaults() {
     let settings = json!({"projectile_spread_half_angle_deg.17mm":0.0});
     let mut m = Engine::new_with_settings(42, 5.0, "rmuc2026", None, Some(settings)).unwrap();
     let axis = [1.0,0.0,0.0];
-    for _ in 0..20 { assert_eq!(m.dispersed_shot_direction(axis,"infantry"),axis); }
+    for _ in 0..20 { assert_eq!(m.dispersed_shot_direction(axis,"infantry", 2),axis); }
     assert_eq!(m.snapshot()["simulation_assumptions"]["projectile_spread_half_angle_deg"]["42mm"],json!(0.3));
     assert!(Engine::new_with_settings(42, 5.0, "rmuc2026", None,
         Some(json!({"drone_impact.recovery_s":1.0}))).is_err());

@@ -71,7 +71,7 @@ function VehiclePreview({model,slot,team,demo}:{model:RobotHardware;slot:number;
     elapsed.current=demo?elapsed.current+Math.min(dt,.05):0;const t=elapsed.current;
     dual?.preview(t);
     if(rig.turret)rig.turret.rotation.y=demo?Math.sin(t*.65)*.5:0;
-    if(rig.pitch)rig.pitch.rotation.z=demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
+    if(rig.pitch)rig.pitch.rotation.z=model.slot===2774?-19*Math.PI/180:demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
     const folded=model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
     foldOmni(folded);
     dogleg?.demo(demo?(1-Math.cos(t*.9))/2:0);

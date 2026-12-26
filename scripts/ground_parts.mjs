@@ -1,7 +1,6 @@
 // Offline only. All coordinates in mm, in the exported joint's local axes.
-import {readFileSync} from 'node:fs';
 import * as T from 'three';
-const profiles=JSON.parse(readFileSync(new URL('./balance_profiles.json',import.meta.url)));
+import profiles from './balance_profiles.json' with {type:'json'};
 const graphite='RobotMatteGraphite',alloy='MachinedAlloy';
 const sides=[-1,1];
 
@@ -74,18 +73,22 @@ export function plates(error=0){
 // The visible housing, window and lens are sheet bodies. Their local extrema
 // agree in both SLDPRTs. Origin here is the back edge of the foot on the
 // mounting plane, on the optical centreline, in GunPitch_CAD millimetres.
+export const vt03Length=78.505,vt03Lens=[73.602,13.9504,0];
 function vt03(add,omni,error=0){
   // 图传VT03-2 on 云台纵向铝板-11月v2-4 and 图传模块发送端VT03-标准件-0517-1
   // on 图传固定板-哨ver-0517-1, respectively. Dogleg uses the 305 head.
   const [x,y,z]=omni?[75.9225,18.7,-.99934]:[50.06,33.6,0];
-  const put=(g,col,dx=0,dy=0,dz=0)=>add(g,col,x+dx,y+dy,z+dz);
+  vt03Body((g,col,dx,dy,dz)=>add(g,col,x+dx,y+dy,z+dz),error);
+}
+export function vt03Body(add,error=0){
+  const put=(g,col,dx=0,dy=0,dz=0)=>add(g,col,dx,dy,dz);
   const shell=0x20232d,edge=0x404653,black=0x0c0f16;
   if(error){
     // One side outline through the feet, body and brow. Reuse the original
     // corner coordinates at each width, including the recessed front.
-    const profile=[[0,0,19.81],[78.505,0,21.86],[78.505,1.8,21.86],
-      [71.676,1.8,21.86],[71.676,27.05,24.031],[78.505,27.05,24.031],
-      [78.505,30.10,24.031],[70,37.55,24.031],[56.9,37.55,24.031],
+    const profile=[[0,0,19.81],[vt03Length,0,21.86],[vt03Length,1.8,21.86],
+      [71.676,1.8,21.86],[71.676,27.05,24.031],[vt03Length,27.05,24.031],
+      [vt03Length,30.10,24.031],[70,37.55,24.031],[56.9,37.55,24.031],
       [44.78,31.55,22.03],[3.71,31.55,22.03],[0,4.05,22.03]];
     const body=web([profile],2),p=body.attributes.position;
     for(let i=0;i<p.count;i++){
@@ -97,7 +100,7 @@ function vt03(add,omni,error=0){
     // Two pairs of mounting ears. Keep the base continuous across the gun.
     const half=[[0,19.81],[3,22.03],[8.96,22.03],[11.83,28.21],[17.3,28.21],
       [21.23,22.03],[44.78,22.03],[56,24.03],[60.04,30.212],[66.61,30.212],
-      [68.51,24.03],[75.59,24.03],[78.505,21.86]];
+      [68.51,24.03],[75.59,24.03],[vt03Length,21.86]];
     const foot=[...half,...half.slice().reverse().map(([u,v])=>[u,-v])];
     put(web([foot],1.8).rotateX(Math.PI/2),edge,0,.9);
     put(new T.BoxGeometry(71.676,2.25,43.72),black,35.838,2.925);
@@ -105,8 +108,8 @@ function vt03(add,omni,error=0){
     // inset 34 x 25 window. No keep-out volume, hidden cables or extra camera.
     const back=[[0,4.05],[46,4.05],[46,32.65],[44.78,31.55],[3.71,31.55],[1.13,28.4]];
     put(web([back],44.06),shell);
-    const hood=[[46,4.05],[71.676,4.05],[71.676,27.05],[78.505,27.05],
-      [78.505,30.10],[70,37.55],[56.9,37.55],[46,32.65]];
+    const hood=[[46,4.05],[71.676,4.05],[71.676,27.05],[vt03Length,27.05],
+      [vt03Length,30.10],[70,37.55],[56.9,37.55],[46,32.65]];
     put(web([hood],48.062),shell);
   }
   for(const sign of sides){
@@ -119,10 +122,10 @@ function vt03(add,omni,error=0){
   const steps=error?8:16;
   const aperture=Array.from({length:steps},(_,i)=>[8.4*Math.cos(i*2*Math.PI/steps),8.4*Math.sin(i*2*Math.PI/steps)]);
   const frame=[[-17,-11.9],[17,-11.9],[17,13.1],[-17,13.1]];
-  put(web([frame,aperture],5.328).rotateY(Math.PI/2),black,74.34,13.9504);
-  const glass=(g,color,u,dy=0,dz=0)=>put(g.rotateY(Math.PI/2),color,u,13.9504+dy,dz);
+  put(web([frame,aperture],5.328).rotateY(Math.PI/2),black,74.34,vt03Lens[1]);
+  const glass=(g,color,u,dy=0,dz=0)=>put(g.rotateY(Math.PI/2),color,u,vt03Lens[1]+dy,dz);
   if(!error)glass(new T.RingGeometry(7.03,8.4,16),edge,72.975);
-  glass(new T.CircleGeometry(7.03,steps),0x204564,73.602);
+  glass(new T.CircleGeometry(7.03,steps),0x204564,vt03Lens[0]);
   if(error>.005)return;
   glass(new T.CircleGeometry(3.55,12),0x112136,73.614);
   if(!error)glass(new T.CircleGeometry(1.15,8),0x63badd,73.628,2.8,2.4);

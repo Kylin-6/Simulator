@@ -23,25 +23,52 @@ export function dualLights(root:T.Object3D,studio=false){
         uniform vec3 colour;
         uniform vec2 halfSize;
         uniform float energy,installed,spacing,soft,status;
+        #ifdef LI01
+          uniform float barLevel;
+        #endif
         void main(){
           vec2 p=local*2.*(halfSize+vec2(spacing,0.)+soft);
-          p.x=abs(p.x)-spacing;
+          #ifdef LI01
+            // The panel's +X points right on the face. Limit the bloom
+            // to the lit interval, using the main lens's live HP uniform.
+            if(barLevel<=0.)discard;
+            p.x=max(-p.x,p.x+2.*halfSize.x*(1.-barLevel));
+          #else
+            p.x=abs(p.x)-spacing;
+          #endif
           float d=length(max(abs(p)-halfSize,0.));
           float halo=exp(-5.*d/soft);
           float white=1.-smoothstep(0.,.002,d);
           float progress=step(.5-p.y/(2.*halfSize.y),installed)*step(.001,installed)*status;
           vec3 ink=mix(colour,vec3(.06,1.,.42),progress);
-          gl_FragColor=vec4(ink*halo*.62+white*(.31+.22*progress),energy);
+          #ifdef LI01
+            gl_FragColor=vec4(ink*halo*.22,energy);
+          #else
+            gl_FragColor=vec4(ink*halo*.62+white*(.31+.22*progress),energy);
+          #endif
           #include <colorspace_fragment>
         }`,
       blending:T.AdditiveBlending,transparent:true,depthWrite:false,toneMapped:false
     });
+    if(parent===bar&&source.name==='LightBarMain'){
+      mat.defines={LI01:1};
+      mat.uniforms.barLevel=source.userData.li01Level;
+      mat.polygonOffset=true;
+      mat.polygonOffsetUnits=-1;
+    }
     const plane=new T.Mesh(panel,mat);
     plane.name='DualGlow';plane.scale.set(width+2*(spacing+soft),height+2*soft,1);
     plane.position.set(x,y,z);plane.rotation.y=rot;
     plane.raycast=()=>{};parent.add(plane);passes.push(mat);
   }
-  glow(bar,.254,.021,0,.05,.022,.006,0,Math.PI/2);
+  // Use the prepared face, including its own offset on the inclined support.
+  // The physical diffuser provides the solid colour. Keep only soft spill here.
+  if(source.name==='LightBarMain'){
+    const g=source.geometry;
+    if(!g.boundingBox)g.computeBoundingBox();
+    const size=g.boundingBox!.getSize(new T.Vector3());
+    glow(bar,size.z,size.y,0,.05,source.position.x+g.boundingBox!.max.x,source.position.y,source.position.z,Math.PI/2);
+  }else glow(bar,.254,.021,0,.05,.022,.006,0,Math.PI/2);
   glow(chest,.003,.074,.068,.023,0,0,-.0105,0,true);
   // In a match, ArmourHalos batches all eight plate strips with the field.
   if(studio)for(let i=0;i<4;i++)glow(root.getObjectByName('DualPlate_'+i)!, .007,.064,.075,.035,.0025,0,0,Math.PI/2);

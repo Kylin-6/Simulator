@@ -3,10 +3,10 @@ import math
 
 if __package__:
     from . import sdk
-    from .terrain_routes import drive, local, wrap, xy
+    from .terrain_routes import drive, field, local, wrap, xy
 else:
     import sdk
-    from terrain_routes import drive, local, wrap, xy
+    from terrain_routes import drive, field, local, wrap, xy
 
 
 # Points on the long central RFID strips, and firing positions on both
@@ -22,6 +22,10 @@ def _covered(obs, robot, position):
     return any(r["alive"] and not r["weak"] and r["slot"] != robot["slot"]
                and any(r["id"] in obs["zones"][z]["occupants"] for z in position["zones"])
                for r in obs["robots"])
+
+
+def _can_tunnel(obs, r):
+    return r["transform_allowed"] and obs["arena"]["field_geometry"].get("player_terrain")
 
 
 def _resupply(obs, r, state, fields):
@@ -74,14 +78,23 @@ def _mission(obs, r, enemies, supply):
     away = obs["positions"][f"{other}_outpost"]
     base = obs["positions"][f"{team}_base"]
     enemy_base = obs["bases"][other]
-    secure = home["controller"] == team and home["control"] == "full" and other not in home["active"]
+    held = home["controller"] == team and home["control"] == "full"
+    secure = held and other not in home["active"]
     captured = away["controller"] == team
     sentry = r["role"] == "sentry"
     ready = [mate for mate in obs["robots"] if mate["alive"] and not mate["weak"]
              and mate["hp"] >= .29*mate["max_hp"]]
+    guard = next((m for m in ready if m["role"] == "sentry"), None)
+    # A brief contest already calls the sentry back. Keep the flanker on
+    # task until control slips or the sentry is no longer able to defend.
+    if held and not secure and guard and not sentry and _can_tunnel(obs, r):
+        secure = math.dist(xy(guard), sdk.zone_center(obs["arena"], f"{team}_central")) < 5.
     # Folding infantry can arrive behind the enemy post. Keep the jumper free to
     # switch flanks or leave the highland for the fortress.
-    infantry = sorted((m for m in ready if m["role"] == "infantry"),
+    # An instant revive clears weakness on its own. Keep that seat moving
+    # toward its card instead of swapping the two attack roles twice.
+    infantry = sorted((m for m in obs["robots"] if m["role"] == "infantry" and m["alive"]
+                       and (m in ready or ("weak_until" in m and _can_tunnel(obs, m)))),
                       key=lambda m: (not m["transform_allowed"], m["slot"]))
     point = not infantry or infantry[0]["slot"] == r["slot"]
     alone = len(infantry) < 2
@@ -100,12 +113,14 @@ def _mission(obs, r, enemies, supply):
         if any(local(obs["arena"], team, *xy(e))[0] < 12 for e in enemies):
             return "intercept", HOME
         if captured and _covered(obs, r, away):
+            if enemy_base["armor_open"] and _can_tunnel(obs, r):
+                return "siege", SIEGE
             return "support", SCREEN
         return "screen", HOME + SCREEN[:2]
     if (captured and obs["time"] >= fortress["enemy_activation_after_s"]
             and not enemy_base["armor_open"] and (alone or not point)):
         return "open", ((21.429, 7.5),)
-    if not secure and not any(m["role"] == "sentry" for m in ready) and not _covered(obs, r, home):
+    if not secure and not guard and not _covered(obs, r, home):
         return "recover_post", HOME
     if enemy_base["armor_open"] and captured and (not point or _covered(obs, r, away)):
         return "siege", SIEGE
@@ -113,20 +128,39 @@ def _mission(obs, r, enemies, supply):
     # Take over from a delayed teammate only when we have a clear lead.
     relieve = (not point and not _covered(obs, r, away) and obs["time"] > 22 and
                math.dist(xy(r), target)+2.5 < math.dist(xy(infantry[0]), target))
+    if relieve and _can_tunnel(obs, r):
+        # The two sides of the ledge are close in plan view but a long drive apart.
+        lead = infantry[0]
+        relieve = (field(obs["arena"], r).route(xy(r), target)[0]+2.5
+                   < field(obs["arena"], lead).route(xy(lead), target)[0])
     if point or relieve:
         return ("hold" if captured else "capture"), AWAY
     if not secure and any(m["role"] == "heavy" and (
             m["carried_units"] or any(v is not None for v in (m.get("dual_cargo") or {}).get("hands", ()))
             or (m.get("unit_pickup") or {}).get("stage") == "carrying") for m in ready):
         return "escort", SCREEN
+    # With a healthy lead taking the card and a sentry guarding home, the
+    # second folding infantry can cover enemy reinforcements from behind the post.
+    if secure and not captured and guard and r in ready and _can_tunnel(obs, r):
+        return "flank", SIEGE[:2]
     return "flank", SUPPORT
 
 
-def _objective(obs, r, state, job, points, enemies):
+def _objective(obs, r, state, job, points, enemies, nearby):
     now, team = obs["time"], obs["team"]
     # Hysteresis keeps a one-frame sighting from reversing the route. Critical
     # orders interrupt immediately. Dwell starts on arrival, not at dispatch.
     if "goal" in state:
+        # Reassess from the exit, where ordinary connectors are usable again.
+        if _can_tunnel(obs, r) and "cross" in state.get("nav", {}):
+            return state["goal"]
+        if state["job"] == "flank" and job in ("capture", "hold") and _can_tunnel(obs, r):
+            # Allow a brief handoff window for an instant revival before
+            # retracing a long approach. Base and recovery orders bypass it.
+            if now-state.setdefault("relief", now) < 2.:
+                return state["goal"]
+        else:
+            state.pop("relief", None)
         gap = math.dist(xy(r), state["goal"])
         if gap <= .45:
             state.setdefault("arrived", now)
@@ -139,15 +173,34 @@ def _objective(obs, r, state, job, points, enemies):
             return state["goal"]
     allies = [xy(m) for m in obs["robots"] if m["alive"] and m["role"] != "aerial" and m["id"] != r["id"]]
     recent = state.setdefault("recent", [])
+    arena = obs["arena"]
+    goals = [local(arena, team, *p) for p in points]
+    graph = None
+    if len(goals) > 1 and _can_tunnel(obs, r):
+        graph = field(arena, r)
+        traffic = graph.traffic(r, nearby)
+        nav = state.get("nav", {})
+        avoid = nav.get("avoid") if now < nav.get("retry", -1) else None
+        # The opposite trapezoid covers the base and the side approach. It is
+        # a firing position, never a substitute for standing on a capture card.
+        if job in ("flank", "support", "siege"):
+            other = "blue" if team == "red" else "red"
+            deck = next(t for t in arena["terrain"] if t["id"] == f"{other}_trapezoid")
+            goals.append((deck["x"]+deck["w"]/2, deck["y"]+deck["h"]/2))
+
     def score(index):
-        p = local(obs["arena"], team, *points[index])
+        p = goals[index]
         crowd = sum(max(0., 2-math.dist(p, a)) for a in allies)
         standoff = min((math.dist(p, xy(e)) for e in enemies), default=4.)
         exposure = abs(standoff-4.) if enemies else 0.
         repeat = sum((k+1)*3 for k, q in enumerate(recent) if math.dist(p, q) < .7)
+        if graph:
+            distance, _ = graph.route(xy(r), p, avoid, traffic=traffic)
+            # Rotate between nearby firing positions without crossing the field
+            # just because the previous position was recently occupied.
+            return min(3., repeat/3) + 3*crowd + .4*exposure + .32*distance
         return repeat + 3*crowd + .4*exposure + .18*math.dist(xy(r), p) + .28*index
-    index = min(range(len(points)), key=score)
-    goal = local(obs["arena"], team, *points[index])
+    goal = goals[min(range(len(goals)), key=score)]
     state.update(job=job, goal=goal, sent=now, recent=(recent+[goal])[-3:])
     state.pop("arrived", None)
     return goal
@@ -198,11 +251,19 @@ def _decide(obs, r, state):
     fields = {}
     if obs["tick"] == 0 and r["role"] == "infantry":
         fields["profile"] = {"chassis": r["chassis_profile"], "weapon": r["weapon_profile"]}
-    enemies = [e for e in obs["enemies"] if e["role"] != "aerial" and e["alive"]
+    contacts = obs["enemies"]
+    nearby = obs["robots"]
+    if _can_tunnel(obs, r):
+        # The shared observation may include detections from other seats.
+        # Wrecks and invulnerable chassis can also obstruct a passage.
+        visible = obs["vision"].get(str(r["slot"]), {}).get("enemies", ())
+        contacts = [e for e in contacts if e["id"] in visible]
+        nearby = nearby + contacts
+    enemies = [e for e in contacts if e["role"] != "aerial" and e["alive"]
                and e["targetable"] and not e["invulnerable"]]
     supply = _resupply(obs, r, state, fields)
     job, points = _mission(obs, r, enemies, supply)
-    goal = _objective(obs, r, state, job, points, enemies)
+    goal = _objective(obs, r, state, job, points, enemies, nearby)
     if r["role"] == "infantry" and now < 1.2:
         return sdk.action(**fields)
     if r["slot"] == 4 and now < 3 and any(
@@ -210,7 +271,7 @@ def _decide(obs, r, state):
             local(obs["arena"], r["team"], *xy(m))[1] < 9.55 for m in obs["robots"]):
         return sdk.action(**fields)
     nav = state.setdefault("nav", {})
-    fields.update(drive(r, goal, obs["arena"], nav, now, obs["robots"]))
+    fields.update(drive(r, goal, obs["arena"], nav, now, nearby))
     firing = _weapon(obs, r, enemies, goal, fields)
     if r["role"] == "sentry" and now >= r.get("posture_ready_at", 0):
         wounded = now-r["last_damage_time"] < 2 and r["hp"] < .5*r["max_hp"]

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Download} from 'lucide-react';
 import {ArenaScene} from '../ArenaScene';
+import {ControlScore} from '../ControlScore';
 import {MatchHistory} from '../MatchHistory';
 import {DeleteMatchDialog} from '../DeleteMatchDialog';
 import {deleteMatchRecords} from '../matchSelection';
@@ -32,6 +33,7 @@ function ReplayView({data,audio,close}:{data:Playback;audio:ArenaAudio;close:()=
     setIndex(i);
     feed.current={...feed.current,frame:frames[i],previous:null,alpha:1,paused:true,events:[],generation:id+':'+(++generation.current)};
     audio.cancelAnnouncements();
+    audio.cancelFinish();
   }
   useEffect(()=>{
     // The first RAF timestamp can precede the effect when both run in one paint.
@@ -57,9 +59,10 @@ function ReplayView({data,audio,close}:{data:Playback;audio:ArenaAudio;close:()=
   return <div className="soul-replay">
     <div className="viewport" id="viewport">
       <ArenaScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={setFocus} onCanvas={noop} onRender={noop}/>
+      <ControlScore frame={frames[index]}/>
     </div>
     <div className="soul-transport">
-      <button onClick={close}><ArrowLeft size={15}/>比赛记录</button>
+      <button data-sound="back" onClick={close}><ArrowLeft size={15}/>比赛记录</button>
       <button onClick={()=>{if(index===end)seek(0);setPlaying(!playing);}}>{playing?'暂停':index===end?'重播':'播放'}</button>
       <time>{frames[index].time.toFixed(1)} / {frames[end].time.toFixed(1)} s</time>
       <input aria-label="回放进度" type="range" min="0" max={end} value={index} onChange={e=>seek(Number(e.target.value))}/>
@@ -80,7 +83,8 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
   useEffect(()=>{
     const back=(event:KeyboardEvent)=>{
       if(event.key!=='Escape'||event.repeat||pending||loading||event.target instanceof HTMLSelectElement)return;
-      if(playback){setPlayback(undefined);audio.disable();}
+      if(event.isTrusted)audio.ui('back');
+      if(playback){setPlayback(undefined);audio.disableMatch();}
       else onHome();
     };
     window.addEventListener('keydown',back);
@@ -90,7 +94,7 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
     const abort=new AbortController();
     controller.current=abort;
     request<MatchRecord[]>('/api/matches',undefined,abort.signal).then(setMatches).catch(e=>{if(!abort.signal.aborted)setError(e.message);});
-    return()=>{abort.abort();audio.disable();};
+    return()=>{abort.abort();audio.disableMatch();};
   },[audio]);
   async function open(id:string){
     if(loading)return;
@@ -107,7 +111,7 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
         return frame;
       });
       setPlayback({id,frames});
-    }catch(e){setError((e as Error).message);audio.disable();}
+    }catch(e){setError((e as Error).message);audio.disableMatch();}
     finally{setLoading(false);}
   }
   async function remove(progress:(done:number)=>void){
@@ -121,11 +125,11 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
     }
     setPending(undefined);
   }
-  if(playback)return <ReplayView data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disable();}}/>;
+  if(playback)return <ReplayView data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disableMatch();}}/>;
   return <section className="archive-page soul-archive">
     <Orbit/>
     <div className="archive-heading"><div><div className="bay-overline"><i/>A-SOUL　/　MATCH JOURNAL</div><h1>比赛回放</h1></div>
-      <button onClick={onHome}><ArrowLeft size={16}/>返回首页</button>
+      <button data-sound="back" onClick={onHome}><ArrowLeft size={16}/>返回首页</button>
     </div>
     {error&&<p role="alert">{error}</p>}
     {(!matches&&!error||loading)&&<Loading message={loading?'正在加载回放':'正在读取比赛记录'}/>}

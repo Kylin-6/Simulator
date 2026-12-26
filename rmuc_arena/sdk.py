@@ -275,13 +275,31 @@ def _aim_target(robot,target):
     return (target['x'],target['y'],aim_height(target))
 
 
+def _chest_seat(robot, point):
+    """Upright pitch bearing for 2712, independent of its parked sight."""
+    q = robot["quaternion"]
+    dx, dy, dz = _rotate(q, (.117, 0., .373 + .286))
+    x, y, z = robot["x"] + dx, robot["y"] + dy, robot["z"] + dz
+    # Intersect the vertical target plane with the chassis yaw plane.
+    nx, ny, nz = _rotate(q, (0., 0., 1.))
+    ax, ay = point[0]-x, point[1]-y
+    az = -(ax*nx+ay*ny)/nz if abs(nz)>1e-8 else 0.
+    scale = .087 / max(1e-8, math.hypot(ax, ay, az))
+    return x + ax*scale, y + ay*scale, z + az*scale
+
+
 _AIM_CACHE={}
 def _ballistic_solution(robot,target,speed=None):
     speed=speed or muzzle_speed(robot);point=_aim_target(robot,target)
-    dx,dy=point[0]-robot['x'],point[1]-robot['y'];distance_=max(.01,math.hypot(dx,dy));ux,uy=dx/distance_,dy/distance_
+    if robot.get('dual_launcher') is not None:
+        x,y,base_z=_chest_seat(robot,point)
+        reach=.304
+    else:
+        x,y=robot['x'],robot['y']
+        pivot=_rotate(robot.get('quaternion',(0,0,0,1)),(0,0,robot.get('muzzle_height_m',.25 if robot['role']=='aerial' else .55)))
+        base_z=robot.get('z',0)+pivot[2];reach=robot.get('muzzle_reach_m',.3)
+    dx,dy=point[0]-x,point[1]-y;distance_=max(.01,math.hypot(dx,dy));ux,uy=dx/distance_,dy/distance_
     inherited=robot.get('vx',0)*ux+robot.get('vy',0)*uy
-    pivot=_rotate(robot.get('quaternion',(0,0,0,1)),(0,0,robot.get('muzzle_height_m',.25 if robot['role']=='aerial' else .55)))
-    base_z=robot.get('z',0)+pivot[2];reach=robot.get('muzzle_reach_m',.3)
     key=tuple(round(v,3) for v in (distance_,point[2]-base_z,speed,inherited,robot.get('vz',0),reach))+(is_42(robot),)
     if key in _AIM_CACHE:return _AIM_CACHE[key]
     radius=.02125 if is_42(robot) else .0084;mass=.0445 if is_42(robot) else .0032
@@ -324,8 +342,8 @@ def lob_aim(robot,point,speed=None):
     solve carries the same drag and inherited velocity the engine integrates. `None` when the point
     is beyond the flat arc — the low branch cannot reach it.
     """
-    dx,dy=point[0]-robot['x'],point[1]-robot['y'];distance_=max(.01,math.hypot(dx,dy))
-    yaw=math.atan2(dy,dx)
+    x,y=_chest_seat(robot,point)[:2] if robot.get('dual_launcher') is not None else (robot['x'],robot['y'])
+    yaw=math.atan2(point[1]-y,point[0]-x)
     # `aim_z` makes the solver take the point literally instead of lifting it to an armour centre.
     target={"x":point[0],"y":point[1],"aim_z":point[2]}
     pitch,reachable=_ballistic_solution(robot,target,speed or muzzle_speed(robot))
@@ -413,7 +431,9 @@ def toward(robot, point):
 
 
 def aim_at(robot, target):
-    point=_aim_target(robot,target);dx,dy=point[0]-robot['x'],point[1]-robot['y'];time=math.hypot(dx,dy)/muzzle_speed(robot)
+    point=_aim_target(robot,target)
+    x,y=_chest_seat(robot,point)[:2] if robot.get('dual_launcher') is not None else (robot['x'],robot['y'])
+    dx,dy=point[0]-x,point[1]-y;time=math.hypot(dx,dy)/muzzle_speed(robot)
     return math.atan2(dy-robot.get('vy',0)*time,dx-robot.get('vx',0)*time)
 
 

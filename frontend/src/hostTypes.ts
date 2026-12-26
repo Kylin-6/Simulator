@@ -5,7 +5,7 @@ export type Unit={id:string;team:TeamId;slot:number;role:Role;hp:number;max_hp:n
   ammo:number;heat:number;max_heat:number;cooling_rate:number;buffer_energy_j:number;alive:boolean;weak:boolean;
   red_card:boolean;yellow_cards:number;powered:boolean;fpv_blocked_until:number;power_cutoff_until:number;
   invulnerable_until:number;kills:number;damage:number;drones?:Drone['state'][]};
-export type Side={resources:number;kills:number;level_cap:number;energy_units_left:number;fortress_ammo:number;
+export type Side={control:number|null;resources:number;kills:number;level_cap:number;energy_units_left:number;fortress_ammo:number;
   fortress_capacity:number;attack_damage:number;base:number;outpost:number;max_experience:number};
 export type Decision={kind:string;team?:TeamId;robot?:string;reason?:string;values?:Record<string,number|boolean>;set?:number;delta?:number};
 export type Report={type:string;reason?:string;before?:unknown;after?:unknown};

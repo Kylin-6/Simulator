@@ -225,7 +225,7 @@ fn measured_upper_base_plates_are_not_the_dart_receiver() {
                 vx:-25.0*normal[0], vy:-25.0*normal[1], vz:-25.0*normal[2],
                 remaining:1.0, damage:20.0, radius:0.0084, deployed:false,
             });
-            m.fly_projectiles();
+            m.fly_projectiles(m.rune_angle, 0.);
             m.projectiles.clear();
             before-m.bases[target].hp
         };

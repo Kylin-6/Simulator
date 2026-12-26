@@ -41,7 +41,7 @@ def summary(room):
         row = frame["teams"][team]
         stats[team] = {k: row[k] for k in ("resources", "kills", "level_cap", "energy_units_left",
                                          "fortress_ammo", "fortress_capacity", "attack_damage")}
-        stats[team].update(base=frame["bases"][team]["hp"], outpost=frame["outposts"][team]["hp"],
+        stats[team].update(control=row.get("control"), base=frame["bases"][team]["hp"], outpost=frame["outposts"][team]["hp"],
                            max_experience=seasons.config()["rulebook_2027"]["experience"]["thresholds"][row["level_cap"]-1])
     robots = [{k: r[k] for k in ("id", "team", "slot", "role", "hp", "max_hp", "level", "experience",
                "ammo", "heat", "max_heat", "cooling_rate", "buffer_energy_j", "alive", "weak", "red_card",
@@ -127,7 +127,8 @@ class DedicatedHost:
         def state(request: Request):
             with room.lock:
                 port = request.url.port or (443 if request.url.scheme == "https" else 80)
-                return JSONResponse(panel_state(room, f"{request.url.scheme}://{lan_host}:{port}/"),
+                player_scheme = getattr(request.state, "player_scheme", request.url.scheme)
+                return JSONResponse(panel_state(room, f"{player_scheme}://{lan_host}:{port}/"),
                                     headers={"Cache-Control": "no-store"})
 
         @self.panel.post("/api/host/start")

@@ -2,6 +2,8 @@ use super::*;
 
 /// Actuator phases advance one step per 10 Hz RPC settlement.
 const ASSEMBLY_SETTLE_S: f64 = 0.1;
+const RUNE_RADIUS_M: f64 = 0.150;
+const RUNE_RING_WIDTH_M: f64 = RUNE_RADIUS_M / 10.;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RuneState {
@@ -237,11 +239,14 @@ impl Engine {
             h.update(include_bytes!("lib.rs"));
             h.update(include_bytes!("rulebook.rs"));
             h.update(include_bytes!("physics.rs"));
+            h.update(include_bytes!("dogleg.rs"));
+            h.update(include_bytes!("rune_aim.rs"));
             h.update(include_bytes!("../../config/player_terrain_2027.json"));
             h.update(include_bytes!("swept_bounds.rs"));
             h.update(include_bytes!("penalties.rs"));
             h.update(include_bytes!("structures.rs"));
             h.update(include_bytes!("pickup.rs"));
+            h.update(include_bytes!("dual_launcher.rs"));
             h.update(include_bytes!("resource_2027.rs"));
             h.update(include_bytes!("assembly_grip.rs"));
             h.update(include_bytes!("season2027.rs"));
@@ -1060,9 +1065,12 @@ impl Engine {
             json!({"robot":self.robots[i].id,"kind":kind}),
         );
     }
-    pub(super) fn dispersed_shot_direction(&mut self, direction: [f64; 3], role: &str) -> [f64; 3] {
+    pub(super) fn dispersed_shot_direction(&mut self, direction: [f64; 3], role: &str, wheels: u64) -> [f64; 3] {
         let caliber = if role == "hero" { "42mm" } else { "17mm" };
-        let half_angle = n(&self.sim["projectile_spread_half_angle_deg"], caliber).to_radians();
+        // Gameplay tuning: precision is inverse angular scale. Apply it once,
+        // before sampling, so both seasons keep the same two seeded draws.
+        let scale = if wheels == 3 { 2.0 / 3.0 } else { 1.0 };
+        let half_angle = n(&self.sim["projectile_spread_half_angle_deg"], caliber).to_radians() * scale;
         if half_angle <= 0.0 {
             return direction;
         }
@@ -1171,7 +1179,8 @@ impl Engine {
             }
             self.gain_xp(i, if r.role == "hero" { 10.0 } else { 1.0 });
             let (origin, direction) = physics::muzzle(&r);
-            let direction = self.dispersed_shot_direction(direction, &r.role);
+            let wheels = self.robot_models[&r.design_slot().to_string()]["friction_wheels"].as_u64().unwrap_or(2);
+            let direction = self.dispersed_shot_direction(direction, &r.role, wheels);
             let angle = direction[1].atan2(direction[0]);
             let pitch = direction[2].atan2(direction[0].hypot(direction[1]));
             let z = origin[2];
@@ -2369,7 +2378,7 @@ impl Engine {
         for team in ["red", "blue"] {
             let r = &self.runes[team];
             let points = self.rune_target_points(team);
-            let targets:Vec<Value>=(0..5).map(|arm|{let [x,y,z]=points[arm];json!({"arm":arm,"x":x,"y":y,"z":z,"radius":0.15,"lit":r.lit.contains(&arm),"hit":(r.status=="activating"||r.status=="active")&&r.activated_arms.contains(&arm),"last_hit_at":r.last_hit_at[arm],"last_hit_valid":r.last_hit_valid[arm]})}).collect();
+            let targets:Vec<Value>=(0..5).map(|arm|{let [x,y,z]=points[arm];json!({"arm":arm,"x":x,"y":y,"z":z,"radius":RUNE_RADIUS_M,"lit":r.lit.contains(&arm),"hit":(r.status=="activating"||r.status=="active")&&r.activated_arms.contains(&arm),"last_hit_at":r.last_hit_at[arm],"last_hit_valid":r.last_hit_valid[arm]})}).collect();
             let mut value = serde_json::to_value(r).unwrap();
             value["targets"] = json!(targets);
             if self.season == 2027 && r.mode == "large" && r.status == "activating" {
@@ -2410,10 +2419,10 @@ impl Engine {
     pub(super) fn rune_intersection(
         &self,
         p: &Projectile,
-        dx: f64,
-        dy: f64,
-        dz: f64,
-    ) -> Option<(f64, usize)> {
+        [dx, dy, dz]: [f64; 3],
+        shaft_start: f64,
+        turn: f64,
+    ) -> Option<(f64, usize, f64)> {
         let yaw = n(&self.arena.rune, "axis_yaw");
         let (nx, ny) = (yaw.cos(), yaw.sin());
         let normal_speed = dx * nx + dy * ny;
@@ -2424,48 +2433,57 @@ impl Engine {
         if normal_speed * sign <= 0.0 {
             return None;
         }
-        let mut hits = Vec::new();
-        for (arm, [x, y, z]) in self.rune_target_points(&p.team).into_iter().enumerate() {
-            let t = ((x - p.x) * nx + (y - p.y) * ny) / normal_speed;
-            if (0.0..=1.0).contains(&t) {
-                let tangent = -(p.x + dx * t - x) * ny + (p.y + dy * t - y) * nx;
-                let distance = tangent.hypot(p.z + dz * t - z);
-                if distance <= 0.15 + p.radius {
-                    hits.push((t, arm));
-                }
-            }
+        // The five targets are coplanar. Cross the plane once, then sample the
+        // same rotating shaft as the physics rotor at this fraction of the sweep.
+        let offset = self.arena.rune["face_offset_m"].as_f64().unwrap_or(0.025);
+        let t = ((n(&self.arena.rune, "x") - p.x) * nx
+            + (n(&self.arena.rune, "y") - p.y) * ny - sign * offset) / normal_speed;
+        if !(0.0..=1.0).contains(&t) {
+            return None;
         }
-        hits.into_iter().min_by(|a, b| a.0.total_cmp(&b.0))
+        let points = self.rune_points_at(&p.team, shaft_start + turn * t);
+        points.into_iter().enumerate().find_map(|(arm, [x, y, z])| {
+            let tangent = -(p.x + dx * t - x) * ny + (p.y + dy * t - y) * nx;
+            let distance = tangent.hypot(p.z + dz * t - z);
+            (distance <= RUNE_RADIUS_M + p.radius).then_some((t, arm, distance))
+        })
     }
-    pub(super) fn rune_ring(&self, team: &str, arm: usize, x: f64, y: f64, z: f64) -> f64 {
-        let yaw = n(&self.arena.rune, "axis_yaw");
-        let [tx, ty, tz] = self.rune_target_points(team)[arm];
-        let offset = (-(x - tx) * yaw.sin() + (y - ty) * yaw.cos()).hypot(z - tz);
-        (10.0 - (offset / 0.015).floor()).clamp(1.0, 10.0)
-    }
-    pub(super) fn rulebook_rune_hit(&mut self, p: &Projectile, arm: usize, x: f64, y: f64, z: f64) {
+    pub(super) fn rulebook_rune_hit(
+        &mut self, p: &Projectile, arm: usize, [x,y,z]: [f64; 3],
+        distance: f64, [vx,vy,_]: [f64; 3],
+    ) {
         let now = self.time();
         let yaw = n(&self.arena.rune, "axis_yaw");
-        let (nx, ny) = (yaw.cos(), yaw.sin());
-        let valid = p.role != "hero"
-            && (p.vx * nx + p.vy * ny).abs() > 12.0
-            && self.runes[&p.team].status == "activating"
-            && self.runes[&p.team].lit.contains(&arm);
+        let state = &self.runes[&p.team];
+        let min_ring = if self.season == 2027 && state.mode == "large" && state.status == "activating" {
+            self.rune_min_ring_2027(&p.team)
+        } else { 1. };
+        // A ball grazing the edge stops, but a centre outside the scoring
+        // circle cannot be clamped up to a one-ring score.
+        let ring = if distance > RUNE_RADIUS_M { 0. }
+            else { (10. - (distance / RUNE_RING_WIDTH_M).floor()).max(1.) };
+        let threshold = if self.season == 2027 {
+            n(&self.rules["damage"], "rune_normal_speed_min_17_mps")
+        } else { 12. };
+        let fast = (vx * yaw.cos() + vy * yaw.sin()).abs() > threshold;
+        let valid = !is_42(&p.role) && fast && ring >= min_ring
+            && state.status == "activating" && state.lit.contains(&arm);
         let feedback = self.runes.get_mut(&p.team).unwrap();
         feedback.last_hit_at[arm] = Some(now);
         feedback.last_hit_valid[arm] = valid;
         self.event(
             "rune_hit",
-            json!({"team":p.team,"robot":p.source,"arm":arm,"valid":valid,"x":x,"y":y,"z":z}),
+            json!({"team":p.team,"robot":p.source,"arm":arm,"valid":valid,"x":x,"y":y,"z":z,
+                   "ring":ring,"min_ring":min_ring,"distance_m":distance}),
         );
-        if p.role == "hero" {
+        if is_42(&p.role) {
             self.event(
                 "invalid_action",
                 json!({"robot":p.source,"reason":"42mm cannot hit the rune"}),
             );
             return;
         }
-        if (p.vx * nx + p.vy * ny).abs() <= 12.0 {
+        if !fast || ring < min_ring {
             return;
         }
         let team = p.team.clone();
@@ -2477,7 +2495,6 @@ impl Engine {
             self.reset_rune_pattern(&team);
             return;
         }
-        let ring = self.rune_ring(&team, arm, x, y, z);
         let r = self.runes.get_mut(&team).unwrap();
         r.hit_count += 1;
         r.activated_arms.push(arm);
@@ -2551,7 +2568,8 @@ impl Engine {
                 self.gain_xp(i, amount);
             }
         }
-        self.event("rune_activated",json!({"team":team,"mode":state.mode,"duration":duration,"attack":attack,"defense":defense,"cooling":cooling}));
+        self.event("rune_activated",json!({"team":team,"mode":state.mode,"duration":duration,"attack":attack,"defense":defense,"cooling":cooling,
+            "hit_count":state.hit_count,"ring_sum":state.ring_sum}));
     }
     pub(super) fn rulebook_after_step(&mut self) {
         self.update_referee_locks();
@@ -2927,7 +2945,7 @@ mod rule_tests {
             let arm = m.runes["red"].lit[0];
             arms.push(arm);
             let target = &m.rune_snapshots()["red"]["targets"][arm];
-            m.rulebook_rune_hit(&p, arm, n(target, "x"), n(target, "y"), n(target, "z"));
+            m.rulebook_rune_hit(&p, arm, [n(target, "x"), n(target, "y"), n(target, "z")], 0., [p.vx, p.vy, p.vz]);
             let feedback = m.rune_snapshots();
             assert_eq!(feedback["red"]["targets"][arm]["hit"], true);
             assert_eq!(feedback["red"]["targets"][arm]["last_hit_valid"], true);
@@ -2983,7 +3001,7 @@ mod rule_tests {
         };
         let hit = |m: &mut Engine, p: &Projectile, arm: usize| {
             let t = m.rune_snapshots()["red"]["targets"][arm].clone();
-            m.rulebook_rune_hit(p, arm, n(&t, "x"), n(&t, "y"), n(&t, "z"));
+            m.rulebook_rune_hit(p, arm, [n(&t, "x"), n(&t, "y"), n(&t, "z")], 0., [p.vx, p.vy, p.vz]);
         };
         let first = m.runes["red"].lit[0];
         hit(&mut m, &p, first);

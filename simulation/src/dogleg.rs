@@ -4,6 +4,9 @@
 use super::*;
 
 pub(super) const RISER: f64 = 0.2;
+// The exported road is a fitted plane. At x=8.316 its 200 mm normal
+// offset differs from the nominal height by 0.164 micrometres.
+const PLANE_EPS_M: f64 = 1e-6;
 pub(super) const FRONT: f64 = 0.155;
 // Outer tangent at the top pulley: axle + 117.73 mm, pulley radius 21 mm,
 // and the 4 mm belt. Both sides must reach the lip before lift.
@@ -62,7 +65,7 @@ pub(super) fn level(body:&mut RigidBody,mass:f64){
 impl Step {
     // Both front tracks need the same hard lip. Probe in the actual body
     // direction, not the turret direction. A slope has no such discontinuity.
-    pub fn probe(arena: &Arena, body: &RigidBody, g:Geometry) -> Option<Self> {
+    pub fn probe(arena: &Arena, body: &RigidBody, g:Geometry, contact_gap:f64) -> Option<Self> {
         let forward=body.rotation()*Vector::x();
         let dir=vector![forward.x,forward.y,0.0].try_normalize(f64::EPSILON)?;
         let origin=*body.translation();
@@ -73,7 +76,9 @@ impl Step {
                 let floor=p.y.min(arena.height-p.y).max(0.0)*arena.floor_slope_deg.to_radians().tan();
                 height_at(arena,p.x,p.y)-floor
             };
-            let (mut lo,mut hi)=(0.,g.track_end);
+            // The hull can already be stopped by a predictive contact while
+            // the belt is still just outside the edge. Use the solver's gap.
+            let (mut lo,mut hi)=(0.,g.track_end+contact_gap);
             let low=sample(lo);
             if sample(hi)-low<=0.04 {return None;}
             for _ in 0..24 {
@@ -84,13 +89,13 @@ impl Step {
             // Player terrain planes are offset along the deck normal.
             // On the sloped field a 200 mm step has a slightly larger vertical rise.
             let normal_rise=rise*arena.floor_slope_deg.to_radians().cos();
-            if rise<=0.04 || normal_rise>RISER+1e-7 || hi<g.front {return None;}
+            if rise<=0.04 || normal_rise>RISER+PLANE_EPS_M || hi<g.front {return None;}
             Some((hi,rise))
         };
         let (a,rise)=trace(-g.half_belt)?;
         let (b,other)=trace(g.half_belt)?;
         let (c,center)=trace(0.)?;
-        if (rise-other).abs()>1e-7 || (rise-center).abs()>1e-7 || (a-b).abs()>g.radius {return None;}
+        if (rise-other).abs()>PLANE_EPS_M || (rise-center).abs()>PLANE_EPS_M || (a-b).abs()>g.radius {return None;}
         Some(Self{geometry:g,dir,edge:origin.dot(&dir)+c,bottom:origin.z,rise,extension:0.,retracting:false})
     }
     // The carrier uses the same force-limited drive as the other stair
@@ -119,4 +124,26 @@ impl Step {
         level(body,mass);
         self.retracting && self.extension<=f64::EPSILON && raised
     }
+}
+
+#[test]
+fn measured_lip_needs_both_tracks_within_contact_distance() {
+    let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",None,None,true).unwrap();
+    let g=geometry(Some(2771)).unwrap();
+    let gap=IntegrationParameters::default().prediction_distance();
+    let reaches=|arena:&Arena, y:f64, yaw:f64| {
+        let body=RigidBodyBuilder::dynamic()
+            .translation(vector![8.316,y,height_at(arena,8.316,y)])
+            .rotation(vector![0.,0.,yaw]).build();
+        Step::probe(arena,&body,g,gap).is_some()
+    };
+    let yaw=std::f64::consts::FRAC_PI_2;
+    // At this recorded position, the gap from belt to lip is 0.97 mm.
+    assert!(reaches(&m.arena,12.6133,yaw));
+    assert!(!reaches(&m.arena,12.6133-gap,yaw));
+    assert!(!reaches(&m.arena,12.6133,yaw+0.05));
+    assert!(!reaches(&m.arena,12.6133,-yaw));
+    let road=m.arena.terrain.iter_mut().find(|t|t.id=="red_road").unwrap();
+    road.plane_m.as_mut().unwrap()[2]+=0.001;
+    assert!(!reaches(&m.arena,12.6133,yaw));
 }

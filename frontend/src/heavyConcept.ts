@@ -8,7 +8,9 @@ export const HEAVY_CONCEPT='/assets/robot-heavy-concept.glb';
 export const HEAVY_DUAL='/assets/robot-heavy-dual.glb';
 // Keep saved model IDs stable and invalidate the year-long asset cache on rebuild.
 const assetRevisions=new Map([
-  [HEAVY_DUAL,'d93954fdd09a'],
+  [HEAVY_DUAL,'565b13f72c56'],
+  ['/assets/rm27/TDT.glb','47d5759eb9db'],
+  ['/assets/rm27/ORIGIN.glb','09a69f238182'],
   [HEAVY_CONCEPT,'eb7521960a0d'],
   ['/assets/rm27/balance.glb','a9f6fd603a66'],
   ['/assets/robot-2733-spec2027.glb','e2c180f7ae1c'],
@@ -652,6 +654,12 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   // The hardware still allows a later arm order after fitting. Give that operation the
   // tool, then restore the launcher. A cancelled installation returns immediately to idle.
   const install=(work||state.held||contact)&&fitted(r)?0:fitting(r)>0?lerp(fitting(old),fitting(r),t):0;
+  // When the arm is free the actual yaw bearing and end pitch aim the
+  // quick-change camera. A held unit, handoff or arm operation owns the joints.
+  if(!install&&!work&&!contact&&!pickup&&!handoffs.has(rig)&&r.alive&&
+    (r.arm_mode==='stow'||r.arm_mode==='pick')){
+    state.angles=[aim,HOME[1],pitch-HOME[1],HOME[3],HOME[4],HOME[5]];
+  }
   rig.pose({...state,dock:localDock(frame,r,rig.root),install,aim,pitch,
     height:r.muzzle_height_m??model?.muzzle_z_m??.64,reach:r.muzzle_reach_m??.3,
     loaded:r.ammo>0,age:time-(r.last_shot_time??-Infinity),time,alive:r.alive});

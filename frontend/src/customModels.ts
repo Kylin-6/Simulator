@@ -1,3 +1,4 @@
+import {prepareLightBar} from './refereeLightBar';
 import {withSidePlates} from './sidePlate';
 import {BALANCE_CAD,OMNI_CAD} from './rmCad';
 import {bindBalancePitch} from './balancePitch';
@@ -43,8 +44,15 @@ export function fitCustomModel(scene:THREE.Object3D,url:string){
 const DRONE_ASSET=/^\/assets\/drone-/;
 export function prepareRobotScene(scene:THREE.Object3D,url:string,animated:boolean){
   if(!isCustomAsset(url)&&(url.startsWith('/assets/robot-')||url===BALANCE_CAD||url==='/assets/rm27/robot-2771-spec2027.glb'||url==='/assets/base-ch4.glb'||url==='/assets/outpost-ch4.glb'))scene=withSidePlates(scene);
+  return prepareLightBar(scene,url,rig=>finishScene(rig,url,animated));
+}
+function finishScene(scene:THREE.Object3D,url:string,animated:boolean){
+  if(url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb'){
+    scene.userData.whiteArmorDigits=true;
+    return finishCadRobot(scene);
+  }
   if(url===BALANCE_CAD)bindBalancePitch(scene);
-  if(url===OMNI_CAD||url===BALANCE_CAD||scene.getObjectByName('Chassis')?.userData.rm27==='dogleg')return finishCadRobot(scene);
+  if(url===OMNI_CAD||url===BALANCE_CAD||scene.getObjectByName('Chassis')?.userData.rm27==='dogleg'||scene.getObjectByName('Chassis')?.userData.rm27==='A234'||scene.getObjectByName('Chassis')?.userData.rm27==='TDT')return finishCadRobot(scene);
   if(isCustomAsset(url))return fitCustomModel(scene,url);
   if(DRONE_ASSET.test(url))return finishRobot(scene,url,batchFlyingBody);
   if(!animated&&/^\/assets\/robot-/.test(url))return finishRobot(heavySpeedModule(stockTool(scene,url),url),url,batchRigidMeshes);

@@ -1,13 +1,14 @@
 """Real-time seat ownership and driver commands."""
 from dataclasses import dataclass, field
 import asyncio
+import json
 import math
 import time
 import uuid
 from typing import Literal
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from . import seasons
 from .engine import DT
@@ -15,9 +16,11 @@ from .models import normalize_team_lineup
 from .robot_presets import preset_key
 from .runner import PLAYER_COAST
 
-PLAYER_INFANTRY = (305, 2733)
+PLAYER_INFANTRY = (305, 2733, 2734, 2735)
 PLAYER_HEAVY = 2711
 PLAYER_SENTRY = 2771
+A234_SENTRY = 2773
+TDT_SENTRY = 2774
 SENTRY_SKIN = "dogleg"
 HEAVY_SKIN = "heavy-concept"
 HEAVY_SKINS = {PLAYER_HEAVY: HEAVY_SKIN, 2712: "heavy-dual"}
@@ -34,7 +37,7 @@ def roster_rules():
             model for model in rules["legal_models"]
             if (designs[str(model)]["role"] != "infantry" or model in infantry)
             and (designs[str(model)]["role"] != "heavy" or model in HEAVY_SKINS)
-            and (designs[str(model)]["role"] != "sentry" or model == PLAYER_SENTRY)
+            and (designs[str(model)]["role"] != "sentry" or model in (PLAYER_SENTRY, A234_SENTRY, TDT_SENTRY))
         ]
         lineup = dict(rules["default_lineup"])
         lineup.update({"3": 2733, "4": 305})
@@ -177,7 +180,7 @@ def deployment(request):
         source = request.lineup if own or request.opponent_lineup is None else request.opponent_lineup
         lineup = lineups[team] = normalize_team_lineup(source, request.season)
         if any(model not in allowed for model in lineup.values()):
-            raise ValueError("单人步兵仅可选择 In_Bal_01、In_Cro_01，重装为 H_01_test、华农26双臂魔改，哨兵为 Sen_DL_01")
+            raise ValueError("单人步兵仅可选择 In_Bal_01、In_Cro_01，重装为 H_01_test、华农26双臂魔改，哨兵为 Sen_DL_01、A234 或东北大学 TDT")
         requested = request.modes.get(team, {})
         if requested.keys() - lineup.keys():
             raise ValueError("控制设置包含无效机位")
@@ -200,7 +203,7 @@ def deployment(request):
             if model in active and skins.setdefault(str(model), skin) != skin:
                 raise ValueError("单人重装须使用与机体对应的内置外观")
         if PLAYER_SENTRY in active and skins.setdefault(str(PLAYER_SENTRY), SENTRY_SKIN) != SENTRY_SKIN:
-            raise ValueError("单人哨兵仅可使用狗腿哨兵")
+            raise ValueError("Sen_DL_01 须使用狗腿哨兵外观")
         if not own and request.opponent_lineup is None and 305 in active:
             skins.setdefault("305", "balance")
     return options, {"season": request.season, "team": request.team, "slot": request.slot,
@@ -402,20 +405,38 @@ def register(app, room):
         # messages in wire order through exactly the same seat checks as POST.
         if not await accept_local(websocket, lan=bool(room.lobby)):
             return
+        identity = None
         try:
             while True:
                 data = await websocket.receive_text()
                 if len(data.encode("utf-8")) > 600000:
                     await websocket.close(code=1009)
                     return
+                short = identity is not None and data.startswith("[")
                 try:
-                    request = DriveInput.model_validate_json(data)
-                except ValidationError:
+                    if short:
+                        values = json.loads(data)
+                        if not 3 <= len(values) <= 5:
+                            raise ValueError
+                        sequence, tick, action, assist, countdown = values + [None] * (5 - len(values))
+                        request = DriveInput(**identity, sequence=sequence, tick=tick, action=action,
+                                             assist=assist, countdown=countdown)
+                    else:
+                        request = DriveInput.model_validate_json(data)
+                except (ValueError, RecursionError):
                     await websocket.send_json({"status": 422, "detail": "驾驶指令格式错误"})
                     continue
                 reply = {"sequence": request.sequence, "status": 200}
                 try:
                     await asyncio.to_thread(send, request)
+                    if short:
+                        await websocket.send_json(request.sequence)
+                        continue
+                    if room.lobby and identity is None:
+                        # Bind only after a successful order. Every subsequent
+                        # order still passes the live seat, tick and phase gates.
+                        identity = request.model_dump(include={"team", "slot", "match_id", "player_id"})
+                        reply["short"] = True
                 except HTTPException as exc:
                     reply.update(status=exc.status_code, detail=exc.detail)
                 await websocket.send_json(reply)

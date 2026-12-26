@@ -1,7 +1,15 @@
-import type {Frame,Robot} from './types';
+import type {Frame,MatchEvent,Robot} from './types';
 
 export const RUNE_HOLD_MS=2000;
-export const runeOperator=(robot:Robot)=>robot.role==='infantry'||robot.role==='sentry';
+export const runeOperator=(robot:Pick<Robot,'role'>)=>robot.role==='infantry'||robot.role==='sentry';
+
+export function runeHitReport({valid,ring,min_ring}:Pick<MatchEvent,'valid'|'ring'|'min_ring'>){
+  if(ring===undefined)return valid?'能量机关 · 有效命中':'能量机关 · 未计分';
+  if(!ring)return '能量机关 · 环外，未计分';
+  if(valid)return `能量机关 · 命中 ${ring} 环`;
+  if(min_ring!==undefined&&ring<min_ring)return `能量机关 · ${ring} 环，未达到 ${min_ring} 环`;
+  return `能量机关 · ${ring} 环，未计分`;
+}
 
 export function runeAvailability(frame:Frame,robot:Robot){
   const state=frame.runes?.[robot.team];

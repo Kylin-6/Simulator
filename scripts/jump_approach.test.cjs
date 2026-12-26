@@ -123,3 +123,18 @@ test('STEP profile interpolation and lower 2027 second riser agree on both sides
     close(terrainHeight(arena,edge+sign*1e-6,y)-terrainHeight(arena,edge-sign*1e-6,y),i%2?.15005:.19996);
   }
 });
+
+test('305 quick cue matches 45, 60 and 80 W run-ups, leaving the rim and old field fixed',()=>{
+  const lanes=jumpLanes(arena);
+  for(const i of [0,2]){
+    const band=lanes[i],rim=lanes[i+1],sign=band.sign;
+    const at=(x,vx)=>({...robot,x:sign===1?x:arena.width-x,y:arena.height/2,vx:sign*vx});
+    for(const [x,vx] of [[8.5484675,1.9631059],[8.5722456,1.8054636],[8.5082343,2.1075684]]){
+      assert.equal(jumpHighlight(band,at(x,vx)),1);
+      assert.ok(jumpHighlight(band,at(x,-vx))<1);
+      assert.ok(jumpHighlight(jumpLanes(classic)[i],at(x,vx))<1);
+    }
+    assert.equal(jumpHighlight(band,at(8.7101225,1.4215)),1);
+    assert.equal(jumpHighlight(rim,at(9.52,2.08)),1);
+  }
+});

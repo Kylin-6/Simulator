@@ -181,6 +181,7 @@ impl Engine {
             && !rpc[if arm==0 {"arm"}else{"arm2"}].is_object()
             && (arm==1 || rpc.get("rescue").is_none());
         let eligible = requested
+            && !self.robots[i].dual_launcher.is_some_and(|gun| gun.rise > 0.)
             && alive
             && !weak
             && !red_card
@@ -263,7 +264,7 @@ impl Engine {
                 || assembly && (cargo.extension > 0. || !self.assembly_motion_blocked(i)));
             let cargo = self.robots[i].dual_cargo.as_mut().unwrap();
             // The measured deploy clip moves the spine from 0.66 to 1.96 s.
-            cargo.extension = (cargo.extension + (if active { DT } else { -DT }) / (1.96 - 0.66)).clamp(0., 1.);
+            cargo.extension = (cargo.extension + (if active { DT } else { -DT }) / dual_launcher::DEPLOY_SECONDS).clamp(0., 1.);
         }
     }
 
