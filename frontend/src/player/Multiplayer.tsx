@@ -61,7 +61,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
   return <dialog className="bay-dialog multiplayer" ref={dialog} aria-labelledby="room-title"
     onCancel={e=>{e.preventDefault();if(!busy)close();}} onClick={e=>{if(!busy&&e.target===dialog.current)close();}}>
     <div>
-      <div className="bay-dialog-head"><div><div className="bay-overline"><i/>ARTINX　/　LAN</div>
+      <div className="bay-dialog-head"><div><div className="bay-overline"><i/>ARTINX　/　SOUL</div>
         <h2 id="room-title">多人联机</h2></div><button aria-label="关闭" onClick={close} disabled={busy}><X size={19}/></button></div>
       <nav aria-label="联机方式">{tabs.map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
         onClick={()=>{setTab(i);setError('');}}>{label}</button>)}</nav>
