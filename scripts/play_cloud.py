@@ -1,4 +1,4 @@
-"""Open the packaged training room using local assets and one personal invitation."""
+"""Open the packaged training room using local assets and the team's invitation."""
 import argparse
 import asyncio
 from pathlib import Path
@@ -17,12 +17,12 @@ from scripts.play_client import JoinRoom, cloud_destination, create_player
 
 def credentials(certificate: Path, invitation: Path):
     if not invitation.is_file():
-        raise ValueError("未找到个人邀请。请解压自己的联机包，或把 room.artinx 拖到 Play-Cloud.cmd。")
+        raise ValueError("联机包缺少入场文件，请重新完整解压队内联机包。")
     with invitation.open("rb") as stream:
         header = stream.readline(96).strip()
     tag, _, code = header.partition(b" ")
     if tag != b"ARTINX-ROOM-1" or not 1 <= len(code) <= 64 or not all(33 <= c <= 126 for c in code):
-        raise ValueError("邀请文件无法识别，请重新领取。")
+        raise ValueError("无法识别入场文件，请向主持人领取最新版联机包。")
     # Use only the room's public trust anchor, never the system-wide CA list.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2

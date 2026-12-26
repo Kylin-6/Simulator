@@ -7,9 +7,10 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from fastapi import HTTPException
-from scripts.package_cloud import archives
-from scripts.play_client import JoinRoom, cloud_destination, create_player, destination
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from scripts.package_cloud import archive, read_invitation
+from scripts.play_client import JoinRoom, cloud_destination, create_player, destination, register_player
 from scripts.play_cloud import credentials
 
 
@@ -29,6 +30,22 @@ class CloudClientTests(unittest.TestCase):
                 cloud_destination(invalid)
         with self.assertRaises(ValueError):
             destination("https://8.8.8.8:1234/")
+
+    def test_local_cloud_is_optional_and_only_accepts_the_packaged_room(self):
+        app = FastAPI()
+        register_player(app, self.root)
+        origin = "http://127.0.0.1:57123"
+        status, join = "/api/local/cloud", "/api/local/cloud/connect"
+        with TestClient(app, base_url=origin, client=("127.0.0.1", 50000)) as client:
+            with patch("scripts.play_client.installed_cloud", return_value=None):
+                self.assertFalse(client.get(status).json()["enabled"])
+                self.assertEqual(client.post(join, headers={"origin": origin}, json={}).status_code, 409)
+            with patch("scripts.play_client.installed_cloud", return_value=(self.url, None, "01234567")):
+                self.assertEqual(client.get(status, headers={"sec-fetch-site": "cross-site"}).status_code, 403)
+                self.assertEqual(client.post(join, json={}).status_code, 403)
+                self.assertEqual(client.post(join, headers={"origin": origin}, json={"url": self.url}).status_code, 422)
+                for code in ("", "01234568", "1234567"):
+                    self.assertEqual(client.post(join, headers={"origin": origin}, json={"code": code}).status_code, 403)
 
     def test_cloud_cannot_switch_origin_or_disable_verification(self):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -51,22 +68,30 @@ class CloudClientTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 credentials(self.root / "server.crt", path)
 
-    def test_distribute_exactly_one_invitation(self):
+    def test_one_team_archive_with_identical_copies(self):
         game = self.root / "ARTINX-Soul"
         game.mkdir()
         (game / "Play-Cloud.cmd").touch()
-        clients = {f"Player-{i:02}": bytes([i]) for i in range(1, 13)}
-        archives(game, clients)
-        with ZipFile(self.root / "ARTINX-Soul-Cloud.zip") as archive:
-            self.assertEqual(archive.namelist(), ["ARTINX-Soul/Play-Cloud.cmd"])
-        for name, expected in clients.items():
-            with ZipFile(self.root / "Players" / (name + ".zip")) as archive:
-                self.assertEqual(archive.namelist(), ["ARTINX-Soul/Play-Cloud.cmd", "ARTINX-Soul/room.artinx"])
-                self.assertEqual(archive.read("ARTINX-Soul/room.artinx"), expected)
+        invitation = b"shared offline test"
+        archive(game, invitation)
+        self.assertEqual({p.name for p in self.root.iterdir()}, {"ARTINX-Soul", "ARTINX-Soul-Cloud.zip"})
+        with ZipFile(self.root / "ARTINX-Soul-Cloud.zip") as package:
+            self.assertEqual(package.namelist(), ["ARTINX-Soul/Play-Cloud.cmd", "ARTINX-Soul/room.artinx"])
+            self.assertEqual(package.read("ARTINX-Soul/room.artinx"), invitation)
+            for dest in ("team-a", "team-b"):
+                package.extractall(self.root / dest)
+                for name in package.namelist():
+                    self.assertEqual((self.root / dest / name).read_bytes(), (self.root / name).read_bytes())
 
-    def test_base_game_refuses_private_files(self):
+    def test_no_extra_invitation_in_assets(self):
         game = self.root / "ARTINX-Soul"
         game.mkdir()
-        (game / "room.artinx").touch()
+        (game / "other.artinx").touch()
         with self.assertRaises(ValueError):
-            archives(game, {})
+            archive(game, b"shared offline test")
+
+    def test_invalid_team_credential(self):
+        path = self.root / "room.artinx"
+        path.write_bytes(b"ARTINX-ROOM-1 test\nextra data")
+        with self.assertRaises(ValueError):
+            read_invitation(path, self.root / "server.crt")

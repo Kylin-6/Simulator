@@ -35,6 +35,7 @@ def build_id():
     digest = hashlib.sha256(str(root).encode())
     files = [Path(__file__), binary_path(), root / "frontend/dist/index.html"]
     files.extend(root.glob("scripts/play_client.py"))
+    files.extend(root.glob("scripts/play_cloud.py"))
     for pattern in ("rmuc_arena/*.py", "config/*.json", "examples/*/strategy.py", "examples/*/manifest.json"):
         files.extend(sorted(root.glob(pattern)))
     for path in files:

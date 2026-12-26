@@ -35,6 +35,24 @@ class JoinRoom(BaseModel):
     instance: str | None = None
 
 
+class CloudJoin(BaseModel):
+    model_config = {"extra": "forbid"}
+    code: str | None = Field(default=None, strict=True, max_length=64)
+
+
+def installed_cloud(root):
+    """Resolve only the shipped room, never a browser-supplied destination."""
+    home = root if (root / "scripts/cloud-address.txt").is_file() else root / ".arena_data/cloud"
+    address = home / "scripts/cloud-address.txt"
+    if not address.is_file():
+        return None
+    from scripts.play_cloud import credentials
+    endpoint = address.read_text("ascii").strip()
+    cloud_destination(endpoint)
+    context, code = credentials(home / "scripts/server.crt", home / "room.artinx")
+    return endpoint, context, code
+
+
 class RoomSocket(connect):
     def process_redirect(self, exc):
         return exc  # Never follow a redirect with an admission cookie.
@@ -279,12 +297,17 @@ def register_player(app, assets):
     workers = set()
     lock = asyncio.Lock()
     build = None
+    cloud_lock = asyncio.Lock()
+    probe = None
+    cached, expires = None, 0.
     original = app.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(parent):
         async with original(parent):
             yield
+            if probe is not None:
+                await probe.aclose()
             for server, task in tuple(workers):
                 server.should_exit = True
             await asyncio.gather(*(task for _, task in tuple(workers)), return_exceptions=True)
@@ -304,14 +327,73 @@ def register_player(app, assets):
 
     @app.post("/api/local/connect")
     async def local_join(request: Request, room: JoinRoom):
-        nonlocal build
         authorize(request)
+        return await launch(room)
+
+    @app.get("/api/local/cloud")
+    async def cloud_status(request: Request):
+        nonlocal probe, cached, expires
+        authorize(request)
+        if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+            raise HTTPException(403)
+        async with cloud_lock:
+            if cached is not None and time.monotonic() < expires:
+                return cached
+            status = {"enabled": True, "online": False}
+            try:
+                cloud = await asyncio.to_thread(installed_cloud, ROOT)
+                if not cloud:
+                    return {"enabled": False, "online": False}
+                endpoint, context, code = cloud
+                origin = cloud_destination(endpoint)
+                if probe is None or str(probe.base_url).rstrip("/") != origin:
+                    if probe is not None:
+                        await probe.aclose()
+                    probe = httpx.AsyncClient(base_url=origin, verify=context, trust_env=False,
+                                              headers={"Origin": origin}, timeout=3)
+                response = await probe.get("/api/lan/room")
+                if response.status_code == 403:
+                    login = await probe.post("/api/room/access", data={"code": code})
+                    if login.status_code != 303:
+                        raise ValueError
+                    response = await probe.get("/api/lan/room")
+                info = response.raise_for_status().json()
+                if (info["game"] == PROTOCOL and type(info["busy"]) is bool
+                        and type(info["used"]) is type(info["capacity"]) is int
+                        and 0 <= info["used"] <= info["capacity"] <= 10):
+                    status.update(online=True, busy=info["busy"], used=info["used"], capacity=info["capacity"])
+            except (httpx.HTTPError, ValueError, OSError, KeyError, TypeError):
+                if probe is not None:
+                    await probe.aclose()
+                    probe = None
+            cached, expires = status, time.monotonic() + 1.5
+            return status
+
+    @app.post("/api/local/cloud/connect")
+    async def cloud_join(request: Request, invitation: CloudJoin):
+        authorize(request)
+        try:
+            cloud = await asyncio.to_thread(installed_cloud, ROOT)
+        except (OSError, ValueError, TypeError):
+            cloud = None
+        if not cloud:
+            raise HTTPException(409, "缺少云房配置，请完整解压队内联机包。")
+        endpoint, context, code = cloud
+        if invitation.code is not None:
+            if (len(invitation.code) != 8 or not invitation.code.isascii()
+                    or not invitation.code.isdecimal() or invitation.code != code):
+                raise HTTPException(403, "邀请码不正确，请向房主核对 8 位数字。")
+            code = invitation.code
+        return await launch(JoinRoom(url=endpoint, code=code), context, endpoint)
+
+    async def launch(room, context=None, endpoint=None):
+        nonlocal build
         if lock.locked() or len(workers) >= 6:
             raise HTTPException(409, "已有连接，请关闭不用的房间并稍后重试。")
         async with lock:
             if not build:
                 build = await asyncio.to_thread(fingerprint, assets)
-            player = await asyncio.to_thread(create_player, assets, build=build)
+            player = await asyncio.to_thread(create_player, assets, build=build, context=context, cloud_endpoint=endpoint)
             await player.state.join(room)
             listener = socket.socket()
             listener.bind(("127.0.0.1", 0))

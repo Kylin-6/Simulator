@@ -178,6 +178,9 @@
 .bay-dialog .bay-action{height:48px;justify-content:center;font-size:17px;font-weight:700}
 .bay-dialog p{color:var(--soft);font-size:14px;line-height:1.65}
 .bay-setting{border-bottom:1px solid var(--edge);padding-bottom:16px;flex-wrap:wrap}
+.bay-setting.room-method{justify-content:start;gap:5px;border:0;padding:0}
+.bay-dialog .room-method button{min-height:36px;min-width:90px;padding:0 12px}
+.bay-dialog .room-method button[aria-pressed=true]{background:#4e319b;border-bottom:2px solid var(--signal)}
 .bay-effects input{flex:1;min-width:82px;max-width:57%;accent-color:var(--signal);cursor:pointer}
 .bay-effects output{min-width:4ch;text-align:right;color:var(--glow);font-variant-numeric:tabular-nums}
 .bay-effects input:disabled{opacity:.56;cursor:default}
