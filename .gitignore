@@ -40,3 +40,6 @@ frontend/public/assets/audio/*-custom.*
 *.p12
 *.crt
 *.log
+# Chat attachments and private multiplayer invitations
+.codex-attachments/
+*.artinx

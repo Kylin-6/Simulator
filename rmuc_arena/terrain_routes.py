@@ -62,6 +62,8 @@ class Field:
         self.bumps = [((t["x"], t["x"]+t["w"]), (t["y"], t["y"]+t["h"]))
                       for t in arena["terrain"] if t["kind"] == "bumps"]
         points = list(map(tuple, arena["navigation"]["nodes"]))
+        terrain = {t["id"]: t for t in arena["terrain"]}
+        turns = []
         for side in ("red", "blue"):
             def point(x, y):
                 return local(arena, side, x, y)
@@ -85,6 +87,14 @@ class Field:
                     axis = [(b-a)/length for a, b in zip(start, end)]
                     self._link(tuple(a-before*d for a, d in zip(start, axis)),
                                tuple(b+after*d for b, d in zip(end, axis)), "tunnel")
+                    if name == "far_tunnel":
+                        # Keep straight along the narrow tip until the full chassis
+                        # can turn onto the opposite trapezoid above its steep ramp.
+                        other = "blue" if side == "red" else "red"
+                        ramp = terrain[f"{other}_trapezoid_23"]
+                        x, _ = point(*ramp["ramp_end"])
+                        _, y = point(*end)
+                        turns.append(point(x+2*self.radius, y))
         points.extend(a for a, _ in self.links)
         # Keep roofs solid even while folded. Traversal requires the dedicated
         # approach and exit, and the robot might already be unfolding next tick.
@@ -93,6 +103,15 @@ class Field:
             margin=robot["radius"]+.025)
         self.edges = {a: [(nodes[j], self.cost(a, nodes[j])) for j, _ in adjacent]
                       for a, adjacent in zip(nodes, edges) if not self.inside(a)}
+        for turn in turns:
+            if self.inside(turn):
+                continue
+            # Same reach as the SDK graph. Check both tyre sweeps on the lip.
+            adjacent = [(p, self.cost(turn, p)) for p in self.edges
+                        if math.dist(turn, p) < 7 and self.clear(turn, p) and self.clear(p, turn)]
+            self.edges[turn] = adjacent
+            for p, distance in adjacent:
+                self.edges[p].append((turn, distance))
         for (a, b), kind in self.links.items():
             self.edges[a].append((b, math.dist(a, b) + (1.5 if kind == "tunnel" else .8)))
 
@@ -103,13 +122,22 @@ class Field:
     def cost(self, a, b):
         return math.dist(a, b) + (45 if any(_touches(a, b, box) for box in self.bumps) else 0)
 
-    def plan(self, start, goal, avoid=None, *, snap=False):
-        """A* over normal and action edges. Reconnect from the live position."""
+    def traffic(self, robot, nearby, *, stalled=False):
+        """Price a short queue in metres, or use the normal avoidance cost once stalled."""
+        delay = 25. if stalled else 6.
+        return {(a, b): delay for (a, b), kind in self.links.items()
+                if kind == "tunnel" and _occupied(robot, a, b, nearby, tunnel=True)}
+
+    def plan(self, start, goal, avoid=None, *, snap=False, traffic=None):
+        return self.route(start, goal, avoid, snap=snap, traffic=traffic)[1]
+
+    def route(self, start, goal, avoid=None, *, snap=False, traffic=None):
+        """Return the A* cost and path so tactics and steering price the same trip."""
         origin = self.inside(start, True)
         valid = (self.radius <= goal[0] <= self.width-self.radius and
                  self.radius <= goal[1] <= self.height-self.radius and not self.inside(goal))
         if valid and not avoid and self.clear(start, goal, origin) and self.cost(start, goal) < 45:
-            return [(goal, "drive")]
+            return math.dist(start, goal), [(goal, "drive")]
         queue, best, previous = [], {}, {}
 
         def offer(a, b, cost):
@@ -135,18 +163,20 @@ class Field:
             if valid and math.dist(p, goal) <= 6.5 and self.clear(p, goal):
                 offer(p, goal, cost+self.cost(p, goal))
             for q, distance in self.edges[p]:
+                if traffic:
+                    distance += traffic.get((p, q), 0.)
                 offer(p, q, cost+distance)
         else:
             if not snap or not previous:
-                return []
+                return math.inf, []
             # A commander can click a building or an isolated platform.
             p = min(previous, key=lambda q: math.dist(q, goal))
-        route = []
+        total, route = best[p], []
         while p is not None:
             prev = previous[p]
             route.append((p, self.links.get((prev, p), "drive")))
             p = prev
-        return route[::-1]
+        return total, route[::-1]
 
     def resume(self, start, goal):
         """Reacquire the axis after a respawn or a new order inside a crossing."""
@@ -216,6 +246,11 @@ def _cross(robot, nav, now):
         del nav["cross"]
         nav.pop("path", None)
         return None
+    # A balancing chassis turns to correct its lateral drift. Keeping a
+    # fixed heading would discard the lateral component at the wheel drive.
+    if tunnel and robot["model_slot"] == 2735:
+        heading -= sign * math.atan2(drift, max(.5, length-along))
+        error = wrap(heading-robot["heading"])
     result = {"heading": heading, "power": 200}
     if tunnel:
         result["transform"] = True
@@ -233,25 +268,49 @@ def _cross(robot, nav, now):
         elif now-nav.get("jumped", -10) > .95:
             result["climb"] = 1.
     pace = .45 if sign < 0 else .76 if tunnel else .54 if kind == "drop" else .85
+    if tunnel and robot["model_slot"] == 2735 and sign > 0:
+        # Use the same stopping distance as _steer. The two drive wheels
+        # must turn before the next waypoint, especially after the road ramp.
+        gap = length - along
+        pace = min(pace, math.sqrt(4*max(0., gap))/robot["speed_reference_mps"])
+        if speed > .45 and gap < speed*speed/6 + .08:
+            return dict(result, move=(0., 0.))
     correction = max(-.22, min(.22, -drift*1.5))
     result["move"] = (ux*sign*pace-uy*correction, uy*sign*pace+ux*correction)
     return result
 
 
-def _occupied(robot, start, end, allies):
+def _occupied(robot, start, end, nearby, *, tunnel=False):
     """A stopped or oncoming chassis needs room to clear a single-file link."""
     span = math.dist(start, end)
     ux, uy = (end[0]-start[0])/span, (end[1]-start[1])/span
-    for mate in allies:
+    for mate in nearby:
         if mate["id"] == robot["id"] or mate["role"] == "aerial":
             continue
         x, y = mate["x"]-start[0], mate["y"]-start[1]
-        if not .18 < x*ux+y*uy < span+.35:
+        if not (-.35 if tunnel else .18) < x*ux+y*uy < span+.35:
             continue
         if abs(x*uy-y*ux) >= robot["radius"]+mate["radius"]:
             continue
         if not mate["alive"] or mate["vx"]*ux+mate["vy"]*uy < .15:
             return True
+    return False
+
+
+def _reroute(robot, nav, now, nearby):
+    """Ignore passing traffic. Reprice a sustained queue before reaching its mouth."""
+    path = nav["path"]
+    for (start, _), (end, kind) in zip(path, path[1:]):
+        if kind != "tunnel":
+            continue
+        if _occupied(robot, start, end, nearby, tunnel=True):
+            waited = now - nav.setdefault("blocked", now)
+            if waited >= .5 and now >= nav.get("recheck", 0.):
+                nav["recheck"] = now+2.
+                return True
+            return False
+        break
+    nav.pop("blocked", None)
     return False
 
 
@@ -270,15 +329,22 @@ def drive(robot, goal, arena, nav, now, allies=()):
     graph = field(arena, robot)
     if now < nav.get("back_until", -1):
         return {"move": nav["back"]}
-    if not nav.get("path") or tuple(nav["goal"]) != goal:
+    new_order = not nav.get("path") or tuple(nav["goal"]) != goal
+    if new_order:
+        nav.pop("blocked", None)
         crossing = graph.resume(start, goal)
         if crossing:
             nav.update(cross=crossing, since=now, best=0., reverse=False)
             nav.pop("jumped", None)
             nav.pop("path", None)
             return _cross(robot, nav, now)
+    if new_order or (robot["transform_allowed"] and _reroute(robot, nav, now, allies)):
         avoid = nav.get("avoid") if now < nav.get("retry", -1) else None
-        path = graph.plan(start, goal, avoid)
+        # A long wait makes every occupied passage expensive. Penalizing only
+        # the current one would make two blocked lanes trade places repeatedly.
+        stalled = now-nav.get("blocked", now) >= 2.4
+        traffic = graph.traffic(robot, allies, stalled=stalled) if robot["transform_allowed"] else None
+        path = graph.plan(start, goal, avoid, traffic=traffic)
         if not path:
             return {"move": (0., 0.)}
         nav.update(goal=goal, path=path, since=now)
@@ -291,7 +357,9 @@ def drive(robot, goal, arena, nav, now, allies=()):
         if op != "drive":
             # Avoidance cannot steer around an oncoming robot during a climb.
             # Yield before committing, while we still have room to change lanes.
-            if gap < .85 and _occupied(robot, target, nxt, allies):
+            if gap < .85 and _occupied(robot, target, nxt, allies, tunnel=op == "tunnel"):
+                if op == "tunnel":
+                    return {"move": (0., 0.)}
                 nav.update(avoid=nxt, retry=now+6)
                 nav.pop("path")
                 return {"move": (0., 0.)}

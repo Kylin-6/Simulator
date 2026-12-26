@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 
 // Use the real cockpit markup without mounting the canvas or starting a pilot lease.
-const imports={'./pilot.css':{},'./driveHud.css':{},'./terrain':{},'./scope':{},'./world':{},'./aiming':{},
+const imports={'./pilot.css':{},'./driveHud.css':{},'./terrain':{},'./scope':{},'./tdt':{},'./world':{},'./aiming':{},
   './BuffChips':{},'./buffs':{robotBuffs:()=>[]}};
 function load(file,globals={}){
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',file),'utf8');
@@ -18,6 +18,17 @@ imports['./assemblyNotes']=load('assemblyNotes.ts');
 imports['./logistics']=load('logistics.ts');
 imports['./RespawnPanel']=load('RespawnPanel.tsx');
 imports['./pilotHud']=load('pilotHud.ts');
+test('NJUST and ORIGIN change stance only at a confirmed endpoint',()=>{
+  const {directFold,nextFold}=imports['./pilotHud'];
+  for(const model_slot of [2734,2735]){
+    const r={model_slot,alive:true,transform_allowed:true,transform_progress:0};
+    assert.equal(directFold(r),true);
+    assert.equal(nextFold(r,null),true);
+    assert.equal(nextFold({...r,transform_progress:.45},true),null);
+    assert.equal(nextFold({...r,transform_progress:1},true),false);
+    assert.equal(nextFold({...r,alive:false},false),null);
+  }
+});
 test('2733 only accepts a fresh fold target from a confirmed endpoint',()=>{
   const {directFold,nextFold}=imports['./pilotHud'];
   const robot={model_slot:2733,alive:true,transform_allowed:true,transform_progress:0};
@@ -59,6 +70,14 @@ imports['./fortressAlert']=load('fortressAlert.ts');
 imports['./radarIntel']=load('radarIntel.ts');
 imports['./MiniMap']=load('MiniMap.tsx');
 imports['./pilotRune']=load('pilotRune.ts');
+test('rune hit reports distinguish scored shots, outer grazes, low rings and older replays',()=>{
+  const {runeHitReport}=imports['./pilotRune'];
+  assert.equal(runeHitReport({valid:true,ring:8,min_ring:7}),'能量机关 · 命中 8 环');
+  assert.equal(runeHitReport({valid:false,ring:3,min_ring:4}),'能量机关 · 3 环，未达到 4 环');
+  assert.equal(runeHitReport({valid:false,ring:0,min_ring:1}),'能量机关 · 环外，未计分');
+  assert.equal(runeHitReport({valid:false,ring:9}),'能量机关 · 9 环，未计分');
+  assert.equal(runeHitReport({valid:true}),'能量机关 · 有效命中');
+});
 imports['./DriveHud']=load('DriveHud.tsx');
 test('rune HUD shows the active pair clock, shrink threshold and team score',()=>{
   const {RuneProgress}=imports['./DriveHud'];
@@ -406,6 +425,9 @@ test('the commander panel is separate from a debug takeover and draws only the t
   assert.equal(markup(SentryCommander,{...controls,frame:{...game,robots:[player]}}),'');
   const body=markup(SentryForm,{robot:sentry,frame:game,paused:false,waiting:false,economy:null});
   assert.match(body,/data-team="red" data-player="red-7"/);
+  assert.match(body,/由策略决定如何行动/);
+  const station=markup(SentryForm,{robot:sentry,frame:game,station:true,paused:false,waiting:false,economy:null});
+  assert.match(station,/到点后在附近巡航 15 秒/);
   assert.match(body,/指挥费 50.*预计支出 50 金币/);
   assert.match(body,/请选择|选择场内标记点/);
   const paused=markup(SentryForm,{robot:{...sentry,sentry_mode:'semi_automatic'},frame:game,paused:true});
@@ -541,10 +563,12 @@ test('both report perspectives read opponents only through the side relay for al
     const enemy={team:other,role:'infantry',slot:3,id,hp:9217,ammo:6431,level:9837};
     for(const [role,slot] of [['heavy',1],['infantry',3],['infantry',4],['sentry',7],['aerial',6]]){
       const me={...player,team,role,slot,id:team+'-'+slot};
-      const frame={robots:[me,enemy],remaining:343,status:'running',time:3,tick:8,
-        radar:{[team]:station},teams:{[team]:{resources:112},[other]:{resources:7234}},bases:structures,outposts:structures};
+      const frame={season:'2027',robots:[me,enemy],remaining:343,status:'running',time:3,tick:8,
+        radar:{[team]:station},teams:{[team]:{resources:112,control:23.0499999999},[other]:{resources:7234,control:23.1}},bases:structures,outposts:structures};
       const render=()=>renderToStaticMarkup(React.createElement(ReportView,{frame,robot:me,images:{},pin:id}));
       const text=render();
+      assert.equal(text.match(/控制度/g).length,2);
+      assert.ok(text.includes('23.05')&&text.includes('23.1'));
       for(const value of ['ARTINX','BRTINX','123','246','403','504','已关注','防御+30%'])assert.ok(text.includes(value),value);
       assert.doesNotMatch(text,/9217|6431|9837|7234/);
       frame.tick=10;

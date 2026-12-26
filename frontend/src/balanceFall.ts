@@ -125,7 +125,20 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
     const time=frame.time+(alpha-1)*span;
     generation=feed.generation;lastTime=frame.time;
     if(reset){clear();on=true;saved=null;prior=null;settled=false;}
-    if(!r.quaternion)group.rotation.set(0,-r.heading,0);
+    if(r.quaternion){
+      // Live physics and current replays already contain the entire tip and
+      // recovery. A second wheel-pivot animation froze the head, discarded
+      // roll and snapped back to the advancing simulation on power return.
+      // Keep the interpolated chassis, neck, gun and legs in one transform.
+      // Only resolve CAD penetration, translating the whole robot together.
+      if(saved){clear();saved=null;on=true;}
+      if(!powered(r)||!powered(old)||r.self_righting||old.self_righting){
+        group.position.y+=Math.max(0,support(arena));
+      }
+      return;
+    }
+    // Early recordings without a rigid-body orientation need the visual swing.
+    group.rotation.set(0,-r.heading,0);
     if(powered(r))prior=r;
     if(on!==powered(r)){
       on=powered(r);settled=false;startTime=time;

@@ -54,29 +54,20 @@ export function forwardPitch(goals:GripGoal[]){
   return -Math.min(maxLean,lean);
 }
 
-// Pick the nearest point on the shoulder arc for an isolated high pin.
-// The first solve includes the tool orientation. A different pad pitch and
-// waist bearing may be needed when that orientation reaches its hard stop.
+// The waist is locked during exchange. The nearest shoulder lies on
+// the sagittal arc at the fixed lateral offset of the active arm.
 export function reachPitch(goal:GripGoal,fold:number){
   const d=goal.point.clone().sub(hub(fold));d.z-=goal.s*half;
   if(d.length()<=reach+tool)return fold;
   const v=goal.point.clone().sub(pivot);
-  const radius=hypot(v.x,v.z),sphere=hypot(spine,half);
-  return -Math.min(maxLean,Math.acos(clamp(v.y*sphere/(spine*hypot(radius,v.y)),-1,1)));
+  return -clamp(atan2(v.x,v.y),0,maxLean);
 }
 
-// The waist bearing can bring the active shoulder into the radial plane
-// of the grip. Rotate the entire upper assembly, then solve BOTH arms there.
-export function waistReach({s,point}:GripGoal,fold:number){
-  const d=point.clone().sub(pivot);
-  const angle=atan2(s*half,-spine*sin(fold))-atan2(d.z,d.x);
-  return atan2(sin(angle),cos(angle));
-}
-
-export function waistLocal(goal:GripGoal,yaw:number){
-  const q=Q().setFromAxisAngle(Y,-yaw);
-  goal.point.sub(pivot).applyQuaternion(q).add(pivot);
-  goal.orientation.premultiply(q);
+// Keep the elbows low and the hands either side of the chest handles.
+// This is a separate pose from the reach and exchange clips.
+export function tucked(s:number){
+  const at=hub().add(V(handle+tool,-half/2,s*(half+bay)));
+  return solve(s,at,Q().setFromAxisAngle(X,s*PI));
 }
 
 // A cylindrical unit permits approach around its long axis. Change wrist

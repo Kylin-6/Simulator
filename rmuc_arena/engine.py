@@ -50,6 +50,10 @@ def binary_path():
     return path
 
 
+class RulesMismatchError(RuntimeError):
+    """The simulator was built with a different rules.json."""
+
+
 class Match:
     def __init__(self, seed=42, duration=420, map_name="rmuc2026", replay_version=None, lineups=None, battle_settings=None, training_scenario=None, sentry_modes=None, sentry_manual_confirmation=None, player_terrain=False):
         self.lock = threading.RLock()
@@ -74,7 +78,7 @@ class Match:
             rule_path = ROOT / "legacy/v2/config/rules.json" if replay_version == 2 else ROOT / "config/rules.json"
             expected = hashlib.sha256(rule_path.read_bytes()).hexdigest()
             if self._frame.get("rules_hash") != expected:
-                raise RuntimeError("Rust engine contains old rules; rebuild simulation/Cargo.toml")
+                raise RulesMismatchError("Rust engine contains old rules; rebuild simulation/Cargo.toml")
         except BaseException:
             self.close()
             raise

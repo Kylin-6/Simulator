@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {HighlightHud,Highlights,MvpCard,Results,Victory} from '../ceremony';
 import {CLIP_SECONDS,highlightReel} from '../highlights';
 import {mvp,type MatchStats} from '../matchStats';
@@ -58,11 +58,9 @@ export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:M
     else setWindows(null);
     return()=>controller.abort();
   },[match]);
-  useEffect(()=>{
-    if(phase!=='victory')return;
-    const timer=window.setTimeout(()=>setStep('results'),6200);
-    return()=>clearTimeout(timer);
-  },[phase]);
+  useLayoutEffect(()=>{
+    if(phase==='victory'&&match)return audio.victory(match.frame,()=>setStep('results'));
+  },[phase,match,audio]);
   useEffect(()=>{
     if(phase!=='highlight'||!match)return;
     if(!match.clips.length){
@@ -81,7 +79,7 @@ export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:M
       const time=Math.min(frames.length-1,offset/frames[0].dt);
       const i=Math.floor(time),frame=frames[i],view=clipView(match.clips[index],frame,offset);
       const fresh=i===previous?[]:frames.slice(previous+1,i+1).flatMap(f=>f.events);
-      if(audio.enabled&&fresh.length)for(const event of audibleEvents(fresh))try{audio.play(event);}catch{}
+      if(audio.enabled&&fresh.length)for(const event of audibleEvents(fresh))if(event.type!=='finish')try{audio.play(event);}catch{}
       replay.current={frame,previous:frames[Math.max(0,i-1)],received:now,speed:1,paused:i===frames.length-1,
         events:previous===i?replay.current.events:fresh,generation:'replay:'+match.id+':'+index,
         replay:true,alpha:i===frames.length-1?1:time-i};

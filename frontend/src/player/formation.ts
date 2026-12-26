@@ -28,7 +28,7 @@ export function playerHardware(hardware:Hardware):Hardware{
   const dual=hardware.builtin_skins?.find(s=>s.base_model===2712&&s.id==='heavy-dual');
   if(!heavy)throw new Error('缺少六轴快换重装内置外观');
   const models=Object.fromEntries(Object.entries(hardware.models).filter(([,m])=>
-    m.role==='infantry'?m.slot===305||m.slot===2733:m.role==='sentry'?m.slot===2771:m.role!=='heavy'||m.slot===heavy.base_model||m.slot===dual?.base_model));
+    m.role==='infantry'?m.slot===305||m.slot===2733||m.slot===2734||m.slot===2735:m.role==='sentry'?m.slot===2771||m.slot===2773||m.slot===2774:m.role!=='heavy'||m.slot===heavy.base_model||m.slot===dual?.base_model));
   const base=models[heavy.base_model];
   if(!base)throw new Error('缺少六轴快换重装机体');
   models[heavy.base_model]={...base,asset:heavy.asset};
@@ -133,5 +133,5 @@ export function roleTitle(model:Pick<RobotHardware,'role'>){
 }
 
 export const teamTitle=(team:TeamId)=>team==='red'?'红方':'蓝方';
-export const shortName=(model:RobotHardware)=>model.name.split(' ').slice(1).join(' ')||model.name;
+export const shortName=(model:RobotHardware)=>[2734,2735,2774].includes(model.slot)?model.name:model.asset==='/assets/rm27/A234.glb'?'A234 过洞哨兵':model.name.split(' ').slice(1).join(' ')||model.name;
 export const clock=(seconds:number)=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':');

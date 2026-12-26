@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {RadioTower,ScanLine,Shield,Timer} from 'lucide-react';
-import {PLAYER_TEAM_NAMES,ROLE_NAMES,is42,type Frame,type RadarContact,type Robot,type TeamId} from '../types';
+import {PLAYER_TEAM_NAMES,ROLE_NAMES,formatControl,frameSeason,is42,type Frame,type RadarContact,type Robot,type TeamId} from '../types';
 import {fortressReserve} from '../pilotHud';
 import {clock} from '../media';
 import {readRadar,type RadarFeed} from '../radarIntel';
@@ -98,6 +98,7 @@ function Side({team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:Radar
   const cash=own?frame.teams[team].resources:wave?.coins;
   return <section className={'br-side '+team} aria-label={PLAYER_TEAM_NAMES[team]}>
     <div className="br-team"><strong>{PLAYER_TEAM_NAMES[team]}</strong><em>{own?'我方':'对方'}</em>
+      {frameSeason(frame)==='2027'&&<span className="br-control">控制度 <b>{formatControl(frame.teams[team].control)}</b></span>}
       <span>基地 <b>{Math.ceil(frame.bases[team].hp)}</b></span>
       <span>前哨 <b>{Math.ceil(frame.outposts[team].hp)}</b></span>
       <span>金币 <b>{cash==null?'—':Math.floor(cash)}</b>{!own&&wave&&<> / 总计 {Math.floor(wave.total)}</>}</span>

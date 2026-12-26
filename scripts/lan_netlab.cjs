@@ -6,7 +6,10 @@ const path = require('node:path');
 const net = require('node:net');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {chromium} = require(require.resolve('playwright', {paths:[process.cwd()]}));
-const {ports, profile, browser, out} = JSON.parse(fs.readFileSync(0, 'utf8'));
+const ts = require(require.resolve('typescript', {paths:[process.cwd()]}));
+const decoder = ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../frontend/src/liveSnapshot.ts'),'utf8'),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const {ports, profile, browser, out, installed} = JSON.parse(fs.readFileSync(0, 'utf8'));
 if (fs.existsSync(path.join(out,'STOP'))) {
   console.error('Stopped between matches at the request of the local test operator.');
   process.exit(2);
@@ -98,7 +101,8 @@ function observe() {
     subscriptions:[],seen:[]};
   const score = (f,t) => [f.teams[t].resources,f.teams[t].kills,f.bases[t].hp,f.outposts[t].hp];
   function sendInput(body, http) {
-    const {sequence,tick,action} = JSON.parse(body);
+    const raw=JSON.parse(body);
+    const {sequence,tick,action} = Array.isArray(raw)?{sequence:raw[0],tick:raw[1],action:raw[2]}:raw;
     data.inputs.push({at:now(),sequence,tick,http,move:action.move});
     return sequence;
   }
@@ -125,14 +129,16 @@ function observe() {
       this.addEventListener('message', e => {
         const at = now();
         try {
-          const m = JSON.parse(e.data);
+          const raw=JSON.parse(e.data);
+          const m=typeof raw==='number'?{sequence:raw,status:200}:raw;
           if (route === '/api/drive/input') {
             data.acks.push({at,sequence:m.sequence,status:m.status,
               detail:typeof m.detail==='string' ? m.detail : undefined});
           } else if (route === '/api/drive/ws' && m.type==='snapshot') {
             const {frame,revision,base_revision,match_id} = m.state;
             if (base_revision!==undefined && base?.revision!==base_revision) throw Error('invalid base revision');
-            const f = base_revision===undefined ? frame : {...base.frame,...frame};
+            const f = base_revision===undefined ? frame : {...base.frame,...frame,
+              ...window.labUnpack(base.frame,m.state.pose||{})};
             base = {revision,frame:f};
             if (f.tick>0) data.snaps.push({at,tick:f.tick,match:match_id,chars:e.data.length,
               delta:base_revision!==undefined,ack:m.input_ack,red:score(f,'red'),blue:score(f,'blue')});
@@ -144,7 +150,8 @@ function observe() {
       const route = new URL(this.url).pathname;
       if (route==='/api/drive/input') sendInput(body,false);
       if (route==='/api/drive/ws') {
-        const {compact,flow,seen} = JSON.parse(body);
+        const raw=JSON.parse(body);
+        const {compact,flow,seen} = typeof raw==='number'?{seen:raw}:raw;
         if (seen===undefined) data.subscriptions.push({at:now(),compact,flow});
         else data.seen.push({at:now(),seen});
       }
@@ -210,11 +217,17 @@ async function run() {
     for (const [i,team] of teams.entries()) {
       const p = await page(), link = await relay(i===0);
       pages.push(p);links.push(link);
-      await p.addInitScript(observe);
+      await p.addInitScript({content:'(()=>{const exports={};'+decoder+
+        ';window.labUnpack=exports.unpackPose;('+observe.toString()+')()})()'});
       const title = i===0 ? '红方' : '蓝方';
       assert.equal((await p.request.get(link.url+'/api/host/state')).status(),403);
       assert.equal((await p.request.post(link.url+'/api/host/start',{data:{}})).status(),403);
-      await p.goto(link.url,{waitUntil:'domcontentloaded'});
+      await p.goto(installed?installed[i]:link.url,{waitUntil:'domcontentloaded'});
+      if(installed){
+        await p.locator('#room-address').fill(link.url);
+        if(i===0)await p.screenshot({path:path.join(out,'client.png')});
+        await press(p,'连接');
+      }
       await press(p,'关闭声音');
       await p.getByLabel('玩家昵称').fill(title+'测试');
       await press(p,'加入'+title+'7 号');

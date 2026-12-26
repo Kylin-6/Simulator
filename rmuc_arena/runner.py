@@ -590,14 +590,15 @@ class Battle:
         self.frames = (FrameLog if record else LatestFrameLog)(self.match.snapshot())
         self.navigation = PlayerNavigation(self.frames.static) if self.driver_slot else None
         # Warm the route graph during the pre-match display, not on the first map click.
-        self.sentry_routes = None
+        self.sentry_routes = {}
         self.sentry_motion = {}
+        self.sentry_patrols = {}
         if self.command_seat:
             from .terrain_routes import field
-            sentry = next((r for r in self.match.robots if r["team"] in self.command_teams
-                           and r["role"] == "sentry"), None)
-            if sentry:
-                self.sentry_routes = self.pool.submit(field, self.match.arena, sentry)
+            for robot in self.match.robots:
+                if (robot["team"] in self.command_teams and robot["role"] == "sentry"
+                        and (robot["team"], str(robot["slot"])) not in self.ground_slots):
+                    self.sentry_routes[robot["id"]] = self.pool.submit(field, self.match.arena, robot)
         self.jump_pilots = [r["id"] for r in self.match.robots if r["model_slot"] == 305
                             and (r["team"], str(r["slot"])) in self.ground_slots]
         self.jump_pilot = self.jump_pilots[0] if self.jump_pilots else None
@@ -733,9 +734,9 @@ class Battle:
             previous = self.manual.get(key)
             pressed = validated.get("fire") and (
                 not previous or not previous[0].get("fire") or now - previous[1] > PLAYER_COAST)
-            if key in self.ground_slots and "rune_target" in validated:
-                # A rune click is tied to a specific light and last shot.
-                # Never transfer a buffered trigger between aim modes.
+            if key in self.ground_slots and ("rune_target" in validated or robot.get("dual_launcher") is not None):
+                # Rune clicks have their own target. The chest mount requires
+                # a continuous hold, even for a tap entirely between two ticks.
                 self._trigger_edges.pop(key, None)
             elif key in self.ground_slots and pressed:
                 self._trigger_edges[key] = now
@@ -893,6 +894,7 @@ class Battle:
 
     def _navigate_sentries(self, commands):
         """Respond to accepted map marks without mutating the policy's held decisions."""
+        from .sentry_navigation import SentryPatrol
         from .terrain_routes import drive, xy
 
         routed = {team: dict(slots) for team, slots in commands.items()}
@@ -901,35 +903,46 @@ class Battle:
             key = robot["id"]
             if key not in goals:
                 continue
-            if robot.get("red_card"):
+            goal = goals[key]
+            # A newly settled marker is a list, even when reissued at the
+            # same coordinates. A snapped, active destination is a tuple.
+            if isinstance(goal, list):
+                self.sentry_motion.pop(key, None)
+                self.sentry_patrols.pop(key, None)
+            patrol = self.sentry_patrols.get(key)
+            if (robot.get("red_card") or key not in self.sentry_routes
+                    or (patrol and (not robot["alive"] or self.match.tick >= patrol.until))):
                 del goals[key]
                 self.sentry_motion.pop(key, None)
+                self.sentry_patrols.pop(key, None)
                 continue
             if not robot["alive"]:
+                # Only an unfinished trip survives respawn. Replan from spawn.
                 self.sentry_motion.pop(key, None)
                 continue
             team, slot = robot["team"], str(robot["slot"])
             action = dict(commands[team].get(slot, {}))
-            goal = goals[key]
-            # A click on the central structure or outside the driving surface
-            # needs a reachable stopping point, not a path through the structure.
-            arena = self.match.arena
-            nav = self.sentry_motion.setdefault(key, {})
-            if isinstance(goal, list) and self.sentry_routes is not None:
-                route = self.sentry_routes.result().plan(xy(robot), tuple(goal), snap=True)
+            # Keep aim, fire, posture and supply decisions. Discard even a
+            # held fold or jump from the strategy's unrelated route.
+            for op in ("heading", "yaw_rate", "yaw_boost", "climb", "power", "jump",
+                       "transform", "crouch", "leg_height", "lean"):
+                action.pop(op, None)
+            graph = self.sentry_routes[key].result()
+            if isinstance(goal, list):
+                route = graph.plan(xy(robot), tuple(goal), snap=True)
                 if route:
                     goals[key] = goal = route[-1][0]
-            # A held policy climb or heading for a different destination must
-            # never be mixed into the commander's movement.
-            for op in ("heading", "yaw_rate", "climb", "power", "brake"):
-                action.pop(op, None)
-            if math.dist(xy(robot), goal) <= robot["radius"] and "cross" not in nav:
-                # Brake on arrival, then hand movement back to the policy.
-                action.update(move=[0., 0.], brake=True)
-                del goals[key]
-                self.sentry_motion.pop(key, None)
+            nav = self.sentry_motion.setdefault(key, {})
+            if (not patrol and isinstance(goal, tuple) and "cross" not in nav
+                    and robot["grounded"] and math.dist(xy(robot), goal) <= robot["radius"]
+                    and graph.clear(xy(robot), goal, graph.inside(xy(robot), True), strict=False)):
+                nav.clear()
+                patrol = self.sentry_patrols[key] = SentryPatrol(graph, goal, self.match.tick)
+            if patrol:
+                action.update(patrol.movement(robot, graph, self.match.tick))
             else:
-                action.update(drive(robot, goal, arena, nav, self.match.time), brake=False)
+                allies = [r for r in self.match.robots if r["team"] == team]
+                action.update(drive(robot, goal, self.match.arena, nav, self.match.time, allies), brake=False)
                 action["move"] = list(action["move"])
             routed[team][slot] = action
         return routed
@@ -1097,7 +1110,8 @@ class Battle:
         if self.command_seat and self.commander.destinations:
             commands = self._navigate_sentries(commands)
         if self.navigation is not None:
-            commands = self.navigation.route(commands, self.match.robots, manual, self.match.tick, self.match.teams)
+            commands = self.navigation.route(commands, self.match.robots, manual, self.match.tick,
+                                             self.match.teams, patrolling=self.sentry_patrols)
         # HTTP writers run while the simulation thread is outside the room lock.
         with self.referee_lock:
             rulings, self.pending_referee = self.pending_referee, []

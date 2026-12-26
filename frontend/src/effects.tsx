@@ -436,7 +436,7 @@ export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
   useEffect(()=>()=>{dome.dispose();domeMaterials.red.dispose();domeMaterials.blue.dispose();},[dome,domeMaterials]);
   const assets=useMemo(()=>{
     const uniforms={uScale:{value:800}};
-    return {uniforms,
+    const pools={uniforms,
       glow:new THREE.ShaderMaterial({uniforms,vertexShader:spriteVertex,fragmentShader:glowFragment,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),
       smoke:new THREE.ShaderMaterial({uniforms,vertexShader:spriteVertex,fragmentShader:smokeFragment,transparent:true,depthWrite:false}),
       spark:new THREE.ShaderMaterial({uniforms,vertexShader:sparkVertex,fragmentShader:sparkFragment,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),
@@ -444,6 +444,14 @@ export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
       debrisDepth:new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}),depthReady:false,
       ball:new THREE.SphereGeometry(1,10,6),plastic:new THREE.ShaderMaterial({vertexShader:ballVertex,fragmentShader:ballFragment,transparent:true,depthWrite:false}),
       plate:new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2),ring:new THREE.MeshBasicMaterial({map:ringTexture(),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,fog:false})};
+    // The station renders each lens into its own viewport. Scaling particles
+    // against the window would turn a muzzle flash into a full drone frame.
+    const fitLens:THREE.Material['onBeforeRender']=(gl,_,eye)=>{
+      const target=gl.getRenderTarget();
+      if(target)uniforms.uScale.value=.5*target.viewport.w*eye.projectionMatrix.elements[5];
+    };
+    pools.glow.onBeforeRender=pools.smoke.onBeforeRender=pools.spark.onBeforeRender=fitLens;
+    return pools;
   },[]);
   // Allocate these attributes before Prewarm sees the meshes. A first-ever setColorAt
   // in the kill frame would otherwise require a new instancing shader at that instant.

@@ -93,7 +93,7 @@ function Studio({team}:{team:TeamId}){
   </>;
 }
 
-function Machine({model,team,slot,reduced}:{model:RobotHardware;team:TeamId;slot:number;reduced:boolean}){
+function Machine({model,team,slot,reduced,onInspect}:{model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void}){
   const rig=useRef<THREE.Group>(null),playhead=useRef(0);
   const {gl,invalidate}=useThree();
   const angle=useRef(model.drone_count?-.43:-2.31),age=useRef(0),manual=useRef(false);
@@ -129,13 +129,16 @@ function Machine({model,team,slot,reduced}:{model:RobotHardware;team:TeamId;slot
       canvas.removeEventListener('lostpointercapture',up);
     };
   },[gl,invalidate]);
-  return <group ref={rig} rotation={[0,-2.31,0]} position={[0,.006,0]}>
+  return <group ref={rig} rotation={[0,-2.31,0]} position={[0,.006,0]} onClick={event=>{
+    event.stopPropagation();
+    if(event.nativeEvent.isTrusted&&event.button===0&&event.delta<=3)onInspect();
+  }}>
     {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo={!reduced} playhead={playhead} onStage={()=>{}}/>:
       <PreviewModel model={model} team={team} slot={slot} demo={!reduced}/>}
   </group>;
 }
 
-export function Hangar({model,slot,team,wide}:{model:RobotHardware;slot:number;team:TeamId;wide:boolean}){
+export function Hangar({model,slot,team,wide,onInspect}:{model:RobotHardware;slot:number;team:TeamId;wide:boolean;onInspect:()=>void}){
   const reduced=useReducedMotion();
   const [attempt,setAttempt]=useState(0);
   return <div className="bay-stage" aria-label={model.name+' · 拖动旋转机体'}>
@@ -144,7 +147,7 @@ export function Hangar({model,slot,team,wide}:{model:RobotHardware;slot:number;t
         <Lens wide={wide} reduced={reduced} model={model}/>
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>
-          <Machine reduced={reduced} key={model.asset+team+slot} model={model} slot={slot} team={team}/>
+          <Machine reduced={reduced} key={model.asset+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
         </Suspense>
       </Canvas>
     </PreviewBoundary>

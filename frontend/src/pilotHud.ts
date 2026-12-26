@@ -1,6 +1,6 @@
 import type {Frame,MatchEvent,Robot,TeamId} from './types';
 
-export const directFold=(robot:Robot)=>robot.model_slot===2733&&robot.transform_allowed===true;
+export const directFold=(robot:Robot)=>(robot.model_slot===2733||robot.model_slot===2734||robot.model_slot===2735||robot.model_slot===2773||robot.model_slot===2774)&&robot.transform_allowed===true;
 
 // The key changes a held target. Wait for the physical endpoint, including
 // the round trip before motion starts and a blocked upward stroke.

@@ -237,6 +237,9 @@ impl Engine {
         let r = &mut self.robots[i];
         r.max_hp = hp;
         r.power_limit = power;
+        if physics::balance_model(2027, r.design_slot()) {
+            r.speed_reference_mps = physics::balance_speed(power);
+        }
         r.max_heat = heat;
         r.cooling_rate = cooling;
         if add_delta && r.alive {
@@ -762,8 +765,13 @@ impl Engine {
         }
         let limit = actor.power_limit;
         actor.power_w = if active_until(actor.power_cutoff_until, now) { 0.0 } else { actor.power_w };
-        actor.buffer_energy_j = (actor.buffer_energy_j - (actor.power_w - limit) * 0.1).clamp(0.0, capacity);
-        if actor.buffer_energy_j <= 0.0 && actor.power_w > limit {
+        let supply = if physics::balance_model(2027, actor.design_slot()) {
+            self.physics.as_mut().and_then(|world| world.balance_supply(i)).unwrap_or(actor.power_w)
+        } else {
+            actor.power_w
+        };
+        actor.buffer_energy_j = (actor.buffer_energy_j - (supply - limit) * 0.1).clamp(0.0, capacity);
+        if actor.buffer_energy_j <= 0.0 && supply > limit {
             actor.power_cutoff_until = now + 5.0;
             actor.power_w = 0.0;
         }
@@ -857,7 +865,13 @@ impl Engine {
     fn card_receiver_2027(&self, i: usize) -> [f64; 3] {
         let r = &self.robots[i];
         let design = &self.robot_models[&r.design_slot().to_string()];
-        let mount = n(design, "ground_clearance_m");
+        // Use the moving chassis underside. The ECUST deck itself is
+        // 116 mm up in balance but its 17 mm support rollers sit 63 mm
+        // below its datum. Keep the receiver between their lower edges.
+        let mount = if matches!(r.design_slot(),2734|2735) {
+            let pose=super::physics::folding_infantry::pose(r.design_slot(),r.transform_progress);
+            pose[1] - if r.design_slot()==2735 {(0.063+0.017)*pose[2].cos()} else {0.049}
+        } else {n(design, "ground_clearance_m")};
         let [qx, qy, qz, qw] = r.quaternion;
         [
             r.x + mount * 2.0 * (qx * qz + qw * qy),
@@ -1370,6 +1384,9 @@ impl Engine {
             actor.cooling_bonus = extra;
             actor.invulnerable = inv;
             actor.power_limit = limit;
+            if physics::balance_model(2027, actor.design_slot()) {
+                actor.speed_reference_mps = physics::balance_speed(limit);
+            }
             actor.shield = if inv { (actor.invulnerable_until - now).max(0.05) } else { 0.0 };
         }
     }
@@ -1483,13 +1500,28 @@ impl Engine {
             // unlocked it (difficulty 3 or the 300 - M/50 - 2N/3 s timer).
             let launcher_ready = r.role != "heavy"
                 || (["fitted", "installed"].contains(&r.launcher.as_str()) && self.launcher_unlocked(&r.team));
-            if !a.fire || !r.alive || r.red_card || r.role == "aerial" || r.weak || !launcher_ready
-                || r.overspeed_permanent_lock || active_until(r.overspeed_lock_until, now) || r.overheated || r.heat_permanent_lock
-                || r.cooldown > 1e-8 || (r.transform_allowed && r.transform_progress > 1e-8 && r.transform_progress < 1.0 - 1e-8)
-                || self.assembling_on_card_2027(i)
-            {
-                continue;
+            let enabled = a.fire && r.alive && !r.red_card && r.role != "aerial" && !r.weak && launcher_ready
+                && !r.overspeed_permanent_lock && !active_until(r.overspeed_lock_until, now) && !r.overheated && !r.heat_permanent_lock
+                && !(r.transform_allowed && r.transform_progress > 1e-8 && r.transform_progress < 1.0 - 1e-8)
+                && !self.assembling_on_card_2027(i);
+            if (!enabled || r.cooldown > 1e-8) && r.dual_launcher.is_none() { continue; }
+            let heavy = is_42(&r.role);
+            let fortress = format!("{}_fortress", r.team);
+            let per_shot = if heavy { n(&self.rules["buffs"]["fortress"], "heavy_reserve_per_42mm") as u32 } else { 1 };
+            let reserve = enabled && self.fortress_active(&r.team)
+                && self.zones.get(&fortress).map(|z| z.occupants.contains(&r.id)).unwrap_or(false)
+                && self.teams[&r.team].fortress_ammo >= per_shot;
+            let loaded = r.ammo > 0 || reserve;
+            if let Some(mut mount) = r.dual_launcher {
+                let design = &self.robot_models[&r.design_slot().to_string()];
+                mount.step(r, a, design, enabled && loaded);
+                self.robots[i].dual_launcher = Some(mount);
+                // Emit at a published pose. That same frame drives the GLB,
+                // the projectile, the muzzle flash and the audio event.
+                if !mount.ready || (self.micro_time > 0. && self.micro_time + 1e-9 < DT) { continue; }
             }
+            let r = &self.robots[i];
+            if !enabled || !loaded || r.cooldown > 1e-8 { continue; }
             if let Some(target) = a.rpc.get("rune_target") {
                 // Check the physical muzzle after slew. Even a held input or
                 // multiple physics substeps can spend a click only once.
@@ -1504,18 +1536,10 @@ impl Engine {
                     continue;
                 }
             }
-            let heavy = is_42(&r.role);
-            let fortress = format!("{}_fortress", r.team);
-            let per_shot = if heavy { n(&self.rules["buffs"]["fortress"], "heavy_reserve_per_42mm") as u32 } else { 1 };
-            let reserve = self.fortress_active(&r.team)
-                && self.zones.get(&fortress).map(|z| z.occupants.contains(&r.id)).unwrap_or(false)
-                && self.teams[&r.team].fortress_ammo >= per_shot;
-            if r.ammo == 0 && !reserve {
-                continue;
-            }
             let r = r.clone();
             let design = &self.robot_models[&r.design_slot().to_string()];
             let spec = self.specs[&r.role].clone();
+            let wheels = design["friction_wheels"].as_u64().unwrap_or(2);
             let speed = design["muzzle_speed_mps"].as_f64().unwrap_or(spec.projectile_speed);
             let caliber = if heavy { "42mm" } else { "17mm" };
             let limit = n(&self.rules["projectiles"][caliber], "muzzle_limit_mps");
@@ -1549,7 +1573,7 @@ impl Engine {
                 self.event("launcher_installed", json!({"robot":r.id,"team":r.team}));
             }
             let (origin, direction) = physics::muzzle(&r);
-            let direction = self.dispersed_shot_direction_2027(direction, heavy);
+            let direction = self.dispersed_shot_direction(direction, if heavy { "hero" } else { "infantry" }, wheels);
             self.projectiles.push(Projectile {
                 id: self.next_projectile,
                 source: r.id.clone(),
@@ -1582,10 +1606,6 @@ impl Engine {
             let pitch = direction[2].atan2(direction[0].hypot(direction[1]));
             self.event("shot", json!({"robot":r.id,"team":r.team,"role":r.role,"x":origin[0],"y":origin[1],"z":origin[2],"muzzle_origin":true,"angle":angle,"pitch":pitch}));
         }
-    }
-    fn dispersed_shot_direction_2027(&mut self, direction: [f64; 3], heavy: bool) -> [f64; 3] {
-        let role = if heavy { "hero" } else { "infantry" };
-        self.dispersed_shot_direction(direction, role)
     }
     /// Table 5-3 (2027): 17 mm by excess; 42 mm locks 15 s up to 18 m/s, beyond that permanently.
     fn overspeed_penalty_2027(&self, heavy: bool, speed: f64, limit: f64) -> Option<f64> {
@@ -1972,6 +1992,10 @@ impl Engine {
         }
         if let Some(d) = ordered {
             let d = d as u32;
+            if r.dual_launcher.is_some_and(|gun| gun.rise > 0.) {
+                self.refuse_assembly_2027(&team, d, "busy", now);
+                return;
+            }
             let s = self.assemblies[&team].clone();
             let completed = self.teams[&team].completed_difficulties.clone();
             // Rule 88: a unit already in the socket latches the grade — no switching until the core
@@ -2502,7 +2526,7 @@ impl Engine {
         let tip = if secondary { r.arm2_tip } else { r.arm_tip };
         let error = tip.iter().zip(point).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt();
         let error = if self.player_plinth_2027() && r.dual_cargo.is_some() {
-            error.max(physics::assembly_grip::dual_reach_error(r, point))
+            error.max(physics::assembly_grip::dual_reach_error(r, point, secondary))
         } else { error };
         let direction = physics::arm_direction_for(r, secondary);
         let length = dir.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-9);
@@ -2728,20 +2752,6 @@ impl Engine {
     }
     fn update_rune_motor_2027(&mut self) {
         self.update_rune_motor();
-    }
-    pub(super) fn rune_hit_2027(&mut self, p: &Projectile, arm: usize, x: f64, y: f64, z: f64) {
-        if is_42(&p.role) {
-            self.event("invalid_action", json!({"robot":p.source,"reason":"42mm cannot hit the rune"}));
-            return;
-        }
-        let state = &self.runes[&p.team];
-        if state.mode == "large" && state.status == "activating" {
-            let minimum = self.rune_min_ring_2027(&p.team);
-            if minimum > 1.0 && self.rune_ring(&p.team, arm, x, y, z) < minimum {
-                return;
-            }
-        }
-        self.rulebook_rune_hit(p, arm, x, y, z);
     }
     // Table 5-24 applies independently to each side, only on later attempts.
     pub(super) fn rune_min_ring_2027(&self, team: &str) -> f64 {

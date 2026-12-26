@@ -1,4 +1,5 @@
 """End-to-end single-player ownership against the actual local simulator."""
+import math
 from pathlib import Path
 import tempfile
 import time
@@ -239,13 +240,42 @@ class DrivingTests(unittest.TestCase):
         self.assertEqual(response.json()["detail"][0]["loc"], ["body", "season"])
         self.assertFalse(self.room.busy)
 
+    def test_two_new_infantry_swapped_seats(self):
+        lineup = roster_rules()["2027"]["default_lineup"]
+        self.start(slot=3, lineup={**lineup, "3": 2735, "4": 2734},
+                   opponent_lineup={**lineup, "3": 2734, "4": 2735})
+        self.control("ready", 1)
+        self.wait_tick(5)
+        for r in self.room.frame["robots"]:
+            if r["slot"] not in (3, 4):
+                continue
+            balance = r["id"] in ("blue-3", "red-4")
+            self.assertEqual(r["model_slot"], 2735 if balance else 2734)
+            self.assertTrue(r["transform_allowed"])
+            self.assertEqual(r["chassis_type"], "wheel_legged" if balance else "omni")
+            self.assertEqual(r["model_asset"], "/assets/rm27/ORIGIN.glb" if balance else "/assets/rm27/NJUST.glb")
+        self.stop(2)
+
+    def test_a234_both_sentry_models(self):
+        lineup = roster_rules()["2027"]["default_lineup"]
+        self.assertEqual(lineup["7"], 2771)
+        self.start(lineup={**lineup, "7": 2773}, opponent_lineup=lineup)
+        self.control("ready", 1)
+        self.wait_tick(3)
+        cars = {r["id"]: r for r in self.room.frame["robots"]}
+        self.assertEqual(cars["red-7"]["model_slot"], 2771)
+        self.assertEqual(cars["blue-7"]["model_slot"], 2773)
+        self.assertTrue(cars["blue-7"]["transform_allowed"])
+        self.assertEqual(cars["blue-7"]["model_asset"], "/assets/rm27/A234.glb")
+        self.stop(2)
+
     def test_role_and_slot_validation(self):
         hardware = self.client.get("/api/drive/models").json()
         self.assertEqual(list(hardware["seasons"]), ["2027"])
         self.assertEqual(hardware["default_season"], "2027")
         for season, rules in hardware["seasons"].items():
             infantry = [mid for mid in rules["legal_models"] if hardware["models"][str(mid)]["role"] == "infantry"]
-            self.assertEqual(infantry, [305, 2733])
+            self.assertEqual(infantry, [305, 2733, 2734, 2735])
             heavy = [mid for mid in rules["legal_models"] if hardware["models"][str(mid)]["role"] == "heavy"]
             self.assertEqual(heavy, [2711, 2712])
             self.assertEqual([rules["default_lineup"][str(k)] for k in (3, 4)], [2733, 305])
@@ -257,7 +287,8 @@ class DrivingTests(unittest.TestCase):
         self.assertEqual(hardware["models"]["2712"]["asset"], "/assets/robot-heavy-dual.glb")
         self.assertEqual({k: v["name"] for k, v in hardware["models"].items()},
                          {"2711": "H_01_test", "2712": "华农26双臂魔改", "305": "In_Bal_01", "2733": "In_Cro_01",
-                          "2771": "Sen_DL_01", "2761": "UAV_4_01", "2762": "UAV_2_01", "2763": "UAV_3_01"})
+                          "2734": "南京理工主动悬挂步兵", "2735": "华东理工 ORIGIN 串联腿平衡步兵",
+                          "2771": "Sen_DL_01", "2773": "A234 过洞大小 yaw 哨兵", "2774": "东北大学 TDT 四轴越隧哨兵", "2761": "UAV_4_01", "2762": "UAV_2_01", "2763": "UAV_3_01"})
         self.assertNotIn("2772", hardware["models"])
         for model in (3, 4, 7, 301, 302, 303, 304, 2731, 2732):
             response = self.client.post("/api/drive/start", json={**data, "lineup": {**lineup, "4": model}})
@@ -284,7 +315,17 @@ class DrivingTests(unittest.TestCase):
             bot = next(r for r in self.room.frame["robots"] if r["id"] == team + "-1")
             self.assertEqual((bot["model_slot"], bot["arm_count"]), (2712, 2))
             self.assertEqual(self.room.metadata["skins"][team]["2712"]["id"], "heavy-dual")
+            self.assertEqual(bot["dual_launcher"], dict(rise=0, yaw=0, pitch=0, trigger=False, ready=False))
         self.assertEqual(self.room.battle.driver_slot, ("blue", "1"))
+        self.control("pause", 2)
+        battle = self.room.battle
+        # The pre-install heat budget is zero. Check the input latch before
+        # the separate heat guard removes the fire command.
+        battle.set_manual("blue", 1, {"fire": True})
+        self.assertTrue(battle.manual[("blue", "1")][0]["fire"])
+        battle.set_manual("blue", 1, {"fire": False})
+        self.assertNotIn(("blue", "1"), battle._trigger_edges)
+        self.assertFalse(battle._manual_commands()["blue"]["1"]["fire"])
 
     def test_command_seat_drives_sentry_only_after_receipt_and_preserves_air_ai(self):
         self.start(slot=6, sentry_mode="semi_automatic", modes={"blue":{"7":"idle"}})
@@ -314,7 +355,18 @@ class DrivingTests(unittest.TestCase):
         self.wait_tick(self.room.frame["tick"]+45)
         self.assertEqual(order(9,marker,request_id="8")["result"]["cost"],0)
         self.assertEqual(robot()["commander_marker"]["point"], goal)
-        self.assertAlmostEqual(robot()["y"],goal[1],delta=robot()["radius"])
+        battle = self.room.battle
+        # The former fixed-time position check sampled the sentry mid-patrol.
+        # Verify the actual approach first, then its displacement near the mark.
+        frames = battle.frames[battle.commander.receipts["8"]["tick"]:]
+        gaps = [math.dist((r["x"], r["y"]), goal) for f in frames
+                for r in f["robots"] if r["id"] == "blue-7"]
+        self.assertLessEqual(min(gaps), robot()["radius"])
+        arrived = next(i for i, gap in enumerate(gaps) if gap <= robot()["radius"])
+        self.assertGreater(max(gaps[arrived:]), robot()["radius"])
+        self.assertLess(max(gaps[arrived:]), 1.)
+        deadline = battle.sentry_patrols["blue-7"].until
+        self.assertGreater(deadline, battle.match.tick)
         self.assertTrue(any("drones" in c["blue"].get("6",{}) for c in self.room.battle.actions))
         order(10,{"drone_mode":"scout"},409)
         order(11,{"drone_mode":"scout"},slot=6)
@@ -322,6 +374,7 @@ class DrivingTests(unittest.TestCase):
         self.assertEqual(next(r for r in self.room.frame["robots"] if r["id"]=="blue-6")["drone_mode"],"scout")
         self.control("pause",12)
         order(13,marker,409)
+        self.assertEqual(battle.sentry_patrols["blue-7"].until, deadline)
         self.stop(14)
 
     def test_drive_control_modes_validation(self):

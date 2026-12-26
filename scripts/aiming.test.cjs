@@ -5,12 +5,16 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 function load(){
   const context={exports:{},require:name=>{
     if(name==='./terrain')return terrain;
+    if(name==='./pilotRune')return runeCtx.exports;
     throw new Error('unexpected require '+name);
   }};
   const terrainSrc=fs.readFileSync(path.join(__dirname,'../frontend/src/terrain.ts'),'utf8');
   const terrainCtx={exports:{},require:()=>({})};
   vm.runInNewContext(ts.transpileModule(terrainSrc,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,terrainCtx);
   const terrain=terrainCtx.exports;
+  const runeCtx={exports:{}};
+  const runeSrc=fs.readFileSync(path.join(__dirname,'../frontend/src/pilotRune.ts'),'utf8');
+  vm.runInNewContext(ts.transpileModule(runeSrc,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,runeCtx);
   const src=fs.readFileSync(path.join(__dirname,'../frontend/src/aiming.ts'),'utf8');
   vm.runInNewContext(ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
   return context.exports;
@@ -114,12 +118,17 @@ test('rune assist holds a lit arm through a pair and drops expired, hidden and b
   field.runes.red.pair_deadline=182;
   field.runes.red.targets[1].lit=false;
   assert.equal(pick(lock).arm,0);
-  assert.equal(pick(null,{...shooter,role:'sentry'}),null);
+  const sentry={...shooter,role:'sentry'};
+  assert.equal(pick(lock,sentry).arm,0);
+  assert.equal(pick(null,{...sentry,weak:true}),null);
+  assert.equal(pick(null,{...sentry,red_card:true}),null);
+  assert.equal(pick(null,{...shooter,role:'heavy'}),null);
   assert.equal(pick(null,{...shooter,weak:true}),null);
   field.arena={...field.arena,rune:{axis_yaw:Math.PI}};
   assert.equal(pick(),null);
   field.arena={...arena([box(5,6,1,3,4)]),rune:{axis_yaw:0}};
   assert.equal(pick(),null);
+  assert.equal(pick(null,sentry),null);
   field.arena={...arena(),rune:{axis_yaw:0}};
   field.runes.red.status='idle';
   assert.equal(pick(),null);

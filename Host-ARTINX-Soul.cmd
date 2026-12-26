@@ -19,6 +19,11 @@ call bun run build --outDir ../build/lan-client
 if errorlevel 1 goto failed
 set "CLIENT=build\lan-client"
 :launch
+if exist "runtime\python.exe" (
+  "runtime\python.exe" -I -B -X utf8 scripts\play_lan.py --dedicated --open --frontend-dir "%CLIENT%" %*
+  if errorlevel 1 goto failed
+  exit /b 0
+)
 uv run --locked python -X utf8 scripts\play_lan.py --dedicated --open --frontend-dir "%CLIENT%" %*
 if not errorlevel 1 exit /b 0
 :failed

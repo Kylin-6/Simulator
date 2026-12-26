@@ -6,6 +6,7 @@ import {stockMast} from './stockGripper';
 import {ResourceStation} from './ResourceStation';
 import {SupplyTags} from './SupplyTags';
 import {CommandView} from './commandView';
+import {GhostCamera} from './ghostCamera';
 import {DroneWake} from './droneWake';
 import {HangarDeck,droneSeatHeight,droneSeatOffset} from './HangarDeck';
 import {FortressWarning} from './FortressWarning';
@@ -27,8 +28,9 @@ import {Venue} from './venue';
 import type {ArenaAudio} from './media';
 import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld} from './world';
 import {fpvResolutionScale} from './logistics';
-import {createEyeMount,createShakeState,eyeMountStep,shakeOf,type EyeMount,type ShakeState} from './cockpitMotion';
-import {lobScope,pilotAim} from './scope';
+import {bindGroundOptics,rideLens,type GroundPose} from './groundOptics';
+import {lobScope,pilotAim,tdtSight,groundSight} from './scope';
+import {bindTdtSightMask,tdtClearRadius} from './tdt';
 import {useSightRenderer,SightRig} from './sight';
 import {legRig,poseLegs,applyArmorNumber} from './robotRig';
 import {bindBalanceFall} from './balanceFall';
@@ -54,24 +56,12 @@ const BROADCAST_EYE:[number,number,number]=[0,20.5,21.3],BROADCAST_TARGET:[numbe
 // Broadcast uses the 42° lens of the rulebook stream; a pilot gets a 64° field of view
 // (80° read as too wide: the field edge pulled the eye off the crosshair).
 const BROADCAST_FOV=42,FPV_FOV=64;
-// A spectator's eye eases toward the engine turret at up to this rate (rad/s). A pilot's eye takes
-// the engine gimbal angle directly, matching the barrel model frame for frame. 9.6 is the old 8 +
-// 20 %, so the observer camera keeps a tighter line on the gun without any extra frame cost.
-const EYE_RATE=9.6;
 // Ceilings are 15 % higher too: the broadcast preset and the first-person eye both look down on
 // the field from further up.
 const CINEMATIC_EYE=27.6,FOLLOW_EYE=4.4;
 // The overhead camera leaves the top of the canvas to the broadcast plates: the field is framed at
 // 80 % of the size that would just fit, so its far edge never sits under them.
 const TOP_SCAN_SCALE=.8;
-// A 2027 heavy robot rides its arm instead of a barrel until the launcher is fitted. The barrel line
-// sits at the top of the hull and put the eye a metre up, which read as far too high for an arm view,
-// so the arm view is a low camera just ahead of the arm mast: it looks over the reach with the gripper
-// at the edge of the frame instead of staring into the tower it is mounted on.
-const ARM_EYE_M=0.5,ARM_EYE_FORWARD=.15;
-// The boom the working heavy is watched from: the model publishes the lift's world pivot and its reach
-// axis every frame, so the view turns with the big arm and is never steered by the wrist or the jaws.
-const ARM_BOOM_LOOK=3.2;
 // Work camera: while the heavy's arm is mining or feeding a core, the driver watches the machine from
 // behind its shoulder instead of from inside it — the gripper's relation to the core is the thing
 // being judged, and that is impossible to read from the arm's own eye.
@@ -109,7 +99,8 @@ const Y_UP=new THREE.Vector3(0,1,0);
 // A camera change eases over this long, so switching first person → follow → broadcast reads as one
 // move instead of a cut.
 const TRANSITION_S=.5;
-const armBooms=new Map<string,{at:THREE.Vector3;dir:THREE.Vector3}>();
+// Pose of the selected rig, scoped to one scene and one draw.
+const groundLenses=new WeakMap<MutableRefObject<RenderFeed>,GroundPose>();
 // Stable tuples: a fresh array on every React render would make R3F resize the renderer each frame.
 const BROADCAST_DPR:[number,number]=[1,1.2],FPV_DPR:[number,number]=[.8,1];
 // Adaptive resolution trades pixels for frames only when frames are genuinely too slow: below this
@@ -120,36 +111,8 @@ const SLOW_FRAME_S=1/45,FAST_FRAME_S=1/70,SLOW_FLOOR=.75,FPV_TARGET=144;
 // Zone tints are read every frame; parsing the palette strings there would be pure churn.
 const ZONE_TINTS={red:new THREE.Color(TEAM_COLORS.red),blue:new THREE.Color(TEAM_COLORS.blue),neutral:new THREE.Color('#d4b57c')};
 const point=(r:{x:number;y:number;z?:number},h=0,width=28,height=15)=>new THREE.Vector3(r.x-width/2,(r.z||0)+h,r.y-height/2);
-// Shortest signed difference between two wrapped yaw angles.
-// Cockpit eye height: the spring, its dead-band and the sub-stepping live in `eyeLiftStep`. A respawn
-// (a new machine, or a teleport-sized jump in the reported height) re-seeds the ride instead of gliding
-// across the field, so the lens never sweeps through the world on the way.
 const lastEyeRaw={y:0};
-const eyeLiftFor=(mount:EyeMount,id:string,target:number,vz:number,dt:number)=>{
-  lastEyeRaw.y=target;
-  return eyeMountStep(mount,id,target,vz,dt);
-};
 const yawDelta=(from:number,to:number)=>{const d=(to-from+Math.PI)%(Math.PI*2);return (d<0?d+Math.PI*2:d)-Math.PI;};
-// The barrel's world yaw and pitch. The engine reports the gimbal angles in the hull frame, so a
-// camera that used them directly would disagree with the barrel whenever the chassis sat on a
-// ramp, climbed a step or tipped. Carrying the local angles through the hull attitude keeps the
-// first-person lens exactly on the bore line.
-// Two results are needed per frame (this sample and the previous one), so the answer is written into
-// one of two slots instead of handed back as a fresh object: this runs on every rendered frame.
-const barrelSlots=[{yaw:0,pitch:0},{yaw:0,pitch:0}];
-const barrelView=(r:Robot,slot=0)=>{
-  const out=barrelSlots[slot];
-  out.yaw=r.aim??r.heading??0;out.pitch=r.pitch??0;
-  const q=r.quaternion;
-  if(!q||q.length!==4)return out;
-  const localYaw=(r.aim??r.heading??0)-(r.heading??0),pitch=r.pitch??0,cos=Math.cos(pitch);
-  const vx=Math.cos(localYaw)*cos,vy=Math.sin(localYaw)*cos,vz=Math.sin(pitch);
-  const [qx,qy,qz,qw]=q;
-  const tx=2*(qy*vz-qz*vy),ty=2*(qz*vx-qx*vz),tz=2*(qx*vy-qy*vx);
-  const x=vx+qw*tx+qy*tz-qz*ty,y=vy+qw*ty+qz*tx-qx*tz,z=vz+qw*tz+qx*ty-qy*tx;
-  out.yaw=Math.atan2(y,x);out.pitch=Math.asin(Math.max(-1,Math.min(1,z)));
-  return out;
-};
 const colors={red:new THREE.Color(LED_COLORS.red),blue:new THREE.Color(LED_COLORS.blue)},WHITE=new THREE.Color('#ffffff');
 const toHeight=(frame:Frame,x:number,y:number)=>terrainHeight(frame.arena,x,y);
 // The diagnostics record republished every frame (see the `arenaMotion` publisher in the director).
@@ -237,7 +200,7 @@ function useAsset(url:string,team?:TeamId,part?:THREE.Object3D,originalBase?:THR
 }
 
 type FieldLight=ReturnType<typeof fieldLighting>;
-function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bounce:FieldLight;id:string;role:string;team:TeamId;url:string;feed:MutableRefObject<RenderFeed>;selected:string;onSelect:(id:string)=>void;hidden?:boolean}){
+function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCockpit}:{lowCockpit:boolean;bounce:FieldLight;id:string;role:string;team:TeamId;url:string;feed:MutableRefObject<RenderFeed>;selected:string;onSelect:(id:string)=>void;hidden?:boolean}){
   const asset=useAsset(url,team),group=useRef<THREE.Group>(null),body=asset.getObjectByName('Chassis'),turret=asset.getObjectByName('Turret'),pitch=asset.getObjectByName('GunPitch');
   const poseNow=useMemo(()=>new THREE.Quaternion(),[]),poseOld=useMemo(()=>new THREE.Quaternion(),[]),posePos=useMemo(()=>new THREE.Vector3(),[]);
   useLayoutEffect(()=>{
@@ -245,11 +208,9 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bou
     const clearPlates=isCustomAsset(url)?undefined:batchSidePlates(asset);
     return ()=>{clearPlates?.();clearNumbers();};
   },[asset,id,url]);
-  useEffect(()=>()=>{armBooms.delete(id);},[id]);
+  const optics=useMemo(()=>bindGroundOptics(asset),[asset]);
   const lift=asset.getObjectByName('GunElevator'),shoulder=asset.getObjectByName('ArmShoulder'),forearm=asset.getObjectByName('ArmForearm');
   const arms=useMemo(()=>['','Aux_'].map(prefix=>{const get=(n:string)=>asset.getObjectByName(prefix+n);const slew=get('ArmSlew');return slew?{slew,lift:get('ArmLift')!,stage:get('ArmMastStage')!,reach:get('ArmReach')!,yaw:get('ArmWristYaw')!,pitch:get('ArmWristPitch')!,roll:get('ArmWristRoll')!,jaws:[get('GripperJaw_0'),get('GripperJaw_1')],liftRest:get('ArmLift')!.position.y}:null;}),[asset]);
-  // Scratch vectors for the boom the first-person arm view follows.
-  const boomAt=useMemo(()=>new THREE.Vector3(),[]),boomDir=useMemo(()=>new THREE.Vector3(),[]),boomQuat=useMemo(()=>new THREE.Quaternion(),[]);
   const steering=useMemo(()=>[0,1,2,3].map(k=>asset.getObjectByName('SteerModule_'+k)),[asset]);
   const foldMasts=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(o.name.startsWith('FoldMast_'))nodes.push(o);});return nodes;},[asset]);
   const legs=useMemo(()=>legRig(asset),[asset]);
@@ -281,16 +242,24 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bou
   useLayoutEffect(()=>{
     if(!isCustomAsset(url))return batchMatchJoints(asset,url===HEAVY_DUAL);
   },[asset,url]);
+  const clearSight=useMemo(()=>({value:0}),[]);
+  useLayoutEffect(()=>{
+    if(body?.userData.rm27==='TDT')return bindTdtSightMask(asset,clearSight);
+  },[asset,body,clearSight]);
   const gunRest=useMemo(()=>pitch?.position.clone(),[pitch]);
   // RMUC 2027 heavy robots: the modular 42 mm launcher appears once it is fitted at the workbench.
   const launcherModule=asset.getObjectByName('LauncherModule');
   useFrame(({clock,camera,gl},dt)=>{const f=feed.current.frame;if(!f||!group.current)return;const r=f.robots.find(r=>r.id===id);if(!r)return;
     const physicalAlive=r.role==='aerial'||r.alive;
-    const old=feed.current.previous?.robots.find(r=>r.id===id)||r;
+    const previous=feed.current.previous?.robots.find(o=>o.id===id);
+    const respawn=previous&&!previous.alive&&r.alive;
+    const old=respawn?r:previous??r;
     const alpha=liveAlpha(feed.current);
     // Same velocity-continuous sampler the first-person eye uses, so the hull under a pilot's lens
     // cannot drift away from the camera by the difference between a straight line and the real path.
-    robotWorld(feed.current,r,alpha,posePos);group.current.position.copy(posePos);
+    if(respawn)posePos.set(r.x-f.arena.width/2,r.z,r.y-f.arena.height/2);
+    else robotWorld(feed.current,r,alpha,posePos);
+    group.current.position.copy(posePos);
     // R3F's viewport.dpr stays fixed when the feed or frame budget changes.
     // Select the mesh for the real drawing buffer, keeping our own rig intact.
     updateDetail(camera,posePos,gl.domElement.height,!!hidden);
@@ -304,8 +273,16 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bou
     const aimNow=(old.aim??r.aim??0)+yawDelta(old.aim??r.aim??0,r.aim??0)*alpha;
     const headingNow=(old.heading??r.heading??0)+yawDelta(old.heading??r.heading??0,r.heading??0)*alpha;
     if(turret)turret.rotation.y=-(aimNow-headingNow);
-    if(pitch)pitch.rotation.z=(old.pitch??0)+((r.pitch??0)-(old.pitch??0))*alpha;
-    foldOmni(r.transform_progress??0);
+    const elevation=THREE.MathUtils.lerp(old.pitch??0,r.pitch??0,alpha);
+    if(pitch)pitch.rotation.z=elevation;
+    const fold=THREE.MathUtils.clamp(THREE.MathUtils.lerp(old.transform_progress??0,r.transform_progress??0,alpha),0,1);
+    const mainWas=old.tdt_major_yaw??old.aim;
+    const main=mainWas+yawDelta(mainWas,r.tdt_major_yaw??r.aim)*alpha;
+    if(r.model_slot===2734||r.model_slot===2735){
+      const lengths=r.model_slot===2735?r.legs?.map((l,k)=>l+((old.legs?.[k]??l)-l)*(1-alpha)):undefined;
+      foldOmni(fold,lengths,r.hip_angle??0);
+    }else foldOmni(fold,undefined,undefined,main-aimNow);
+    optics.steer(headingNow-aimNow,elevation);
     if(pitch&&gunRest)pitch.position.x=gunRest.x-pulse('shot:'+id,is42(r.role)?.22:.08)*(is42(r.role)?.06:.015);
     if(launcherModule)launcherModule.visible=r.launcher==='fitted'||r.launcher==='installed';
     if(concept)poseHeavyFrame(concept,f,feed.current.previous,r,old,alpha,headingNow-aimNow,
@@ -321,7 +298,7 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bou
     const suspAt=(k:number)=>r.suspension?(old.suspension?old.suspension[k]+(r.suspension[k]-old.suspension[k])*alpha:r.suspension[k]):0;
     steering.forEach((node,i)=>{if(node&&r.steering_angles)node.rotation.y=-steerAt(i^1);});
     const twoWheel=wheelNodes.length===2;
-    const travel=lastPosition.current.distanceTo(posePos);if(travel<1)for(const [i,node] of wheelNodes.entries()){const k=twoWheel?1-i:i^1;node.rotation.z-=r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075));if(legs)continue;if(r.suspension)node.position.y=(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075))+(hardware?.suspension_rest_m||.09)-suspAt(k);if(steering[i]&&r.suspension)node.position.y=-suspAt(k)+(hardware?.suspension_rest_m||.09);}lastPosition.current.copy(posePos);
+    const travel=lastPosition.current.distanceTo(posePos);if(travel<1)for(const [i,node] of wheelNodes.entries()){const k=twoWheel?1-i:i^1;node.rotation.z-=r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075));if(legs||r.model_slot===2734||r.model_slot===2735)continue;if(r.suspension)node.position.y=(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075))+(hardware?.suspension_rest_m||.09)-suspAt(k);if(steering[i]&&r.suspension)node.position.y=-suspAt(k)+(hardware?.suspension_rest_m||.09);}lastPosition.current.copy(posePos);
     dogleg?.live(hardware?.suspension_rest_m??.09,r.suspension?suspAt:null);
     if(legs&&r.legs){
       // Legs follow the frame interpolation; a whole hip turn dropped by the engine is not replayed.
@@ -338,26 +315,13 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bou
       // turret's -yaw shows): rotations about vertical and forward axes change sign.
       arm.slew.rotation.y=-q[0];arm.lift.position.y=arm.liftRest+q[1];arm.stage.position.y=q[1]/2;arm.reach.position.x=q[2];arm.yaw.rotation.y=-q[3];arm.pitch.rotation.z=-q[4];arm.roll.rotation.x=-q[5];
       arm.jaws.forEach((jaw,k)=>{if(jaw)jaw.position.z=-(k?1:-1)*(.018+q[6]*.032);});});
-    // Publish the boom once the arm is posed: the lift's world pivot and its reach axis (model +x is
-    // the direction the reach extends). Only the chassis a pilot sits in needs it, so the extra world
-    // matrix update stays on one robot per frame, and the published copy is eased like the view.
-    const boom=dual?{lift:dual.waist}:concept?{lift:concept.yaw}:arms[r.unit_pickup?.arm===1?1:0];
-    if(boom&&hidden&&role==='heavy'){
-      group.current.updateWorldMatrix(true,true);
-      boom.lift.getWorldPosition(boomAt);
-      boom.lift.getWorldQuaternion(boomQuat);
-      boomDir.set(1,0,0).applyQuaternion(boomQuat).normalize();
-      const known=armBooms.get(id);
-      if(!known)armBooms.set(id,{at:boomAt.clone(),dir:boomDir.clone()});
-      else{
-        known.at.lerp(boomAt,dampFactor(14,dt));
-        known.dir.lerp(boomDir,dampFactor(10,dt)).normalize();
-      }
-    }
     for(const node of rotorNodes)node.rotation.y+=dt*((r.motor_power_w??(r.z>.5?1000:0))>100?90:0);
     if(body&&!r.quaternion){body.rotation.z=physicalAlive?Math.sin(clock.elapsedTime*8+r.slot)*.006:-.08;body.position.y=physicalAlive?Math.min(.025,r.vx*r.vx*.001):-.08;}
-    if(lift)lift.position.y=r.transform_allowed?-(hardware?.muzzle_z_m??.4)+r.muzzle_height_m!:r.crouched?-.265:0;
-    for(const node of foldMasts){const rest=node.userData.rest_height_m??.30,height=rest+((node.userData.folded_height_m??.08)-rest)*(r.transform_progress??0);node.scale.y=height/rest;node.position.y=(node.userData.base_z_m??.10)+height/2;}
+    if(lift){
+      const travel=(state:Robot)=>state.transform_allowed?(state.muzzle_height_m??hardware?.muzzle_z_m??0)-(hardware?.muzzle_z_m??0):state.crouched?-.265:0;
+      lift.position.y=THREE.MathUtils.lerp(travel(old),travel(r),alpha);
+    }
+    for(const node of foldMasts){const rest=node.userData.rest_height_m??.30,height=rest+((node.userData.folded_height_m??.08)-rest)*fold;node.scale.y=height/rest;node.position.y=(node.userData.base_z_m??.10)+height/2;}
     if(shoulder)shoulder.rotation.z=ext*.72;
     if(forearm)forearm.rotation.z=ext*2.47;
     if(heldUnit.current){const selectedTip=r.unit_pickup?.arm===1?r.arm2_tip:r.arm_tip;const held=r.unit_pickup?.held&&r.alive&&selectedTip;heldUnit.current.visible=!!held;
@@ -381,8 +345,10 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce}:{bou
     // when they look down at their own chassis.
     if(turret)turret.visible=!hidden;
     balanceFall?.(group.current,feed.current,r,old,alpha);
+    clearSight.value=hidden&&lowCockpit?tdtClearRadius:0;
     group.current.visible=true;
-  });
+    if(hidden&&role!=='aerial')groundLenses.set(feed,optics.sample(r,headingNow-aimNow,elevation));
+  },-.5);
   const select=(e:ThreeEvent<PointerEvent>)=>{e.stopPropagation();onSelect(id);};
   return <group ref={group} name={'robot:'+id} onPointerDown={select}>
     <primitive object={asset}/>
@@ -814,8 +780,14 @@ function introCamera(shot:IntroShot,u:number,frame:Frame,camera:THREE.Camera,loo
 function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:ArenaAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|null;pilot?:string|null}){
   const {camera,gl,size}=useThree(),controls=useRef<Controls>(null),target=useMemo(()=>new THREE.Vector3(),[]);const previousMode=useRef('');
   const renderSight=useSightRenderer();
+  const ghost=useMemo(()=>new GhostCamera(),[]);
+  useEffect(()=>{
+    if(mode==='ghost'&&!pilot&&!shot)return ghost.attach(gl.domElement);
+  },[gl,ghost,mode,pilot,shot]);
   const station=useMemo(()=>pilot&&feed.current.frame?.robots.some(r=>r.id===pilot&&r.drones?.length)?new CommandView():null,[pilot,feed]);
-  useFrame(()=>beginSceneFrame(feed.current),-100);
+  useEffect(()=>()=>station?.dispose(),[station]);
+  useFrame(()=>{beginSceneFrame(feed.current);groundLenses.delete(feed);},-100);
+  useEffect(()=>()=>{if(pilot&&groundSight.id===pilot)groundSight.id='';},[pilot]);
   useEffect(()=>endSceneFrame,[]);
   const shadow=useRef({slot:-1,frame:null as Frame|null,generation:'',paused:false,shown:0,meshes:0,casters:0,geometries:-1});
   // Adaptive resolution: the scene is heavy enough that a fixed pixel ratio is wrong on both a
@@ -827,11 +799,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
   const perf=useRef({time:0,frames:0,ratio:1.3,ceiling:1.3,shadow:1,fast:0,cool:0,mode:'',stepFrom:1.3,stepAvg:0,verify:false,hz:60,fastFrames:0,highRefresh:false,link:1,applied:1.3,stamp:'',changes:0,miss:0,feed:'',quiet:0,probeWait:4});
   const look=useMemo(()=>new THREE.Vector3(),[]),cut=useRef({key:'',at:0});
   const ear=useMemo(()=>new THREE.Vector3(),[]),ahead=useMemo(()=>new THREE.Vector3(),[]),up=useMemo(()=>new THREE.Vector3(),[]),origin=useMemo(()=>new THREE.Vector3(),[]);
-  const eyePoint=useMemo(()=>new THREE.Vector3(),[]),eyeLook=useMemo(()=>new THREE.Vector3(),[]);
-  // Heavy-robot arm camera: latched per robot with the last blended tool position and view point.
-  // Latched look target of the heavy's arm view: the eye is positional but the aim eases, so a core
-  // that jumps from one socket to the next does not snap the camera.
-  const armEye=useRef({id:'',look:null as THREE.Vector3|null});
+  const sightRay=useMemo(()=>new THREE.Vector3(),[]);
   // Third-person work camera for the heavy's arm, eased so entering and leaving the work view glides.
   const workEye=useRef({id:'',eye:new THREE.Vector3(),look:null as THREE.Vector3|null});
   // Camera-mode change: the pose the old mode left behind, eased into the new mode's pose.
@@ -845,24 +813,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
   const followOrbit=useRef(false),followId=useRef('');
   // Bearing the follow lens takes: a low-passed copy of the turret yaw (see the `follow` branch).
   const followYaw=useRef({ready:false,id:'',yaw:0});
-  // True between a pilot's death and their respawn, when the rules hold the camera pose.
-  const dead=useRef(false);
-  // The rendered turret angles: eased toward the engine's reported ones every frame, so 20 Hz
-  // simulation steps do not turn into 20 Hz camera steps. `corrYaw`/`corrPitch` carry the small
-  // standing difference between the pilot's own command and the engine's echo of it.
-  // `sYaw`/`sPitch` are the angles actually drawn: the commanded ones with sub-degree chatter filtered
-  // out (see the first-person block).
-  const eye=useRef({id:'',yaw:0,pitch:0,corrYaw:0,corrPitch:0,sYaw:0,sPitch:0});
-  // Cockpit vibration state (see `shakeOf` in `cockpitMotion`).
-  const shake=useRef<ShakeState>(createShakeState());
-  // The pilot's eye height. `eyeStable` keeps the id + the ride itself, so a respawn (a whole new
-  // pose) re-seeds the filter instead of gliding across the field; the spring, the dead-band and the
-  // sub-stepping live in `eyeLiftStep`.
-  const eyeStable=useRef<EyeMount>(createEyeMount());
-  // The engine's echo of the bore, low-passed before the pilot's lens is eased onto it: the echo
-  // carries the hull's attitude at 20 Hz, and easing the lens straight onto that put the chassis'
-  // pitching straight into the picture at a third of its amplitude. The mean is unchanged, so the
-  // lens still converges on where the gun really points.
+  const eye=useRef({yaw:0,pitch:0,corrYaw:0});
   // Whether the camera this frame is the cockpit's own lens. Only that feed carries the 5.6.1 picture:
   // the broadcast and follow cameras show the field to spectators, and the heavy's mining and
   // feeding steps are deliberately watched from a third-person chase view, so none of those may be
@@ -880,6 +831,13 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     // Reset first: every branch below either leaves the camera on a spectator/third-person pose or
     // marks it as the cockpit lens, so the resolution controller reads the truth for this frame.
     firstPerson.current=false;
+    if(pilot)groundSight.id='';
+    // TDT's offset lens sweeps past its armour inside the usual 100 mm near plane.
+    // Restore the normal depth range even on a cut to the intro or commander view.
+    const driver=mode==='fpv'&&!station&&!shot?feed.current.frame?.robots.find(r=>r.id===selected):undefined;
+    const near=mode==='ghost' ? .025 : driver?.model_slot===2774 ? .01 : .1;
+    const cam=camera as THREE.PerspectiveCamera;
+    if(cam.near!==near){cam.near=near;cam.updateProjectionMatrix();}
     if(station){
       firstPerson.current=mode==='fpv';
       previousMode.current='command';
@@ -890,17 +848,11 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     }
     // The intro owns the camera; the chosen broadcast mode resumes from its default framing afterwards.
     if(shot){const f=feed.current.frame;if(cut.current.key!==shot.key)cut.current={key:shot.key,at:clock.elapsedTime};if(f)introCamera(shot,Math.min(1,(clock.elapsedTime-cut.current.at)/Math.max(.2,shot.length)),f,camera,look);previousMode.current='intro';return;}
-    // The sight line the reticle points along. A pilot who has the lobbed-fire sight up looks where
-    // they aim, not down the barrel, so the camera takes the cockpit angles and the launcher
-    // elevates on its own underneath. The lens itself keeps the plain first-person fov: only the
-    // aperture is magnified, by the sight pass at the end of the frame.
+    let boreReference:THREE.Vector3|undefined;
     const scoped=mode==='fpv'&&lobScope.active;
     const fov=mode==='fpv'?FPV_FOV:BROADCAST_FOV;
     const far=mode==='fpv'?160:220;
-    {
-      const cam=camera as THREE.PerspectiveCamera;
-      if(cam.fov!==fov||cam.far!==far){cam.fov=fov;cam.far=far;cam.updateProjectionMatrix();}
-    }
+    if(cam.fov!==fov||cam.far!==far){cam.fov=fov;cam.far=far;cam.updateProjectionMatrix();}
     // Every mode below writes its own camera pose; `settle` then eases out of the pose the previous
     // mode left behind, so first person → follow → broadcast is one continuous move, not a cut.
     const blendQ=blend.current;
@@ -926,15 +878,18 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
       // aim change that happened while another camera was live.
       followYaw.current.ready=false;
       if(mode==='orbit'){camera.position.set(...BROADCAST_EYE);controls.current?.target.set(...BROADCAST_TARGET);}}
-    // Only the top view leans the world over; every other mode wants the normal world up, and the
-    // orbit controls derive their own gimbal from it.
-    if(mode!=='top')camera.up.set(0,1,0);
+    // Reset spectator controls after leaving a rolled cockpit.
+    if(mode!=='top'&&mode!=='fpv')camera.up.set(0,1,0);
+    if(mode==='ghost'&&!pilot&&feed.current.frame){
+      blendQ.t=1;
+      ghost.step(camera,feed.current.frame.arena,dt);
+    }
     // The top view is written every frame, not once on the switch: the transition eases from the
     // previous pose back over the new one, so a one-shot pose would be pulled away and the camera
     // would park at the old angle. The distance fits the whole arena on whichever axis is tighter,
     // so the overhead view looks the same in every window shape.
     if(mode==='top'){
-      const arena=feed.current.frame?.arena,cam=camera as THREE.PerspectiveCamera;
+      const arena=feed.current.frame?.arena;
       const w=arena?.width??28,h=arena?.height??15;
       const tanV=Math.tan(THREE.MathUtils.degToRad(cam.fov)/2),tanH=tanV*Math.max(.2,cam.aspect);
       // The overhead scan frames the field at `TOP_SCAN_SCALE` of the largest size that fits: the
@@ -946,23 +901,14 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
       camera.lookAt(0,0,0);
     }
     if(mode==='cinematic'){const a=clock.elapsedTime*.052;camera.position.set(Math.sin(a)*26,CINEMATIC_EYE,Math.cos(a)*24);camera.lookAt(0,0,0);}
-    // First person is the gun: the eye sits at the barrel and looks along the same gimbal the model
-    // draws, so the crosshair and the barrel can never disagree in yaw or pitch. The angles come
-    // from the engine frame (interpolated between 20 Hz samples), and a fast follow keeps the view
-    // continuous while a pilot's input is in flight.
-    if(mode==='fpv'){const f=feed.current.frame,r=f?.robots.find(r=>r.id===selected);if(f&&r){
+    // The selected rig has already posed its joints, suspension and recovery for this draw.
+    if(mode==='fpv'){const f=feed.current.frame,r=driver;if(f&&r){
       // A heavy clearing an interrupted assembly still has its gimbal during the grace period.
-      if(!r.alive&&!assemblyExitLeft(r,f.time)){dead.current=true;eyeStable.current.id='';settle();return;}
+      if(!r.alive&&!assemblyExitLeft(r,f.time))return;
       const own=pilot&&pilot===r.id;
       const was=feed.current.previous?.robots.find(o=>o.id===r.id)||r,alpha=liveAlpha(feed.current);
-      robotWorld(feed.current,r,alpha,eyePoint);
-      // 27 % above the muzzle line: the eye clears the gun without leaving its line of sight. A heavy
-      // with no launcher has no gun to ride, so the arm view below places its own low eye instead.
-      // Both fitted and installed count: the lens changes over the moment the module is bolted on, so
-      // a heavy never keeps the arm camera after its barrel is installed.
       const heavy=r.role==='heavy';
       const hd=(was.heading??r.heading??0)+yawDelta(was.heading??r.heading??0,r.heading??0)*alpha;
-      const core=f.assemblies?.[r.team];
       const concept=r.model_asset===HEAVY_CONCEPT||r.model_asset===HEAVY_DUAL;
       const swapping=concept&&r.launcher==='installing';
       // Mining and feeding a core cannot be read from inside the machine, so those steps are watched
@@ -982,97 +928,42 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
         view.eye.lerp(workEyeAt,dampFactor(3,dt));
         camera.position.copy(view.eye);
         camera.up.set(0,1,0);camera.lookAt(view.look);
-        dead.current=false;
         settle();
         return;
       }
-      if(workEye.current.id){restart();workEye.current.id='';}
-      // Past this point the camera is the cockpit's own lens (arm camera or barrel), which is the
-      // feed table 5-19 describes.
+      workEye.current.id='';
       firstPerson.current=true;
-      const armView=heavy&&!['fitted','installed'].includes(r.launcher??'');
-      if(!armView)eyePoint.y+=(r.muzzle_height_m??.5)*FPV_EYE_LIFT;
-      if(armView){
-        const arm=armEye.current;
-        if(arm.id!==r.id){arm.id=r.id;arm.look=null;}
-        // The eye sits on the chassis centreline a little ahead of the arm mast and at the height of
-        // the model's own arm camera, taken from the same interpolated pose as the hull so it cannot
-        // twitch between 20 Hz samples. The mast then reads as a column at the edge of the lens.
-        eyePoint.x+=Math.cos(hd)*ARM_EYE_FORWARD;
-        eyePoint.z+=Math.sin(hd)*ARM_EYE_FORWARD;
-        eyePoint.y+=ARM_EYE_M;
-        const yaw=barrelView(r,0).yaw;
-        // The arm lens is close to the deck, so it inherits the same suspension chatter as the gun
-        // lens: the eye rides the filtered height and the look target is taken from that same height,
-        // so the ripple cannot tilt the boom either.
-        const lift=eyeLiftFor(eyeStable.current,r.id,eyePoint.y,r.vz??0,dt);
-        const working=!!core&&['unloading','moving','inserting','buffered','verifying'].includes(core.stage);
-        const workbench=working?(f.arena.assembly_frames as Record<string,{origin?:number[];z0_m?:number}>|undefined)?.[r.team]:undefined;
-        const boom=armBooms.get(r.id);
-        if(boom&&working){
-          // Idle arm work that the grip camera cannot cover (verifying a core) still follows the boom's
-          // reach axis, which is what a driver watches. The wrist keeps its own pitch and roll, so the
-          // lens is never steered by the jaws the way following the gripper would.
-          eyeLook.copy(boom.at).addScaledVector(boom.dir,ARM_BOOM_LOOK);
-        }else if(workbench?.origin){
-          const origin=workbench.origin,plinth=point({x:origin[0],y:origin[1]} as Robot,0,f.arena.width,f.arena.height);
-          eyeLook.set(plinth.x,plinth.y+(workbench.z0_m??.4)+.05,plinth.z);
-        }else eyeLook.set(eyePoint.x+Math.cos(yaw)*5,lift-.35,eyePoint.z+Math.sin(yaw)*5);
-        if(!arm.look)arm.look=eyeLook.clone();
-        else arm.look.lerp(eyeLook,dampFactor(9,dt));
-        camera.position.copy(eyePoint);camera.position.y=lift;
-        camera.up.set(0,1,0);camera.lookAt(arm.look);
-        dead.current=false;
-        settle();
-        return;
+      const lens=groundLenses.get(feed);
+      if(lens){
+        // No second smoothing, world-up lookAt or extra pitch shake on a rigid mount.
+        blendQ.t=1;
+        rideLens(camera,lens,own&&scoped?lobScope:undefined);
+        lastEyeRaw.y=camera.position.y;
+        camera.getWorldDirection(sightRay);
+        eye.current.yaw=Math.atan2(sightRay.z,sightRay.x);
+        eye.current.pitch=Math.atan2(sightRay.y,Math.hypot(sightRay.x,sightRay.z));
+        if(own){
+          const dx=f.arena.width/2,dz=f.arena.height/2;
+          groundSight.id=r.id;
+          groundSight.yaw=eye.current.yaw;
+          groundSight.pitch=eye.current.pitch;
+          groundSight.eye[0]=camera.position.x+dx;
+          groundSight.eye[1]=camera.position.z+dz;
+          groundSight.eye[2]=camera.position.y;
+          groundSight.muzzle[0]=lens.muzzle.x+dx;
+          groundSight.muzzle[1]=lens.muzzle.z+dz;
+          groundSight.muzzle[2]=lens.muzzle.y;
+          if(r.model_slot===2774)boreReference=lens.reference;
+        }
+      }else if(r.role==='aerial'){
+        // Legacy aerial observer. The command station and drone feeds use their own director.
+        const yaw=was.aim+yawDelta(was.aim,r.aim)*alpha;
+        const pitch=THREE.MathUtils.lerp(was.pitch,r.pitch,alpha);
+        camera.up.set(0,1,0);
+        robotWorld(feed.current,r,alpha,camera.position);
+        camera.position.y+=(r.muzzle_height_m??.5)*FPV_EYE_LIFT;
+        camera.lookAt(sightRay.set(Math.cos(yaw)*Math.cos(pitch),Math.sin(pitch),Math.sin(yaw)*Math.cos(pitch)).add(camera.position));
       }
-      // The barrel's own world angles, interpolated between the 20 Hz samples exactly like the
-      // model's turret and gun, so the view pitch is the barrel pitch on flat ground, ramps and
-      // while the hull is climbing.
-      const nowView=barrelView(r,0),wasView=barrelView(was,1);
-      const targetYaw=(wasView.yaw+yawDelta(wasView.yaw,nowView.yaw)*alpha+Math.PI*2)%(Math.PI*2);
-      const targetPitch=wasView.pitch+(nowView.pitch-wasView.pitch)*alpha;
-      const view=eye.current;
-      // A respawn teleports the chassis, so the new pose is taken as-is — but the lens still *glides*
-      // to it (`restart` re-arms the mode blend) instead of cutting, which is the difference between
-      // "the camera was thrown" and "the picture jumped".
-      if(view.id!==r.id||dead.current){if(view.id===r.id)restart();view.id=r.id;view.yaw=targetYaw;view.pitch=targetPitch;view.corrYaw=view.corrPitch=0;view.sYaw=targetYaw;view.sPitch=targetPitch;eyeStable.current.id='';dead.current=false;}
-      // A player's sight is the locally commanded world ray. The simulated turret
-      // still slews towards it, and keeps authority over every projectile.
-      if(own){
-        const local=scoped?lobScope:pilotAim.live?pilotAim:null;
-        view.yaw=local?local.yaw:targetYaw;
-        view.pitch=local?local.pitch:targetPitch;
-        view.corrYaw=view.corrPitch=0;
-      }else if(scoped){
-        view.yaw=lobScope.yaw;view.pitch=lobScope.pitch;
-      }else{
-        const maxStep=EYE_RATE*dt;
-        view.yaw=(view.yaw+Math.max(-maxStep,Math.min(maxStep,yawDelta(view.yaw,targetYaw))))%(Math.PI*2);
-        view.pitch+=Math.max(-maxStep,Math.min(maxStep,targetPitch-view.pitch));
-      }
-      view.pitch=Math.max(-1.45,Math.min(1.45,view.pitch));
-      // Sub-degree chatter — the hull breathing on its suspension and legs between 20 Hz samples —
-      // is filtered off the lens, while any real aim change passes straight through: below 0.6° the
-      // drawn angle eases toward the commanded one, above it the new angle is taken on the same
-      // frame, so a flick of the mouse is never delayed. This is the layer that removes the residual
-      // "micro-shake" a pilot sees while holding the reticle still.
-      const gate=.0105,dyDraw=yawDelta(view.sYaw,view.yaw),dpDraw=view.pitch-view.sPitch;
-      view.sYaw=!own&&Math.abs(dyDraw)<gate?view.sYaw+dyDraw*dampFactor(30,dt):view.yaw;
-      view.sPitch=!own&&Math.abs(dpDraw)<gate?view.sPitch+dpDraw*dampFactor(30,dt):view.pitch;
-      const vib=shakeOf(shake.current,r,Math.min(.05,dt));
-      // The eye rides the spring-filtered height, so suspension chatter is one soft heave instead of a
-      // buzz. The sight line is built from the same filtered height, so the ripple cannot tilt the lens
-      // either; the horizontal pose stays exact so the lens never leaves the bore line.
-      const lift=eyeLiftFor(eyeStable.current,r.id,eyePoint.y,r.vz??0,dt);
-      camera.position.copy(eyePoint);
-      camera.position.y=lift+vib.y;
-      eyeLook.set(eyePoint.x+Math.cos(view.sYaw)*Math.cos(view.sPitch),lift+Math.sin(view.sPitch),eyePoint.z+Math.sin(view.sYaw)*Math.cos(view.sPitch));
-      camera.up.set(0,1,0);camera.lookAt(eyeLook);
-      // The vibration rides on the lens, after the sight line is set: the reticle stays on the point
-      // the pilot aimed at while the picture around it shakes with the machine.
-      if(vib.pitch)camera.rotateX(vib.pitch);
-      if(vib.roll)camera.rotateZ(vib.roll);
     }}
     if(mode==='follow'){
       const f=feed.current.frame;
@@ -1130,6 +1021,19 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
       }
     }
     settle();
+    const marker=tdtSight.marker;
+    if(marker){
+      if(boreReference){
+        camera.updateMatrixWorld();
+        const pos=boreReference.project(camera);
+        const visible=Math.abs(pos.x)<1&&Math.abs(pos.y)<1&&Math.abs(pos.z)<1;
+        marker.style.visibility=visible?'visible':'hidden';
+        if(visible){
+          marker.style.left=((1+pos.x)*50).toFixed(3)+'%';
+          marker.style.top=((1-pos.y)*50).toFixed(3)+'%';
+        }
+      }else marker.style.visibility='hidden';
+    }
   });
   // Adaptive resolution and the 5.6.1 logistics link run in their own frame callback. The first-person
   // arm and mining views return early from the camera director, but they show the same FPV feed, so
@@ -1425,7 +1329,7 @@ function ArenaSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
       <JumpApproach arena={frame.arena} feed={feed} pilot={selected} enabled={jumpMarks}/>}
     <Suspense fallback={pilot?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm feed={feed} onReady={onReady}/><ArenaMap frame={frame} feed={feed} bounce={bounce}/><BaseModel measured={hasStepField(frame)} team="red" feed={feed} url={frame.arena.structure_assets?.base||'/assets/base.glb'}/><BaseModel measured={hasStepField(frame)} team="blue" feed={feed} url={frame.arena.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel measured={hasStepField(frame)} team="red" feed={feed} url={frame.arena.structure_assets?.outpost||'/assets/outpost.glb'}/><OutpostModel measured={hasStepField(frame)} team="blue" feed={feed} url={frame.arena.structure_assets?.outpost||'/assets/outpost.glb'}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.arena.structure_assets?.core&&frame.arena.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.arena.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.arena.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.arena.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
       ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} groundView={mode==='fpv'&&!commander&&!shot}/>
-      :<RobotModel bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}</Suspense>
+      :<RobotModel lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}</Suspense>
     {/* The world-space plates are DOM overlays (drei `Html`): a pilot has none of them, so they
         are unmounted rather than hidden, which saves both the per-frame DOM updates and the
         broadcast readouts a pilot must not see. */}

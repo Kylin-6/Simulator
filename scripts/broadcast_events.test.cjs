@@ -12,6 +12,7 @@ const runeScope={exports:{}};
 const typesScope={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('frontend/src/types.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,typesScope);
 imports['./types']=typesScope.exports;
+imports['./ControlScore']={};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('frontend/src/pilotRune.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,runeScope);
 imports['./pilotRune']=runeScope.exports;
 const scope={exports:{},performance,require:name=>name in imports?imports[name]:require(name)};vm.runInNewContext(code,scope);

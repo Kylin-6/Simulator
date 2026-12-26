@@ -10,6 +10,7 @@ mod adaptive_armor;
 mod physics;
 mod swept_bounds;
 mod pickup;
+mod dual_launcher;
 mod resource_2027;
 mod structures;
 mod vision;
@@ -209,6 +210,8 @@ pub struct Robot {
     pub max_hp: f64,
     pub ammo: u32,
     pub aim: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tdt_major_yaw: Option<f64>,
     pub pitch: f64,
     pub heading: f64,
     pub radius: f64,
@@ -283,6 +286,8 @@ pub struct Robot {
     pub unit_pickup: Option<pickup::PickupState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dual_cargo: Option<pickup::DualCargo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dual_launcher: Option<dual_launcher::DualLauncher>,
     pub attack_multiplier: f64,
     pub defense_buff: f64,
     pub vulnerability: f64,
@@ -1131,6 +1136,7 @@ impl Engine {
                     hp: spec.hp,
                     max_hp: spec.hp,
                     ammo: if season == 2027 { rules["initial_ammo"][role].as_u64().unwrap_or(0) as u32 } else { spec.ammo },
+                    tdt_major_yaw: None,
                     aim: if team == "red" {
                         0.0
                     } else {
@@ -1213,6 +1219,8 @@ impl Engine {
                     unit_pickup: None,
                     dual_cargo: (season == 2027 && deployment.model == 2712 && role == "heavy" && d["arm_count"] == 2)
                         .then(pickup::DualCargo::default),
+                    dual_launcher: (season == 2027 && deployment.model == 2712 && role == "heavy" && d["arm_count"] == 2)
+                        .then(dual_launcher::DualLauncher::default),
                     attack_multiplier: 1.0,
                     defense_buff: 0.0,
                     vulnerability: 0.0,
@@ -1256,7 +1264,18 @@ impl Engine {
                     muzzle_reach_m: d["muzzle_reach_m"].as_f64().unwrap(),
                     armor_center_z_m: d["armor_center_z_m"].as_f64().unwrap(),
                     armor_side_center_z_m: d["armor_side_center_z_m"].as_f64(),
-                    armor_hit_centers_m: None,
+                    // Four independently measured active faces on A234, CAD +Z is field -Y.
+                    armor_hit_centers_m: if matches!(deployment.model,2734|2735) {
+                        Some(physics::folding_infantry::plates(deployment.model,0.))
+                    } else if deployment.model == 2773 {
+                        Some([[0.264426,0.,0.102158],[-0.000101,0.248671,0.102158],
+                              [-0.264426,0.,0.102158],[-0.000033,-0.270818,0.102158]])
+                    } else if deployment.model == 2774 {
+                        // TDT plate centres and the front surface of the 4 mm carbon panel.
+                        let (s, c) = 15_f64.to_radians().sin_cos();
+                        let (x, y, z) = (0.277 + c * 0.009, 0.251 + c * 0.009, s * 0.009);
+                        Some([[x,0.,0.105+z], [0.,y,0.123+z], [-x,0.,0.106+z], [0.,-y,0.108+z]])
+                    } else { None },
                     armor_side_hit_center_m: d["armor_side_mount_m"].as_f64().map(|mount| {
                         let tilt = 15.0_f64.to_radians();
                         let offset = d["armor_hit_face_offset_m"].as_f64().unwrap_or(0.0);
@@ -1269,7 +1288,9 @@ impl Engine {
                     // The 2027 rulebook caps an infantry chassis at 5 m/s: a design that asks for
                     // more is driven at the cap instead of being fielded faster than the rules allow.
                     speed_reference_mps: {
-                        let configured = d["speed_reference_mps"].as_f64().unwrap();
+                        let configured = if physics::balance_model(season, deployment.model) {
+                            physics::BALANCE_SPEED
+                        } else { d["speed_reference_mps"].as_f64().unwrap() };
                         match rules["speed_limits"]["infantry_mps"].as_f64() {
                             Some(cap) if role == "infantry" => configured.min(cap),
                             _ => configured,
@@ -1388,7 +1409,14 @@ impl Engine {
             .iter()
             .map(|z| (z.id.clone(), ZoneState::default()))
             .collect();
-        let robot_models = robots.iter().map(|r|(r.design_slot().to_string(),conf.robot_designs[&r.design_slot().to_string()].clone())).collect();
+        let robot_models = robots.iter().map(|r| {
+            let key = r.design_slot().to_string();
+            let mut model = conf.robot_designs[&key].clone();
+            if physics::balance_model(season, r.design_slot()) {
+                model["speed_reference_mps"] = json!(r.speed_reference_mps);
+            }
+            (key, model)
+        }).collect();
         let source_index = {
             let mut index: HashMap<String, usize> = HashMap::with_capacity(robots.len());
             // First match wins, exactly like the linear search this replaces.
@@ -1747,6 +1775,7 @@ impl Engine {
             .collect()
     }
     fn eye(r: &Robot) -> [f64; 3] {
+        if r.design_slot()==2774 { return physics::tdt_eye(r); }
         // FPV camera on the gimbal; the engineer's sits on its lift mast.
         let height = if r.role == "engineer" {
             0.50
@@ -2237,7 +2266,7 @@ impl Engine {
             } else {
                 self.rulebook_fire(&actions);
             }
-            self.fly_projectiles();
+            self.fly_projectiles(rune_start + shaft_step * substep as f64, shaft_step);
             world = self.physics.take().unwrap();
         }
         for impact in world.take_impacts() {
@@ -2277,7 +2306,7 @@ impl Engine {
         self.tick += 1;
         self.check_rulebook_winner();
     }
-    fn fly_projectiles(&mut self) {
+    fn fly_projectiles(&mut self, shaft_start: f64, shaft_step: f64) {
         if self.projectiles.is_empty() {
             return;
         }
@@ -2433,7 +2462,8 @@ impl Engine {
                     }
                 }
             }
-            if let Some((t, arm)) = self.rune_intersection(p, dx, dy, dz) {
+            let rune = self.rune_intersection(p, [dx, dy, dz], shaft_start, shaft_step * ratio / self.micro_dt);
+            if let Some((t, arm, _)) = rune {
                 contact(t, 4, arm, [0.0; 3]);
             }
             // Sample terrain along the swept segment; substep spacing is <= 0.2m.
@@ -2449,13 +2479,17 @@ impl Engine {
             }
             if let Some((t, kind, index, normal)) = first {
                 let (x, y, z) = (p.x + dx * t, p.y + dy * t, (p.z + dz * t).max(0.03));
-                if self.season == 2027 {
+                let elapsed = t * ratio;
+                let incoming = [p.vx + ax * elapsed, p.vy + ay * elapsed, p.vz + az * elapsed];
+                if kind == 4 {
+                    let (_, arm, distance) = rune.unwrap();
+                    self.rulebook_rune_hit(p, arm, [x, y, z], distance, incoming);
+                } else if self.season == 2027 {
                     let owner = ["red", "blue"][index.min(1)];
                     match kind {
                         1 => self.robot_hit_2027(index, p, x, y, z),
                         2 => self.structure_hit_2027(owner, false, p, x, y, z),
                         3 => self.structure_hit_2027(owner, true, p, x, y, z),
-                        4 => self.rune_hit_2027(p, index, x, y, z),
                         6 => self.drone_hit(index / 8, index % 8, p, [x,y,z]),
                         _ => {}
                     }
@@ -2465,11 +2499,7 @@ impl Engine {
                     self.rulebook_structure_hit(enemy, false, p, t, x, y, z);
                 } else if kind == 3 {
                     self.rulebook_structure_hit(enemy, true, p, t, x, y, z);
-                } else if kind == 4 {
-                    self.rulebook_rune_hit(p, index, x, y, z);
                 }
-                let elapsed = t * ratio;
-                let incoming = [p.vx + ax * elapsed, p.vy + ay * elapsed, p.vz + az * elapsed];
                 let mut event = json!({"x":x,"y":y,"z":z,"team":p.team,"radius":p.radius});
                 if let Some([vx, vy, vz]) = rebound_velocity(incoming, normal) {
                     event["rebound"] = json!({"vx":vx,"vy":vy,"vz":vz});
@@ -2494,6 +2524,8 @@ impl Engine {
     }
 }
 
+#[cfg(test)]
+mod dual_launcher_tests;
 #[cfg(test)]
 mod damage_tests;
 #[cfg(test)]

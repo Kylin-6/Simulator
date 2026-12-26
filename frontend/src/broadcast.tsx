@@ -8,6 +8,7 @@ import type {Frame,MatchEvent,Metadata,Robot,TeamId} from './types';
 import {MODE_LABELS,PLAYER_TEAM_NAMES,baseProtected,frameSeason,outpostHolder} from './types';
 import {TEAM_LABEL,TEAMS,other,robotName,type MatchStats} from './matchStats';
 import {clock} from './media';
+import {ControlScore} from './ControlScore';
 import {KillAnnouncer,type KillAnnouncement,type KillHighlight} from './killAnnouncements';
 import {fortressCapture,type FortressCapture} from './fortressAlert';
 import {robotBuffs,type BuffChip} from './buffs';
@@ -180,7 +181,6 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   const image=(r?:Robot)=>r?images[r.id]??images[`${r.model_asset}|${r.team}`]:undefined,find=(id?:string)=>frame.robots.find(r=>r.id===id);
   // RMUC 2027: control positions decide base invulnerability; control degree decides timeouts.
   const season=frameSeason(frame),position=(team:TeamId,kind:'outpost'|'base')=>frame.positions?.[`${team}_${kind}`];
-  const control=(t:TeamId)=>Math.floor(frame.teams[t].control??0);
   const positionLabel=(team:TeamId)=>{const p=position(team,'outpost');if(!p)return null;const mine=p.controller===team;return <small className={`bc-position ${p.controller}`} title={`前哨控制点：${p.controller==='red'?'红方':'蓝方'}${p.control==='full'?'完全':'临时'}控制`}>{mine?'⚑':'⚐'} {p.control==='full'?'完全':'临时'}{mine?'':'·失守'}</small>;};
   const invulnerable=(team:TeamId)=>baseProtected(frame,team);
   const radar=pilot?readRadar(frame,pilot):undefined;
@@ -201,10 +201,10 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
       <div className="bc-clock">
         <small>{round}</small>
         <div className="bc-clock-row"><span className="bc-wins red">{wins('red')}</span><strong>{clock(frame.remaining).replace(/^0/,'')}</strong><span className="bc-wins blue">{wins('blue')}</span></div>
+        <ControlScore frame={frame}/>
         {pilot?<div className="bc-coins"><span>{Math.floor(frame.teams[pilot].resources)}</span><b aria-hidden>R</b><span>金币</span></div>:<>
         <div className="bc-adv"><i style={{width:`${share}%`}}/><em style={{left:`${share}%`}}/></div>
         <div className="bc-coins"><span className="red">{Math.floor(frame.teams.red.resources)}<small>/{Math.floor(stats.teams.red.economy)}</small></span><b title="金币" aria-label="金币">¤</b><span className="blue">{Math.floor(frame.teams.blue.resources)}<small>/{Math.floor(stats.teams.blue.economy)}</small></span></div>
-        {season==='2027'&&<div className="bc-dmg bc-control"><span>{control('red')}</span><small>CONTROL</small><span>{control('blue')}</span></div>}
         <div className="bc-dmg"><span>{damage('red')}</span><small>DAMAGE</small><span>{damage('blue')}</span></div>
         </>}
       </div>

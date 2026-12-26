@@ -15,12 +15,12 @@ impl Engine {
     }
     pub(super) fn camera_metadata(&self,r:&Robot)->Value{
         let (horizontal,vertical)=self.aperture(r);
-        json!({"origin":Self::eye(r),"direction":physics::muzzle(r).1,
+        json!({"origin":Self::eye(r),"direction":physics::sight_direction(r),
             "horizontal_fov_deg":horizontal,"vertical_fov_deg":vertical})
     }
     pub(super) fn point_in_camera(&self,r:&Robot,point:[f64;3])->bool{
         if r.role=="aerial" {return true;}
-        let forward=Vector3::from(physics::muzzle(r).1).normalize();
+        let forward=Vector3::from(physics::sight_direction(r)).normalize();
         let body_up=Self::camera_rotation(r)*Vector3::z();
         let mut right=forward.cross(&body_up);
         if right.norm_squared()<1e-12 {

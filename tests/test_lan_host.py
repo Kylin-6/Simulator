@@ -1,4 +1,5 @@
 """Dedicated panel, simulated peer addresses, real Rust match and replay."""
+from contextlib import ExitStack
 from pathlib import Path
 import tempfile
 import time
@@ -116,6 +117,8 @@ class DedicatedTests(unittest.TestCase):
         for key in self.players:
             self.post(self.remote, "drive/control", match_id=self.id, player_id=key, sequence=1, command="ready")
         self.wait(lambda: self.room.frame["tick"] > 0)
+        for team in ("red", "blue"):
+            self.assertEqual(self.state()["match"]["teams"][team]["control"], 0)
 
     def rule(self, status=200, **cmd):
         self.seq += 1
@@ -174,6 +177,47 @@ class DedicatedTests(unittest.TestCase):
         self.rule(kind="red", robot=robot)
         rejected = self.rule(kind="robot_state", robot=robot, values={"hp": 200})
         self.assertEqual(rejected["events"][0]["type"], "referee_error")
+        self.rule(kind="forfeit", team="blue")
+        self.finish()
+
+    def test_remote_watch_has_no_driver_or_referee_capability(self):
+        self.launch()
+        info = self.post(self.remote, "lan/state")
+        self.assertEqual(info["watch_match"], self.id)
+        self.assertEqual(info["watch_free"], 4)
+        self.assertNotIn("match", info)
+        path = str(self.remote.base_url.copy_with(scheme="ws", path="/api/lan/watch"))
+        for hello in (dict(match_id=self.id, player_id=self.players[0]),
+                      dict(match_id=self.id, team="blue"), dict(match_id="another")):
+            with self.remote.websocket_connect(path) as ws:
+                ws.send_json(hello)
+                with self.assertRaises(WebSocketDisconnect) as closed:
+                    ws.receive_json()
+                self.assertEqual(closed.exception.code, 1008)
+        with ExitStack() as group:
+            for _ in range(4):
+                ws = group.enter_context(self.remote.websocket_connect(path))
+                ws.send_json(dict(match_id=self.id))
+                self.assertEqual(ws.receive_json()["type"], "static")
+                packet = ws.receive_json()
+                state = packet["state"]
+                self.assertNotIn("input_ack", packet)
+                self.assertIsNone(state["player"])
+                self.assertFalse(state["frame"]["radar"])
+                self.assertNotIn("driver", state["metadata"])
+                for secret in [self.grant, *self.players]:
+                    self.assertNotIn(secret, str(packet))
+                ws.send_json(dict(seen=state["revision"], packed=True))
+                self.assertEqual(ws.receive_json()["state"]["base_revision"], state["revision"])
+            self.assertEqual(self.post(self.remote, "lan/state")["watch_free"], 0)
+            self.assertEqual(self.state()["total"], 2)
+            with self.remote.websocket_connect(path) as ws:
+                ws.send_json(dict(match_id=self.id))
+                with self.assertRaises(WebSocketDisconnect) as full:
+                    ws.receive_json()
+                self.assertEqual(full.exception.code, 1008)
+        self.wait(lambda: self.post(self.remote, "lan/state")["watch_free"] == 4)
+        self.assertEqual(list(self.room.lobby.members), self.players)
         self.rule(kind="forfeit", team="blue")
         self.finish()
 

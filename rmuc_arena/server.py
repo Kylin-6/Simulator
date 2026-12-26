@@ -771,6 +771,27 @@ class DriveRoom(ArenaService):
 
     def state(self, since=-1, slim=False, viewer=None):
         with self.lock:
+            if isinstance(viewer, lan.Spectator):
+                if viewer.match_id != self.match_id:
+                    raise HTTPException(409, "本局比赛已结束")
+                # A late viewer starts with the current state. Do not replay
+                # up to 1,000 old ticks of one-shot effects on each reconnect.
+                state = super().state(self.frame["tick"] - 1 if since < 0 else since, slim)
+                state["player"] = None
+                state["error"] = None
+                # Keep a stable identity for the delta cache. No player profiles,
+                # strategy details, host data or private countdown decisions.
+                if self.lobby.watch_source is not self.metadata:
+                    self.lobby.watch_source = self.metadata
+                    self.lobby.watch_metadata = {k: self.metadata[k] for k in
+                        ("skins", "season", "map", "match_id", "duration", "dt") if k in self.metadata}
+                state["metadata"] = self.lobby.watch_metadata
+                if state["prematch"]:
+                    state["prematch"] = {k: v for k,v in state["prematch"].items()
+                                         if k in ("stage", "remaining", "duration", "lineup", "sample")}
+                self.radar_relay.project(state, None)
+                state["radar_side"] = "watch"
+                return state
             if self.seat:
                 self.seat.last_seen = time.monotonic()
             if viewer and (viewer.match_id != self.match_id or
@@ -822,7 +843,8 @@ class DriveRoom(ArenaService):
 
 
 def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=False,workspace_registry=None,
-               *, lan_host=None, dedicated_host=False, frontend_dir=None, room_code=None, local_hosting=False, local_discovery=False):
+               *, lan_host=None, dedicated_host=False, frontend_dir=None, room_code=None, local_hosting=False,
+               local_discovery=False, clients_only=False):
     if dedicated_host and not lan_host:
         raise ValueError("专职主持需要局域网地址")
     service = ArenaService(sandbox,submission_root,data_root,test_mode,workspace_registry)
@@ -952,7 +974,12 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
     async def drive_broadcast(websocket:WebSocket):
         await stream(websocket, drive)
 
-    async def stream(websocket: WebSocket, service: DriveRoom, *, observer=False):
+    if lan_host:
+        @app.websocket("/api/lan/watch")
+        async def watch_match(websocket: WebSocket):
+            await stream(websocket, drive, spectator=True)
+
+    async def stream(websocket: WebSocket, service: DriveRoom, *, observer=False, spectator=False):
         if not await driving.accept_local(websocket, lan=bool(lan_host)):
             return
         viewer = None
@@ -960,11 +987,23 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
             # Keep private identifiers out of URLs, access logs and shared frames.
             try:
                 raw = await asyncio.wait_for(websocket.receive_text(), timeout=5)
-                viewer = lan.Subscription.model_validate_json(raw)
+                viewer = (lan.Spectator if spectator else lan.Subscription).model_validate_json(raw)
                 with service.lock:
-                    if viewer.match_id != service.match_id or viewer.player_id not in service.lobby.members:
+                    if viewer.match_id != service.match_id:
+                        raise ValueError("比赛已更换")
+                    if spectator:
+                        watches = service.lobby.spectators
+                        if not service.busy or service.stopping or list(watches.values()).count(service.match_id) >= lan.WATCH_LIMIT:
+                            raise ValueError("本局已结束或观战席已满")
+                        watches[id(websocket)] = service.match_id
+                        # Space only new full baselines. Four simultaneous late
+                        # joins must not queue a burst ahead of live controls.
+                        now = time.monotonic()
+                        watch_delay = min(.54, max(0., service.lobby.next_watch - now))
+                        service.lobby.next_watch = now + watch_delay + .18
+                    elif viewer.player_id not in service.lobby.members:
                         raise ValueError("机位已释放")
-                    if viewer.compact:
+                    elif viewer.compact:
                         seat = service.lobby.member(viewer.player_id)
                         seat.subscription, seat.disconnected = viewer, False
             except WebSocketDisconnect:
@@ -981,19 +1020,30 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
         # A successful TCP write does not mean the browser's main thread has
         # consumed the snapshot. Bound each subscriber independently.
         flow = viewer and viewer.flow
+        offer = bool(flow and viewer.compact)
+        packed = False
+        last_audience = object()
         window = lan.SnapshotWindow() if flow else None
         credit = asyncio.Event()
 
         async def receive_until_close():
+            nonlocal packed
             try:
                 while True:
                     raw = await websocket.receive_text()
                     if flow:
                         try:
-                            seen = lan.SnapshotReceipt.model_validate_json(raw).seen
+                            if packed and len(raw) <= 16 and raw.isascii() and raw.isdecimal():
+                                seen = int(raw)
+                                upgrade = False
+                            else:
+                                receipt = lan.SnapshotReceipt.model_validate_json(raw)
+                                seen, upgrade = receipt.seen, receipt.packed
                         except ValueError:
                             continue
                         if window.received(seen, time.monotonic()):
+                            if offer and upgrade:
+                                packed = True
                             credit.set()
             finally:
                 credit.set()
@@ -1003,8 +1053,10 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
         with service.stream_lock:
             service.streams.add(listener)
         try:
+            if spectator and watch_delay:
+                await asyncio.sleep(watch_delay)
             while not reader.done():
-                while window and len(window.pending) >= window.limit and not reader.done():
+                while window and len(window.pending) >= (1 if spectator and not packed else window.limit) and not reader.done():
                     credit.clear()
                     await asyncio.wait_for(credit.wait(), timeout=3)
                 if reader.done():
@@ -1022,17 +1074,34 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
                     # snapshot stream stays about a third of its former size.
                     static=await asyncio.to_thread(service.static_state)
                     if static["frame"]:
-                        await websocket.send_json({"type":"static","state":static})
+                        packet = {"type":"static","state":static}
+                        if offer and viewer.static_parts:
+                            from .lan_assets import part_ids
+                            # The match id owns this immutable projection. Only omit
+                            # exact matches. A custom lineup can change robot_models.
+                            if getattr(service, "_parts_match", None) != match_id:
+                                service._parts = part_ids(static["frame"])
+                                service._parts_match = match_id
+                            local = [k for k,v in service._parts.items() if viewer.static_parts.get(k)==v]
+                            packet["local"] = local
+                            static["frame"] = {k:v for k,v in static["frame"].items() if k not in local}
+                        if offer:
+                            packet["pose_version"] = 1
+                        await websocket.send_json(packet)
                         current=await asyncio.to_thread(service.state,since,True,viewer)
                 if current["revision"]!=revision:
                     if window:
                         window.pending[current["revision"]] = time.monotonic()
-                    if viewer and current["prematch"] is None:
-                        packet = service.lobby.encode_live(current, since, revision if viewer.compact else None)
+                    if viewer and (packed or current["prematch"] is None):
+                        audience = current.get("radar_side")
+                        baseline = revision if viewer.compact and last_audience == audience else None
+                        packet = service.lobby.encode_live(current, since, baseline, packed=packed)
+                        last_audience = audience
                         await asyncio.wait_for(websocket.send_text(packet), timeout=2)
                         if not current["busy"]:
                             return
                     else:
+                        last_audience = object()
                         await websocket.send_json({"type":"snapshot","state":current})
                     revision=current["revision"]
                     since=current["frame"]["tick"]
@@ -1052,7 +1121,10 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
         except (WebSocketDisconnect,RuntimeError,ConnectionError):
             pass
         finally:
-            if viewer and viewer.compact:
+            if spectator:
+                with service.lock:
+                    service.lobby.spectators.pop(id(websocket), None)
+            elif viewer and viewer.compact:
                 with service.lock:
                     seat = service.lobby.members.get(viewer.player_id)
                     if seat and seat.subscription is viewer:
@@ -1110,13 +1182,37 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
             raise HTTPException(409,str(exc)) from exc
 
     assets=frontend_dir or ROOT/"frontend/dist"
+    if local_discovery and not lan_host:
+        from scripts.play_client import register_player
+        register_player(app, assets)
+    if lan_host:
+        from .lan_assets import fingerprint
+        import gzip
+        from starlette.responses import Response
+        # Do not recompute the content hash or serialize model tables per player.
+        build = fingerprint(assets) if (assets / "index.html").is_file() else None
+        tables = JSONResponse({"build": build, "health": health(), "models": drive_models(), "local_static": True},
+                              headers={"Vary": "Accept-Encoding", "Cache-Control": "no-store"})
+        compact_tables = Response(gzip.compress(tables.body, compresslevel=6), media_type="application/json",
+                                  headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding",
+                                           "Cache-Control": "no-store"})
+
+        @app.get("/api/lan/client")
+        async def installed_player(request: Request):
+            encodings = request.headers.get("accept-encoding", "").lower().split(",")
+            return compact_tables if "gzip" in map(str.strip, encodings) else tables
+
+        if clients_only:
+            @app.get("/")
+            def local_assets_required():
+                return JSONResponse({"detail": "本房间使用本地资源，请打开联机客户端并输入本房间地址。"})
     if room_code:
         from .lan_access import RoomAccess
         app.add_middleware(RoomAccess, host=lan_host, code=room_code)
     if dedicated_host:
         from .lan_host import DedicatedHost
         app.add_middleware(DedicatedHost, room=drive, lan_host=lan_host, assets=assets, stream=stream)
-    if assets.exists():
+    if assets.exists() and not clients_only:
         app.mount("/",BroadcastStaticFiles(directory=assets,html=True),name="frontend")
     return app
 

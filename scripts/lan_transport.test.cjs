@@ -88,3 +88,24 @@ test('invalid baseline closes, reconnect restarts with static and full data',()=
   assert.equal(conn.network.read().reconnects,1);
   conn.dispose();
 });
+
+test('short steering starts on a positive ACK and retains releases and orders',async()=>{
+  const {conn,sockets,seat,snapshot}=client();
+  await conn.control('ready');
+  snapshot(2,{tick:2,status:'running',robots:[{hp:200}]});
+  const input=sockets[1];
+  const first=conn.input({...seat,action:{fire:true}});
+  assert.equal(input.sent[0].team,'red');
+  input.recv({status:200,sequence:input.sent[0].sequence,short:true});
+  await first;
+  const stop=conn.input({...seat,action:{fire:false,move:[0,0]}});
+  const [seq,tick,action]=input.sent[1];
+  assert.equal(tick,2);
+  assert.deepEqual(action,{fire:false,move:[0,0]});
+  input.recv(seq);
+  await stop;
+  const old=conn.input({...seat,action:{jump:1}});
+  input.recv({sequence:input.sent[2][0],status:409});
+  await assert.rejects(old,{status:409});
+  conn.dispose();
+});

@@ -1,5 +1,74 @@
 use super::*;
 
+fn rolling_balance(power: f64) -> Engine {
+    let squad = vec![Deployment { slot: 4, model: 305 }];
+    let lineups = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+    let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(lineups), None, true).unwrap();
+    m.advance(&json!({
+        "player_drive":true, "player_field":true, "jump_pilot":"red-4",
+        "red":{"4":{"profile":{"chassis":"power","weapon":"cooling"}}}
+    }));
+    for _ in 0..32 {
+        m.advance(&json!({"red":{"4":{"heading":0.,"aim":0.,"move":[0,0]}}}));
+    }
+    // Compare flicks at the original rolling entry speeds. The new full-stick
+    // launch reaches top speed within this approach. A separate run below
+    // tests a turn from full cruise, with enough room for the braking arc.
+    let entry = if power == 200. { 3.4 } else { 2.0 };
+    for _ in 0..23 {
+        if drive_balance(&mut m, 0., power).vx >= entry { break; }
+    }
+    assert_eq!(m.robots[0].id, "red-4");
+    assert!(m.robots[0].vx > if power == 200. { 3.2 } else { 1.8 });
+    m
+}
+
+fn drive_balance(m: &mut Engine, yaw: f64, power: f64) -> &Robot {
+    m.advance(&json!({"red":{"4":{
+        "move":[yaw.cos(), yaw.sin()], "heading":yaw, "aim":yaw, "power":power
+    }}}));
+    &m.robots[0]
+}
+
+fn check_balance_course(r: &Robot, yaw: f64) {
+    let speed = r.vx.hypot(r.vy);
+    let along = r.vx * yaw.cos() + r.vy * yaw.sin();
+    assert!((r.heading - yaw).cos() > 12_f64.to_radians().cos(), "yaw {} vs {yaw}", r.heading);
+    assert!(speed > 0.4 && along > speed * 15_f64.to_radians().cos(),
+        "velocity ({}, {}) vs {yaw}", r.vx, r.vy);
+}
+
+#[test]
+fn player_balance_flick_changes_the_path_while_holding_forward() {
+    for (degrees, power, settle, limit) in [
+        (-90_f64, 60., 14, 0.82), (90., 60., 14, 0.82),
+        (180., 60., 20, 0.70), (-90., 200., 17, 1.65),
+    ] {
+        let mut m = rolling_balance(power);
+        let start = m.robots[0].x;
+        let yaw = degrees.to_radians();
+        for tick in 1..=settle + 5 {
+            let r = drive_balance(&mut m, yaw, power);
+            assert!(r.x - start < limit, "{degrees} at {tick}: drift {}", r.x - start);
+            if tick >= settle {
+                check_balance_course(r, yaw);
+            }
+        }
+    }
+}
+
+#[test]
+fn player_balance_tracks_alternating_turns_without_releasing_forward() {
+    let mut m = rolling_balance(60.);
+    for degrees in [45_f64, -45., 45., -45., 0.] {
+        let yaw = degrees.to_radians();
+        for _ in 0..14 {
+            drive_balance(&mut m, yaw, 60.);
+        }
+        check_balance_course(&m.robots[0], yaw);
+    }
+}
+
 #[test]
 fn player_dogleg_takes_a_real_riser() {
     take_riser("red-7","7",2771,false);
@@ -91,5 +160,489 @@ fn heavy_player_armor_hits_match_the_four_small_faces() {
         assert!(hit(0.068).is_none());
         let [u,v]=physics::armor_point_mm(r,face,point);
         assert!((u-67.5).abs()<1e-6 && (v-62.5).abs()<1e-6);
+    }
+}
+
+#[test]
+fn player_dogleg_mounts_the_measured_road_from_rest() {
+    // Blue 7 against the straight edge of red_road. Collision stops the
+    // chassis just short of the lip even when the player keeps driving.
+    let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",None,None,true).unwrap();
+    let i=m.robots.iter().position(|r|r.id=="blue-7").unwrap();
+    let r=&mut m.robots[i];
+    assert_eq!(r.model_slot,Some(2771));
+    let yaw=std::f64::consts::FRAC_PI_2;
+    r.x=8.316;
+    r.y=12.6133;
+    r.z=height_at(&m.arena,r.x,r.y);
+    r.heading=yaw;
+    r.aim=yaw;
+    r.quaternion=[0.,0.,(yaw/2.).sin(),(yaw/2.).cos()];
+    m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    let mut rises=Vec::new();
+    for tick in 0..56 {
+        let walk=m.robots[i].y<13.2;
+        m.advance(&json!({"blue":{"7":{"move":[0.,if walk {1.} else {0.}],
+            "heading":yaw,"aim":yaw,"climb":if tick>=15 {1.} else {0.}}}}));
+        for e in &m.events {
+            if e["type"]=="step_climb" && e["robot"]=="blue-7" {
+                assert!(tick>=15);
+                rises.push(e["rise"].as_f64().unwrap());
+            }
+        }
+        if tick==14 {
+            let r=&m.robots[i];
+            assert!(r.grounded && r.y<12.91 && r.z<0.1);
+        }
+    }
+    let r=&m.robots[i];
+    assert_eq!(rises.len(),1,"y={} z={}",r.y,r.z);
+    assert!((rises[0]-0.2).abs()<0.001);
+    assert!(r.y>12.91 && r.z>0.2 && r.upright>0.98 && r.grounded,"y={} z={}",r.y,r.z);
+}
+
+// Reproduce with cargo test --manifest-path simulation/Cargo.toml --lib balance_power -- --nocapture
+fn balance_bench(model: u32) -> Engine {
+    balance_bench_with_profile(model, "hp")
+}
+fn balance_bench_with_profile(model: u32, profile: &str) -> Engine {
+    let squad = vec![Deployment { slot: 4, model }];
+    let teams = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+    let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+    m.arena.terrain.clear();
+    m.arena.obstacles.clear();
+    m.arena.floor_slope_deg = 0.;
+    let r = &mut m.robots[0];
+    assert_eq!(r.id, "red-4");
+    r.x = 3.;
+    r.y = 4.;
+    r.z = 0.;
+    r.heading = 0.;
+    r.aim = 0.;
+    r.quaternion = [0., 0., 0., 1.];
+    m.physics = Some(physics::PhysicsWorld::new(
+        &m.arena,
+        &m.robots,
+        &config().robot_designs,
+    ));
+    m.select_profile_2027(
+        0,
+        &json!({"profile":{"chassis":profile,"weapon":"cooling"}}),
+    );
+    for _ in 0..20 {
+        m.advance(
+            &json!({"player_drive":true,"player_field":true,"jump_pilot":"red-4",
+            "red":{"4":{"move":[0.,0.],"heading":0.,"aim":0.}}}),
+        );
+    }
+    m
+}
+
+#[test]
+fn balance_power_cruise_braking_spin_and_depleted_assist() {
+    for model in [305, 2735] {
+        for mode in ["ordinary", "manual", "spin", "depleted", "reverse", "turn"] {
+            let mut m = balance_bench(model);
+            let spinning = matches!(mode, "spin" | "depleted");
+            if mode == "depleted" {
+                m.robots[0].supercap_energy_j = 0.;
+            }
+            if !spinning {
+                m.robots[0].level = 8;
+                m.apply_performance_2027(0, false);
+            }
+            let mut peak = 0_f64;
+            let mut brake = 0_f64;
+            let mut lateral = 0_f64;
+            let mut speed = 0.;
+            let mut before = 0.;
+            let hold = if spinning {
+                110
+            } else if matches!(mode, "turn" | "reverse") {
+                70
+            } else {
+                50
+            };
+            for tick in 0..hold + 28 {
+                let r = &m.robots[0];
+                let battery = r.battery_remaining_wh;
+                let cap = r.supercap_energy_j;
+                let mut action = json!({"move":[0.,0.],"aim":0.,"pitch":0.,"heading":0.});
+                if spinning {
+                    action = json!({"move":[0.,0.],"aim":0.,"pitch":0.,"yaw_rate":12.});
+                } else if tick < hold {
+                    let yaw = if mode == "turn" && tick >= hold - 30 {
+                        std::f64::consts::FRAC_PI_2
+                    } else {
+                        0.
+                    };
+                    let sign = if mode == "reverse" && tick >= hold - 30 {
+                        -1.
+                    } else {
+                        1.
+                    };
+                    action = json!({"move":[sign*yaw.cos(),sign*yaw.sin()],"aim":yaw,"heading":yaw,
+                        "power":if mode=="manual"{200.}else{r.power_limit}});
+                }
+                m.advance(&json!({"red":{"4":action}}));
+                let r = &m.robots[0];
+                assert!(
+                    r.powered && r.power_cutoff_until == 0.,
+                    "{model} {mode} {tick}"
+                );
+                assert!(r.supercap_energy_j >= 0. && r.supercap_energy_j <= 1800.);
+                assert!((cap - r.supercap_energy_j) / DT <= 24. * 12. + 1e-6);
+                assert!(
+                    r.power_w <= r.power_limit + 1e-6,
+                    "{model} {mode} {tick} {}",
+                    r.power_w
+                );
+                peak = peak.max(r.motor_power_w);
+                if mode == "ordinary" && matches!(tick, 9 | 19 | 29 | 39) {
+                    println!(
+                        "{model} t={} speed={:.3} motor={:.2} supply={:.2} cap={:.2}",
+                        (tick + 1) as f64 * DT,
+                        r.vx,
+                        r.motor_power_w,
+                        r.power_w,
+                        r.supercap_energy_j
+                    );
+                    if tick == 39 {
+                        assert!((4.5..=5.).contains(&r.vx));
+                        assert!((190.0..245.0).contains(&(1800. - r.supercap_energy_j)));
+                    }
+                }
+                if tick == 39 {
+                    speed = r.vx;
+                }
+                if tick == hold - 21 {
+                    before = r.supercap_energy_j;
+                }
+                if tick >= hold {
+                    brake = brake.max(r.motor_power_w);
+                }
+                lateral = lateral.max((r.vy * r.heading.cos() - r.vx * r.heading.sin()).abs());
+                if tick == hold - 1 {
+                    let watts = (battery - r.battery_remaining_wh) * 3600. / DT;
+                    println!("{model} {mode} 2s={speed:.2} cruise={:.3} yaw={:.3} motor={:.2} supply={:.2} battery={watts:.2} cap={:.2} dJ={:.2} peak={peak:.1}",
+                        r.vx,r.angular_velocity[2],r.motor_power_w,r.power_w,r.supercap_energy_j,before-r.supercap_energy_j);
+                    if mode == "ordinary" {
+                        assert!((4.5..5.).contains(&r.vx) && speed > 3.);
+                        assert!((r.motor_power_w - 35.).abs() < 1. && (r.power_w - 35.).abs() < 1.);
+                        assert!((watts - r.power_w - 18.).abs() < 1.);
+                        assert!((190.0..197.).contains(&peak) && cap < 1610.);
+                    } else if mode == "manual" {
+                        assert!(peak > 200. && speed > 4.);
+                    } else if mode == "spin" {
+                        assert!((r.angular_velocity[2] - 12.).abs() < 0.1);
+                        assert!((r.motor_power_w - 60.).abs() < 1.);
+                        assert!(
+                            (before - r.supercap_energy_j - (60. - r.power_limit) / 0.85).abs()
+                                < 1.
+                        );
+                    } else if mode == "depleted" {
+                        assert!(r.angular_velocity[2] > 9. && r.supercap_energy_j < 0.01);
+                    } else if mode == "turn" {
+                        println!(
+                            "full-speed turn ending vx={} vy={} yaw={}",
+                            r.vx, r.vy, r.heading
+                        );
+                        assert!(lateral > 0.1 && r.vy > 0.5);
+                        check_balance_course(r, std::f64::consts::FRAC_PI_2);
+                    } else {
+                        assert!(r.vx < 0.);
+                    }
+                }
+            }
+            println!("{model} {mode} brake={brake:.1} lateral={lateral:.2}");
+            if mode == "ordinary" {
+                assert!((95.0..101.).contains(&brake));
+                assert!(m.robots[0].vx.abs() < 0.05);
+            }
+        }
+    }
+}
+
+#[test]
+fn balance_power_external_overload_still_cuts_the_chassis_and_recovers() {
+    for model in [305, 2735] {
+        let mut m = balance_bench(model);
+        for _ in 0..20 {
+            m.advance(&json!({"red":{"4":{"move":[1.,0.],"heading":0.,"aim":0.}}}));
+        }
+        // Empty the previous metering interval, then inject a measured external
+        // overload at the referee input rather than editing the cutoff deadline.
+        let _ = m.physics.as_mut().unwrap().balance_supply(0);
+        m.robots[0].buffer_energy_j = 1.;
+        m.robots[0].power_w = m.robots[0].power_limit + 20.;
+        let mut actions = vec![Action::default(); m.robots.len()];
+        let now = m.time();
+        m.before_step_2027(&mut actions, None);
+        assert!((m.robots[0].power_cutoff_until - now - 5.).abs() < 1e-8);
+        let mut worst = 1_f64;
+        for tick in 0..140 {
+            m.advance(&json!({"red":{"4":{"move":[0.,0.],"heading":0.,"aim":0.}}}));
+            let r = &m.robots[0];
+            if tick < 98 {
+                assert!(!r.powered && r.motor_power_w == 0.);
+            }
+            worst = worst.min(r.upright);
+        }
+        let r = &m.robots[0];
+        println!("{model} cutoff min upright={worst} recovered={}", r.upright);
+        assert!(worst < 0.95 && r.powered && r.upright > 0.95);
+    }
+}
+
+fn balance_at_ledge(x: f64, y: f64, heading: f64) -> Engine {
+    let squad = vec![Deployment { slot: 4, model: 305 }];
+    let lineups = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+    let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(lineups), None, true).unwrap();
+    let r = &mut m.robots[0];
+    assert_eq!(r.id, "red-4");
+    r.x = x;
+    r.y = y;
+    r.z = height_at(&m.arena, x, y);
+    r.heading = heading;
+    r.aim = heading;
+    r.quaternion = [0., 0., (heading / 2.).sin(), (heading / 2.).cos()];
+    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.advance(&json!({
+        "player_drive":true, "player_field":true, "jump_pilot":"red-4",
+        "red":{"4":{"profile":{"chassis":"power","weapon":"cooling"}}}
+    }));
+    for _ in 0..16 { m.advance(&json!({})); }
+    m
+}
+
+#[test]
+fn player_balance_tucks_before_rolling_over_the_road_lip() {
+    // Approach the unguarded section of red_road, both at normal power
+    // and boosted. Time the crossing from the tyre, not the X key.
+    let yaw = std::f64::consts::FRAC_PI_2;
+    for power in [60., 200.] {
+        let mut m = balance_at_ledge(8.316, 9.5, yaw);
+        let lip = 12.91;
+        let top = height_at(&m.arena, 8.316, lip + 0.001);
+        let mut contact = None;
+        let mut loaded = None;
+        let mut count = 0;
+        let mut tucked = false;
+        for tick in 0..100 {
+            m.advance(&json!({"red":{"4":{"move":[0., if tick<16 {0.} else {1.}],
+                "climb":1., "heading":yaw, "aim":yaw, "power":power}}}));
+            let r = &m.robots[0];
+            count += m.events.iter().filter(|e| e["type"] == "step_climb").count();
+            assert!(m.events.iter().all(|e| e["type"] != "jump"));
+            if tick == 15 {
+                assert_eq!(count, 0);
+                assert!(r.grounded && r.legs.iter().all(|&l| l > 0.34));
+            }
+            // The braking probe must never start the folding stroke.
+            if tick >= 16 && count == 0 {
+                assert!(r.legs.iter().all(|&l| l > 0.34), "early tuck: {:?}", r.legs);
+            }
+            let [x,y,z,w] = r.quaternion;
+            let angle = r.hip_angle.unwrap();
+            let mut over = true;
+            for (i, side) in [-0.25, 0.25].iter().enumerate() {
+                let a = -r.legs[i] * angle.sin();
+                let b = 0.3 - r.legs[i] * angle.cos();
+                let hub = r.y + 2.*(x*y+w*z)*a + (1.-2.*(x*x+z*z))*side + 2.*(y*z-w*x)*b;
+                let h = r.z + 2.*(x*z-w*y)*a + 2.*(y*z+w*x)*side + (1.-2.*(x*x+y*y))*b;
+                if hub >= lip - 0.11 { contact.get_or_insert(tick); }
+                if hub < lip { over = false; }
+                if hub > lip - 0.10 && hub < lip + 0.12 {
+                    assert!((lip-hub).max(0.).hypot((h-top).max(0.)) >= 0.09,
+                        "tyre cut the corner at tick {tick}: {hub} {h}");
+                }
+            }
+            if count > 0 && contact.is_none() {
+                // The tyre can already be swinging back by the end of
+                // the 50 ms frame that first touched the riser.
+                contact = Some(tick);
+            }
+            if contact.is_some() {
+                assert!(r.upright > 0.97 && r.vy > -0.05);
+                tucked |= r.legs.iter().all(|&l| l <= 0.14);
+                if over && r.wheel_loads_n[..2].iter().all(|&v| v > 10.) {
+                    loaded.get_or_insert(tick);
+                }
+            }
+            if r.y > lip + 0.55 {
+                assert!(r.vy > 1. && r.grounded);
+                break;
+            }
+        }
+        assert_eq!(count, 1);
+        assert!(tucked && m.robots[0].y > lip + 0.55);
+        assert!(loaded.unwrap() - contact.unwrap() <= 8);
+    }
+}
+
+#[test]
+fn player_balance_continues_up_four_narrow_treads() {
+    let yaw = -std::f64::consts::FRAC_PI_2;
+    let mut m = balance_at_ledge(1.42, 5.8, yaw);
+    let mut count = 0;
+    for tick in 0..95 {
+        m.advance(&json!({"red":{"4":{"move":[0., if tick<16 {0.} else {-1.}],
+            "climb":1., "heading":yaw, "aim":yaw, "power":60.}}}));
+        count += m.events.iter().filter(|e| e["type"] == "step_climb").count();
+        let r = &m.robots[0];
+        assert!(r.upright > 0.97);
+        if r.y < 3.55 { break; }
+    }
+    let r = &m.robots[0];
+    assert_eq!(count, 4);
+    assert!(r.y < 3.55 && r.z > 0.8 && r.grounded && r.vy < -0.8);
+}
+
+#[test]
+fn balance_two_second_meter() {
+    for model in [305, 2735] {
+        for (profile, level, limit) in [
+            ("hp", 1, 45_f64),
+            ("power", 1, 60.),
+            ("power", 5, 80.),
+            ("power", 10, 100.),
+        ] {
+            for (store, manual) in [(1800., false), (200., false), (0., false), (1800., true)] {
+                let mut m = balance_bench_with_profile(model, profile);
+                m.robots[0].level = level;
+                m.apply_performance_2027(0, false);
+                m.robots[0].supercap_energy_j = store;
+                let (mut peak, mut supply, mut motor, mut at, mut loss, mut fed) =
+                    (0_f64, 0., 0., 0., 0., 0.);
+                let initial = m.robots[0].battery_remaining_wh;
+                for tick in 1..=60 {
+                    let r = &m.robots[0];
+                    let cap = r.supercap_energy_j;
+                    let a = json!({"move":[1.,0.],"aim":0.,"heading":0.,"power":if manual {200.}else{r.power_limit}});
+                    m.advance(&json!({"red":{"4":a}}));
+                    let r = &m.robots[0];
+                    peak = peak.max(r.motor_power_w);
+                    supply += r.power_w * DT;
+                    motor += r.motor_power_w * DT;
+                    if cap > r.supercap_energy_j {
+                        loss += cap - r.supercap_energy_j;
+                    } else {
+                        fed += r.supercap_energy_j - cap;
+                    }
+                    if at == 0. && r.vx >= 0.98 * r.speed_reference_mps {
+                        at = tick as f64 * DT;
+                    }
+                    assert_eq!(r.power_limit, limit);
+                    assert!(r.powered && r.power_cutoff_until == 0. && r.power_w <= limit + 1e-6);
+                    assert!(
+                        r.supercap_energy_j >= 0.
+                            && (cap - r.supercap_energy_j) <= 24. * 12. * DT + 1e-6
+                    );
+                    let target = 4.58 * (limit / 80.).min(1.).sqrt();
+                    assert!((r.speed_reference_mps - target).abs() < 1e-6);
+                    assert!(r.vx <= target + 0.05);
+                    // Six substeps per sample can straddle the start of trickle charging.
+                    assert!((motor - supply - 0.85 * loss + fed / 0.90).abs() < 0.12);
+                    if tick == 40 {
+                        if store == 1800. {
+                            assert!((target - r.vx).abs() < 0.05 && at > 0.);
+                            if manual {
+                                assert!(at < 1.85 && peak <= limit + 244.8 + 1e-6);
+                            } else {
+                                assert!((1.8..=2.).contains(&at));
+                            }
+                        } else if store == 0. {
+                            assert!(r.vx > 2. && r.vx < target - 0.3);
+                        } else {
+                            assert!(r.vx > 3.3);
+                        }
+                    }
+                    if tick == 60 && store == 1800. {
+                        assert!((r.vx - target).abs() < 0.025);
+                        if limit >= 80. {
+                            assert!((r.motor_power_w - 35.).abs() < 1.);
+                        }
+                    }
+                    if matches!(tick, 10 | 20 | 40 | 60) {
+                        println!("two {model} {manual} {} {store} {tick} v={:.4} motor={:.2} supply={:.2} cap={:.2} peak={peak:.2} batJ={supply:.2} allJ={:.2} motorJ={motor:.2} out={loss:.2} in={fed:.2} at={at:.2}",
+          r.power_limit,r.vx,r.motor_power_w,r.power_w,r.supercap_energy_j,(initial-r.battery_remaining_wh)*3600.);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn balance_effective_limit_changes_while_driving() {
+    for model in [305, 2735] {
+        for (boost, down) in [(true, 71), (true, 81), (false, 71)] {
+            let mut m = balance_bench(model);
+            let mut prev = 0_f64;
+            for tick in 1..=down + 24 {
+                if boost {
+                    if tick == 41 {
+                        m.robots[0].power_boost_until = m.time() + (down - 41) as f64 * DT;
+                    }
+                } else if tick == 41 || tick == down {
+                    m.robots[0].level = if tick == 41 { 8 } else { 1 };
+                    m.apply_performance_2027(0, false);
+                }
+                let request = if boost { 200. } else { m.robots[0].power_limit };
+                m.advance(
+                    &json!({"red":{"4":{"move":[1.,0.],"heading":0.,"aim":0.,"power":request}}}),
+                );
+                let r = &m.robots[0];
+                assert!(r.powered && (r.vx - prev).abs() < 0.48);
+                prev = r.vx;
+                if tick == 40 || tick == down + 24 {
+                    assert_eq!(r.power_limit, 45.);
+                    assert!((r.vx - 3.435).abs() < 0.05);
+                }
+                if tick == 68 {
+                    assert_eq!(r.power_limit, if boost { 90. } else { 80. });
+                    assert!((r.vx - 4.58).abs() < 0.05);
+                }
+                if tick == down {
+                    // Restoring 45 W lowers the reference immediately. Inertia
+                    // keeps the actual wheel speed above the new target.
+                    assert_eq!(r.power_limit, 45.);
+                    assert!(
+                        (r.speed_reference_mps - 3.435).abs() < 1e-6 && r.vx > 4.2,
+                        "down {model} {boost} {} {} {}",
+                        r.power_limit,
+                        r.speed_reference_mps,
+                        r.vx
+                    );
+                }
+                if matches!(tick, 40 | 41 | 55 | 68)
+                    || tick == down
+                    || tick == down + 11
+                    || tick == down + 24
+                {
+                    println!(
+                        "shift {model} {boost} {tick} {} {} {} {}",
+                        r.power_limit, r.speed_reference_mps, r.vx, r.x
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn balance_half_throttle_stays_proportional_with_manual_assist() {
+    for model in [305, 2735] {
+        let mut m = balance_bench(model);
+        for _ in 0..60 {
+            m.advance(&json!({"red":{"4":{"move":[0.5,0.],"heading":0.,"aim":0.,"power":200.}}}));
+        }
+        let r = &m.robots[0];
+        assert!(
+            (r.vx - 0.5 * r.speed_reference_mps).abs() < 0.12,
+            "{model} {}",
+            r.vx
+        );
     }
 }

@@ -26,12 +26,12 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def serve(assets, data, stack, published, light=False):
+def serve(assets, data, stack, published, light=False, *, clients_only=False, protocol="auto", requests=None):
     from rmuc_arena.server import create_app
 
     app = create_app("trusted-local", data / "submissions", data / "cup-data",
                      workspace_registry=data / "workspaces.json", lan_host="127.0.0.2",
-                     dedicated_host=True, frontend_dir=assets, test_mode=light)
+                     dedicated_host=True, frontend_dir=assets, test_mode=light, clients_only=clients_only)
     room = app.state.drive
     publish = room._publish
 
@@ -51,6 +51,8 @@ def serve(assets, data, stack, published, light=False):
             # Same synthetic peer as tests/test_lan_host.py. Only the test
             # player listener sees it. No header can select a role or address.
             if scope["server"][0] == "127.0.0.2":
+                if requests is not None:
+                    requests.add(scope["path"])
                 scope = dict(scope, client=("192.168.50.7", scope["client"][1]))
         await app(scope, receive, send)
 
@@ -59,7 +61,7 @@ def serve(assets, data, stack, published, light=False):
         listener = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
         listener.bind((address, 0))
         sockets.append(listener)
-    config = uvicorn.Config(laboratory, proxy_headers=False, access_log=False, log_level="warning",
+    config = uvicorn.Config(laboratory, ws=protocol, proxy_headers=False, access_log=False, log_level="warning",
                             ws_max_size=16384, ws_per_message_deflate=True,
                             ws_ping_interval=10, ws_ping_timeout=10)
     server = uvicorn.Server(config)
@@ -105,11 +107,15 @@ def main():
     p.add_argument("--frontend-dir", type=Path, help="separate production build containing both HTML entry points")
     p.add_argument("--deps", type=Path, default=SOURCE, help="project with Playwright installed")
     p.add_argument("--browser", type=Path, help="browser executable, defaults to Playwright Chromium")
+    p.add_argument("--installed", type=Path, help="installed game directory, run players with local assets")
+    p.add_argument("--clients-only", action="store_true", help="also prohibit remote static downloads")
     p.add_argument("--output", type=Path, help="new directory only, defaults to a temporary directory")
     modes = p.add_mutually_exclusive_group()
     modes.add_argument("--profiles", nargs="+", choices=(*PROFILES, "rtt180start"), default=PROFILES)
     modes.add_argument("--light", action="store_true", help="separate compact WS load test for 2 and 10 seats")
     args = p.parse_args()
+    if args.installed:
+        args.installed = args.installed.resolve()
     root = args.root.resolve()
     assets = (args.frontend_dir or root / "frontend/dist").resolve()
     binary = (args.engine or root / "simulation/target/release" /
@@ -132,7 +138,9 @@ def main():
                           RMUC_STRATEGY_UPDATES="0", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
         sys.dont_write_bytecode = True
         published = {}
-        room, ports = serve(assets, Path(tmp), stack, published, args.light)
+        paths = set()
+        room, ports = serve(assets, Path(tmp), stack, published, args.light,
+                            clients_only=args.clients_only, requests=paths)
         build = {f.name: digest(f) for f in [binary, assets / "index.html", assets / "host.html",
                                             *sorted((root / "rmuc_arena").glob("*.py")),
                                             *sorted((assets / "assets").glob("*.js"))]}
@@ -151,8 +159,29 @@ def main():
             print(profile, flush=True)
             settings = dict(ports=ports, profile=profile, out=str(out),
                             browser=str(args.browser.resolve()) if args.browser else None)
-            subprocess.run(["node", str(SOURCE / "scripts/lan_netlab.cjs")], cwd=args.deps.resolve(),
-                           input=json.dumps(settings).encode(), check=True, timeout=170)
+            with ExitStack() as players:
+                if args.installed:
+                    settings["installed"] = []
+                    for i, _ in enumerate(TEAMS):
+                        cmd = ["scripts/play_client.py", "--no-open"]
+                        if i == 0:
+                            with socket.socket() as listener:
+                                listener.bind(("127.0.0.1", 0))
+                                cmd = ["scripts/play_local.py", "--port", str(listener.getsockname()[1])]
+                        player = players.enter_context(subprocess.Popen(
+                            [args.installed / "runtime/python.exe", "-I", "-B", "-X", "utf8", *cmd],
+                            cwd=args.installed, stdout=subprocess.PIPE, encoding="utf-8",
+                            env={k:v for k,v in os.environ.items() if not k.startswith("RMUC_")}))
+                        players.callback(player.terminate)
+                        url = player.stdout.readline().strip().split()[-1]
+                        assert url.startswith("http://127.0.0.1:")
+                        settings["installed"].append(url if i else url+"#multiplayer")
+                subprocess.run(["node", str(SOURCE / "scripts/lan_netlab.cjs")], cwd=args.deps.resolve(),
+                               input=json.dumps(settings).encode(), check=True, timeout=170)
+            if args.installed:
+                assert all(path.startswith("/api/") for path in paths), paths
+                (out / "routes.json").write_text(json.dumps(sorted(paths)))
+            room.thread.join(30)
             raw = out / (profile + ".json")
             result = json.loads(raw.read_text(encoding="utf-8"))
             assert room.match_id == result["match"]

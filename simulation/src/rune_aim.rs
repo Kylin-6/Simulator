@@ -1,4 +1,4 @@
-//! Single-player infantry assist. The result is a commanded world bearing.
+//! Infantry and sentry pilot assist. The result is a commanded world bearing.
 //! Actual slew, spread, ammunition, heat and projectile contacts stay in physics.
 use super::*;
 use rapier3d::na::Vector3;
@@ -14,7 +14,7 @@ impl Engine {
             return;
         };
         let arm = arm as usize;
-        if r.role != "infantry"
+        if !["infantry", "sentry"].contains(&r.role.as_str())
             || !r.alive
             || r.red_card
             || r.weak
@@ -37,8 +37,8 @@ impl Engine {
         let sign = if r.team == "red" { 1.0 } else { -1.0 };
         let facing = Vector3::new(normal.cos() * sign, normal.sin() * sign, 0.0);
         let now = self.time();
-        // The rotor has already advanced this tick. During flight the collision
-        // plane advances once per DT, while the projectile advances at 120 Hz.
+        // The published angle is already at the end of this tick. Predict
+        // the moving face at the crossing time, including fractional ticks.
         let next = now + DT;
         let mut delta = Vector3::from(self.rune_target_points(&r.team)[arm]) - pivot;
         if delta.dot(&facing) <= 0.0 {
@@ -51,9 +51,8 @@ impl Engine {
             if !(0.0..=2.0).contains(&flight) {
                 return;
             }
-            let travel = (flight / DT).floor() * DT;
             let angle = self.rune_angle
-                + self.rune_direction * self.rune_motor_integral(next, next + travel);
+                + self.rune_direction * self.rune_motor_integral(next, now + flight);
             delta = Vector3::from(self.rune_points_at(&r.team, angle)[arm]) - pivot;
             let mut point = direction * r.muzzle_reach_m;
             let mut v = direction * speed + velocity;
@@ -115,21 +114,33 @@ mod tests {
 
     #[test]
     fn rune_tracking_slews_without_firing_then_one_click_hits_each_rotor_mode() {
-        for (team, large) in [("red", false), ("blue", true)] {
-            let mut m = Engine::new_with_terrain(42, 420.0, "rmuc2027", None, None, true).unwrap();
-            let key = format!("{team}-3");
+        for (team, large, slot, model) in [
+            ("red", false, 3, 2731), ("blue", true, 3, 2731),
+            ("red", false, 7, 2771), ("blue", true, 7, 2773),
+            ("red", false, 7, 2773), ("blue", true, 7, 2771),
+        ] {
+            let mut m = if slot == 3 {
+                Engine::new_with_terrain(42, 420.0, "rmuc2027", None, None, true).unwrap()
+            } else {
+                let list = vec![Deployment { slot, model }];
+                let teams = [("red".into(),list.clone()), ("blue".into(),list)].into();
+                Engine::new_with_terrain(42, 420.0, "rmuc2027", Some(teams), None, true).unwrap()
+            };
+            let key = format!("{team}-{slot}");
+            let id = slot.to_string();
             let i = m.robots.iter().position(|r| r.id == key).unwrap();
+            assert_eq!(m.robots[i].model_slot, Some(model));
             m.robots[i].ammo = 50;
             m.advance(&json!({"player_drive":true,"player_field":true}));
             m.tick = if large { 3600 } else { 2 };
-            m.advance(&json!({team:{"3":{"rune_start":true}}}));
+            m.advance(&json!({team:{(id.clone()):{"rune_start":true}}}));
             let r = &m.runes[team];
             let lock = json!({"arm":r.lit[0],"hit_deadline":r.hit_deadline,"pair_deadline":r.pair_deadline,
                               "last_shot_time":m.robots[i].last_shot_time});
             let mut shots = 0;
             let mut hits = 0;
             for tick in 0..30 {
-                m.advance(&json!({team:{"3":{"rune_target":lock,"fire":tick>=10}}}));
+                m.advance(&json!({team:{(id.clone()):{"rune_target":lock,"fire":tick>=10}}}));
                 shots += m
                     .events
                     .iter()
@@ -138,17 +149,18 @@ mod tests {
                 hits += m
                     .events
                     .iter()
-                    .filter(|e| e["type"] == "rune_hit" && e["valid"] == true)
+                    .filter(|e| e["type"] == "rune_hit" && e["valid"] == true
+                        && e["robot"] == key && e["arm"] == lock["arm"])
                     .count();
                 if tick < 10 {
                     assert_eq!(shots, 0);
                 }
             }
-            assert_eq!(shots, 1, "{team}: exactly one shot per click");
+            assert_eq!(shots, 1, "{team} {model}: exactly one shot per click");
             assert_eq!(m.robots[i].ammo, 49);
             assert_eq!(
                 hits, 1,
-                "{team}: shot must intersect the selected moving target"
+                "{team} {model}: shot must intersect the selected moving target"
             );
         }
     }

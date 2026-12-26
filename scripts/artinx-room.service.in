@@ -1,0 +1,45 @@
+[Unit]
+Description=ARTINX Soul private training room
+Wants=network-online.target
+After=network-online.target
+StartLimitBurst=4
+StartLimitIntervalSec=120
+
+[Service]
+Type=simple
+User=artinx
+Group=artinx
+WorkingDirectory=@RELEASE@
+Environment=ARTINX_ROOM_IP=@ROOM_IP@
+Environment=RMUC_STRATEGY_UPDATES=0
+Environment=RMUC_USER_DATA=/var/lib/artinx/room
+Environment=RMUC_RESOURCE_ROOT=@RELEASE@
+Environment=RMUC_SIM_BINARY=@RELEASE@/simulation/target/release/rmuc-sim
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUTF8=1
+LoadCredential=server.key:/etc/artinx/server.key
+LoadCredential=server.crt:/etc/artinx/server.crt
+LoadCredential=players.crt:/etc/artinx/players.crt
+LoadCredential=room:/etc/artinx/room
+ExecStart=@RELEASE@/venv/bin/python -B -u scripts/cloud_room.py
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=60
+KillMode=mixed
+UMask=0077
+PrivateTmp=yes
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/artinx/room
+PrivateDevices=true
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+TasksMax=160
+
+[Install]
+WantedBy=multi-user.target

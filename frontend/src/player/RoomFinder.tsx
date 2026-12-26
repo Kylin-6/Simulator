@@ -7,9 +7,10 @@ type Listing={available:boolean;rooms:Room[]};
 type Check=Omit<Room,'ip'|'port'>&{game:string};
 
 const addressOf=(room:Room)=>room.ip+':'+room.port;
-const status=(room:Room)=>room.busy?'比赛中':room.used>=room.capacity?'已满':'可加入';
+const status=(room:Room)=>room.busy?'观战':room.used>=room.capacity?'已满':'可加入';
 
-export function RoomFinder({discovery,parse}:{discovery:boolean;parse:(input:string)=>string}){
+export function RoomFinder({discovery,parse,installed=false}:{discovery:boolean;parse:(input:string)=>string;installed?:boolean}){
+  const [code,setCode]=useState('');
   const [listing,setListing]=useState<Listing>(),[waiting,setWaiting]=useState(true);
   const [input,setInput]=useState(''),[error,setError]=useState(''),[fallback,setFallback]=useState('');
   const [checking,setChecking]=useState(''),active=useRef<AbortController|undefined>(undefined);
@@ -41,6 +42,19 @@ export function RoomFinder({discovery,parse}:{discovery:boolean;parse:(input:str
       url=parse(room?addressOf(room):input);
       choice=room;
     }catch(e){setError((e as Error).message);return;}
+    if(installed){
+      const controller=new AbortController();
+      active.current=controller;
+      setChecking(url);
+      try{
+        const joined=await request<{port?:number}>('/api/local/connect',{url,code:url.startsWith('https:')?code:'',
+          instance:choice?.instance},controller.signal);
+        if(joined.port)location.assign('http://127.0.0.1:'+joined.port+'/');
+        else location.replace('/');
+      }catch(e){setError((e as Error).message);}
+      finally{active.current=undefined;setChecking('');}
+      return;
+    }
     // A secure room intentionally has no public status until admission.
     if(url.startsWith('https:')){location.assign(url);return;}
     const controller=new AbortController();
@@ -54,8 +68,7 @@ export function RoomFinder({discovery,parse}:{discovery:boolean;parse:(input:str
       const check:Check=await response.json();
       if(check.game!=='ARTINX-SOUL/1')throw new Error();
       if(choice&&check.instance!==choice.instance){setError('房间已重开，请在更新后的列表里重新选择。');return;}
-      if(check.busy){setError('比赛已经开始，请等待下局。原机位可从原对局标签页重连。');return;}
-      if(check.used>=check.capacity){setError('房间已满，请等待空位或选择其他房间。');return;}
+      if(!check.busy&&check.used>=check.capacity){setError('房间已满，请等待空位或开赛后进入观战。');return;}
       location.assign(url);
     }catch{
       setError('未能确认房间。请检查房主是否在线、双方是否在同一网络，并核对玩家端口。');
@@ -72,7 +85,7 @@ export function RoomFinder({discovery,parse}:{discovery:boolean;parse:(input:str
       {rooms.map(room=>{
         const label=status(room),address=addressOf(room);
         return <button className="room-row" key={address+room.instance} onClick={()=>void enter(room)}
-          disabled={!!checking||label!=='可加入'} aria-label={label+' '+address}>
+          disabled={!!checking||label==='已满'} aria-label={label+' '+address}>
           <span><strong>{room.dedicated?'专职主持':'玩家主持'}</strong><small>{address}</small></span>
           <span>{room.used} / {room.capacity} 人</span>
           <b>{checking==='http://'+address+'/'?'连接中':label}{label==='可加入'&&<ArrowRight size={17}/>}</b>
@@ -86,10 +99,13 @@ export function RoomFinder({discovery,parse}:{discovery:boolean;parse:(input:str
       <div className="room-direct">
         <div className="room-field"><Network size={20}/><input id="room-address" autoComplete="off" spellCheck={false}
           placeholder="输入 IP 或粘贴玩家网址" value={input} disabled={!!checking}
-          onChange={e=>{setInput(e.target.value);setError('');setFallback('');}}/></div>
+          onChange={e=>{setInput(e.target.value);setCode('');setError('');setFallback('');}}/></div>
         <button className="bay-action" disabled={!input.trim()||!!checking||ambiguous}>连接<ArrowRight size={18}/></button>
       </div>
-      <p>只填 IP 时优先使用已发现的端口，默认 62716。专职主持默认用 62717。</p>
+      {installed&&/^https:\/\//i.test(input.trim())&&<label>房间口令
+        <span className="room-field"><input type="password" value={code} autoComplete="off" required maxLength={64}
+          onChange={e=>setCode(e.target.value)}/></span></label>}
+      <p>{installed&&'使用本机游戏资源。'}只填 IP 时优先使用已发现的端口，默认 62716。专职主持默认用 62717。</p>
     </form>
     {ambiguous&&!checking&&!error&&<p role="status">该地址有多个房间，请点击上方列表或补充端口。</p>}
     {error&&<p role="alert">{error}</p>}

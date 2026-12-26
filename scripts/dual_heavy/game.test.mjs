@@ -48,8 +48,20 @@ test('live chassis retains its joints, two handle frames, four team lamps and po
     }
     tick({...r,launcher:'installed'},6,.3,.14);
     near(pos('ChestModule').distanceTo(pos('ChestSeat')),0);
+    near(rig.module.rotation.z,0);
+    near(rig.waist.rotation.y,0);
+    const armed={...r,launcher:'installed',dual_launcher:{rise:1,yaw:-.3,pitch:.14,trigger:true,ready:true}};
+    tick(armed,6.1,-1.5,-.23);
     near(rig.module.rotation.z,.14);
     near(rig.waist.rotation.y,.3);
+    near(robot.getObjectByName('SpinePitch').rotation.z,0);
+    const muzzle=rig.module.localToWorld(V(.304,0,0));
+    const reach=.087+.304*Math.cos(.14);
+    near(muzzle.distanceTo(V(.117+reach*Math.cos(.3),.373+.286+.304*Math.sin(.14),-reach*Math.sin(.3))),0);
+    for(const s of sides){
+      const tip=pos(name(s)+'TCP');
+      assert.ok(tip.distanceTo(pos(name(s)+'J1'))<upper+fore);
+    }
     const halo=robot.getObjectByName('DualGlow').material.uniforms;
     const lamps=robot.getObjectsByProperty('name','SideArmorLamps');
     assert.equal(lamps.length,4);

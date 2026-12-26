@@ -43,23 +43,16 @@ pub(crate) fn feed(
 }
 
 /// Minimum residual for the measured 2712 rig at the active pin. The
-/// shoulder yoke stays level as the 286 mm spine pitches. Waist yaw aligns
-/// the active shoulder, and the wrist turns about the two jaw pads.
-pub(crate) fn dual_reach_error(r: &Robot, point: [f64; 3]) -> f64 {
+/// shoulder yoke stays level. With the waist locked each shoulder moves
+/// along a sagittal arc at a fixed lateral offset from the chassis.
+pub(crate) fn dual_reach_error(r: &Robot, point: [f64; 3], secondary: bool) -> f64 {
     let local = q(r).inverse() * (Vector3::from(point) - Vector3::new(r.x, r.y, r.z));
-    let radius = (local.x - 0.117).hypot(local.y);
+    let forward = local.x - 0.117;
     let height = local.z - 0.373;
-    let pitch = std::f64::consts::FRAC_PI_6;
+    let side = local.y - if secondary { 0.128 } else { -0.128 };
+    let pitch = forward.atan2(height).clamp(0., std::f64::consts::FRAC_PI_6);
     let (s, c) = pitch.sin_cos();
-    let shoulder_radius = (0.286 * s).hypot(0.128);
-    let shoulder_height = 0.286 * c;
-    // For a very high target the nearest shoulder may be inside the arc.
-    let sphere = 0.286_f64.hypot(0.128);
-    let distance = if height > 0.0 && radius * shoulder_height < height * shoulder_radius {
-        (radius.hypot(height) - sphere).abs()
-    } else {
-        (radius - shoulder_radius).hypot(height - shoulder_height)
-    };
+    let distance = (forward - 0.286 * s).hypot(height - 0.286 * c).hypot(side);
     (distance - (0.212 + 0.201 + 0.121 - 0.0001)).max(0.)
 }
 

@@ -22,8 +22,16 @@ export function bindBalancePitch(root:THREE.Object3D){
   }
   const part=(indices:number[])=>{
     const geometry=new THREE.BufferGeometry();
-    for(const [name,attribute] of Object.entries(source.attributes))geometry.setAttribute(name,attribute);
-    geometry.setIndex(indices);
+    // The fall support solver and bounds read all vertices. A shared vertex
+    // stream leaves a phantom bearing under the tilting cover and vice versa.
+    const vertices=[...new Set(indices)],remap=new Map(vertices.map((v,i)=>[v,i]));
+    for(const [name,attribute] of Object.entries(source.attributes)){
+      const {array,itemSize,normalized}=attribute;
+      const data=array.slice(0,vertices.length*itemSize);
+      vertices.forEach((v,i)=>data.set(array.subarray(v*itemSize,(v+1)*itemSize),i*itemSize));
+      geometry.setAttribute(name,new THREE.BufferAttribute(data,itemSize,normalized));
+    }
+    geometry.setIndex(indices.map(v=>remap.get(v)!));
     return geometry;
   };
   const neck=matte.clone(false);

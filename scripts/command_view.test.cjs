@@ -12,11 +12,30 @@ function commandView(now){
   return new scope.exports.CommandView();
 }
 
-test('hangar lens uses the current mouse angles on the first draw and never coasts',()=>{
+function renderer(scene,capture){
+  let target=null;
+  return {
+    extensions:{has:()=>true},
+    getRenderTarget:()=>target,
+    setRenderTarget:value=>{target=value;},
+    clear(){},
+    warmups:0,
+    async compileAsync(){this.warmups++;this.warmedTarget=target;},
+    displays:0,
+    render(world,eye){
+      if(world===scene)return capture(eye,target);
+      assert.equal(target,null);
+      this.displays++;
+      this.screen=world.children[0];
+    }
+  };
+}
+
+test('hangar lens takes the latest mouse angles on each exposure and never coasts',()=>{
   let now=0;
   const view=commandView(()=>now),scene=new THREE.Scene();
   let pose;
-  const gl={render:(_,eye)=>{pose=[eye.rotation.x,eye.rotation.y];}};
+  const gl=renderer(scene,eye=>{pose=[eye.rotation.x,eye.rotation.y];});
   const frame={arena:{width:28,height:15},robots:[]};
   for(const team of ['red','blue']){
     const hangar={id:team+'-6',team,x:13,y:8,radius:.2,drones:[{state:'docked',dock:[13,8,2]}]};
@@ -24,8 +43,11 @@ test('hangar lens uses the current mouse angles on the first draw and never coas
     const draw=()=>view.draw(gl,scene,frame,hangar,1440,900,gimbal);
     draw();
     for(const yaw of [2.8,-1.4,0]){
-      now+=8;
+      const held=pose;
       Object.assign(gimbal,{yaw,pitch:yaw/3});
+      draw();
+      assert.equal(pose,held);
+      now+=34;
       draw();
       const expected=[gimbal.pitch,-Math.PI/2-((team==='red'?0:Math.PI)+yaw)];
       assert.deepEqual(pose,expected);
@@ -41,7 +63,8 @@ test('hangar lens uses the current mouse angles on the first draw and never coas
 test('all three side lenses clear the chassis and posts on either team throughout pan and tilt',()=>{
   const rules=require('../config/rules.json'),arena=rules.maps.rmuc2027;
 
-  const view=commandView(()=>10),scene=new THREE.Scene();
+  let now=0;
+  const view=commandView(()=>now),scene=new THREE.Scene();
   const posts=arena.obstacles.filter(o=>o.id==='rune_post');
   assert.equal(posts.length,2);
   for(const team of ['red','blue'])for(const slot of ['2761','2762','2763']){
@@ -54,7 +77,7 @@ test('all three side lenses clear the chassis and posts on either team throughou
     scene.add(mesh);
     for(let side=0;side<3;side++){
     let centre;
-    const gl={render:(_,eye)=>{
+    const gl=renderer(scene,eye=>{
       assert.ok(mesh.visible);
       if(!centre)centre=eye.position.clone();
       assert.ok(eye.position.equals(centre));
@@ -67,8 +90,9 @@ test('all three side lenses clear the chassis and posts on either team throughou
       const inward=(x-bay.x)*(arena.rune.x-bay.x)+(y-bay.y)*(arena.rune.y-bay.y);
       assert.ok(inward<.001);
       for(const p of posts)assert.ok(Math.hypot(x-p.x-p.w/2,y-p.y-p.h/2)>Math.hypot(p.w,p.h)/2+extent);
-    }};
+    });
     for(let i=0;i<16;i++)for(const pitch of [-Math.PI/2,-.24,0,Math.PI/2]){
+      now+=34;
       view.draw(gl,scene,{arena,robots:[hangar]},hangar,2560,1080,{mode:'hangar',side,yaw:i*Math.PI/8,pitch});
     }
     }
@@ -82,16 +106,91 @@ test('the stabilized video lens stays inside the guard through a sharp rebound',
   body.name='red-6-d1';
   scene.add(body);
   const hangar={team:'red',drones:[{id:body.name,index:1,battery_wh:1,state:'flying',vx:4,vy:0}]};
-  const gl={clear(){},setScissorTest(){},setViewport(){},setScissor(){},render:(_,eye)=>{
+  let exposures=0;
+  const gl=renderer(scene,eye=>{
+    exposures++;
     assert.ok(!body.visible);
     assert.ok(eye.position.equals(body.position));
-  }};
+  });
   for(const x of [-.3,-.2,-.13,-.22]){
     body.position.set(x,2.2,.4);
     view.draw(gl,scene,{arena:require('../config/rules.json').maps.rmuc2027},hangar,1440,900,{mode:'wall'});
     assert.ok(body.visible);
-    now+=16;
+    now+=67;
   }
+  assert.equal(exposures,4);
+});
+
+function flyingFleet(scene){
+  const hangar=new THREE.Group();
+  hangar.name='robot:red-6';
+  scene.add(hangar);
+  return {id:'red-6',team:'red',drones:[1,2,3,4].map(index=>{
+    const body=new THREE.Group();
+    body.name='red-6-d'+index;
+    body.position.x=index;
+    scene.add(body);
+    return {id:body.name,index,battery_wh:1,state:'flying',vx:4,vy:0};
+  })};
+}
+
+test('30 Hz colour gimbal and four synchronized 15 Hz monochrome feeds keep fixed pixel sizes',()=>{
+  const arena=require('../config/rules.json').maps.rmuc2027;
+  for(const hz of [60,75,144])for(const wall of [false,true]){
+    let now=0,darts=0;
+    const scene=new THREE.Scene(),view=commandView(()=>now),hangar=flyingFleet(scene);
+    const shots=[[],[],[],[]],targets=new Set();
+    const gl=renderer(scene,(eye,target)=>{
+      targets.add(target);
+      assert.deepEqual([target.width,target.height],wall?[384,216]:[1280,720]);
+      assert.equal(eye.aspect,16/9);
+      assert.equal(target.scissorTest,wall);
+      const i=wall?eye.position.x-1:0;
+      shots[i].push(now);
+      const rect=wall?[i%2*192,i<2?108:0,192,108]:[0,0,1280,720];
+      assert.deepEqual(target.viewport.toArray(),rect);
+      if(wall)assert.deepEqual(target.scissor.toArray(),rect);
+    });
+    const gimbal={mode:wall?'wall':'hangar',yaw:0,pitch:0,dartCamera:{draw(){darts++;}}};
+    for(let i=0;i<hz*2;i++){
+      now=i*1000/hz;
+      view.draw(gl,scene,{arena},hangar,i<hz?2560:960,i<hz?1080:600,gimbal);
+    }
+    assert.equal(targets.size,1);
+    assert.equal(gl.warmups,1);
+    assert.ok(targets.has(gl.warmedTarget));
+    assert.equal(gl.displays,2*hz);
+    assert.equal(gl.screen.material.uniforms.wall.value,wall);
+    assert.equal(gl.screen.material.uniforms.picture.value,gl.warmedTarget.texture);
+    assert.equal(darts,2*hz);
+    assert.equal(shots[0].length,wall?30:60);
+    if(wall)for(const other of shots.slice(1))assert.deepEqual(other,shots[0]);
+    const disposed=[];
+    for(const resource of [...targets,gl.screen.geometry,gl.screen.material]){
+      resource.addEventListener('dispose',()=>disposed.push(resource));
+    }
+    view.dispose();
+    assert.equal(disposed.length,3);
+  }
+});
+
+test('cuts and fleet loss refresh immediately, map and deck bypass the video clock',()=>{
+  const arena=require('../config/rules.json').maps.rmuc2027;
+  let now=0;
+  const scene=new THREE.Scene(),view=commandView(()=>now),hangar=flyingFleet(scene);
+  const shots=[];
+  const gl=renderer(scene,(eye,target)=>shots.push(target?target.viewport.z:eye.fov??'map'));
+  const draw=(mode,side=0)=>view.draw(gl,scene,{arena,robots:[hangar]},hangar,1440,900,{mode,side,yaw:0,pitch:0});
+  draw('hangar');draw('hangar');draw('hangar',1);
+  draw('wall');draw('wall');
+  for(const drone of hangar.drones)drone.state='disabled';
+  draw('wall',1);
+  assert.equal(gl.screen.material.uniforms.wall.value,false);
+  draw('map');draw('map');draw('hangar',1);draw('deck');draw('deck');draw('hangar',1);
+  assert.deepEqual(shots,[1280,1280,192,192,192,192,1280,'map','map',1280,52,52,1280]);
+  now=10000;
+  draw('hangar',1);draw('hangar',1);
+  assert.equal(shots.length,14);
 });
 
 test('deck camera keeps each climbing rotor below the scoreboard',()=>{

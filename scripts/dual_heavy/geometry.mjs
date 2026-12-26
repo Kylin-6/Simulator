@@ -1,3 +1,4 @@
+import {dualFace,li01Parts} from '../../frontend/src/li01Geometry.ts';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {mergeGeometries,mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -166,9 +167,6 @@ function chassis(g){
     }
   }
   const light=group(g,'DualBar',.243,.322,0);light.rotation.z=PI/9;
-  box(light,black,0,0,0,.038,.046,.29,.006);
-  box(light,glow,.02,.006,0,.003,.021,.254,.001);
-  for(const s of sides)box(light,glow,.02,-.01,.098*s,.003,.006,.063);
   motor(g,pivot.x,pivot.y,0,.043,.084);
   for(const s of sides)box(g,black,pivot.x,.342,s*.044,.081,.064,.01,.003);
   // Both rear masts stay with the deck even when the spine lies flat.
@@ -184,9 +182,13 @@ function chassis(g){
       box(g,steel,x,h,z-.021,.036,.009,.073,.002);
       box(g,black,x,h+.016,z-.043,.053,.028,.042,.006);
     }else{
-      box(g,black,x,h,z,.046,.046,.065,.005);
-      disc(g,edge,x+.024,h,z,.018,.014,'x');
-      disc(g,glass,x+.032,h,z,.013,.004,'x');
+      // Rear video head has its own yaw and pitch, independent of the waist.
+      const pan=group(g,'MastYaw',x,h,z),tilt=group(pan,'MastPitch');
+      pan.userData.motionBoundary=tilt.userData.motionBoundary=true;
+      box(tilt,black,0,0,0,.046,.046,.065,.005);
+      disc(tilt,edge,.024,0,0,.018,.014,'x');
+      disc(tilt,glass,.032,0,0,.013,.004,'x');
+      group(tilt,'OpticalCenter',.032);
     }
   }
   hose(g,[[-.251,.346,-.054],[-.281,.496,-.049],[-.242,.604,.027],[-.252,.677,.055]]);
@@ -387,6 +389,14 @@ export async function rig(){
   bench(station);await launcher(module);
   const units=sides.map(s=>{const u=group(scene,name(s)+'Unit');unit(u);return u});
   batch(scene);
+  // Keep both lenses separate from the team material on the armour.
+  const bar=scene.getObjectByName('DualBar');
+  for(const part of li01Parts(glow)){
+    // Keep LI01 indexed like the other rigid meshes in the runtime asset.
+    part.geometry=mergeVertices(part.geometry,1e-6);
+    part.position.set(...dualFace);
+    bar.add(part);
+  }
   const tracks=[[body,'quaternion'],[belt,'quaternion'],[lift,'quaternion'],[yoke,'quaternion'],
     [station,'scale'],[module,'scale'],[module,'position'],[module,'quaternion']];
   for(const {wheel,steer} of wheels)tracks.push([wheel,'quaternion'],[steer,'quaternion']);

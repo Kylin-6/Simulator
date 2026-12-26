@@ -1,0 +1,19 @@
+.control-score{
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.55em;
+  width:13em;max-width:100%;box-sizing:border-box;padding:.12em .45em;
+  background:#08101bee;border-block:1px solid #bfd7ef42;color:#edf4ff;
+  font:700 21px/1.15 var(--num,system-ui);font-variant-numeric:tabular-nums;
+  white-space:nowrap;pointer-events:none
+}
+.control-score b:first-child{color:#ff8981;text-align:right}
+.control-score b:last-child{color:#79c3ff;text-align:left}
+.control-score span{font:600 .8em/1.2 system-ui}
+.bc-clock .control-score{margin-top:3px}
+.operator-board .control-score+.bc-coins{margin-top:3px}
+.vic-reason{text-align:center;white-space:nowrap}
+.vic-reason .control-score{margin:16px auto 0;letter-spacing:normal;font-size:32px}
+.drive-recap .control-score{margin:0 auto 24px;font-size:clamp(16px,2.2vw,24px)}
+.soul-replay .control-score,.watch .control-score{
+  position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;
+  font-size:clamp(14px,1.4vw,20px)
+}

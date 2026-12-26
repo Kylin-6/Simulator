@@ -30,6 +30,52 @@ export function liveSnapshotFeed(current:RenderFeed,state:ServerState,events:Mat
     events:repeat&&!events.length?current.events:events,generation,replay:false,pace,jitterMs:state.jitterMs};
 }
 
+// See rmuc_arena/lan_wire.py. A reset needs no dictionary: all indices
+// refer to the previous projected frame on this ordered connection only.
+export function unpackPose(previous:Frame,changes:Record<string,unknown[]>):Partial<Frame>{
+  const result:Record<string,unknown>={};
+  for(const [field,packet] of Object.entries(changes)){
+    if(!['robots','outposts','runes','projectiles','radar'].includes(field))throw Error('pose field');
+    const bytes=atob(packet[0] as string);
+    let pos=0,literal=1;
+    function uint(){
+      let n=0;
+      for(let factor=1;factor<=2**49&&pos<bytes.length;factor*=128){
+        const b=bytes.charCodeAt(pos++);
+        n+=(b&127)*factor;
+        if(b<128&&Number.isSafeInteger(n))return n;
+      }
+      throw Error('pose integer');
+    }
+    function patch(base:any):unknown{
+      const array=Array.isArray(base),keys=array?null:Object.keys(base).sort();
+      const copy=array?base.slice():{...base};
+      let index=0;
+      for(let tag=uint();tag;tag=uint()){
+        index+=Math.floor(tag/8);
+        const code=tag%8;
+        if(index>=(keys?keys.length:base.length)||code<1||code>5)throw Error('pose index');
+        const key=keys?keys[index]:index,old=base[key];
+        index++;
+        if(code===1)copy[key]=packet[literal++];
+        else if(code===2)copy[key]=patch(old);
+        else{
+          const scale=code===3?10000:code===4?1000:100;
+          const read=(v:number)=>{
+            const n=uint(),delta=n%2?-(n+1)/2:n/2;
+            return (Math.floor(v*scale+.5)+delta)/scale;
+          };
+          copy[key]=Array.isArray(old)?old.map(read):read(old);
+        }
+      }
+      return copy;
+    }
+    result[field]=patch(previous[field as keyof Frame]);
+    if(pos!==bytes.length||literal!==packet.length)throw Error('pose length');
+  }
+  return result;
+}
+
 // One subscription per mounted mode. A new connection must receive its own
 // static frame, even when both rooms happen to be idle with a null match id.
 export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,onConnection:(online:boolean)=>void,
@@ -39,26 +85,34 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
     const stream=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}${path}`);
     socket=stream;
     let cached:{match_id:string|null;frame:Partial<Frame>}|undefined;
-    let online=false,base:ServerState|undefined;
+    let online=false,base:ServerState|undefined,offered=false,packed=false;
     if(subscription)stream.onopen=()=>{if(!disposed)stream.send(JSON.stringify(subscription.hello));};
     stream.onmessage=event=>{
       if(disposed||stream!==socket)return;
       const message=JSON.parse(event.data);
-      if(message.type==='static'){cached=message.state;return;}
+      if(message.type==='static'){cached=message.state;offered=message.pose_version===1;return;}
       if(message.type!=='snapshot')return;
       const state:ServerState=message.state;
       if(subscription){
         state.wireChars=event.data.length;
         if(message.input_ack)state.input_ack=message.input_ack;
         if(state.base_revision!==undefined){
-          if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id||
-              base.frame.robots.length!==state.frame.robots.length){stream.close();return;}
-          const robots=base.frame.robots.map((robot,i)=>{
-            const change=message.state.frame.robots[i];
-            return change.replace??{...robot,...change.patch};
-          });
+          if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id){stream.close();return;}
           state.metadata=base.metadata;
-          state.frame={...base.frame,...state.frame,robots};
+          if(message.state.pose){
+            try{
+              state.frame={...base.frame,...state.frame,...unpackPose(base.frame,message.state.pose)};
+              state.events??=state.frame.events;
+              delete message.state.pose;
+            }catch{stream.close();return;}
+          }else{
+            if(base.frame.robots.length!==state.frame.robots.length){stream.close();return;}
+            const robots=base.frame.robots.map((robot,i)=>{
+              const change=message.state.frame.robots[i];
+              return change.replace??{...robot,...change.patch};
+            });
+            state.frame={...base.frame,...state.frame,robots};
+          }
         }
         // Keep a pristine wire baseline apart from local presentation overrides.
         base={...state};
@@ -72,7 +126,9 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       }
       accept(state);
       if(subscription&&state.busy&&stream.readyState===WebSocket.OPEN){
-        stream.send(JSON.stringify({seen:state.revision}));
+        stream.send(JSON.stringify(packed?state.revision:
+          offered?{seen:state.revision,packed:true}:{seen:state.revision}));
+        packed=offered;
       }
       if(subscription&&!state.busy){
         // A completed LAN session must not follow a new match into another lobby.

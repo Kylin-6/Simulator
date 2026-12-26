@@ -110,13 +110,16 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
   const runeHint=rune&&runeAvailability(frame,r);
   const action=(key:string,label:string,on=false)=><div className={on?'on':''}><kbd>{key}</kbd>{label}</div>;
   const folded=(r.transform_progress??0)>=1-1e-8;
+  const low=r.model_slot===2734||r.model_slot===2735;
+  const stance=folded?'后撑低姿':(r.transform_progress??0)>1e-8?'姿态切换':'双轮平衡';
+  const suspension=folded?'低姿过洞':(r.transform_progress??0)>1e-8?'悬挂调整':'悬挂收紧';
   const launcher=r.launcher==='installed'||r.launcher==='fitted';
   return <>
     {r.hp<r.max_hp*.25&&<div className="operator-critical" aria-hidden/>}
     {rune&&<div className="operator-rune">{runeHint||<><kbd>F</kbd>长按开启{large?'大':'小'}能量机关 ({available})</>}</div>}
     {balance&&<TerrainModes mode={landing?3:jumping||r.grounded===false?2:climbing?1:0}/>}
-    {fold&&<div className="operator-task fold"><span>云台{folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开'}</span>
-      <meter aria-label="云台折叠量" min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
+    {fold&&<div className="operator-task fold"><span>{low?(r.model_slot===2735?stance:suspension):'云台'+(folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开')}</span>
+      <meter aria-label={low?'降姿进度':'云台折叠量'} min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
     {heavy&&<div className="operator-task heavy"><span>能量单元</span>
       <b>{units} / {r.dual_cargo?4:3}</b><i/>{r.dual_cargo?cargoLabel(r):r.arm_count===2?'双臂':'单臂'}<i/>{assembly?'科技核心装配中':launcher?'42 mm 已装配':r.launcher==='installing'?'发射机构装配中':'42 mm 待装配'}</div>}
     {sentry&&<div className="operator-task stance">
@@ -133,7 +136,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       {legs&&action('SPACE','跳跃',jumping&&!high)}
       {balance&&action('Z','大跳',jumping&&high)}
       {balance&&action('U','起跳线',marks)}
-      {fold&&action('E',folded?'展开云台':'折叠云台',folded)}
+      {fold&&action('E',low?(folded?'恢复常态':'降姿过洞'):(folded?'展开云台':'折叠云台'),folded)}
       {heavy&&action('I',assembly?'操作核心':'取矿 / 装配',!!r.unit_pickup||assembly)}
       {heavy&&!launcher&&action('J','长按安装',r.launcher==='installing')}
       {heavy&&launcher&&action('R','吊射瞄具')}

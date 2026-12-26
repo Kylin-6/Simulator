@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {ArrowRight,Bot,Check,Pause,Gamepad2,Lock,RotateCw} from 'lucide-react';
 import {robotImage} from '../thumbnails';
+import {runeOperator} from '../pilotRune';
 import {clock,playerSeat,modelsFor,modes,sides,roleTitle,shortName,teamTitle,type Catalog,type Plan,type Squad} from './formation';
 import {PLAYER_TEAM_NAMES,type RobotHardware,type Season,type TeamId} from '../types';
 
@@ -25,7 +26,7 @@ function Controls({model,season}:{model:RobotHardware;season:Season}){
     <div><kbd>Q / E</kbd>轮切三路云台与四分屏</div>
     <div><kbd>H / M</kbd>甲板近景 / 战术地图</div>
     <div><kbd>J / I</kbd>哨兵指挥 / 飞镖选靶</div>
-    <div><kbd>L</kbd>开舱 · 全开后再按一次发射</div>
+    <div><kbd>L</kbd>选靶后再按 L 开舱 · 全开后发射</div>
   </div>;
   const heavy=model.role==='heavy',engineer=model.role==='engineer';
   const ammo=model.initial_stats_by_season?.[season]?.ammo;
@@ -38,11 +39,13 @@ function Controls({model,season}:{model:RobotHardware;season:Season}){
     {!engineer&&<div><kbd>左键</kbd>开火{ammo!==undefined&&ammo>0?'　·　初始 '+ammo+' 发':''}</div>}
     {!engineer&&<div><kbd>O</kbd>{ammo===0?'初始无弹，开局先购弹':'购买弹丸'}</div>}
     {season==='2027'&&<div><kbd>雷达</kbd>自动加固装甲</div>}
-    {model.role==='infantry'&&<div><kbd>Q</kbd>装甲板 / 能量机关自瞄</div>}
-    {(model.role==='infantry'||model.role==='sentry')&&<div><kbd>F</kbd>长按 2 秒启动能量机关</div>}
+    {runeOperator(model)&&<><div><kbd>Q</kbd>装甲板 / 能量机关自瞄</div>
+      <div><kbd>F</kbd>长按 2 秒启动能量机关</div></>}
     {((model.step_climb_m??0)>0||model.slot===2771||model.slot===2711)&&<div><kbd>X</kbd>按住登阶</div>}
     {model.slot===305&&<div><kbd>空格 / Z</kbd>普通跳 / 大跳</div>}
-    {model.slot===2733&&model.transform_allowed&&<div><kbd>E</kbd>折叠 / 展开云台</div>}
+    {(model.slot===2734||model.slot===2735)&&model.transform_allowed&&<div><kbd>E</kbd>降姿过洞 / 复位</div>}
+    {model.slot===2735&&<div><kbd>空格</kbd>平衡姿态跳跃</div>}
+    {(model.slot===2733||model.slot===2773||model.slot===2774)&&model.transform_allowed&&<div><kbd>E</kbd>折叠 / 展开云台</div>}
     <div><kbd>P / Esc</kbd>暂停与操作说明</div>
   </div>;
 }
@@ -82,7 +85,7 @@ export function Assembly({catalog,plan,setPlan,seatStep,focus,next,team,setEditi
           const item=catalog.models[lineup[slot]],selected=focus===slot;
           const asset=catalog.skins.find(s=>s.base_model===item.slot&&s.id===skins[item.slot])?.asset??item.asset;
           const air=item.role==='aerial',mode=squad.modes[slot];
-          return <button key={slot} data-slot={slot} aria-pressed={selected} disabled={seatStep&&mode==='off'} data-control={driver(slot)?'player':mode}
+          return <button key={slot} data-slot={slot} data-sound-model={item.slot} aria-pressed={selected} disabled={seatStep&&mode==='off'} data-control={driver(slot)?'player':mode}
             onClick={()=>update(seatStep?{seat:slot}:{focus:slot})}>
             <b>{slot}</b><UnitArt key={asset+team} asset={asset} team={team} slot={slot}/>
             <div><strong>{roleTitle(item)}</strong><small>{item.name}</small></div>
@@ -98,7 +101,7 @@ export function Assembly({catalog,plan,setPlan,seatStep,focus,next,team,setEditi
       <h2>{shortName(model)}</h2>
       <p>{model.focus}</p>
       {command&&<label className="bay-skin">无人机库
-        <select aria-label="无人机库" value={model.slot} onChange={e=>update({lineup:{...lineup,[focus]:Number(e.target.value)}})}>
+        <select data-model-picker="" aria-label="无人机库" value={model.slot} onChange={e=>update({lineup:{...lineup,[focus]:Number(e.target.value)}})}>
           {variants.map(item=><option key={item.slot} value={item.slot}>{item.name} · {item.drone_count} 架</option>)}
         </select>
       </label>}
@@ -117,7 +120,7 @@ export function Assembly({catalog,plan,setPlan,seatStep,focus,next,team,setEditi
           </div>}
         <div className="bay-caption">可选型号 <span>{variants.length}</span></div>
         <div className="bay-models">
-          {variants.map(item=><button key={item.slot} aria-pressed={item.slot===model.slot} data-model={item.slot}
+          {variants.map(item=><button key={item.slot} aria-pressed={item.slot===model.slot} data-model={item.slot} data-sound-model={item.slot}
             onClick={()=>update({lineup:{...lineup,[focus]:item.slot}})}>
             <span>{item.name}</span>{item.drone_count&&<small>{item.drone_count} 架</small>}{item.slot===model.slot&&<Check size={15}/>}
           </button>)}

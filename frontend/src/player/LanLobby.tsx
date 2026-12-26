@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {ArrowRight,Check,Crown,History,LogOut,Network,Volume2,VolumeX} from 'lucide-react';
 import {PLAYER_TEAM_NAMES,type TeamId} from '../types';
 import {robotImage} from '../thumbnails';
@@ -8,8 +8,10 @@ import {localConnection,request,type DriverConnection,type Formation,type LanPla
 import './lan.css';
 
 const KEY='arena.lan.seat.v1';
+const Watch=lazy(()=>import('../HostWatch'));
 type Member=LanPlayer&{host:boolean;ready:boolean};
 type Lobby={busy:boolean;dedicated:boolean;players:Member[];you:LanPlayer|null;player_id?:string;
+  watch_match?:string;watch_free?:number;
   match?:{match_id:string;sequence:number;players:LanPlayer[]}};
 type Props={catalog:Catalog;sound:boolean;onSound:()=>void;onHistory:()=>void;onHome:()=>void;
   play:(session:{config:Formation;connection:DriverConnection})=>void};
@@ -31,6 +33,7 @@ function Portrait({url,team,slot}:{url:string;team:TeamId;slot:number}){
 export default function LanLobby({catalog,sound,onSound,onHistory,onHome,play}:Props){
   const [room,setRoom]=useState<Lobby>(),[name,setName]=useState(''),[error,setError]=useState(''),[offline,setOffline]=useState(false);
   const [pending,setPending]=useState(false);
+  const [watch,setWatch]=useState('');
   const [choices,setChoices]=useState<Record<string,number>>({});
   const token=useRef<string|null>(null),requestNo=useRef(0),locked=useRef(false);
   const label=(unit:Catalog['models'][string])=>unit.role==='aerial'?unit.name+' · '+unit.drone_count+' 架':shortName(unit);
@@ -81,6 +84,7 @@ export default function LanLobby({catalog,sound,onSound,onHistory,onHome,play}:P
     }
   }
   useEffect(()=>{
+    if(watch)return;
     try{token.current=sessionStorage.getItem(KEY);}catch{}
     let timer=0,active=true;
     async function poll(){
@@ -89,17 +93,20 @@ export default function LanLobby({catalog,sound,onSound,onHistory,onHome,play}:P
     }
     void poll();
     return()=>{active=false;requestNo.current++;window.clearTimeout(timer);};
-  },[]);
+  },[watch]);
   function join(team:TeamId,slot:number,model:number){
     void sync('join',{team,slot,model,name:name.trim()||teamTitle(team)+slot+' 号'});
   }
+  if(watch)return <Suspense fallback={<p>正在加载战场…</p>}>
+    <Watch match={watch} onExit={()=>{setRoom(undefined);setWatch('');}}/>
+  </Suspense>;
   return <div className="bay lan"><Backdrop/><main>
     <header className="lan-head">
       <div className="bay-brand"><Mark/><div><Signature/><span>LABORATORY</span></div></div>
       <div className="lan-server"><Network size={15}/>{location.host}</div>
       <div className="bay-tools">
         <button onClick={onHistory} disabled={!!me||pending} title={me?'离开机位后可查看回放':'比赛回放'}><History size={18}/>比赛回放</button>
-        <button aria-label={sound?'关闭声音':'开启声音'} onClick={onSound}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
+        <button data-sound="none" aria-label={sound?'关闭声音':'开启声音'} onClick={onSound}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
       </div>
     </header>
     <div className="lan-title"><div><small>RMUC 2027　 /　 5 V 5</small><h1>局域网联机</h1></div>
@@ -122,7 +129,7 @@ export default function LanLobby({catalog,sound,onSound,onHistory,onHome,play}:P
             {url&&<Portrait key={model} team={team} slot={slot} url={url}/>}
             <div className="lan-model">{roleTitle(unit)}
               {options.length>1&&(!owner||mine)&&!me?.ready&&!room?.busy?
-                <select aria-label={title+'机体'} disabled={disabled} value={model} onChange={e=>{
+                <select data-model-picker="" aria-label={title+'机体'} disabled={disabled} value={model} onChange={e=>{
                   const value=Number(e.target.value);
                   setChoices(prev=>({...prev,[key]:value}));
                   if(mine)join(team,slot,value);
@@ -131,22 +138,25 @@ export default function LanLobby({catalog,sound,onSound,onHistory,onHome,play}:P
             </div>
             {owner?<div className="lan-owner"><strong title={owner.name}>{owner.host&&<Crown size={14}/>}{owner.name}</strong>
               <small className={owner.ready?'ok':''}>{mine?'你 · ':''}{room?.busy?'比赛中':owner.ready?'已准备':'未准备'}</small></div>
-              :<button disabled={disabled||me?.ready} aria-label={'加入'+title} onClick={()=>join(team,slot,model)}>
+              :<button data-sound-model={model} disabled={disabled||me?.ready} aria-label={'加入'+title} onClick={()=>join(team,slot,model)}>
                 {room?.busy?'AI':me?'换位':'加入'}{!room?.busy&&<ArrowRight size={14}/>}</button>}
           </div>;
         })}
       </section>)}
     </div>
     <footer className="lan-actions">
-      <div aria-live="polite"><strong>{offline?'连接中断，正在重连':!room?'正在连接服务器':room.busy?'比赛进行中，请等待下一局':
+      <div aria-live="polite"><strong>{offline?'连接中断，正在重连':!room?'正在连接服务器':room.busy?
+        room.watch_match?(room.watch_free?'比赛进行中 · 观战余位 '+room.watch_free:'观战席已满，请等待空位'):'比赛进行中，请等待下一局':
         me?(me.host?'房主 · ':'')+teamTitle(me.team)+' '+me.slot+' 号　 /　 '+ready+' 人已准备':'选择红方或蓝方机位'}</strong>
-        <p>{error?<span role="alert">{error}</span>:me?.ready&&!me.host?
+        <p>{error?<span role="alert">{error}</span>:room?.watch_match?'观战不占机位。可在场内自由穿行，或跟随场上机器人。':me?.ready&&!me.host?
           (room?.dedicated?'等待主持人开始比赛。取消准备后可以换位。':'等待房主开始比赛。取消准备后可以换位。'):
           room?.dedicated?'本局由专职主持人开赛。全员准备后即可开赛，空位由 AI 接管。':'首位加入的玩家担任房主。全员准备后即可开赛，空位由 AI 接管。'}</p>
       </div>
+      {!me&&room?.watch_match&&<button className="primary" disabled={!room.watch_free||pending||offline}
+        onClick={()=>setWatch(room.watch_match!)}>进入观战<ArrowRight size={17}/></button>}
       {me&&<>
-        <button disabled={disabled} onClick={()=>void sync('leave')}><LogOut size={16}/>离开机位</button>
-        <button disabled={disabled} className={!me.ready?'primary':''} onClick={()=>void sync('ready',{ready:!me.ready})}><Check size={17}/>{me.ready?'取消准备':'准备'}</button>
+        <button data-sound="back" disabled={disabled} onClick={()=>void sync('leave')}><LogOut size={16}/>离开机位</button>
+        <button data-sound={me.ready?'back':'confirm'} disabled={disabled} className={!me.ready?'primary':''} onClick={()=>void sync('ready',{ready:!me.ready})}><Check size={17}/>{me.ready?'取消准备':'准备'}</button>
         {me.host&&<button disabled={disabled||!canStart} className="primary" onClick={()=>void sync('start')}>开始比赛<ArrowRight size={17}/></button>}
       </>}
     </footer>
