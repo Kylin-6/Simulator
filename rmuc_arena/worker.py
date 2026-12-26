@@ -28,10 +28,11 @@ def main():
     except (ImportError, ValueError, OSError):
         pass
     output = sys.stdout
-    state = None
+    shared = sys.argv[3:] == ["--shared-ground"]
+    states = {}
     # Match-constant observation fields (the arena map), delivered once with the first
     # observation and merged into every later one by the host's request.
-    static = {}
+    maps = {}
     try:
         with contextlib.redirect_stdout(sys.stderr):
             spec = importlib.util.spec_from_file_location("strategy", sys.argv[1])
@@ -47,9 +48,15 @@ def main():
     for line in sys.stdin:
         try:
             observation = json.loads(line)
+            # Each shared worker receives observations for only one team.
+            key = None
+            if shared:
+                key, = observation["controlled_ids"]
+            state = states.get(key)
             chunk = observation.pop("__static__", None)
             if chunk is not None:
-                static = chunk
+                maps[key] = chunk
+            static = maps.get(key)
             if static:
                 observation = {**static, **observation}
             with contextlib.redirect_stdout(sys.stderr):
@@ -66,7 +73,7 @@ def main():
             response = json.dumps({"actions": actions}, allow_nan=False, separators=(",", ":"))
             if len(response.encode()) > ACTIONS_LIMIT:
                 raise ValueError(f"actions exceed {ACTIONS_LIMIT // 1024} KiB")
-            state = new_state
+            states[key] = new_state
             output.write(response + "\n")
             output.flush()
         except BaseException as exc:

@@ -311,7 +311,7 @@ class EncodedObservation:
 
 
 class Policy:
-    def __init__(self, path, seed, sandbox="docker", timeout=0.2, expected_digest=None, deadline=None, stop_event=None, dynamic_messages=False):
+    def __init__(self, path, seed, sandbox="docker", timeout=0.2, expected_digest=None, deadline=None, stop_event=None, dynamic_messages=False, shared_ground=False):
         self.timeout, self.sandbox, self.disabled = timeout, sandbox, False
         self.deadline, self.stop_event = deadline, stop_event
         self.dynamic_messages = dynamic_messages
@@ -340,6 +340,8 @@ class Policy:
                 shutil.copyfile(worker.with_name(module), stage / module)
             shutil.copyfile(worker.parent.parent / "config/rules.json", stage / "rules.json")
             command = [sys.executable, "-I", str(stage / "worker.py"), str(stage / "strategy.py"), str(seed)]
+            if shared_ground:
+                command.append("--shared-ground")
         else:
             self.temp.cleanup()
             raise ValueError("Unsupported sandbox")
@@ -505,6 +507,51 @@ class Policy:
         self.temp.cleanup()
 
 
+# Exact shipped adapters for ground_policy.act. Modified strategies keep
+# their own interpreter. Heavy controllers have separate modules and state.
+GROUND_ADAPTERS = frozenset({
+    "fc0ca537b9a274aa24355a52e0181a6480e361e727d6684a57c6b453deb214cd",  # 2733
+    "dc5343b186c86dbc95f4a826c600fa50d1e4258e2d0a7729bcf7209fae32711c",  # 2734
+    "59d7ffca4c90c13408230d296d2cd1653c31577c483fc47254056ec648128c04",  # 2735
+    "eb2eba64f742b3b497c50ebe3d5698a8b67952ccfc43769f84237649748602ae",  # 2771
+    "6456207befa11f56e9e5054c5ab74b9692782ca066e95d5a8a2d86ffec908d6d",  # 2773
+    "75f54e5aa6474dcf75df018580a57df93ccc20c28d362a791aec27d082ebbf60",  # 2774
+    "f3ed8b9701050725f1cb11c58f95e0d75325a94242fb0283893bec08313b00ee",  # 305
+})
+
+
+class GroundSeat:
+    """Distinct scheduling identity per seat, one serialized pipe per team."""
+    def __init__(self, worker, lock):
+        self.worker = worker
+        self.lock = lock
+
+    def decide(self, observation, message_limit):
+        with self.lock:
+            return self.worker.decide(observation, message_limit)
+
+    def close(self):
+        with self.lock:
+            if not self.worker.disabled:
+                self.worker.close()
+
+    @property
+    def disabled(self):
+        return self.worker.disabled
+
+    @property
+    def logs(self):
+        return self.worker.logs
+
+    @property
+    def errors(self):
+        return self.worker.errors
+
+    @property
+    def consecutive_timeouts(self):
+        return self.worker.consecutive_timeouts
+
+
 class Battle:
     def __init__(self, red, blue, seed=42, duration=420, map_name=None, sandbox="docker", timeout=0.2, deadline=None, stop_event=None, decks=None, team_lineup=None, team_lineups=None, practice_lineup=False, free_team_strategies=None, battle_settings=None, record=True, sentry_modes=None, sentry_manual_confirmation=None, driver=None):
         # The field follows the strategies' rules season unless the caller names it.
@@ -638,6 +685,7 @@ class Battle:
         self.referee_log = []
         self.metadata["agents"] = {}
         starting = []
+        ground_workers = {}
         try:
             for team, source in (("red", red), ("blue", blue)):
                 if self.deck_mode:
@@ -657,13 +705,20 @@ class Battle:
                             raise TimeoutError("Practice development window ended")
                         worker_seed = seed*100+(0 if team == "red" else 10000)+(slot or 0)
                         if self.driver_slot and sandbox == "trusted-local":
-                            # Every installed controller has its own process, staging
-                            # directory and handshake. Start them concurrently; consume
-                            # the futures below in roster order to preserve determinism.
-                            job = self.pool.submit(Policy, path, worker_seed, sandbox, timeout,
-                                                   expected_digest=digest, deadline=deadline,
-                                                   stop_event=stop_event, dynamic_messages=True)
-                            starting.append((team, [slot], job))
+                            share = season == "2027" and digest in GROUND_ADAPTERS
+                            if share and team in ground_workers:
+                                if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                                    raise ValueError("Submitted strategy changed before staging")
+                                job, lock = ground_workers[team]
+                            else:
+                                job = self.pool.submit(Policy, path, worker_seed, sandbox, timeout,
+                                                       expected_digest=digest, deadline=deadline,
+                                                       stop_event=stop_event, dynamic_messages=True,
+                                                       shared_ground=share)
+                                lock = threading.Lock() if share else None
+                                if share:
+                                    ground_workers[team] = job, lock
+                            starting.append((team, [slot], job, lock))
                             continue
                         policy = Policy(path, worker_seed, sandbox, timeout, expected_digest=digest,
                                         deadline=deadline,stop_event=stop_event,dynamic_messages=True)
@@ -686,13 +741,13 @@ class Battle:
                     policy = Policy(path, seed * 100 + (0 if team == "red" else 10) + (int(key) if slots else 0), sandbox, timeout,
                                     expected_digest=manifest["hashes"][manifest["entries"][key]],deadline=deadline,stop_event=stop_event)
                     self.policies.append((team, slots, policy))
-            for team, slots, job in starting:
-                self.policies.append((team, slots, job.result()))
+            for team, slots, job, lock in starting:
+                self.policies.append((team, slots, GroundSeat(job.result(), lock) if lock else job.result()))
         except BaseException:
             # Close successful siblings too if a worker failed to initialise.
-            for team, slots, job in starting[len(self.policies):]:
+            for team, slots, job, lock in starting[len(self.policies):]:
                 if not job.cancel() and job.exception() is None:
-                    self.policies.append((team, slots, job.result()))
+                    self.policies.append((team, slots, GroundSeat(job.result(), lock) if lock else job.result()))
             self.close()
             raise
 
@@ -1018,10 +1073,8 @@ class Battle:
             self._prepared_decisions = self._submit_decisions()
 
     def _submit_decisions(self):
-        # Disabled policies return no actions, so they need no observation. A policy that is still
-        # deciding is skipped as well: `PolicyWorker` owns one subprocess and one in-flight request,
-        # so a second concurrent `decide` would corrupt its protocol. Skipping keeps that invariant
-        # while the clock keeps running.
+        # Each seat has at most one pending observation. Shared workers
+        # serialize pipe access, while the match clock keeps its own budget.
         deciding = []
         for item in self.policies:
             p = item[2]

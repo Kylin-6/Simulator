@@ -1,7 +1,8 @@
 """Streaming replay export and deterministic verification."""
 import json
 from pathlib import Path
-from .engine import Match
+import subprocess
+from .engine import Match, binary_path
 
 
 def write_replay(path, metadata, frames, actions, diagnostics, result):
@@ -24,6 +25,25 @@ def write_replay(path, metadata, frames, actions, diagnostics, result):
 
 
 def verify_replay(path):
+    # v3/v4 stay in the simulator. Older engines don't understand this flag
+    # and exit on EOF, so support them during rolling upgrades.
+    try:
+        binary = binary_path()
+    except RuntimeError:
+        # Legacy v1/v2 do not require a current Rust binary.
+        return _verify_python(path)
+    check = subprocess.run([str(binary), "--verify-replay", str(path)],
+                           stdin=subprocess.DEVNULL, capture_output=True)
+    if check.returncode:
+        raise ValueError(check.stderr.decode("utf-8", "replace").strip() or "Replay verification failed")
+    if check.stdout:
+        result = json.loads(check.stdout)
+        if result is not None:
+            return result
+    return _verify_python(path)
+
+
+def _verify_python(path):
     replay = json.loads(Path(path).read_text(encoding="utf-8"))
     if replay.get("format") not in ("rmuc-replay-v1", "rmuc-replay-v2", "rmuc-replay-v3", "rmuc-replay-v4"):
         raise ValueError("Unsupported replay format")

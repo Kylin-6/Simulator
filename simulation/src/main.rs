@@ -87,7 +87,43 @@ fn observation_batch(
     })
 }
 
+mod replay;
+
+fn initialize(request: &Value) -> Result<Engine, String> {
+    let mut next = Engine::new_with_terrain(
+        request["seed"].as_i64().ok_or("seed must be i64")?,
+        request["duration"].as_f64().ok_or("duration required")?,
+        request["map"].as_str().ok_or("map required")?,
+        request
+            .get("lineups")
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|e| e.to_string())?,
+        request.get("battle_settings").cloned(),
+        request["player_terrain"] == true,
+    )?;
+    next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
+    if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
+        next.apply_training_scenario(scenario)?;
+    }
+    Ok(next)
+}
+
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--verify-replay")) {
+        let result = args.next().ok_or_else(|| "Missing replay path".to_string())
+            .and_then(|path| replay::verify(std::path::Path::new(&path)));
+        match result {
+            Ok(value) => println!("{value}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let mut engine: Option<Engine> = None;
     // The arena never changes during a match; observations reuse its encoding.
     let mut arena_json: Vec<u8> = Vec::new();
@@ -110,23 +146,7 @@ fn main() {
                 );
             }
             if op == "init" {
-                let mut next = Engine::new_with_terrain(
-                    request["seed"].as_i64().ok_or("seed must be i64")?,
-                    request["duration"].as_f64().ok_or("duration required")?,
-                    request["map"].as_str().ok_or("map required")?,
-                    request
-                        .get("lineups")
-                        .filter(|v| !v.is_null())
-                        .map(|v| serde_json::from_value(v.clone()))
-                        .transpose()
-                        .map_err(|e| e.to_string())?,
-                    request.get("battle_settings").cloned(),
-                    request["player_terrain"] == true,
-                )?;
-                next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
-                if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
-                    next.apply_training_scenario(scenario)?;
-                }
+                let next = initialize(&request)?;
                 engine = Some(next);
                 // Through `Value`, like the observation itself, so keys come out sorted.
                 arena_json = serde_json::to_vec(&json!(engine.as_ref().unwrap().arena))
