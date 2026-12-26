@@ -1,6 +1,6 @@
-"""Compare cold SDK graph builds in fresh, otherwise identical 2027 battles."""
+"""Compare 2027 player controllers. Each sample uses a fresh 5v5 match."""
 import argparse
-import hashlib
+import os
 import json
 from pathlib import Path
 import statistics
@@ -13,8 +13,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def measure(native):
-    sys.path.insert(0, str(ROOT))
+def measure(native, baseline_root, baseline_engine):
+    sys.path.insert(0, str(ROOT if native or not baseline_root else baseline_root))
+    if not native and baseline_engine:
+        os.environ["RMUC_SIM_BINARY"] = str(baseline_engine.resolve())
     from rmuc_arena import runner
     from rmuc_arena.driving import DriveStart, deployment, roster_rules
     from rmuc_arena.robot_presets import preset_key
@@ -26,31 +28,43 @@ def measure(native):
              for team, lineup in driver["lineups"].items()}
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "replay.json"
-        enabled = runner.NATIVE_NAVIGATION if native else frozenset()
+        enabled = runner.NATIVE_NAVIGATION if native or baseline_root else frozenset()
+        started = time.perf_counter()
         with patch.object(runner, "NATIVE_NAVIGATION", enabled), runner.Battle(
                 None, None, map_name=rules["map"], decks=decks, driver=driver,
                 sandbox="trusted-local") as battle:
             start = time.perf_counter()
-            battle.step()
-            first = time.perf_counter() - start
-            for _ in range(119):
+            steps = []
+            for _ in range(120):
+                before = time.perf_counter()
                 battle.step()
+                steps.append(time.perf_counter() - before)
             elapsed = time.perf_counter() - start
             if battle.match.tick != 120 or battle.diagnostics:
                 raise RuntimeError((battle.match.tick, battle.diagnostics[:1]))
-            print(json.dumps(dict(first_s=first, total_s=elapsed)), flush=True)
+            print(json.dumps(dict(setup_s=start-started, first_s=steps[0], total_s=elapsed,
+                                  p95_ms=sorted(steps[1:])[112]*1000,
+                                  over_50ms=sum(t > .05 for t in steps[1:]))), flush=True)
             # Keep the tree alive until the parent has sampled its memory.
             sys.stdin.readline()
             battle.save(path)
-        print(hashlib.sha256(path.read_bytes()).hexdigest())
+        # Check each replay against its own commands. Different controller
+        # implementations can choose different actions.
+        from rmuc_arena.replays import verify_replay
+        verify_replay(path)
+        print(battle.result()["digest"])
 
 
-def sample(python, mode):
+def sample(args, mode):
     try:
         import psutil
     except ImportError:
         psutil = None
-    cmd = [python, "-B", "-X", "utf8", str(Path(__file__).resolve()), "--worker", mode]
+    cmd = [args.python, "-B", "-X", "utf8", str(Path(__file__).resolve()), "--worker", mode]
+    if args.baseline_root:
+        cmd.extend(["--baseline-root", str(args.baseline_root.resolve())])
+    if args.baseline_engine:
+        cmd.extend(["--baseline-engine", str(args.baseline_engine.resolve())])
     with subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as child:
         try:
@@ -70,21 +84,22 @@ def sample(python, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python", default=sys.executable, help="Project Python executable")
-    parser.add_argument("--worker", choices=("native", "portable"), help=argparse.SUPPRESS)
+    parser.add_argument("--worker", choices=("native", "baseline"), help=argparse.SUPPRESS)
+    parser.add_argument("--baseline-root", type=Path, help="Prior checkout containing rmuc_arena and config")
+    parser.add_argument("--baseline-engine", type=Path, help="Prior rmuc-sim executable")
     args = parser.parse_args()
     if args.worker:
-        measure(args.worker == "native")
+        measure(args.worker == "native", args.baseline_root, args.baseline_engine)
         return
-    runs = {"portable": [], "native": []}
-    reference = None
-    for mode in ("native", "portable", "portable", "native", "native", "portable"):
-        metrics, digest = sample(args.python, mode)
-        if reference is not None and reference != digest:
+    runs = {"baseline": [], "native": []}
+    reference = {}
+    for mode in ("native", "baseline", "baseline", "native", "native", "baseline"):
+        metrics, digest = sample(args, mode)
+        if reference.setdefault(mode, digest) != digest:
             raise RuntimeError("Different replay contents")
-        reference = digest
         runs[mode].append(metrics)
         print(mode, metrics, flush=True)
-    print("replay SHA-256", reference)
+    print("simulation digests", reference)
     for mode, group in runs.items():
         print(mode, "median", {k: round(statistics.median(r[k] for r in group), 3)
                                for k in group[0]})

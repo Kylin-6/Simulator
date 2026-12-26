@@ -1,0 +1,784 @@
+//! Measured-field routing for the built-in controllers. Every edge is tested
+//! against the actual chassis footprint. Only explicit links cross a step or roof.
+use super::{Barrier, Input, Point, Samples};
+use serde_json::{json, Value as V};
+use std::f64::consts::{PI, TAU};
+
+pub(super) type P = Point;
+pub(super) fn n(v: &V) -> f64 {
+    v.as_f64().unwrap_or(0.)
+}
+pub(super) fn yes(v: &V) -> bool {
+    v == true
+}
+pub(super) fn list(v: &V) -> &[V] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+pub(super) fn xy(v: &V) -> P {
+    [n(&v["x"]), n(&v["y"])]
+}
+pub(super) fn point(v: &V) -> P {
+    [n(&v[0]), n(&v[1])]
+}
+pub(super) fn sub(a: P, b: P) -> P {
+    [a[0] - b[0], a[1] - b[1]]
+}
+pub(super) fn plus(a: P, k: f64, b: P) -> P {
+    [a[0] + k * b[0], a[1] + k * b[1]]
+}
+pub(super) fn dot(a: P, b: P) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+// Correct the rounding of both squares and their sum before normalizing
+// the steering vector. A one-bit error propagates to the replay digest.
+pub(super) fn len([x, y]: P) -> f64 {
+    let (x, y) = if x.abs() >= y.abs() { (x, y) } else { (y, x) };
+    let a = x * x;
+    let b = y * y;
+    let sum = a + b;
+    let h = sum.sqrt();
+    if h == 0. {
+        return 0.;
+    }
+    let tail = (a - sum + b) + x.mul_add(x, -a) + y.mul_add(y, -b);
+    h + (h.mul_add(-h, sum) + tail) / (2. * h)
+}
+pub(super) fn dist(a: P, b: P) -> f64 {
+    len(sub(a, b))
+}
+pub(super) fn vel(r: &V) -> P {
+    [n(&r["vx"]), n(&r["vy"])]
+}
+pub(super) fn wrap(a: f64) -> f64 {
+    (a + PI).rem_euclid(TAU) - PI
+}
+pub(super) fn local(a: &V, team: &str, p: P) -> P {
+    if team == "blue" {
+        sub([n(&a["width"]), n(&a["height"])], p)
+    } else {
+        p
+    }
+}
+pub(super) fn zone(a: &V, id: &str) -> P {
+    xy(list(&a["zones"])
+        .iter()
+        .find(|z| z["id"] == id)
+        .expect("zone in measured arena"))
+}
+fn unit(a: P, b: P) -> P {
+    let [x, y] = sub(b, a);
+    let d = len([x, y]);
+    [x / d, y / d]
+}
+fn cross(a: P, b: P) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+fn intersects(a: P, b: P, bounds: [P; 2]) -> bool {
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    for i in 0..2 {
+        let [l, h] = bounds[i];
+        let d = b[i] - a[i];
+        if d == 0. {
+            if a[i] < l || a[i] > h {
+                return false;
+            }
+        } else {
+            let (x, y) = ((l - a[i]) / d, (h - a[i]) / d);
+            lo = lo.max(x.min(y));
+            hi = hi.min(x.max(y));
+        }
+    }
+    lo <= hi
+}
+const TURNS: [P; 16] = [
+    [3.95, 6.05],
+    [3.95, 8.95],
+    [4.9, 5.75],
+    [4.9, 9.25],
+    [7.95, 5.8],
+    [7.95, 9.25],
+    [8.4, 10.5],
+    [8.35, 11.8],
+    [12.05, 13.55],
+    [12.15, 11.85],
+    [12.1, 10.45],
+    [12.35, 4.8],
+    [10.85, 6.0],
+    [10.85, 9.5],
+    [13.7, 4.85],
+    [14.9, 4.85],
+];
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Leg {
+    Drop,
+    Road,
+    Steps,
+    Tunnel,
+    Drive,
+}
+use Leg::*;
+type Path = Vec<(P, Leg)>;
+pub(super) struct Field {
+    input: Input,
+    walls: Vec<Barrier>,
+    samples: Samples,
+    bumps: Vec<[P; 2]>,
+    links: Vec<(P, P, Leg)>,
+    edges: Vec<Vec<(usize, f64, Leg)>>,
+    width: f64,
+    radius: f64,
+}
+
+impl Field {
+    pub fn new(a: &V, r: &V) -> Self {
+        let radius = n(&r["radius"]);
+        let margin = radius + 0.025;
+        let mut boxes = vec![];
+        for w in list(&a["obstacles"])
+            .iter()
+            .filter(|w| {
+                let id = w["id"].as_str().unwrap_or("");
+                !id.contains("roof") || id.contains("_tunnel_roof")
+            })
+            .chain(list(&a["forbidden"]).iter().filter(|w| {
+                matches!(
+                    w["kind"].as_str(),
+                    Some("base" | "pad" | "highway" | "dart_station")
+                ) || !w["owner"].is_null() && w["owner"] != r["team"]
+            }))
+        {
+            let (s, c) = n(&w["rotation"]).sin_cos();
+            let (hw, hh) = (n(&w["w"]) / 2., n(&w["h"]) / 2.);
+            boxes.push([
+                n(&w["x"]) + hw,
+                n(&w["y"]) + hh,
+                hw + margin,
+                hh + margin,
+                c,
+                s,
+            ]);
+        }
+        for p in a["outposts"].as_object().unwrap().values() {
+            let [x, y] = point(p);
+            boxes.push([x, y, 0.34 + margin, 0.34 + margin, 1., 0.]);
+        }
+        let terrain = list(&a["terrain"]);
+        let bumps = terrain
+            .iter()
+            .filter(|t| t["kind"] == "bumps")
+            .map(|t| {
+                let [x, y] = xy(t);
+                [[x, x + n(&t["w"])], [y, y + n(&t["h"])]]
+            })
+            .collect();
+        let mut nodes: Vec<P> = list(&a["navigation"]["nodes"]).iter().map(point).collect();
+        let mut links = vec![];
+        let mut turns = vec![];
+        for side in ["red", "blue"] {
+            let p = |x, y| local(a, side, [x, y]);
+            nodes.extend(TURNS.map(|[x, y]| p(x, y)));
+            let mut link = |x, y, k| {
+                links.push((x, y, k));
+                links.push((y, x, if k == Tunnel { Tunnel } else { Drop }));
+            };
+            if r["model_slot"] == 305 || r["model_slot"] == 2771 || n(&r["step_climb_m"]) >= 0.2 {
+                let y = if r["model_slot"] == 305 { 7.65 } else { 7.08 };
+                link(p(8.13, y), p(10.76, y), Steps);
+                link(p(8.25, 11.82), p(8.25, 13.65), Road);
+            }
+            if yes(&r["transform_allowed"]) {
+                for (name, before, after) in [
+                    ("road_tunnel", 0.93, 0.44),
+                    ("near_tunnel", 1.75, 0.66),
+                    ("far_tunnel", 1.65, 1.55),
+                ] {
+                    let start = zone(a, &format!("{side}_{name}_0"));
+                    let end = zone(a, &format!("{side}_{name}_2"));
+                    let axis = unit(start, end);
+                    link(plus(start, -before, axis), plus(end, after, axis), Tunnel);
+                    if name == "far_tunnel" {
+                        let ramp = if side == "red" {
+                            "blue_trapezoid_23"
+                        } else {
+                            "red_trapezoid_23"
+                        };
+                        let tip = terrain.iter().find(|t| t["id"] == ramp).unwrap();
+                        let x = local(a, side, point(&tip["ramp_end"]))[0];
+                        turns.push(p(x + 2. * radius, local(a, side, end)[1]));
+                    }
+                }
+            }
+        }
+        nodes.extend(links.iter().map(|l| l.0));
+        let mut unique = vec![];
+        for p in nodes {
+            if !unique.contains(&p) {
+                unique.push(p);
+            }
+        }
+        let input = Input {
+            nodes: unique,
+            boxes,
+            margin,
+            terrain: serde_json::from_value(a["terrain"].clone()).unwrap(),
+            height: n(&a["height"]),
+            slope: n(&a["floor_slope_deg"]).to_radians().tan(),
+        };
+        let walls = input.boxes.iter().copied().map(Barrier::new).collect();
+        let mut f = Self {
+            edges: vec![vec![]; input.nodes.len()],
+            input,
+            walls,
+            samples: Samples::default(),
+            bumps,
+            links,
+            width: n(&a["width"]),
+            radius,
+        };
+        for i in 0..f.input.nodes.len() {
+            let p = f.input.nodes[i];
+            for j in 0..i {
+                let q = f.input.nodes[j];
+                if dist(p, q) < 7. && f.clear(p, q, 0, true) {
+                    f.connect(i, j);
+                }
+            }
+        }
+        for turn in turns {
+            if f.inside(turn) {
+                continue;
+            }
+            let i = f.input.nodes.len();
+            f.input.nodes.push(turn);
+            f.edges.push(vec![]);
+            for j in 0..i {
+                let p = f.input.nodes[j];
+                if !f.inside(p)
+                    && dist(turn, p) < 7.
+                    && f.clear(turn, p, 0, true)
+                    && f.clear(p, turn, 0, true)
+                {
+                    f.connect(i, j);
+                }
+            }
+        }
+        for &(x, y, k) in &f.links {
+            let index = |p| f.input.nodes.iter().position(|&q| q == p).unwrap();
+            f.edges[index(x)].push((
+                index(y),
+                dist(x, y) + if k == Tunnel { 1.5 } else { 0.8 },
+                k,
+            ));
+        }
+        f
+    }
+    fn connect(&mut self, i: usize, j: usize) {
+        let cost = self.cost(self.input.nodes[i], self.input.nodes[j]);
+        self.edges[i].push((j, cost, Drive));
+        self.edges[j].push((i, cost, Drive));
+    }
+    fn cost(&self, a: P, b: P) -> f64 {
+        dist(a, b)
+            + if self.bumps.iter().any(|&bounds| intersects(a, b, bounds)) {
+                45.
+            } else {
+                0.
+            }
+    }
+    fn gap([x, y]: P, [cx, cy, w, h, c, s]: [f64; 6]) -> f64 {
+        (((x - cx) * c + (y - cy) * s).abs() - w).max((-(x - cx) * s + (y - cy) * c).abs() - h)
+    }
+    fn inside(&self, p: P) -> bool {
+        self.walls.iter().any(|w| Self::gap(p, w.wall) < 0.)
+    }
+    fn valid(&self, p: P) -> bool {
+        let r = self.radius;
+        r <= p[0]
+            && p[0] <= self.width - r
+            && r <= p[1]
+            && p[1] <= self.input.height - r
+            && !self.inside(p)
+    }
+    // Escape modes: 0 normal, 1 maintain clearance, 2 ignore containing walls.
+    fn clear(&mut self, a: P, b: P, escape: u8, strict: bool) -> bool {
+        for w in &self.walls {
+            if !w.blocks(a, b) {
+                continue;
+            }
+            let gap = Self::gap(a, w.wall);
+            if escape == 0 || gap >= 0. {
+                return false;
+            }
+            if escape == 1 && gap + self.input.margin > 0.01 {
+                let mut wall = w.wall;
+                wall[2] += gap - 0.01;
+                wall[3] += gap - 0.01;
+                if Barrier::new(wall).blocks(a, b) {
+                    return false;
+                }
+            }
+        }
+        let [x, y] = sub(b, a);
+        let d = len([x, y]);
+        if strict {
+            return self.samples.clear(&self.input, a, x, y, d);
+        }
+        let count = ((d / 0.2).ceil() as usize).max(1);
+        let mut prev = self.samples.height(&self.input, a[0], a[1]);
+        for i in 1..=count {
+            let z = self.samples.height(
+                &self.input,
+                a[0] + x * i as f64 / count as f64,
+                a[1] + y * i as f64 / count as f64,
+            );
+            if (z - prev).abs() > 0.13 {
+                return false;
+            }
+            prev = z;
+        }
+        true
+    }
+    fn resume(&self, start: P, goal: P) -> Option<(Leg, P, P)> {
+        self.links
+            .iter()
+            .filter_map(|&(a, b, k)| {
+                let axis = unit(a, b);
+                let delta = sub(start, a);
+                let along = dot(delta, axis);
+                (along > 0.38
+                    && along < dist(a, b) - 0.38
+                    && cross(delta, axis).abs() < if k == Tunnel { 0.23 } else { 0.4 })
+                .then_some((dist(b, goal), k, a, b))
+            })
+            .min_by(|a, b| a.partial_cmp(b).unwrap())
+            .map(|(_, k, a, b)| (k, a, b))
+    }
+    pub fn route(
+        &mut self,
+        start: P,
+        goal: P,
+        avoid: Option<P>,
+        snap: bool,
+        traffic: Option<(&V, &[&V], bool)>,
+    ) -> (f64, Path) {
+        let valid = self.valid(goal);
+        if valid
+            && avoid.is_none()
+            && self.clear(start, goal, 1, true)
+            && self.cost(start, goal) < 45.
+        {
+            return (dist(start, goal), vec![(goal, Drive)]);
+        }
+        let end = self.input.nodes.len();
+        let index = self
+            .input
+            .nodes
+            .iter()
+            .position(|p| *p == goal)
+            .unwrap_or(end);
+        let mut best = vec![f64::INFINITY; end + 1];
+        let mut prev = vec![None; end + 1];
+        let mut open = vec![];
+        let mut order = vec![];
+        let mut offer = |from: Option<usize>,
+                         i: usize,
+                         p: P,
+                         mut cost: f64,
+                         open: &mut Vec<(f64, f64, P, usize)>,
+                         best: &mut Vec<f64>| {
+            if avoid.is_some_and(|q| dist(q, p) < 0.65) {
+                cost += 25.;
+            }
+            if cost < best[i] {
+                if best[i].is_infinite() {
+                    order.push(i);
+                }
+                best[i] = cost;
+                prev[i] = from;
+                open.push((cost + dist(p, goal), cost, p, i));
+            }
+        };
+        for strict in [true, false] {
+            for i in 0..end {
+                let p = self.input.nodes[i];
+                if !self.inside(p) && dist(start, p) <= 6.5 && self.clear(start, p, 1, strict) {
+                    offer(None, i, p, self.cost(start, p), &mut open, &mut best);
+                }
+            }
+            if !open.is_empty() {
+                break;
+            }
+        }
+        let mut found = None;
+        while !open.is_empty() {
+            let m = (0..open.len())
+                .min_by(|&i, &j| open[i].partial_cmp(&open[j]).unwrap())
+                .unwrap();
+            let (_, cost, p, i) = open.swap_remove(m);
+            if cost != best[i] {
+                continue;
+            }
+            if i == index {
+                found = Some(i);
+                break;
+            }
+            if valid && dist(p, goal) <= 6.5 && self.clear(p, goal, 0, true) {
+                offer(
+                    Some(i),
+                    index,
+                    goal,
+                    cost + self.cost(p, goal),
+                    &mut open,
+                    &mut best,
+                );
+            }
+            for &(j, d, k) in &self.edges[i] {
+                let q = self.input.nodes[j];
+                let mut step = d;
+                if k == Tunnel {
+                    if let Some((r, near, stalled)) = traffic {
+                        if occupied(r, p, q, near, true) {
+                            step += if stalled { 25. } else { 6. };
+                        }
+                    }
+                }
+                offer(Some(i), j, q, cost + step, &mut open, &mut best);
+            }
+        }
+        let point_at = |i: usize| self.input.nodes.get(i).copied().unwrap_or(goal);
+        if snap && found.is_none() {
+            found = order
+                .into_iter()
+                .min_by(|&i, &j| dist(point_at(i), goal).total_cmp(&dist(point_at(j), goal)));
+        }
+        let Some(i) = found else {
+            return (f64::INFINITY, vec![]);
+        };
+        let mut path = vec![];
+        let mut cursor = Some(i);
+        while let Some(j) = cursor {
+            let p = point_at(j);
+            let k = prev[j]
+                .and_then(|u| self.links.iter().find(|l| l.0 == point_at(u) && l.1 == p))
+                .map_or(Drive, |l| l.2);
+            path.push((p, k));
+            cursor = prev[j];
+        }
+        path.reverse();
+        (best[i], path)
+    }
+}
+fn occupied(r: &V, a: P, b: P, near: &[&V], tunnel: bool) -> bool {
+    let axis = unit(a, b);
+    near.iter().any(|m| {
+        if r["id"] == m["id"] || m["role"] == "aerial" {
+            return false;
+        }
+        let delta = sub(xy(m), a);
+        let along = dot(delta, axis);
+        along > (if tunnel { -0.35 } else { 0.18 })
+            && along < dist(a, b) + 0.35
+            && cross(delta, axis).abs() < n(&r["radius"]) + n(&m["radius"])
+            && (!yes(&m["alive"]) || dot(vel(m), axis) < 0.15)
+    })
+}
+
+#[derive(Default)]
+pub(super) struct Nav {
+    path: Path,
+    goal: P,
+    pub crossing: Option<(Leg, P, P)>,
+    best: Option<f64>,
+    since: f64,
+    reverse: bool,
+    jumped: Option<f64>,
+    avoid: Option<(P, f64)>,
+    blocked: Option<f64>,
+    recheck: f64,
+    back: P,
+    until: f64,
+    left: bool,
+}
+fn stop() -> V {
+    json!({"move":[0.,0.]})
+}
+impl Nav {
+    pub fn avoid(&self, t: f64) -> Option<P> {
+        self.avoid.filter(|x| t < x.1).map(|x| x.0)
+    }
+    fn enter(&mut self, link: (Leg, P, P), t: f64) {
+        self.crossing = Some(link);
+        self.since = t;
+        self.best = Some(0.);
+        self.reverse = false;
+        self.jumped = None;
+    }
+    fn traverse(&mut self, r: &V, t: f64) -> Option<V> {
+        let (k, a, b) = self.crossing?;
+        let u = unit(a, b);
+        let length = dist(a, b);
+        let delta = sub(xy(r), a);
+        let along = dot(delta, u);
+        let drift = cross(u, delta);
+        let gap = length - along;
+        let grounded = yes(&r["grounded"]);
+        let speed = dot(vel(r), u);
+        if gap <= 0.08 && grounded {
+            self.crossing = None;
+            self.best = Some(0.);
+            self.since = t;
+            return None;
+        }
+        if along > self.best.unwrap_or(0.) + 0.08 {
+            self.best = Some(along);
+            self.since = t;
+        }
+        if t - self.since > 3.2 || drift.abs() > 0.55 {
+            self.reverse = true;
+            self.avoid = Some((b, t + 8.));
+        }
+        if self.reverse && (along <= 0.05 || t - self.since > 7.) {
+            self.crossing = None;
+            self.path.clear();
+            return None;
+        }
+        let sign = if self.reverse { -1. } else { 1. };
+        let balance = k == Tunnel && r["model_slot"] == 2735;
+        let mut heading = u[1].atan2(u[0]);
+        if balance {
+            heading -= sign * drift.atan2(gap.max(0.5));
+        }
+        let error = wrap(heading - n(&r["heading"])).abs();
+        let mut out = json!({"heading":heading,"power":200,"move":[0.,0.]});
+        if k == Tunnel {
+            out["transform"] = json!(true);
+        }
+        if k == Tunnel && n(&r["transform_progress"]) < 0.999
+            || (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
+        {
+            return Some(out);
+        }
+        if matches!(k, Steps | Road) && !self.reverse {
+            let lead = if k == Steps { 1.05 } else { 1.09 } - along;
+            if r["model_slot"] == 305
+                && (0.48..=0.82).contains(&lead)
+                && speed > 1.35
+                && error < 0.12
+                && grounded
+                && self.jumped.is_none()
+            {
+                out["jump"] = json!(1.);
+                self.jumped = Some(t);
+            } else if t - self.jumped.unwrap_or(-10.) > 0.95 {
+                out["climb"] = json!(1.);
+            }
+        }
+        let mut pace: f64 = if self.reverse {
+            0.45
+        } else if k == Tunnel {
+            0.76
+        } else if k == Drop {
+            0.54
+        } else {
+            0.85
+        };
+        if balance && !self.reverse {
+            pace = pace.min((4. * gap.max(0.)).sqrt() / n(&r["speed_reference_mps"]));
+            if speed > 0.45 && gap < speed * speed / 6. + 0.08 {
+                return Some(out);
+            }
+        }
+        let c = (-drift * 1.5).clamp(-0.22, 0.22);
+        out["move"] = json!([u[0] * sign * pace - u[1] * c, u[1] * sign * pace + u[0] * c]);
+        Some(out)
+    }
+    fn reroute(&mut self, r: &V, t: f64, near: &[&V]) -> bool {
+        if let Some(w) = self.path.windows(2).find(|w| w[1].1 == Tunnel) {
+            if occupied(r, w[0].0, w[1].0, near, true) {
+                if t - *self.blocked.get_or_insert(t) >= 0.5 && t >= self.recheck {
+                    self.recheck = t + 2.;
+                    return true;
+                }
+                return false;
+            }
+        }
+        self.blocked = None;
+        false
+    }
+    pub fn drive(&mut self, f: &mut Field, r: &V, goal: P, t: f64, near: &[&V]) -> V {
+        if let Some(out) = self.traverse(r, t) {
+            return out;
+        }
+        let start = xy(r);
+        if dist(start, goal) <= 0.23 {
+            *self = Self::default();
+            return stop();
+        }
+        if t < self.until {
+            return json!({"move":self.back});
+        }
+        let new = self.path.is_empty() || self.goal != goal;
+        if new {
+            self.blocked = None;
+            if let Some(link) = f.resume(start, goal) {
+                self.enter(link, t);
+                self.path.clear();
+                return self.traverse(r, t).unwrap_or_else(stop);
+            }
+        }
+        let tunnel = yes(&r["transform_allowed"]);
+        if new || tunnel && self.reroute(r, t, near) {
+            let traffic = tunnel.then_some((r, near, t - self.blocked.unwrap_or(t) >= 2.4));
+            let path = f.route(start, goal, self.avoid(t), false, traffic).1;
+            if path.is_empty() {
+                return stop();
+            }
+            self.goal = goal;
+            self.path = path;
+            self.since = t;
+            self.best = None;
+        }
+        let speed = len(vel(r));
+        while self.path.len() > 1 {
+            let target = self.path[0].0;
+            let (next, k) = self.path[1];
+            let gap = dist(start, target);
+            if k != Drive {
+                if gap < 0.85 && occupied(r, target, next, near, k == Tunnel) {
+                    if k != Tunnel {
+                        self.avoid = Some((next, t + 6.));
+                        self.path.clear();
+                    }
+                    return stop();
+                }
+                if gap > 0.14 || speed > 0.52 {
+                    break;
+                }
+                self.path.remove(0);
+                self.path[0].1 = Drive;
+                self.enter((k, target, next), t);
+                return self.traverse(r, t).unwrap_or_else(stop);
+            }
+            if gap > 0.25 && !(gap < 1.1 && f.clear(start, next, 0, true)) {
+                break;
+            }
+            self.path.remove(0);
+            self.since = t;
+            self.best = None;
+        }
+        let target = self.path[0].0;
+        let [x, y] = sub(target, start);
+        let d = len([x, y]);
+        if d < self.best.unwrap_or(f64::INFINITY) - 0.14 {
+            self.since = t;
+            self.best = Some(d);
+        }
+        if t - self.since > 2.4 {
+            let angle = y.atan2(x);
+            let turn = if self.left { 2.35 } else { -2.35 };
+            self.left = !self.left;
+            self.avoid = Some((target, t + 6.));
+            self.until = t + 0.55;
+            self.back = [-0.4 * angle.cos(), -0.4 * angle.sin()];
+            for side in [turn, -turn] {
+                let (s, c) = (angle + side).sin_cos();
+                if f.clear(start, plus(start, 0.6, [c, s]), f.inside(start) as u8, true) {
+                    self.back = [0.45 * c, 0.45 * s];
+                    break;
+                }
+            }
+            self.path.clear();
+            return json!({"move":self.back});
+        }
+        if d < 0.025 || speed > 0.45 && d < speed * speed / 6. + 0.08 {
+            return stop();
+        }
+        let top = n(&r["speed_reference_mps"]);
+        let precise = self.path.len() == 1 || self.path[1].1 != Drive;
+        let pace = 0.83_f64
+            .min(d * (if precise { 2.3 } else { 3. }) / top)
+            .min((4. * d).sqrt() / top);
+        let mut out = json!({"move":[pace*x/d,pace*y/d]});
+        if n(&r["supercap_energy_j"]) > 250. && d > 0.7 {
+            out["power"] = json!(200);
+        }
+        out
+    }
+}
+
+// A patrol is confined to the mark. Never use the global planner's reversing
+// manoeuvre when a vehicle blocks this short leg.
+#[derive(Default)]
+pub(super) struct Patrol {
+    line: Option<[P; 2]>,
+    resume: u64,
+    progress: u64,
+    best: f64,
+}
+impl Field {
+    fn patrol_clear(&mut self, a: P, b: P) -> bool {
+        let r = self.radius;
+        r <= b[0]
+            && b[0] <= self.width - r
+            && r <= b[1]
+            && b[1] <= self.input.height - r
+            && self.cost(a, b) < 45.
+            && self.clear(a, b, 0, true)
+    }
+    pub fn arrived(&mut self, r: &V, goal: P) -> bool {
+        yes(&r["grounded"]) && dist(xy(r), goal) <= self.radius && self.clear(xy(r), goal, 1, false)
+    }
+}
+impl Patrol {
+    pub fn new(f: &mut Field, p: P, tick: u64) -> Self {
+        let mut line = None;
+        for i in 0..4 {
+            let (s, c) = (i as f64 * PI / 4.).sin_cos();
+            let a = plus(p, 0.9, [c, s]);
+            let b = plus(p, -0.9, [c, s]);
+            let safe_a = f.patrol_clear(p, a) && f.patrol_clear(a, p);
+            let safe_b = f.patrol_clear(p, b) && f.patrol_clear(b, p);
+            if safe_a && safe_b && f.patrol_clear(a, b) && f.patrol_clear(b, a) {
+                line = Some([a, b]);
+                break;
+            }
+            if line.is_none() && (safe_a || safe_b) {
+                line = Some([if safe_a { a } else { b }, p]);
+            }
+        }
+        Self {
+            line,
+            resume: tick + 7,
+            progress: tick,
+            best: f64::INFINITY,
+        }
+    }
+    pub fn movement(&mut self, f: &mut Field, r: &V, tick: u64) -> V {
+        let brake = json!({"move":[0.,0.],"brake":true});
+        let Some(line) = &mut self.line else {
+            return brake;
+        };
+        if tick < self.resume || !yes(&r["grounded"]) || !yes(&r["powered"]) {
+            return brake;
+        }
+        let start = xy(r);
+        let target = line[0];
+        let d = dist(start, target);
+        if d <= 0.16 {
+            line.reverse();
+            self.resume = tick + 7;
+            self.best = f64::INFINITY;
+            return brake;
+        }
+        if d < self.best - 0.06 {
+            self.progress = tick;
+            self.best = d;
+        }
+        if tick - self.progress >= 20 || !f.patrol_clear(start, target) {
+            self.line = None;
+            return brake;
+        }
+        let scale = 0.85_f64.min(d * 2.) / (d * n(&r["speed_reference_mps"]));
+        json!({"move":sub(target,start).map(|x|x*scale),"brake":false})
+    }
+}

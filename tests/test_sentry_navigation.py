@@ -1,6 +1,7 @@
 """Commanded sentries on the measured field. Use the actual 20 Hz engine."""
 import math
 from pathlib import Path
+from unittest.mock import patch
 import tempfile
 import unittest
 
@@ -81,12 +82,13 @@ class SentryTests(unittest.TestCase):
                 self.assertGreater(sum(map(math.dist, points, points[1:])), 5.)
 
     def test_both_models_redirect_then_patrol_for_fifteen_seconds_and_release(self):
-        with command_battle() as battle, tempfile.TemporaryDirectory() as folder:
+        with patch("rmuc_arena.terrain_routes.field", side_effect=AssertionError("Python route graph")), \
+                command_battle() as battle, tempfile.TemporaryDirectory() as folder:
             battle.step()
             arena = battle.match.arena
             goals = battle.commander.destinations
             for team, robot in sentries(battle).items():
-                self.assertIs(battle.sentry_routes[robot["id"]].result(), field(arena, robot))
+                self.assertIn(robot["id"], battle.sentry_routes)
                 battle.queue_commander(team, 7, team, {"marker": list(local(arena, team, 4.4, 5.))})
             for _ in range(80):
                 battle.step()

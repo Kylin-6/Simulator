@@ -588,6 +588,10 @@ def _native_graph(engine, nodes, boxes, margin, terrain, height, slope, heights)
     import subprocess
 
     request = dict(nodes=nodes, boxes=boxes, margin=margin, terrain=terrain, height=height, slope=slope)
+    if callable(engine):
+        graph = engine(dict(op="approach_graph", **request))
+        heights.update((struct.pack("<ii", x, y), z) for x, y, z in graph["heights"])
+        return _graph_edges(nodes, graph["links"])
     try:
         result = subprocess.run([engine, "--navigation-graph"],
                                 input=json.dumps(request, allow_nan=False, separators=(",", ":")).encode(),
@@ -605,13 +609,17 @@ def _native_graph(engine, nodes, boxes, margin, terrain, height, slope, heights)
     end = 8 + count * 8
     if end > len(data) or (len(data) - end) % 16:
         raise ValueError("Truncated navigation graph")
+    # Use the two packed signed 32-bit coordinates directly as cache keys.
+    heights.update(struct.iter_unpack("<8sd", memoryview(data)[end:]))
+    return _graph_edges(nodes, struct.iter_unpack("<II", memoryview(data)[8:end]))
+
+
+def _graph_edges(nodes, links):
     edges = [[] for _ in nodes]
-    for i, j in struct.iter_unpack("<II", memoryview(data)[8:end]):
+    for i, j in links:
         d = math.dist(nodes[i], nodes[j])
         edges[i].append((j, d))
         edges[j].append((i, d))
-    # Use the two packed signed 32-bit coordinates directly as cache keys.
-    heights.update(struct.iter_unpack("<8sd", memoryview(data)[end:]))
     return edges
 
 

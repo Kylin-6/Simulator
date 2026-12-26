@@ -62,7 +62,7 @@ class ArenaMigrationTests(unittest.TestCase):
                 mutate(log)
                 self.check_native(log)
 
-    def test_per_team_workers_preserve_decisions(self):
+    def test_builtin_seats_without_python_workers_preserve_decisions(self):
         rules = roster_rules()["2027"]
         examples = Path(__file__).resolve().parents[1] / "examples"
 
@@ -73,14 +73,24 @@ class ArenaMigrationTests(unittest.TestCase):
                      for team, lineup in driver["lineups"].items()}
             with runner.Battle(None, None, map_name=rules["map"], decks=decks,
                                driver=driver, sandbox="trusted-local") as battle:
-                workers = {getattr(p, "worker", p) for _, _, p in battle.policies}
+                workers = [p for _, _, p in battle.policies if isinstance(p, runner.Policy)]
+                self.assertEqual(len(battle.policies), 7)
                 for _ in range(60):
+                    battle.prepare_decisions()
                     battle.step()
                 self.assertFalse(battle.diagnostics)
                 return len(workers), battle.actions, battle.match.digest()
 
         with patch.multiple(runner, GROUND_ADAPTERS=frozenset(), NATIVE_NAVIGATION=frozenset()):
             old = run()
-        new = run()
-        self.assertEqual((old[0], new[0]), (7, 4))
+        popen = runner.subprocess.Popen
+
+        def rust_only(command, *args, **kwargs):
+            self.assertEqual(Path(command[0]).stem, "rmuc-sim")
+            return popen(command, *args, **kwargs)
+
+        with patch.object(runner.subprocess, "Popen", side_effect=rust_only) as launches:
+            new = run()
+            self.assertEqual(launches.call_count, 1)
+        self.assertEqual((old[0], new[0]), (7, 0))
         self.assertEqual(old[1:], new[1:])

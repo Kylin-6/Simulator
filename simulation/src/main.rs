@@ -135,6 +135,7 @@ fn main() {
     }
     let mut engine: Option<Engine> = None;
     // The arena never changes during a match; observations reuse its encoding.
+    let mut scheduler = navigation::Scheduler::default();
     let mut arena_json: Vec<u8> = Vec::new();
     let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
     let stdin = io::stdin();
@@ -157,6 +158,7 @@ fn main() {
             if op == "init" {
                 let next = initialize(&request)?;
                 engine = Some(next);
+                scheduler = navigation::Scheduler::default();
                 // Through `Value`, like the observation itself, so keys come out sorted.
                 arena_json = serde_json::to_vec(&json!(engine.as_ref().unwrap().arena))
                     .map_err(|e| e.to_string())?;
@@ -164,6 +166,11 @@ fn main() {
             }
             let e = engine.as_mut().ok_or("engine not initialized")?;
             match op {
+                "approach_graph" => navigation::approach_graph(&request),
+                "builtin_setup" => scheduler.setup(e, &request),
+                "builtin_plan" => scheduler.plan(e, workers),
+                "builtin_hold" => scheduler.hold(&request),
+                "builtin_route" => scheduler.route(e, &request),
                 // "static":false omits the match-constant fields; the client keeps them from init.
                 "step" if request["static"] == false => {
                     e.advance(&request["commands"]);

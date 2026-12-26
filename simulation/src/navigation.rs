@@ -206,6 +206,31 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
     io::stdin().take(8 * 1024 * 1024).read_to_end(&mut bytes)?;
     let input: Input = serde_json::from_slice(&bytes)?;
+    let (links, samples) = graph(input)?;
+    // Keep exact IEEE heights and avoid tens of thousands of float-to-text conversions.
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    out.write_all(b"NAV1")?;
+    out.write_all(&(links.len() as u32).to_le_bytes())?;
+    for (i, j) in links {
+        out.write_all(&(i as u32).to_le_bytes())?;
+        out.write_all(&(j as u32).to_le_bytes())?;
+    }
+    for ((x, y), z) in samples.0 {
+        out.write_all(&x.to_le_bytes())?;
+        out.write_all(&y.to_le_bytes())?;
+        out.write_all(&z.to_le_bytes())?;
+    }
+    out.flush()?;
+    Ok(())
+}
+mod ground;
+mod routes;
+mod scheduler;
+mod weapon;
+pub(crate) use scheduler::Scheduler;
+
+type Links = Vec<(usize, usize)>;
+fn graph(input: Input) -> Result<(Links, Samples), String> {
     if input.nodes.len() > 4096
         || input
             .terrain
@@ -229,19 +254,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    // Keep exact IEEE heights and avoid tens of thousands of float-to-text conversions.
-    let mut out = io::BufWriter::new(io::stdout().lock());
-    out.write_all(b"NAV1")?;
-    out.write_all(&(links.len() as u32).to_le_bytes())?;
-    for (i, j) in links {
-        out.write_all(&(i as u32).to_le_bytes())?;
-        out.write_all(&(j as u32).to_le_bytes())?;
-    }
-    for ((x, y), z) in samples.0 {
-        out.write_all(&x.to_le_bytes())?;
-        out.write_all(&y.to_le_bytes())?;
-        out.write_all(&z.to_le_bytes())?;
-    }
-    out.flush()?;
-    Ok(())
+    Ok((links, samples))
+}
+
+// The in-process heavy SDK can reuse the current simulation instead of
+// starting a second executable to build its approach graph.
+pub(crate) fn approach_graph(request: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let input: Input = serde_json::from_value(request.clone()).map_err(|e| e.to_string())?;
+    let (links, samples) = graph(input)?;
+    let heights: Vec<_> = samples.0.into_iter().map(|((x, y), z)| (x, y, z)).collect();
+    Ok(serde_json::json!({"links":links,"heights":heights}))
 }
