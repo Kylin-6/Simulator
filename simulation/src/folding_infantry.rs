@@ -13,10 +13,19 @@ pub(crate) fn plates(slot:u32,p:f64)->[[f64;3];4] {
     let sample=pose(slot,p);
     std::array::from_fn(|i|std::array::from_fn(|j|sample[7+i*3+j]))
 }
+const ORIGIN_HULL: (f64,f64,f64,f64) = (0.202,0.106,0.052,0.053);
+
+// Vertical distance from the standing axle pivot to the pitched front deck corner.
+pub(super) fn origin_clearance(hip: f64, pitch: f64) -> f64 {
+    let a = pose(2735, 0.);
+    let (hx, _, hz, _) = ORIGIN_HULL;
+    (hip - a[1] + hz) * pitch.cos() + (hx - a[4]) * pitch.sin()
+}
+
 pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder {
     let a=pose(slot,p);
     let origin=slot==2735;
-    let (hx,hy,hz,rad)=if origin {(0.202,0.106,0.052,0.053)} else {(0.1565,0.1465,0.045,0.065)};
+    let (hx,hy,hz,rad)=if origin {ORIGIN_HULL} else {(0.1565,0.1465,0.045,0.065)};
     let mut parts=vec![
         (Isometry::new(vector![0.,0.,a[1]],Vector::y()*-a[2]),SharedShape::cuboid(hx,hy,hz)),
         (Isometry::translation(0.,0.,a[0]-0.06),SharedShape::cuboid(0.09,0.10,0.06)),

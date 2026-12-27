@@ -8,7 +8,7 @@ function compile(file){
 const code=compile('player/EntryControls.tsx'),hud={exports:{}};
 vm.runInNewContext(compile('pilotHud.ts'),hud);
 test('countdown is driven through the cockpit, only the authoritative distance flag shows the penalty',()=>{
-  const scope={exports:{},require:id=>id==='../inspection'?{}:require(id)};
+  const scope={exports:{},require:id=>id==='../mobile/device'||id==='../inspection'||id==='../GimbalSensitivity'?{}:require(id)};
   vm.runInNewContext(code,scope);
   for(const season of ['2027','2026'])for(const outside of [false,true]){
     const view=scope.exports.EntryControls({robot:{slot:4},stage:'countdown',season,check:{outside}});

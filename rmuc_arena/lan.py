@@ -3,10 +3,11 @@ from collections import deque
 from dataclasses import dataclass
 import json
 import math
+import secrets
 import time
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from . import driving, seasons
@@ -16,6 +17,7 @@ from .lan_wire import packed_delta
 
 @dataclass
 class Member(driving.LocalSeat):
+    session: str | None = None
     name: str = ""
     model: int = 0
     ready: bool = False
@@ -39,7 +41,30 @@ class Poll(Identity):
     player_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
+class RoomPoll(Poll):
+    queue: StrictBool | None = None
+
+
+class DeskChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["observer", "referee", "leave", "start", "open", "close"]
+    room_number: StrictInt
+    name: str = Field(default="", max_length=16)
+    create: StrictBool = False
+
+
+@dataclass
+class DeskSeat:
+    role: str
+    name: str
+    seen: float
+    grant: str
+    sequence: int = 0
+
+
 class Join(Poll):
+    create: StrictBool = False
+    room_number: StrictInt | None = None
     name: str = Field(min_length=1, max_length=16)
     team: Literal["red", "blue"]
     slot: StrictInt
@@ -164,11 +189,20 @@ def frame_delta(base, frame):
 class Lobby:
     """All mutations, including expiry and match start, run under the room lock."""
 
-    def __init__(self, room, dedicated=False):
+    def __init__(self, room, dedicated=False, self_service=False):
         self.room = room
         self.dedicated = dedicated
+        self.self_service = self_service
+        self.room_number = 0
+        self.waiting = {}
+        self.turn = None
+        self.deadline = 0.
         self.members: dict[str, Member] = {}
         self.spectators = {}
+        self.spectator_sessions = {}
+        self.desk_seats: dict[str, DeskSeat] = {}
+        self.creator = None
+        self.referee_open = False
         self.next_watch = 0.
         self.watch_source = self.watch_metadata = None
         self.rules = driving.roster_rules()["2027"]
@@ -250,6 +284,9 @@ class Lobby:
 
     def expire(self):
         now = time.monotonic()
+        for session, desk in list(self.desk_seats.items()):
+            if now - desk.seen > 45:
+                self.release_desk(session)
         for seat in list(self.members.values()):
             if now - seat.last_seen > 45 or (
                 self.room.busy and not seat.loaded and now - self.started > 90
@@ -258,6 +295,8 @@ class Lobby:
 
     def leave(self, seat):
         del self.members[seat.player_id]
+        if not self.members and not self.creator and not self.room.busy:
+            self.clear_desk()
         if self.room.busy:
             if self.room.battle:
                 self.room.battle.set_manual(seat.team, seat.slot, None)
@@ -278,6 +317,110 @@ class Lobby:
         self.expire()
         if self.room.busy:
             raise HTTPException(409, "本局已开始，请等下一局")
+
+    def clear_desk(self):
+        self.desk_seats.clear()
+        self.creator = None
+        self.referee_open = False
+
+    def release_desk(self, session):
+        self.desk_seats.pop(session, None)
+        if self.creator == session:
+            self.creator = None
+            self.referee_open = False
+            if not self.members and not self.room.busy:
+                self.clear_desk()
+
+    def watch_used(self):
+        watching = {self.spectator_sessions.get(key, key) for key, match in self.spectators.items()
+                    if match == self.room.match_id}
+        return len(watching | {s for s, d in self.desk_seats.items() if d.role == "observer"})
+
+    def is_owner(self, session):
+        if self.creator:
+            return self.creator == session
+        first = next(iter(self.members.values()), None)
+        return bool(first and first.session == session)
+
+    def choose_desk(self, session, data):
+        self.expire()
+        owner = self.is_owner(session)
+        current = self.desk_seats.get(session)
+        role = data.role
+        if data.room_number != self.room_number and not data.create:
+            raise HTTPException(409, "房间已更换")
+        if role == "leave":
+            self.release_desk(session)
+            return
+        if role == "start":
+            self.require_idle()
+            if not owner or not current:
+                raise HTTPException(409, "仅主持房主可开赛")
+            self.start(creator=session)
+            return
+        if role in ("open", "close"):
+            if not owner or self.room.busy:
+                raise HTTPException(409, "仅房主可在备战时安排裁判席")
+            self.referee_open = role == "open"
+            return
+        if any(p.session == session for p in self.members.values()):
+            raise HTTPException(409, "请先离开玩家机位")
+        status = self.queue_state(session)
+        if data.create:
+            if current:
+                raise HTTPException(409, "你已在席")
+            if not status["free"] or status["position"] > 1 or (status["count"] and not status["position"]):
+                self.queue_state(session, True)
+                return
+        elif status["free"]:
+            raise HTTPException(409, "房间已释放，请重新创建")
+        if role == "referee":
+            if not (data.create or owner or self.referee_open) or self.room.busy and not owner:
+                raise HTTPException(409, "裁判席未开放")
+            if any(s.role == role for s in self.desk_seats.values()):
+                raise HTTPException(409, "裁判席已有人")
+        elif self.watch_used() >= WATCH_LIMIT:
+            raise HTTPException(409, "观众席已满")
+        name = data.name.strip() or ("裁判" if role == "referee" else "观众")
+        if not name.isprintable():
+            raise HTTPException(409, "请输入有效昵称")
+        if data.create:
+            self.creator = session
+            self.room_number += 1
+        if role == "referee":
+            self.referee_open = False
+        self.desk_seats[session] = DeskSeat(role, name, time.monotonic(), secrets.token_hex(32))
+        self.queue_state(session, False)
+
+    def queue_state(self, session, change=None, *, occupied=False):
+        # A polling session keeps its place while watching. Once the arena is
+        # free the first person has a fixed claim window, even if still polling.
+        now = time.monotonic()
+        for key, seen in list(self.waiting.items()):
+            if now - seen > 45 or (key == self.turn and now >= self.deadline):
+                del self.waiting[key]
+        if change is False:
+            self.waiting.pop(session, None)
+        elif session in self.waiting or (change and (occupied or self.creator or self.room.busy or self.members or self.waiting)):
+            self.waiting[session] = now
+        free = not occupied and not self.room.busy and not self.members and not self.creator
+        first = next(iter(self.waiting), None) if free else None
+        if first != self.turn:
+            self.turn, self.deadline = first, now + 45
+        desk = self.desk_seats.get(session)
+        if desk:
+            desk.seen = now
+        referee = next((d.name for d in self.desk_seats.values() if d.role == "referee"), None)
+        extra = {}
+        if desk and desk.role == "referee" and self.room.busy:
+            from .lan_host import summary
+            extra.update(live=summary(self.room), grant=desk.grant, sequence=desk.sequence)
+        return dict(number=self.room_number, free=free, count=len(self.waiting), **extra,
+                    role=desk.role if desk else None, owner=self.is_owner(session),
+                    creator=self.desk_seats[self.creator].name if self.creator else None,
+                    referee=referee, referee_open=self.referee_open, watching=self.watch_used(), limit=WATCH_LIMIT,
+                    position=list(self.waiting).index(session)+1 if session in self.waiting else 0,
+                    seconds=math.ceil(self.deadline-now) if first else 0)
 
     def join(self, data):
         self.require_idle()
@@ -300,11 +443,13 @@ class Lobby:
         seat.name, seat.model, seat.ready = name, data.model, False
         return seat
 
-    def start(self, seat=None):
+    def start(self, seat=None, *, creator=None):
         first = next(iter(self.members.values()), None)
         if first is None:
             raise HTTPException(409, "请先等玩家加入")
-        if (self.dedicated and seat is not None) or (not self.dedicated and seat is not first):
+        if self.creator and creator != self.creator:
+            raise HTTPException(409, "仅房主可以开始比赛")
+        if (self.dedicated and seat is not None) or (not self.dedicated and not self.creator and seat is not first):
             raise HTTPException(409, "仅房主可以开始比赛")
         # Deployment still needs a real primary driver for legacy replay metadata.
         seat = first
@@ -331,12 +476,12 @@ class Lobby:
             p.last_seen = self.started
 
     def snapshot(self, seat):
-        host = None if self.dedicated else next(iter(self.members.values()), None)
+        host = None if self.dedicated or self.creator else next(iter(self.members.values()), None)
         result = dict(busy=self.room.busy, dedicated=self.dedicated, players=[dict(p.public(), ready=p.ready, host=p is host)
                       for p in self.members.values()], you=seat.public() if seat else None)
         if not seat and self.room.busy and not self.room.stopping:
             result["watch_match"] = self.room.match_id
-            result["watch_free"] = WATCH_LIMIT - sum(m == self.room.match_id for m in self.spectators.values())
+            result["watch_free"] = WATCH_LIMIT - self.watch_used()
         if seat and self.room.busy and not self.room.stopping:
             # The roster used by the client stays fixed even after a player leaves.
             result["match"] = dict(match_id=self.room.match_id, sequence=max(seat.sequence, seat.armor_sequence),
@@ -348,34 +493,72 @@ def register(app, room):
     lobby = room.lobby
 
     @app.post("/api/lan/state")
-    def state(data: Poll):
+    def state(data: RoomPoll, request: Request):
         with room.lock:
             lobby.expire()
-            return lobby.snapshot(lobby.member(data.player_id) if data.player_id else None)
+            seat = lobby.member(data.player_id) if data.player_id else None
+            result = lobby.snapshot(seat)
+            if lobby.self_service:
+                session = request.state.cloud_session
+                result["creation"] = lobby.queue_state(session, False if seat or session in lobby.desk_seats else data.queue)
+            return result
 
     @app.post("/api/lan/join")
-    def join(data: Join):
+    def join(data: Join, request: Request):
         with room.lock:
+            if lobby.self_service:
+                lobby.expire()
+                session = request.state.cloud_session
+                if session in lobby.desk_seats or any(p.session == session and p.player_id != data.player_id
+                                                       for p in lobby.members.values()):
+                    raise HTTPException(409, "请先离开当前席位")
+                status = lobby.queue_state(session)
+                if data.create:
+                    if data.player_id:
+                        raise HTTPException(409, "请先离开当前机位")
+                    if not status["free"] or status["position"] != (1 if status["count"] else 0):
+                        return dict(lobby.snapshot(None), creation=lobby.queue_state(session, True))
+                elif status["free"] or data.room_number != lobby.room_number:
+                    raise HTTPException(409, "房间已更新，请重新选择机位")
             seat = lobby.join(data)
+            if lobby.self_service:
+                seat.session = session
+                if data.create:
+                    lobby.room_number += 1
+                return dict(lobby.snapshot(seat), player_id=seat.player_id,
+                            creation=lobby.queue_state(session, False))
             return dict(lobby.snapshot(seat), player_id=seat.player_id)
 
     @app.post("/api/lan/ready")
-    def ready(data: Ready):
+    def ready(data: Ready, request: Request):
         with room.lock:
             lobby.require_idle()
             seat = lobby.member(data.player_id)
             seat.ready = data.ready
+            if lobby.self_service:
+                return dict(lobby.snapshot(seat), creation=lobby.queue_state(request.state.cloud_session))
             return lobby.snapshot(seat)
 
     @app.post("/api/lan/leave")
-    def leave(data: Identity):
+    def leave(data: Identity, request: Request):
         with room.lock:
             lobby.require_idle()
             lobby.leave(lobby.member(data.player_id))
+            if lobby.self_service:
+                return dict(lobby.snapshot(None), creation=lobby.queue_state(request.state.cloud_session))
             return lobby.snapshot(None)
 
     if lobby.dedicated:
         return
+
+    if lobby.self_service:
+        @app.post("/api/lan/desk")
+        def desk(data: DeskChoice, request: Request):
+            with room.lock:
+                session = request.state.cloud_session
+                lobby.choose_desk(session, data)
+                seat = next((p for p in lobby.members.values() if p.session == session), None)
+                return dict(lobby.snapshot(seat), creation=lobby.queue_state(session))
 
     @app.post("/api/lan/start")
     def start(data: Identity):

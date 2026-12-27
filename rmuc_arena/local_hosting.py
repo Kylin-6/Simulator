@@ -1,4 +1,4 @@
-"""Local Windows launcher only. No arbitrary executable, arguments or remote listener."""
+"""Local hosting from the Windows launcher or the private desktop service."""
 from http.client import HTTPConnection, HTTPException as HTTPError
 import json
 from pathlib import Path
@@ -81,6 +81,10 @@ def register(app, drive):
     @app.get("/api/local/hosting")
     def options(request: Request):
         authorize(request)
+        desktop = getattr(app.state, "desktop", None)
+        if desktop is not None:
+            return JSONResponse(dict(addresses=choices(), running=bool(desktop.port), port=desktop.port),
+                                headers={"Cache-Control": "no-store"})
         return JSONResponse(dict(addresses=choices(), running=panel_running()), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/local/hosting")
@@ -91,6 +95,9 @@ def register(app, drive):
                 raise HTTPException(409, "单人比赛仍在进行，请先结束本局")
             if data.ip not in choices():
                 raise HTTPException(409, "局域网地址已变化，请重新进入开房页")
+            desktop = getattr(app.state, "desktop", None)
+            if desktop is not None:
+                return {"running": True, "port": desktop.host(data.ip)}
             if not panel_running():
                 launch(data.ip)
             return {"running": True}

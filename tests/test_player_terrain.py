@@ -34,12 +34,18 @@ class PlayerTerrain(unittest.TestCase):
                     x, z = .5*(ax + bx), floor + .5*(az + bz)
                     self.assertAlmostEqual(terrain_height(arena, x, y), z, places=6)
                     self.assertAlmostEqual(nav._height(x, y), z, places=6)
-            old = game.reset(map_name="rmuc2027")["arena"]
-            self.assertNotIn("player_terrain", old["field_geometry"])
-            self.assertFalse(any("profile_m" in t or "plane_m" in t for t in old["terrain"]))
-            self.assertEqual(game.reset(map_name="rmuc2026")["arena"]["name"], "rmuc2026")
+            self.assertEqual(arena["asset"], "/assets/map-rmuc2027-terrain.glb")
+            for options in ({}, {"player_terrain": False}, {"player_terrain": True}):
+                current = game.reset(map_name="rmuc2027", **options)["arena"]
+                self.assertEqual(current["asset"], arena["asset"])
+                self.assertTrue(current["field_geometry"]["player_terrain"])
+                self.assertEqual(current["terrain"], arena["terrain"])
+                self.assertEqual(current["obstacles"], arena["obstacles"])
+            archive = game.reset(map_name="rmuc2026")["arena"]
+            self.assertEqual(archive["name"], "rmuc2026")
+            self.assertEqual(archive["asset"], arena["asset"])
 
-    def test_replay_selects_the_recorded_terrain(self):
+    def test_replay_uses_measured_field_with_and_without_recorded_flag(self):
         for enabled in (True, False):
             with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder)/"replay.json"

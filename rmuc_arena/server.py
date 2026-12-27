@@ -240,15 +240,22 @@ class PracticeRequest(BaseModel):
 
 
 class ArenaService:
-    def __init__(self, sandbox="docker", submission_root=None, data_root=None, test_mode=False, workspace_registry=None):
+    def __init__(self, sandbox="docker", submission_root=None, data_root=None, test_mode=False, workspace_registry=None,
+                 *, relay_only=False):
+        self.relay_only = relay_only
         self.sandbox = sandbox
         self.submission_root = Path(submission_root or data_path("submissions"))
         self.workspace_registry = Path(workspace_registry or data_path(".arena_host/workspaces.json"))
         self.store = Store(data_root or data_path(".arena_data"))
         self.settings = BattleSettings(self.store.directory / "battle-settings.json")
         self.custom_models = CustomModels(self.store.directory / "custom-models")
-        with Match(duration=420, map_name=season_rules.map_of(season_rules.DEFAULT_SEASON)) as match:
-            initial = match.snapshot()
+        if relay_only:
+            # Only the health table reads the engine name. The relay never
+            # constructs an arena or publishes this idle state to players.
+            initial = {"engine":"rust", "tick":0}
+        else:
+            with Match(duration=420, map_name=season_rules.map_of(season_rules.DEFAULT_SEASON)) as match:
+                initial = match.snapshot()
         self.strategy_library = StrategyLibrary(self.store.directory / "strategy-library", enabled=False)
         self._init_session(initial, test_mode)
         # An untouched arena per map (robots on their start pads), for the field between matches.
@@ -263,6 +270,7 @@ class ArenaService:
         self.driver = None
         self.seat = None
         self.lobby = None
+        self.relay_paused = False
         self.waiting_for_scene = False
         self.frame = initial
         # Snapshots travel to the browser up to 20 times a second, and the static half of a frame
@@ -415,6 +423,8 @@ class ArenaService:
         return controllers
 
     def start(self, data, *, driver=None):
+        if self.relay_only:
+            raise ValueError("云端只中转对局，请在托管电脑运行比赛")
         args = StartRequest.model_validate(data)
         if driver:
             season = season_rules.season_of_map(args.map)
@@ -462,7 +472,7 @@ class ArenaService:
                     lineups={team:[{"slot":int(slot),"model":value[slot]} for slot in value] for team,value in chosen.items()}
             fielded = lineups or mirrored_lineups(season_rules.default_lineup(season),season)
             skins = {team: self.custom_models.resolve(team, getattr(args, team + "_skins"), {d["model"] for d in fielded[team]}) for team in ("red", "blue")}
-            with Match(args.seed, args.duration, args.map, lineups=lineups, battle_settings=args.battle_settings, player_terrain=bool(driver) and season == "2027", **sentries) as match:
+            with Match(args.seed, args.duration, args.map, lineups=lineups, battle_settings=args.battle_settings, player_terrain=season == "2027", **sentries) as match:
                 self._publish(match.snapshot())
             self.error, self.paused, self.stopping, self.battle = None, False, False, None
             self.driver = driver
@@ -482,8 +492,8 @@ class ArenaService:
                 self.metadata.update({"lineups":lineups,"test_match":True,"match_mode":"deck"})
             if driver:
                 driving.describe(self.metadata, driver)
-                if season == "2027":
-                    self.metadata["player_terrain"] = True
+            if season == "2027":
+                self.metadata["player_terrain"] = True
             if any(skins.values()):
                 self.metadata["skins"] = skins
             self.store.create(self.match_id, self.metadata)
@@ -525,7 +535,7 @@ class ArenaService:
                         # stepping or read the new match's pause/stop flags as its own.
                         if self.stopping or self.match_id != match_id:
                             break
-                        paused,speed = self.paused,self.speed
+                        paused,speed = self.paused or self.relay_paused,self.speed
                     if paused:
                         time.sleep(.03)
                         continue
@@ -572,6 +582,7 @@ class ArenaService:
                     self.seat = None
                     if self.lobby:
                         self.lobby.members.clear()
+                        self.lobby.clear_desk()
                 self.advance_revision()
 
     def _prematch(self):
@@ -600,7 +611,7 @@ class ArenaService:
                     if self.stopping or (stage in ("lineup", "self_check") and self.skip_prematch):
                         break
                     now = time.monotonic()
-                    if not self.paused:
+                    if not self.paused and not self.relay_paused:
                         left -= (now - last) * self.speed
                     last = now
                     # An extension grows the clock and the announced length by the same amount, so the
@@ -612,7 +623,7 @@ class ArenaService:
                     self.prematch = {"stage": "self_check" if stage=="lineup" else stage, "remaining": round(max(0.0, left), 3), "duration": round(announced, 3)}
                     if self.driver and stage == "countdown":
                         self.prematch["sample"] = int((announced - max(0., left)) / DT)
-                        if (self.seat or self.lobby) and not self.paused and left > 0 and (
+                        if (self.seat or self.lobby) and not self.paused and not self.relay_paused and left > 0 and (
                                 self.battle.manual or self.battle.countdown_actions):
                             commands = self.battle._manual_commands()
                             if not self.battle.countdown_actions:
@@ -758,6 +769,7 @@ class ArenaService:
 class DriveRoom(ArenaService):
     """Independent live clock and battle. The journal and installed assets belong to the host."""
     def __init__(self, host):
+        self.relay_only = host.relay_only
         self.sandbox, self.store = host.sandbox, host.store
         self.custom_models, self.strategy_library = host.custom_models, host.strategy_library
         self.catalog = host.catalog
@@ -844,10 +856,10 @@ class DriveRoom(ArenaService):
 
 def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=False,workspace_registry=None,
                *, lan_host=None, dedicated_host=False, frontend_dir=None, room_code=None, local_hosting=False,
-               local_discovery=False, clients_only=False):
+               local_discovery=False, clients_only=False, self_service=False, relay_worker=False, relay_only=False):
     if dedicated_host and not lan_host:
         raise ValueError("专职主持需要局域网地址")
-    service = ArenaService(sandbox,submission_root,data_root,test_mode,workspace_registry)
+    service = ArenaService(sandbox,submission_root,data_root,test_mode,workspace_registry,relay_only=relay_only)
     drive = DriveRoom(service)
     directory = None
     @asynccontextmanager
@@ -860,7 +872,7 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
     app.state.arena = service
     app.state.drive = drive
     if lan_host:
-        drive.lobby = lan.Lobby(drive, dedicated_host)
+        drive.lobby = lan.Lobby(drive, dedicated_host and not self_service, self_service)
         lan.register(app, drive)
         from .discovery import register_room
         register_room(app, drive.lobby)
@@ -993,8 +1005,14 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
                         raise ValueError("比赛已更换")
                     if spectator:
                         watches = service.lobby.spectators
-                        if not service.busy or service.stopping or list(watches.values()).count(service.match_id) >= lan.WATCH_LIMIT:
+                        session = getattr(websocket.state, "cloud_session", None)
+                        reserved = service.lobby.desk_seats.get(session)
+                        if (not service.busy or service.stopping or
+                                session and session in service.lobby.spectator_sessions.values() or
+                                not (reserved and reserved.role == "observer") and service.lobby.watch_used() >= lan.WATCH_LIMIT):
                             raise ValueError("本局已结束或观战席已满")
+                        if session:
+                            service.lobby.spectator_sessions[id(websocket)] = session
                         watches[id(websocket)] = service.match_id
                         # Space only new full baselines. Four simultaneous late
                         # joins must not queue a burst ahead of live controls.
@@ -1124,6 +1142,7 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
             if spectator:
                 with service.lock:
                     service.lobby.spectators.pop(id(websocket), None)
+                    service.lobby.spectator_sessions.pop(id(websocket), None)
             elif viewer and viewer.compact:
                 with service.lock:
                     seat = service.lobby.members.get(viewer.player_id)
@@ -1191,7 +1210,8 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
         from starlette.responses import Response
         # Do not recompute the content hash or serialize model tables per player.
         build = fingerprint(assets) if (assets / "index.html").is_file() else None
-        tables = JSONResponse({"build": build, "health": health(), "models": drive_models(), "local_static": True},
+        app.state.player_tables = {"health": health(), "models": drive_models()}
+        tables = JSONResponse({"build": build, **app.state.player_tables, "local_static": True},
                               headers={"Vary": "Accept-Encoding", "Cache-Control": "no-store"})
         compact_tables = Response(gzip.compress(tables.body, compresslevel=6), media_type="application/json",
                                   headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding",
@@ -1209,9 +1229,11 @@ def create_app(sandbox="docker",submission_root=None,data_root=None,test_mode=Fa
     if room_code:
         from .lan_access import RoomAccess
         app.add_middleware(RoomAccess, host=lan_host, code=room_code)
+    if dedicated_host or relay_worker:
+        from .lan_host import DedicatedHost, HostPanel
+        app.state.host_panel = HostPanel(drive, lan_host, assets, stream)
     if dedicated_host:
-        from .lan_host import DedicatedHost
-        app.add_middleware(DedicatedHost, room=drive, lan_host=lan_host, assets=assets, stream=stream)
+        app.add_middleware(DedicatedHost, lan_host=lan_host, panel=app.state.host_panel.panel)
     if assets.exists() and not clients_only:
         app.mount("/",BroadcastStaticFiles(directory=assets,html=True),name="frontend")
     return app

@@ -14,7 +14,7 @@ const plates=[
 // Lower right wall corners in arena XYZ (mm), STEP faces 3797076 and 3812898.
 // The dimensions on the drawing are in each inclined wall's own coordinates.
 export function supplyTagGeometry(arena:Arena,asset:THREE.Object3D){
-  if(arena.asset!=='/assets/map-rmuc2027.glb'||arena.layout_revision!=='chapter4-2027-v2'||
+  if(arena.layout_revision!=='chapter4-2027-v2'||
     arena.floor_slope_deg!==1.5)return null;
   const slope=arena.floor_slope_deg*Math.PI/180,s=Math.sin(slope),c=Math.cos(slope);
   const positions:number[]=[],colors:number[]=[],indices:number[]=[];

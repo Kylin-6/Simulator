@@ -74,6 +74,7 @@ def addresses():
 
 
 def panel_state(room, url):
+    from .lan import WATCH_LIMIT
     lobby = room.lobby
     lobby.expire()
     phase = room.prematch
@@ -99,23 +100,25 @@ def panel_state(room, url):
                               model=PLAYER_MODELS[str(model)]["name"],
                               name=member.name if member else past["name"] if past else None,
                               left=bool(past and not member), ready=bool(member and member.ready),
-                              loaded=bool(member and member.loaded)))
-    return dict(url=url, stage=stage, busy=room.busy, seats=seats,
+                              loaded=bool(member and member.loaded), disconnected=bool(member and member.disconnected)))
+    return dict(url=url, stage=stage, busy=room.busy, seats=seats, self_service=lobby.self_service,
                 total=len(members), ready=sum(p.ready for p in members.values()),
+                watching=lobby.watch_used(),
+                watch_limit=WATCH_LIMIT,
+                thresholds=seasons.config()["rulebook_2027"]["experience"]["thresholds"],
                 remaining=phase["remaining"] if phase else room.frame["remaining"] if room.busy else None,
                 match=summary(room), error=room.error)
 
 
-class DedicatedHost:
-    """Dispatch by actual TCP endpoints. The public app never owns the host routes."""
+class HostPanel:
+    """One referee grant and one match shared by both management transports."""
 
-    def __init__(self, app, room, lan_host, assets, stream):
+    def __init__(self, room, lan_host, assets, stream):
         self.grant = None
+        self.owner = None
         self.sequence = 0
         self.sequence_match = None
-        self.app = app
-        self.lan_host = lan_host
-        self.local = {lan_host, *(str(ip) for ip in addresses())}
+        self.usage = None
         self.panel = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
         @self.panel.get("/")
@@ -128,8 +131,9 @@ class DedicatedHost:
             with room.lock:
                 port = request.url.port or (443 if request.url.scheme == "https" else 80)
                 player_scheme = getattr(request.state, "player_scheme", request.url.scheme)
-                return JSONResponse(panel_state(room, f"{player_scheme}://{lan_host}:{port}/"),
-                                    headers={"Cache-Control": "no-store"})
+                data = panel_state(room, f"{player_scheme}://{lan_host}:{port}/")
+            data.update(usage=self.usage, browser=getattr(request.state, "cloud_browser", False))
+            return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
         @self.panel.post("/api/host/start")
         def start(request: Request):
@@ -143,20 +147,35 @@ class DedicatedHost:
             await stream(websocket, room, observer=True)
 
         @self.panel.post("/api/host/role")
-        def role(data: RoleChoice):
+        def role(data: RoleChoice, request: Request):
             with room.lock:
+                session = getattr(request.state, "host_session", None)
+                if data.role == "observer" and self.owner != session:
+                    return {"grant": None}
+                self.owner = session
                 self.grant = secrets.token_hex(32) if data.role == "referee" else None
                 self.sequence = 0
                 return JSONResponse({"grant": self.grant}, headers={"Cache-Control": "no-store"})
 
+        @self.panel.post("/api/lan/ruling")
         @self.panel.post("/api/host/referee")
-        def referee(data: Ruling):
+        def referee(data: Ruling, request: Request):
             with room.lock:
-                if not self.grant or not secrets.compare_digest(self.grant, data.grant):
+                desk = None
+                if request.url.path == "/api/lan/ruling":
+                    room.lobby.expire()
+                    desk = room.lobby.desk_seats.get(getattr(request.state, "cloud_session", None))
+                    if not desk or desk.role != "referee" or not secrets.compare_digest(desk.grant, data.grant):
+                        raise HTTPException(403, "请先进入裁判席")
+                elif (not self.grant or self.owner != getattr(request.state, "host_session", None)
+                      or not secrets.compare_digest(self.grant, data.grant)):
                     raise HTTPException(403, "当前为只读状态，请由本机主持人选择裁判")
+                elif any(s.role == "referee" for s in room.lobby.desk_seats.values()):
+                    raise HTTPException(409, "本局已有队员在裁判席")
                 if data.match_id != room.match_id or not live_decision(room):
                     raise HTTPException(409, "仅当前比赛正式进行时可操作")
-                if data.match_id == self.sequence_match and data.sequence <= self.sequence:
+                if (data.sequence <= desk.sequence if desk else
+                        data.match_id == self.sequence_match and data.sequence <= self.sequence):
                     raise HTTPException(409, "操作已提交，请核对裁判记录")
                 with room.battle.referee_lock:
                     if room.battle.referee_log and room.battle.referee_log[-1]["tick"] is None:
@@ -165,12 +184,25 @@ class DedicatedHost:
                     index = room.battle.queue_referee(data.command)
                 except ValueError as exc:
                     raise HTTPException(409, str(exc)) from exc
-                self.sequence_match = data.match_id
-                self.sequence = data.sequence
+                if desk:
+                    desk.sequence = data.sequence
+                else:
+                    self.sequence_match = data.match_id
+                    self.sequence = data.sequence
                 return {"queued": True, "index": index}
 
         if assets.exists():
             self.panel.mount("/", StaticFiles(directory=assets), name="panel_assets")
+
+
+class DedicatedHost:
+    """The LAN panel is reachable only over the loopback listener."""
+
+    def __init__(self, app, lan_host, panel):
+        self.app = app
+        self.lan_host = lan_host
+        self.local = {lan_host, *(str(ip) for ip in addresses())}
+        self.panel = panel
 
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
@@ -211,7 +243,8 @@ class DedicatedHost:
             elif local:
                 if http and scope["method"] == "GET" and path == "/":
                     return await RedirectResponse(f"{scheme}://127.0.0.1:{server[1]}/")(scope, receive, send)
-            elif (server[0] == self.lan_host and path not in ("/host.html", "/api/lan/start")
+            elif (server[0] == self.lan_host and path != "/host.html"
+                  and (path != "/api/lan/start" or scope.get("state", {}).get("cloud_session"))
                   and not path.startswith("/api/host/")):
                 return await self.app(scope, receive, send)
         if not http:

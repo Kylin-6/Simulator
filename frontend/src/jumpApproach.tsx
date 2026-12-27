@@ -2,7 +2,7 @@ import {useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame} from '@react-three/fiber';
 import {Color,DoubleSide,MathUtils,type Group,type MeshBasicMaterial} from 'three';
 import {terrainHeight} from './terrain';
-import {pilotMask} from './pilotHud';
+import {balanceInfantry,inBalanceStance,pilotMask} from './pilotHud';
 import type {Arena,CameraMode,Frame,RenderFeed,Robot,Terrain} from './types';
 
 // Chassis centre at the button press, measured from each upright face.
@@ -16,7 +16,7 @@ const mint=new Color('#a4f4d7'),light=new Color('#dcfff1');
 
 export function isJumpView(frame:Frame,mode:CameraMode,selected:string,pilot?:string|null){
   return mode==='fpv'&&pilot===selected&&frame.arena.name==='rmuc2027'&&
-    frame.robots.some(r=>r.id===pilot&&r.model_slot===305);
+    frame.robots.some(r=>r.id===pilot&&balanceInfantry(r.model_slot));
 }
 
 // The first tread flares out towards the second. A bounding box would put
@@ -134,7 +134,7 @@ function PaintGeometry({position,color}:Paint){
 export function jumpDriver({frame,replay,prematch,paused}:RenderFeed,pilot:string){
   if(replay||prematch||paused||frame?.status!=='running')return null;
   const r=frame.robots.find(r=>r.id===pilot);
-  return r?.model_slot===305&&r.alive&&!pilotMask(r,frame.time)?r:null;
+  return r&&balanceInfantry(r.model_slot)&&inBalanceStance(r)&&r.alive&&!pilotMask(r,frame.time)?r:null;
 }
 
 export function JumpApproach({arena,feed,pilot,enabled}:{

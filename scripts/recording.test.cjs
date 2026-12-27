@@ -64,7 +64,7 @@ test('a clip uploads, shows transcode progress, downloads the MP4 and frees the 
   assert.equal(saving.stage,'transcoding');assert.ok(saving.progress>0&&saving.progress<1);
   assert.match(h.uploads[0].url,/^\/api\/video-export\?duration=\d+\.\d{3}&job=rec-/);assert.equal(await h.uploads[0].blob.text(),'first-last');
   h.release();await until(()=>h.session.getSnapshot().jobs[0].stage==='done');
-  assert.equal(h.downloads.length,1);assert.match(h.downloads[0].name,/^rmuc-arena-.*\.mp4$/);assert.equal(h.downloads[0].blob.type,'video/mp4');
+  assert.equal(h.downloads.length,1);assert.match(h.downloads[0].name,/^artinx-soul-.*\.mp4$/);assert.equal(h.downloads[0].blob.type,'video/mp4');
   assert.equal(h.saved[0].id,job.id);assert.equal(h.session.hasOriginal(h.session.getSnapshot().jobs[0]),false);assert.equal(h.session.busy,false);
 });
 
@@ -73,7 +73,7 @@ test('without the converter a clip downloads as WebM, and a whole-match recordin
   await assert.rejects(h.session.start('match'),/MP4 转码组件不可用/);assert.equal(h.session.getSnapshot().starting,false);assert.equal(h.recorder.active,false);
   await h.session.start('clip');await h.session.stop();
   await until(()=>h.session.getSnapshot().jobs[0]?.stage==='done');
-  assert.equal(h.uploads.length,0);assert.match(h.downloads[0].name,/\.webm$/);assert.equal(await h.downloads[0].blob.text(),'first-last');
+  assert.equal(h.uploads.length,0);assert.match(h.downloads[0].name,/^artinx-soul-.*\.webm$/);assert.equal(await h.downloads[0].blob.text(),'first-last');
 });
 
 test('a match recording is filed under its match without a download',async()=>{
@@ -97,7 +97,7 @@ test('a failed save keeps the original for a retry or an explicit download',asyn
   fail=true;await h.session.start('clip');await h.session.stop();await until(()=>h.uploads.length===3);h.release();
   await until(()=>h.session.getSnapshot().jobs.at(-1).stage==='failed');
   h.session.saveOriginal(h.session.getSnapshot().jobs.at(-1).id);
-  assert.match(h.downloads.at(-1).name,/\.webm$/);assert.equal(await h.downloads.at(-1).blob.text(),'first-last');
+  assert.match(h.downloads.at(-1).name,/^artinx-soul-.*\.webm$/);assert.equal(await h.downloads.at(-1).blob.text(),'first-last');
   assert.equal(h.session.getSnapshot().jobs.some(j=>j.stage==='failed'),false);
 });
 

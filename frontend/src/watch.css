@@ -14,4 +14,25 @@
 .watch .ghost-guide{position:absolute;z-index:2;left:50%;transform:translateX(-50%);bottom:16px;background:#100b20e6;color:#e1daef;padding:9px 16px;border-left:3px solid var(--signal,#c7f96d);width:max-content;max-width:96%;font-size:13px;line-height:1.55;pointer-events:none}
 .watch .ghost-guide b{color:white}
 .watch .viewport:has(.ghost-guide) canvas{cursor:crosshair;outline:none}
+.watch .command-gimbal{pointer-events:none;cursor:default}
+.watch .watch-respawn{position:absolute;top:44%;left:50%;transform:translate(-50%,-50%);padding:10px 16px;color:#fff;background:#070a16db;z-index:9;white-space:nowrap}
+.watch:fullscreen{display:flex;flex-direction:column;background:#0f091f;padding:0;margin:0;border:0}
+.watch:fullscreen nav{padding:8px 14px;background:#1c1430}
+.watch:fullscreen .viewport{height:auto;min-height:0;flex:1;margin:0}
+.watch .viewport.operator-ground .pilot-readout{font-size:18px}
+.watch .viewport.operator-ground .pilot-cap{bottom:78px;right:48px}
+.watch .viewport.operator-ground .pilot-drive{bottom:48px}
+.watch .viewport.operator-ground .pilot-drive>svg{width:76px;height:76px;top:7px}
+.watch .viewport.operator-ground .vitals-face-art em{font-size:22px}
+.watch .viewport.operator-ground .vitals-tags{margin-right:0}
+.watch .viewport.operator-ground .vitals-buffer-label,.watch .viewport.operator-ground .operator-heat>span{font-size:15px}
+.watch .viewport.operator-ground .pilot-drive>div>span{font-size:16px}
+.watch .viewport.operator-ground .pilot-drive b{font-size:20px}
+.watch .viewport.operator-ground .pilot-video-note{zoom:1}
+.watch .viewport .pilot-penalty{pointer-events:none}
+@container cockpit (max-width:590px){
+  .watch .viewport.operator-ground .pilot-drive{left:auto;right:32px;transform:none}
+  .watch .viewport.operator-ground .pilot-cap{bottom:235px;width:300px}
+  .watch .viewport.operator-ground .pilot-readout{left:80%}
+}
 @media(max-width:1000px){.watch-remote nav{gap:5px;padding:6px}.watch-score{margin-left:0;gap:8px}.watch-remote :is(button,select){font-size:13px;padding:7px 10px}.watch .ghost-guide{font-size:12px;bottom:6px;padding:6px 8px}}

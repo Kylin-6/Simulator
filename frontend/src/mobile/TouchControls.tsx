@@ -1,0 +1,183 @@
+import {useEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
+import {Crosshair,Focus,Pause,ShoppingCart,MoreHorizontal} from 'lucide-react';
+import type {Robot} from '../types';
+import {balanceInfantry,directFold} from '../pilotHud';
+import {runeOperator} from '../pilotRune';
+
+type Drag={x:number;y:number;id:number};
+type Pointer=PointerEvent<HTMLElement>;
+function capture(e:Pointer){
+  e.preventDefault();e.stopPropagation();
+  if(document.pointerLockElement||!e.currentTarget.isConnected)return false;
+  try{e.currentTarget.setPointerCapture(e.pointerId);return true;}
+  catch(error){
+    if(error instanceof DOMException&&['InvalidStateError','NotFoundError'].includes(error.name))return false;
+    throw error;
+  }
+}
+export function LookPad({look,label="滑动转动云台"}:{label?:string;look:(dx:number,dy:number)=>void}){
+  const pointer=useRef<Drag|null>(null);
+  const end=(e:Pointer)=>{if(pointer.current?.id===e.pointerId)pointer.current=null;};
+  useEffect(()=>{
+    const cancel=()=>{pointer.current=null;};
+    window.addEventListener('blur',cancel);
+    document.addEventListener('visibilitychange',cancel);
+    return()=>{window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};
+  },[]);
+  return <div className="touch-look" aria-label={label} onPointerDown={e=>{
+    if(pointer.current)return;
+    if(!capture(e))return;
+    pointer.current={x:e.clientX,y:e.clientY,id:e.pointerId};
+  }} onPointerMove={e=>{
+    const last=pointer.current;
+    if(!last||last.id!==e.pointerId)return;
+    const dx=e.clientX-last.x,dy=e.clientY-last.y;
+    last.x=e.clientX;last.y=e.clientY;
+    look(dx,dy);
+  }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}/>;
+}
+
+function key(code:string,down:boolean){
+  window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code,cancelable:true}));
+}
+type ButtonProps={
+  label:string;code?:string;children?:ReactNode;action?:(pressed:boolean)=>void;className?:string;
+  tap?:()=>void;expanded?:boolean;pressed?:boolean;drag?:(dx:number,dy:number)=>void;
+};
+const toggles=new Set(['KeyP','KeyE','KeyO','KeyY','KeyH','KeyU','KeyR','KeyQ']);
+
+export function Hold({label,code,action,children,className,tap,expanded,pressed,drag}:ButtonProps){
+  const held=useRef<Drag|null>(null),button=useRef<HTMLButtonElement>(null);
+  const update=useRef(action);
+  update.current=action;
+  const discrete=!!tap||!!code&&toggles.has(code);
+  const change=(pressed:boolean)=>{if(code)key(code,pressed);else update.current?.(pressed);};
+  const click=()=>{if(tap)tap();else{change(true);change(false);}};
+  function release(e?:Pointer,commit=false){
+    const p=held.current;
+    if(!p||e&&p.id!==e.pointerId)return;
+    held.current=null;button.current?.classList.remove('pressed');
+    if(!discrete)change(false);
+    else if(commit&&e){
+      const b=e.currentTarget.getBoundingClientRect();
+      if(e.clientX>=b.left-8&&e.clientX<=b.right+8&&e.clientY>=b.top-8&&e.clientY<=b.bottom+8)click();
+    }
+  }
+  useEffect(()=>{
+    const cancel=()=>release();
+    // A compatibility click can land on the newly opened menu's backdrop
+    // after React removes the button on pointerup. Cancel it at the source.
+    const node=button.current;
+    const suppress=(e:TouchEvent)=>{if(e.cancelable)e.preventDefault();};
+    node?.addEventListener('touchstart',suppress,{passive:false});
+    window.addEventListener('blur',cancel);
+    document.addEventListener('visibilitychange',cancel);
+    return()=>{cancel();node?.removeEventListener('touchstart',suppress);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};
+  },[code,discrete]);
+  // WebView can omit compatibility clicks for non-primary fingers. Every
+  // control owns its pointer until up or cancel, including single taps.
+  return <button type="button" data-sound={discrete?undefined:'none'} ref={button} className={className}
+    aria-pressed={pressed} aria-expanded={expanded} aria-label={label} onPointerDown={e=>{
+      if(held.current||e.button!==0||!capture(e))return;
+      held.current={id:e.pointerId,x:e.clientX,y:e.clientY};
+      e.currentTarget.classList.add('pressed');
+      if(!discrete)change(true);
+    }} onPointerMove={e=>{
+      const p=held.current;
+      if(!drag||!p||p.id!==e.pointerId)return;
+      const dx=e.clientX-p.x,dy=e.clientY-p.y;
+      p.x=e.clientX;p.y=e.clientY;
+      drag(dx,dy);
+    }} onPointerUp={e=>release(e,true)} onPointerCancel={e=>release(e)} onLostPointerCapture={e=>release(e)}
+    onClick={e=>{if(e.detail===0)click();}}>{children??label}</button>;
+}
+
+export type TouchPilot={toggleBoost:()=>void;toggleAssist:()=>void;look:(x:number,y:number)=>void;trigger:(button:number,pressed:boolean)=>void;move:(x:number,y:number)=>void};
+export function Stick({move}:{move:TouchPilot['move']}){
+  const pointer=useRef<Drag|null>(null),nub=useRef<HTMLSpanElement>(null);
+  function change(e:Pointer){
+    const p=pointer.current;
+    if(!p||p.id!==e.pointerId)return;
+    const x=e.clientX-p.x,y=e.clientY-p.y,r=e.currentTarget.clientWidth*.35;
+    const length=Math.hypot(x,y),scale=Math.max(length,r);
+    if(nub.current)nub.current.style.transform='translate('+x*r/scale+'px,'+y*r/scale+'px)';
+    if(length<r*.13)move(0,0);else move(x/scale,-y/scale);
+  }
+  function reset(e?:Pointer){
+    if(!pointer.current||e&&pointer.current.id!==e.pointerId)return;
+    pointer.current=null;if(nub.current)nub.current.style.transform='';
+    move(0,0);
+  }
+  useEffect(()=>{
+    const cancel=()=>reset();
+    window.addEventListener('blur',cancel);document.addEventListener('visibilitychange',cancel);
+    return()=>{cancel();window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};
+  },[]);
+  return <div className="touch-stick" aria-label="移动摇杆" onPointerDown={e=>{
+    if(pointer.current)return;
+    if(!capture(e))return;
+    const box=e.currentTarget.getBoundingClientRect();
+    pointer.current={id:e.pointerId,x:box.left+box.width/2,y:box.top+box.height/2};change(e);
+  }} onPointerMove={change} onPointerUp={reset} onPointerCancel={reset} onLostPointerCapture={reset}><span ref={nub}/></div>;
+}
+
+export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,preparing}:{boostOn:boolean;assistOn:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean}){
+  const [extra,setExtra]=useState(false);
+  const balance=balanceInfantry(robot.model_slot);
+  const heavy=robot.role==='heavy',infantry=robot.role==='infantry',sentry=robot.role==='sentry';
+  return <div className="touch-controls touch-drive" onContextMenu={e=>e.preventDefault()}>
+    {!dead&&<LookPad look={(x,y)=>pilot.current?.look(x,y)}/>}
+    <div className="touch-top">
+      {!preparing&&<Hold label="战况" code="Tab"/>}
+      <Hold label="暂停" code="KeyP"><Pause size={18}/></Hold>
+    </div>
+    {!dead&&<>
+      <Stick move={(x,y)=>pilot.current?.move(x,y)}/>
+      <div className="touch-motion">
+        <Hold label="加速" className="touch-boost" pressed={boostOn} tap={()=>pilot.current?.toggleBoost()}>
+          加速<b>{boostOn?'开':'关'}</b>
+        </Hold>
+        {climb&&<Hold label="登阶" code="KeyX"/>}
+        {legs&&<Hold label="跳跃" code="Space"/>}
+        {balance&&<Hold label="大跳" code="KeyZ"/>}
+      </div>
+      {!preparing&&<>
+        <div className="touch-fire">
+          <Hold className="touch-assist" label="自瞄" pressed={assistOn} tap={()=>pilot.current?.toggleAssist()}>
+            <Focus size={19}/><span>自瞄</span><b>{assistOn?'开':'关'}</b>
+          </Hold>
+          <Hold className="touch-shoot" label="开火" drag={(dx,dy)=>pilot.current?.look(dx,dy)} action={down=>pilot.current?.trigger(0,down)}><Crosshair size={26}/>开火</Hold>
+        </div>
+        <div className="touch-tools">
+          <Hold label="自旋" code="ShiftLeft"/>
+          {sentry&&<Hold label="姿态" code="KeyY"/>}
+          {heavy&&<Hold label="取矿" code="KeyI"/>}
+          {directFold(robot)&&<Hold label={robot.model_slot===2734||robot.model_slot===2735?(robot.transform_progress?'复位':'降姿'):'折展'} code="KeyE"/>}
+        </div>
+        <div className="touch-supply">
+          <Hold label="购弹" code="KeyO"><ShoppingCart size={15}/>购弹</Hold>
+          <Hold label="更多操作" expanded={extra} tap={()=>setExtra(v=>!v)}><MoreHorizontal size={19}/>更多</Hold>
+        </div>
+        {extra&&<div className="touch-extra">
+          <Hold label="远程补给" code="KeyH"/>
+          {(sentry||infantry)&&<Hold label="启动机关" code="KeyF"/>}
+          {runeOperator(robot)&&<Hold label="切换自瞄" code="KeyQ">切换目标类型</Hold>}
+          {balance&&<Hold label="起跳线" code="KeyU"/>}
+          {heavy&&robot.dual_cargo&&<Hold label="归还" tap={()=>{
+            window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyI',shiftKey:true,cancelable:true}));
+            key('KeyI',false);
+          }}/>}
+          {heavy&&<><Hold label="安装" code="KeyJ"/><Hold label="吊射" code="KeyR"/></>}
+        </div>}
+      </>}
+    </>}
+  </div>;
+}
+
+export function TouchHelp({air}:{air:boolean}){
+  return <div className="touch-help">
+    {air?<><p>滑动转动云台，点「换侧」切换画面。</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。</p></>:
+      <><p>左手推摇杆移动，松手制动。右手滑动转向，按住「开火」也能拖动瞄准。</p><p>点「自瞄」进入待命，再点关闭。按住「开火」才追踪，松开后自由瞄准。「加速」也可点按切换。右侧切换姿态、加速和跳跃，左侧查看战况、购弹和补给。</p></>}
+    <p>长按战况查看双方信息，点暂停可退出驾驶。</p>
+  </div>;
+}

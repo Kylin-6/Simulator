@@ -31,6 +31,10 @@ fn stopping_rig_2027(model: u32, level: bool) -> Engine {
     let mut m = Engine::new_with_lineups(42, 30.0, "rmuc2027", lineups).unwrap();
     if level {
         m.arena.floor_slope_deg = 0.0;
+        // The test vehicle sits on the blue trapezoid. Its surveyed plane
+        // includes the floor pitch independently of floor_slope_deg.
+        let platform = m.arena.terrain.iter_mut().find(|t| t.id == "blue_trapezoid").unwrap();
+        platform.plane_m = Some([0., 0., platform.elevation]);
     }
     m.apply_training_scenario(&json!({"robots":{"red-3":{"x":22.0,"y":11.5,"heading":0.0}}}))
         .unwrap();

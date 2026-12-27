@@ -5,12 +5,16 @@ from functools import lru_cache
 from pathlib import Path
 
 
-def fingerprint(dist: Path):
+def release_files(dist: Path):
     # The daily launcher retains previous Vite chunks for games in progress.
     # Hash only files referenced by the active entries plus all shipped media.
     files = [dist / name for name in ("index.html", "client.html", "host.html") if (dist/name).is_file()]
     chunks = set()
     for path in (dist / "assets").rglob("*"):
+        # The optional management page is served only by the private cloud
+        # listener. Installing it must not invalidate existing game clients.
+        if path == dist / "assets/referee.html":
+            continue
         if path.parent == dist/"assets" and path.suffix in (".js", ".css", ".bin"):
             chunks.add(path)
         else:
@@ -22,16 +26,21 @@ def fingerprint(dist: Path):
         chunks.difference_update(linked)
         files.extend(linked)
         queue.extend(p for p in linked if p.suffix != ".bin")
-    sha = hashlib.sha256()
     for path in sorted(files, key=lambda p: p.relative_to(dist).as_posix()):
         if not path.is_file() or "-custom." in path.name:
             continue
-        sha.update(path.relative_to(dist).as_posix().encode() + b"\0")
         part = hashlib.sha256()
         with path.open("rb") as src:
             for block in iter(lambda: src.read(262144), b""):
                 part.update(block)
-        sha.update(part.digest())
+        yield path.relative_to(dist).as_posix(), part.digest()
+
+
+def fingerprint(dist: Path):
+    sha = hashlib.sha256()
+    for name, digest in release_files(dist):
+        sha.update(name.encode() + b"\0")
+        sha.update(digest)
     return sha.hexdigest()
 
 

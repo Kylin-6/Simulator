@@ -2,6 +2,7 @@ import {memo,useEffect,useRef,useState} from 'react';
 import {outpostHolder,type Frame,type Robot,type TeamId} from './types';
 import {TEAMS} from './matchStats';
 import {readRadar} from './radarIntel';
+import {touch} from './mobile/device';
 
 // One chassis as the pilot's map may draw it: identity, side and a position that can be a little stale.
 type GhostBot=Pick<Robot,'id'|'slot'|'team'|'x'|'y'|'alive'|'role'>;
@@ -59,6 +60,6 @@ export function MiniMap({frame,selected,team,ghosts,pin}:{frame:Frame;selected:s
     {bots.filter(r=>r.alive||r.role==='aerial').map(r=><g key={r.id} transform={`translate(${x(r.x)},${y(r.y)})`} className={`mm-bot ${r.team} ${r.id===selected?'sel':''}`}><circle r={r.id===selected?9:7.5}/>{radar?.online&&radar.tracks[r.id]?.marked&&<path d="M-11 -5V-11H-5 M5 -11H11V-5 M11 5V11H5 M-5 11H-11V5" stroke={radar.tracks[r.id].vulnerability?'#ffca57':'#90f6eb'} strokeWidth="2" fill="none"/>}<text y="3.6" textAnchor="middle">{r.slot}</text></g>)}
     {point&&<circle className="mm-pin" cx={x(point[0])} cy={y(point[1])} r="14" stroke="#ffda82" strokeWidth="2.5" fill="none" strokeDasharray="16 6"/>}
   </svg>
-    {status&&<span className="radar-effect" data-ready={!!status.wave&&!status.blocked&&!status.boost}>{point&&focus?'关注 '+focus.slot+' 号':'Tab 战况'}　·　{status.effect}</span>}
+    {status&&<span className="radar-effect" data-ready={!!status.wave&&!status.blocked&&!status.boost}>{point&&focus?'关注 '+focus.slot+' 号':touch?'战况':'Tab 战况'}　·　{status.effect}</span>}
   </>;
 }

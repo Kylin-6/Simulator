@@ -135,7 +135,10 @@ class TunnelRoutes(unittest.TestCase):
 
     def test_engine_reaches_card_and_trapezoid_folded_only_during_crossings(self):
         game = self.game
-        for slot, model in ((3, LINEUP["3"]), (3, 2734), (4, 2735), (7, LINEUP["7"]), (7, 2774)):
+        # Exercise ORIGIN twice. Keep the tunnel-only route by withholding the
+        # stair option from the planner, then let it use the full hardware.
+        for slot, model, tunnel_only in ((3, LINEUP["3"], False), (3, 2734, False),
+                (4, 2735, True), (4, 2735, False), (7, LINEUP["7"], False), (7, 2774, False)):
             lineup = [{"slot": slot, "model": model}]
             for highland in (False, True):
                 game.reset(map_name=RULES["map"], lineups=dict(red=lineup, blue=lineup), player_terrain=True)
@@ -144,13 +147,19 @@ class TunnelRoutes(unittest.TestCase):
                 nav = {side: {} for side in goals}
                 cards = {side: set() for side in goals}
                 passed = {side: 0 for side in goals}
+                climbs = {side: 0 for side in goals}
                 while game.time < 24:
                     if game.tick % POLICY_INTERVAL == 0:
+                        observations = [dict(r, step_climb_m=0.) for r in game.robots] if tunnel_only else game.robots
                         commands = {r["team"]: {str(slot): drive(r, goals[r["team"]], self.arena,
-                                                               nav[r["team"]], game.time)} for r in game.robots}
+                                                               nav[r["team"]], game.time)} for r in observations}
                     frame = game.step(dict(commands, player_drive=True) if not game.tick else commands)
                     for event in frame["events"]:
                         self.assertNotEqual(event["type"], "invalid_action", event)
+                        if event["type"] == "step_climb":
+                            r = next(r for r in game.robots if r["id"] == event["robot"])
+                            self.assertEqual(r["transform_progress"], 0.)
+                            climbs[r["team"]] += 1
                         if event["type"] == "terrain_buff" and event["kind"] == "tunnel_through":
                             r = next(r for r in game.robots if r["id"] == event["robot"])
                             self.assertAlmostEqual(r["transform_progress"], 1.)
@@ -165,6 +174,11 @@ class TunnelRoutes(unittest.TestCase):
                     other = "blue" if team == "red" else "red"
                     self.assertLessEqual(math.dist(xy(r), goals[team]), .23, r["id"])
                     self.assertEqual(r["transform_progress"], 0.)
+                    if model == 2735 and not tunnel_only:
+                        self.assertEqual(climbs[team], 1 if highland else 2)
+                        self.assertEqual(passed[team], 1 if highland else 0)
+                        self.assertIn(f"{team}_far_tunnel_1" if highland else f"{other}_central", cards[team])
+                        continue
                     self.assertEqual(passed[team], 2 if highland else 1)
                     expected = ({f"{team}_road_tunnel_1", f"{team}_far_tunnel_1"} if highland
                                 else {f"{other}_near_tunnel_1", f"{other}_central"})

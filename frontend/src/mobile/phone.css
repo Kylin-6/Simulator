@@ -1,0 +1,194 @@
+/* Touch controls for cloud players and spectators. */
+.handset body{overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+.handset button{touch-action:manipulation}
+.handset .bay button:active:enabled{filter:brightness(1.22)}
+.handset .bay :is(.bay-modes,.bay-deploy) kbd,.handset .drive-check kbd,.handset .pilot-act-fullscreen,
+.handset #viewport kbd,.handset .pilot-grab,.handset .command-grab,.handset .command-shortcuts,.handset .command-channel small,
+.handset .command-station kbd,.handset .pilot-aim-mode kbd{display:none}
+.handset .bay-dialog{max-height:94dvh;overflow-y:auto}
+.touch-help{display:grid;gap:9px;color:#e3dbfc;line-height:1.55;font-size:14px}
+.handset .touch-help p{margin:0;font:inherit;color:inherit}
+@media(orientation:landscape){
+  .handset .bay{--head:clamp(46px,11.6vh,64px);--foot:clamp(55px,14vh,82px);--pad:3vw;--rail:29vw}
+  .handset .bay-brand .bay-mark{width:28px}
+  .handset .bay-brand>div{width:88px}
+  .handset .bay-brand span,.handset .bay-title>p,.handset .bay-title>.bay-overline,
+  .handset .bay-pages,.handset .bay-steps b,.handset .bay-readout,.handset .bay-art,
+  .handset .bay-rail>.bay-caption,.handset .bay-rail>h2,.handset .bay-tools button span{display:none}
+  .handset .bay-tools{gap:4px}
+  .handset .bay-tools button,.handset .bay-back,.handset .bay-rotator>button{min-width:43px;min-height:42px;padding:7px}
+  .handset .bay-title{left:6%;width:min(34vw,315px);top:52%;max-height:calc(100% - var(--head) - 30px);overflow:auto}
+  .handset .bay-title h1{margin:0 0 3vh;width:min(96%,55vh)}
+  .handset .bay-modes{margin:0;gap:1.6vh;width:96%}
+  .handset .bay-modes button,.handset .bay-modes button.bay-action{height:clamp(42px,12.5vh,68px);gap:12px;padding:0 14px}
+  .handset .bay-modes strong,.handset .bay-modes .bay-action strong{font-size:clamp(16px,4.5vh,22px);letter-spacing:.06em}
+  .handset .bay-modes .bay-action>svg:first-child{width:21px}
+  .handset .bay-rotator{bottom:9%;width:46vw;grid-template-columns:auto 1fr auto;gap:5px}
+  .handset .bay-unit{min-width:0}
+  .handset .bay-unit strong{font-size:clamp(14px,1.9vw,22px);white-space:normal}
+  .handset .bay-bottom{font-size:11px;min-height:23px}
+  .handset .bay-dossier{max-height:calc(100dvh - var(--head) - 95px);overflow:auto;margin-bottom:10px}
+  .handset .bay-dossier .bay-back{margin:0}
+  .handset .bay-dossier h2{font-size:21px}
+  .handset .bay-dossier dl{padding:5px 0;flex-wrap:wrap}
+  .handset .bay-steps button{font-size:14px;padding:0 8px;letter-spacing:normal}
+  .handset .bay-rail,.handset .bay-console{top:calc(var(--head) + 2vh);max-height:calc(100% - var(--head) - var(--foot) - 4vh);gap:5px;overscroll-behavior:contain}
+  .handset .bay-rail .bay-switches button{height:clamp(36px,9.5vh,50px)}
+  .handset .bay-members{gap:4px}
+  .handset .bay-members button{min-height:0;height:clamp(34px,calc((96dvh - var(--head) - var(--foot) - clamp(36px,9.5vh,50px) - 23px)/5),65px);padding:0 9px;gap:9px}
+  .handset .bay-members b{font-size:19px}
+  .handset .bay-members small{max-width:15vw;overflow:hidden;display:block;text-overflow:ellipsis;font-size:11px;margin-top:0}
+  .handset .bay-members span{font-size:11px}
+  .handset .bay-team-counts{flex-wrap:wrap}
+  .handset .bay-console{padding:11px 13px;gap:8px;background:#160e2abb}
+  .handset .bay-console .bay-caption{font-size:12px;letter-spacing:0;gap:5px}
+  .handset .bay-console h2{font-size:20px}
+  .handset .bay-console p,.handset .bay-console .touch-help{font-size:13px}
+  .handset .bay-control,.handset .bay-specs{flex-wrap:wrap}
+  .handset .bay-control button,.handset .bay-models button,.handset .bay-skin select{font-size:13px;min-height:40px}
+  .handset .bay-control button{flex:1 0 60px;padding:3px}
+  .handset .bay-specs b{font-size:15px}
+  .handset .bay-deploy .bay-action{width:var(--rail);min-height:44px;height:85%;font-size:18px}
+  .handset .bay-deploy>div{font-size:13px}
+  .handset .bay-dialog>div{padding:18px 22px;gap:12px}
+  .handset .bay-dialog-head h2{font-size:21px}
+  .handset .bay-dialog .bay-overline{display:none}
+  .handset .lan-title{margin:8px 0}.handset .lan-title small,.handset .lan-unit{display:none}
+  .handset .lan-seat{height:60px}.handset .lan .lan-seat select{min-height:30px}
+  .handset .lan-actions{position:sticky;bottom:0;z-index:1;background:#19132b;padding:6px;flex-wrap:wrap}
+  .handset .lan-actions p{margin:0}
+  .handset .lan-actions button{height:42px}
+  .handset .soul-brief{max-height:96dvh;top:2%}
+  .handset .soul-brief.expanded{top:50%}
+  .handset .drive-inspection,.handset .drive-check{padding:9px 18px;gap:6px}
+  .handset .drive-inspection ul,.handset .drive-check h2{display:none}
+  .handset .drive-check fieldset button{min-height:44px;padding:5px 12px}
+  .handset .drive-check legend{padding-bottom:3px;font-size:13px}
+  .handset .drive-check footer{margin:0;padding-top:6px}
+  .handset .drive-check footer button{min-height:40px;padding:7px 14px}
+  .handset .drive-recap>div{max-height:95dvh;overflow:auto;padding:15px 22px}
+  .handset .drive-recap h2,.handset .drive-stats{margin:12px 0}
+  .handset .drive-recap .bay-action{height:48px}
+}
+.handset #viewport .pilot-panel{max-height:94dvh;overflow-y:auto;zoom:1;font-size:13px;padding:12px 16px}
+.handset #viewport .pilot-panel .pilot-actions{flex-wrap:wrap}
+.handset #viewport .pilot-panel .pilot-actions button{min-height:42px}
+.handset #viewport .battle-report{z-index:31}
+.handset #viewport .drive-menu .touch-help{margin-top:12px;font-size:13px}
+.handset #viewport .command-drawer{max-height:90dvh;overflow-y:auto}
+.handset #viewport .command-drawer button{min-height:40px}
+.handset #viewport .command-toggle{inset:auto auto 6% 50%;transform:translateX(-50%);min-height:46px;min-width:96px;justify-content:center}
+.handset #viewport .command-system button:first-child{display:none}
+.touch-controls,.touch-look{position:absolute;inset:0;pointer-events:none;user-select:none;-webkit-user-select:none}
+.touch-controls{z-index:28;touch-action:none}
+.handset :is(.touch-controls,.touch-top) button,.handset .touch-look,.handset .touch-stick{touch-action:none;-webkit-touch-callout:none}
+.handset :is(.touch-top,.touch-controls) button *,.handset .touch-stick span{pointer-events:none}
+.handset .touch-fire .touch-shoot.pressed,.handset .touch-top button.pressed{background:#e3dbfc;color:#0f091f}
+.handset .bay-models button{white-space:normal;text-align:left;line-height:1.25;height:auto}
+.handset .drive-check{max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
+.handset .drive-check .gimbal-sensitivity{gap:6px}
+.handset .drive-check .gimbal-sensitivity button{min-height:32px}
+.handset .drive-check .gimbal-sensitivity input{touch-action:pan-y;min-height:32px}
+.touch-look,.touch-controls button,.touch-stick,.touch-top button{pointer-events:auto;touch-action:none;user-select:none}
+.touch-top,.touch-motion,.touch-tools,.touch-fire,.touch-extra{position:absolute;display:flex;align-items:center;gap:6px;z-index:2;pointer-events:none}
+.touch-top{right:2.5vw;top:20vh}
+.touch-top button,.touch-controls button,.handset .command-station .touch-top button{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:43px;min-height:41px;
+  border:1px solid #d4e1ffaa;border-radius:12px;background:#0b1529cc;color:white;padding:6px 9px;
+  font:600 13px/1.2 var(--display);box-shadow:0 2px 6px #03091355;
+}
+.touch-controls button.pressed,.touch-controls button:active,.touch-top button.pressed,.touch-tools button[aria-expanded=true]{background:#e3dbfc;color:#0f091f}
+.touch-stick{position:absolute;display:grid;place-items:center;left:5.4vw;bottom:17vh;width:clamp(94px,28vh,154px);aspect-ratio:1;
+  border:2px solid #e2ebffb3;border-radius:50%;background:radial-gradient(circle,#10183399 0 57%,#ffffff29 58% 60%,#10183366 61%);box-shadow:0 2px 10px #0004}
+.touch-stick span{width:43%;aspect-ratio:1;border-radius:50%;background:#e3dbfcbf;border:2px solid white;box-shadow:0 2px 10px #03051b88}
+.touch-stick:before{position:absolute;content:"";top:4px;border:6px solid transparent;border-top:0;border-bottom:8px solid #fff}
+.touch-motion{left:2.6vw;bottom:calc(17vh + clamp(94px,28vh,154px) + 6px)}
+.touch-fire{right:4vw;bottom:13vh;gap:12px}
+.touch-fire button{border-radius:50%;flex-direction:column;padding:0;aspect-ratio:1;gap:2px}
+.touch-fire .touch-assist{width:clamp(56px,15vh,74px)}
+.touch-fire .touch-shoot{width:clamp(68px,19vh,92px);border:2px solid #ffe0cb;background:#892c21dc}
+.touch-tools{right:2vw;bottom:calc(13vh + clamp(68px,19vh,92px) + 10px)}
+.touch-extra{right:2vw;bottom:calc(13vh + clamp(68px,19vh,92px) + 56px);padding:6px;background:#0f091ff2;max-width:50vw;flex-wrap:wrap;border-radius:12px;justify-content:end}
+.touch-extra button{background:#402580}
+.handset .watch-remote nav{gap:4px;padding:4px 8px}
+.handset .watch-remote nav :is(button,select){font-size:12px;padding:6px;min-height:34px}
+.handset .watch-remote .watch-score{font-size:11px;gap:5px}
+.handset .watch-remote .watch-score strong{font-size:14px}
+@media(max-width:900px){.handset .watch-remote nav small{display:none}}
+@media(max-width:740px){.handset .watch-remote .watch-score b{display:none}}
+.handset #viewport .touch-look{cursor:default}
+.handset #viewport .touch-controls .touch-look{inset:0 0 10%}
+.handset #viewport.operator-ground :is(.operator-log,.operator-keys,.operator-input,.operator-rune kbd,.pilot-drive>kbd,.bc-card-art){display:none}
+.handset #viewport.operator-ground .operator-board .bc-mini{left:42px;right:auto;top:213px;bottom:auto;width:306px;height:164px}
+.handset #viewport.operator-ground .operator-rune{left:370px;top:220px;max-width:340px}
+.handset #viewport.operator-ground .pilot-cap{right:54px;bottom:16px;height:65px;width:330px;font-size:18px}
+.handset #viewport.operator-ground .vitals-face-art em{font-size:21px;font-weight:700}
+.handset #viewport.operator-ground .pilot-vitals{left:35px;bottom:12px}
+.handset #viewport.operator-ground .pilot-drive{bottom:28px;height:126px}
+.handset #viewport.operator-ground .pilot-drive .operator-supply{top:-32px}
+.handset #viewport.operator-ground .pilot-readout{top:auto;bottom:24px;left:66%;transform:translateX(-50%);
+  background:#071019bb;padding:6px 15px;border-radius:8px;font-size:19px;display:grid;grid-template-columns:auto auto;gap:6px 14px}
+.handset #viewport.operator-ground .pilot-readout .barrel-reading{display:block;grid-column:1/-1;font-size:18px}
+.handset #viewport.operator-ground .pilot-readout .pilot-ammo b{font-size:26px}
+.handset #viewport .operator-board .bc-card-id{top:8px}
+.handset #viewport .operator-board .bc-card-hp{top:33px}
+.handset #viewport .operator-board .bc-card-meta{top:44px}
+.handset #viewport .operator-board .bc-exposure{top:66px}
+.handset #viewport .operator-board .bc-cards{top:104px}
+.handset #viewport.operator-ground .operator-task{top:19.5%}
+.handset #viewport.operator-ground .operator-task.stance{top:24.5%}
+.handset #viewport .touch-look{touch-action:none}
+.handset #viewport .drive-countdown-rule{font-size:12px;padding:6px 10px}
+@media(max-height:360px){
+  .touch-motion button,.touch-tools button,.touch-top button{min-height:36px;font-size:12px;padding:4px 7px}
+  .handset .bay-steps button{font-size:12px}
+  .handset .bay{--head:42px;--foot:50px}
+  .handset .bay-rail{width:31vw;top:calc(var(--head) + 1vh);max-height:calc(98dvh - var(--head) - var(--foot));gap:3px}
+  .handset .bay-members small{display:none}
+  .handset .bay-members{gap:2px}
+  .handset .bay-members button{height:clamp(30px,calc((98dvh - var(--head) - var(--foot) - 50px)/5),40px)}
+}
+
+/* Keep touch input in viewport pixels, independent of the scaled referee HUD. */
+.touch-drive{--pad-x:max(2.6vw,env(safe-area-inset-right));--tap:clamp(42px,11vh,54px);--shot:clamp(68px,19vh,92px);--baseline:max(14vh,env(safe-area-inset-bottom))}
+.touch-drive .touch-top,.touch-drive .touch-supply{position:absolute;top:20%;left:max(18vw,env(safe-area-inset-left));right:auto;display:flex;gap:6px;pointer-events:none}
+.touch-drive .touch-supply{top:calc(20% + var(--tap) + 6px)}
+.touch-drive :is(.touch-top,.touch-motion,.touch-tools,.touch-supply,.touch-extra) button{height:var(--tap);min-height:0;min-width:var(--tap);padding:0 9px;border-radius:10px;font-size:13px}
+.touch-drive .touch-motion,.touch-drive .touch-tools{left:auto;right:var(--pad-x);bottom:calc(var(--baseline) + var(--shot) + 10px);gap:6px}
+.touch-drive .touch-tools{bottom:calc(var(--baseline) + var(--shot) + var(--tap) + 16px)}
+.touch-drive .touch-fire{right:var(--pad-x);bottom:var(--baseline);gap:14px}
+.touch-drive .touch-assist{width:auto;aspect-ratio:auto;flex-direction:row;gap:5px;border-radius:23px;height:46px;padding:0 10px;min-width:90px}
+.touch-drive :is(.touch-assist,.touch-boost) b{font-size:12px;border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:#4c5266}
+.touch-drive :is(.touch-assist,.touch-boost)[aria-pressed=true]{background:#251d41;border:2px solid #afff00;color:#fff}
+.touch-drive :is(.touch-assist,.touch-boost)[aria-pressed=true] b{background:#afff00;color:#0f091f}
+.touch-drive .touch-shoot{width:var(--shot)}
+.touch-drive .touch-extra{inset:calc(20% + var(--tap)*2 + 12px) auto auto 18vw;max-width:30vw;justify-content:start;border:1px solid #967cc3}
+.handset #viewport.operator-ground .operator-modes{display:flex;right:auto;left:19%;top:calc(20% + 2 * clamp(42px,11vh,54px) + 12px);zoom:1;font-size:11px;gap:3px;max-height:28%;flex-wrap:wrap}
+.handset #viewport .operator-modes>strong,.handset #viewport .operator-modes>div:not(.on){display:none}
+.handset #viewport .operator-modes>div.on{height:auto;display:block;background:#0e1129cc;border-left:2px solid #afff00;padding:3px 6px}
+.handset #viewport .pilot-notice{max-width:50vw;white-space:normal;text-align:center}
+@media(max-height:370px),(max-width:720px){
+ .touch-drive{--tap:38px;--shot:62px}
+ .touch-drive :is(.touch-top,.touch-motion,.touch-tools,.touch-supply,.touch-extra) button{font-size:12px;padding:0 6px}
+ .touch-drive .touch-supply svg{display:none}
+ .touch-drive .touch-fire{gap:8px}
+ .touch-drive .touch-assist{min-width:72px;height:41px;padding:0 6px}
+ .touch-drive .touch-assist svg{display:none}
+}
+@media(orientation:portrait){
+ .handset .drive-view .touch-drive{--tap:40px;--shot:64px;--baseline:14%}
+ .touch-drive .touch-top,.touch-drive .touch-supply{left:3vw}
+ .touch-drive .touch-fire{gap:6px}
+ .touch-drive .touch-assist{min-width:70px;font-size:12px;padding:0 6px}
+ .touch-drive .touch-assist svg{display:none}
+ .touch-drive .touch-motion{max-width:49vw;flex-wrap:wrap;justify-content:end}
+ .touch-drive .touch-tools{bottom:calc(var(--baseline) + var(--shot) + 2 * var(--tap) + 22px)}
+ .touch-drive .touch-stick,.watch .touch-stick{width:26vw;left:5vw}
+ .handset .drive-view .touch-drive:after{content:"横屏操作更方便";position:absolute;top:10%;left:50%;transform:translateX(-50%);font-size:12px;padding:4px 10px;color:#fff;background:#120a24c9;white-space:nowrap;border-radius:12px}
+}
+
+.touch-drive .touch-motion .touch-boost{display:flex;align-items:center;justify-content:center;gap:4px;flex-direction:row}
+.handset #viewport.operator-ground .pilot-prompts{zoom:1;bottom:24%;max-width:42vw}
+.handset #viewport.operator-ground .pilot-notice{font-size:12px;line-height:1.35;padding:4px 7px}
+.handset #viewport.operator-ground .operator-rune{left:36%;top:28%;max-width:28%;font-size:12px;zoom:1}
+.handset #viewport.operator-ground .pilot-drive .operator-supply{font-size:23px}

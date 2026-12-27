@@ -39,7 +39,7 @@ test('cloud room distinguishes seats, mid-match viewing, disabled and outdated s
   assert.equal(cloudStatus({...room,online:false}),'离线');
 });
 
-test('cloud quick join and invitation stay on the local service and preserve leading zeroes',async()=>{
+test('cloud login requires an explicit password and preserves its exact value',async()=>{
   const calls=[],signal=new AbortController().signal;
   const {cloudAddress}=cloudClient(async(url,options)=>{
     assert.equal(url,'/api/local/cloud/connect');
@@ -50,19 +50,19 @@ test('cloud quick join and invitation stay on the local service and preserve lea
     calls.push(JSON.parse(options.body));
     return {ok:true,json:async()=>({port:50001})};
   });
-  assert.equal(await cloudAddress(signal),'http://127.0.0.1:50001/');
+  assert.equal(await cloudAddress(signal,'Case-Sensitive'),'http://127.0.0.1:50001/');
   assert.equal(await cloudAddress(signal,'  00123456  '),'http://127.0.0.1:50001/');
-  for(const invalid of ['','1234567','123456789','1.2.3.4','00000a00']){
-    await assert.rejects(cloudAddress(signal,invalid),/8 位/);
+  for(const invalid of [undefined,'','a'.repeat(65)]){
+    await assert.rejects(cloudAddress(signal,invalid),/密码/);
   }
-  assert.deepEqual(calls,[{},{code:'00123456'}]);
+  assert.deepEqual(calls,[{code:'Case-Sensitive'},{code:'  00123456  '}]);
   assert.throws(()=>roomAddress('00123456'));
 });
 
 test('cloud join refuses invalid local ports and does not echo a rejected invitation',async()=>{
   for(const port of [null,0,65536,50000.5,'127.0.0.1:1@other']){
     const {cloudAddress}=cloudClient(async()=>({ok:true,json:async()=>({port})}));
-    await assert.rejects(cloudAddress(),/本机连接/);
+    await assert.rejects(cloudAddress(undefined,'test-only'),/本机连接/);
   }
   const {cloudAddress}=cloudClient(async()=>({ok:false,json:async()=>({detail:'邀请码错误 00123456'})}));
   await assert.rejects(cloudAddress(undefined,'00123456'),/^(?!.*00123456).*请核对/);

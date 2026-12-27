@@ -107,7 +107,7 @@ function stands(){
     }
   }
   // Arena floor, raised court skirt and low technical partitions.
-  b.quad([-46,-.86,-38],[46,-.86,-38],[46,-.86,38],[-46,-.86,38],0x13131a);
+  b.quad([-46,-.86,-38],[46,-.86,-38],[46,-.86,38],[-46,-.86,38],0xffffff,[1562,1030,2022,1410]);
   b.box(0,-.51,0,28.42,.82,15.42,0x252632);
   for(const s of [-1,1]){
     b.box(0,-.45,s*7.74,28.6,.07,.24,0x686272);
@@ -223,7 +223,7 @@ function flare(){
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=128;
   const c=canvas.getContext('2d')!,g=c.createRadialGradient(64,64,0,64,64,64);
-  for(const [r,a] of [[0,1],[.055,1],[.095,.49],[.18,.2],[.4,.064],[1,0]])
+  for(const [r,a] of [[0,1],[.04,1],[.075,.43],[.16,.19],[.4,.057],[1,0]])
     g.addColorStop(r,'rgba(255,251,236,'+a+')');
   c.fillStyle=g;c.fillRect(0,0,128,128);
   return new THREE.CanvasTexture(canvas);

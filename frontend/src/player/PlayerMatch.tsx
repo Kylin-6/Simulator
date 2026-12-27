@@ -3,6 +3,7 @@ import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
 import {ControlScore} from '../ControlScore';
 import {DriveMenu} from '../DriveHud';
+import {useGimbalSensitivity} from '../GimbalSensitivity';
 import {ArenaScene} from '../ArenaScene';
 import {EntryControls} from './EntryControls';
 import {usePlayerPost} from './PlayerPost';
@@ -29,6 +30,7 @@ import {robotImage} from '../thumbnails';
 import type {DriverConnection,Formation} from './transport';
 import stationSeats from '../../../config/resource_units_2027.json';
 import {Loading} from './Identity';
+import {touch} from '../mobile/device';
 import './match.css';
 import '../operatorHud.css';
 
@@ -36,7 +38,7 @@ import '../operatorHud.css';
 // measured seat file as resource_2027.rs during the loading screen only. The
 // first tick and all replays use their own snapshots without any substitution.
 function openingField(frame:ServerState['frame']){
-  if(frame.tick!==0||frame.season!=='2027'||frame.arena.asset!=='/assets/map-rmuc2027.glb'
+  if(frame.tick!==0||frame.season!=='2027'
     ||frame.teams.red.resource_units||frame.teams.blue.resource_units)return;
   const {field_geometry}=frame.arena as typeof frame.arena&{field_geometry?:{fixtures:{kind:string;team:string;pick_dir?:number[]}[]}};
   const feed=(side:string)=>field_geometry?.fixtures.find(p=>p.kind==='resource'&&p.team===side)?.pick_dir;
@@ -66,6 +68,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const [confirming,setConfirming]=useState(false);
   const watchRef=useRef<string|null>(null);
   const gimbal=useRef<import('../commandView').HangarGimbal>({yaw:0,pitch:-.17,mode:'hangar'});
+  const sensitivity=useGimbalSensitivity();
   watchRef.current=watching?camera:null;
   const listeningTo=useRef<string|null>(null);
   listeningTo.current=watching&&camera==='follow'?focus:null;
@@ -186,7 +189,8 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const portrait=robot?images[robot.id]??images[robot.model_asset+'|'+robot.team]:undefined;
   const roster=frame?.robots.map(r=>r.model_asset+'|'+r.team+'|'+r.slot).join(',');
   useEffect(()=>{
-    if(!frame)return;
+    // Avoid a second WebGL renderer and a separate GLB cache for ten portraits on phones.
+    if(!frame||touch)return;
     let active=true;
     // The walk-on needs each seat's armour number. Keep the asset keys for
     // the cockpit and the broadcast panels, preferring the player's portrait.
@@ -253,7 +257,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
         {walk&&cut&&<WalkOn stage={stage} cut={cut.cut} robots={frame.robots} config={config} images={images} paused={paused}
           onCut={sting} onSkip={()=>void connection.control('skip_prematch').catch(report)}/>}
         {stage.stage==='countdown'&&<LaunchCue stage={stage}/>}
-        {!walk&&<EntryControls robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report}/>}
+        {!walk&&<EntryControls robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report} sensitivity={sensitivity}/>}
         {paused&&<button className="drive-unpause" onClick={()=>menu(false)}>继续赛前流程</button>}
       </>}
       {flash&&!stage&&<LaunchCue/>}
@@ -269,14 +273,14 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
           <button aria-pressed={camera==='orbit'} onClick={()=>setCamera('orbit')}>自由视角</button>
           <button aria-pressed={camera==='top'} onClick={()=>setCamera('top')}>俯视</button>
           <button aria-pressed={camera==='follow'} onClick={()=>setCamera('follow')}>跟随</button>
-          <button onClick={returnToSeat}>P 返回{commander?'指挥':'驾驶'}</button>
+          <button onClick={returnToSeat}>{!touch&&'P '}返回{commander?'指挥':'驾驶'}</button>
         </div>
       </>}
       {drawn&&commander&&!stage&&!watching&&<>
-        <CommanderStation gimbal={gimbal.current} frame={frame} hangar={robot} events={allEvents.current} matchId={connection.matchId}
+        <CommanderStation gimbal={gimbal.current} mouseScale={sensitivity.scale} frame={frame} hangar={robot} events={allEvents.current} matchId={connection.matchId}
           envelope={connection.commandEnvelope} feedback={audio}
           paused={paused||open} onPause={()=>confirming?setConfirming(false):menu(!open)} onFullscreen={toggle}/>
-        {open&&<DriveMenu lan={lan} robot={robot} paused={paused} masked canBuy={false} atSupply={false} legs={false}
+        {open&&<DriveMenu lan={lan} robot={robot} sensitivity={sensitivity} paused={paused} masked canBuy={false} atSupply={false} legs={false}
           climb={false} sentry={false} clearing={false} gold={frame.teams[robot.team].resources} reviveCost={0}
           fullscreen={fullscreen} onFullscreen={toggle} sound={sound} onSound={onSound}
           onResume={()=>menu(false)} onWatch={()=>{setWatching(true);setFocus(robot.id);}}
@@ -287,7 +291,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
           images={images} selected={robot.id} onSelect={noop} round="Round 1/1" pilot={robot.team} player={robot.id} pin={pin}/>}
       {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||stage?.sample!==undefined)&&<PlayerCockpit lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
         paused={paused} onError={setNotice} fullscreen={fullscreen} onFullscreen={toggle} countdown={countdown} countdownSample={stage?.sample} broadcastCountdown={!!stage} portrait={portrait}
-        matchId={connection.matchId} onExit={stop} sound={sound} onSound={onSound} sendInput={connection.input} jumpMarks={jumpMarks} feedback={audio}/>}
+        matchId={connection.matchId} onExit={stop} sound={sound} onSound={onSound} sensitivity={sensitivity} sendInput={connection.input} jumpMarks={jumpMarks} feedback={audio}/>}
     </>}
     {finished&&frame&&!post.phase&&<div className="drive-recap"><div>
       <div className="bay-caption">RMUC {config.season}　/　{PLAYER_TEAM_NAMES[config.team]} {config.slot} 号</div>

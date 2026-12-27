@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 import webbrowser
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import uvicorn
@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 from rmuc_arena.discovery import PROTOCOL, register_local
 from rmuc_arena.lan_assets import fingerprint, local_parts
 from rmuc_arena.lan_host import private
+from rmuc_arena.lan_access import login as login_page
 
 
 class JoinRoom(BaseModel):
@@ -49,8 +50,7 @@ def installed_cloud(root):
     from scripts.play_cloud import credentials
     endpoint = address.read_text("ascii").strip()
     cloud_destination(endpoint)
-    context, code = credentials(home / "scripts/server.crt", home / "room.artinx")
-    return endpoint, context, code
+    return endpoint, credentials(home / "scripts/server.crt", home / "room.artinx")
 
 
 class RoomSocket(connect):
@@ -103,6 +103,10 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
         cloud_origin = cloud_destination(cloud_endpoint)
     build = build or fingerprint(assets)
     context = context or ssl.create_default_context()
+    host = None
+    if cloud_endpoint:
+        from rmuc_arena.desktop_relay import DesktopHost
+        host = DesktopHost(assets, build, cloud_origin, context, RoomSocket)
     remote = None
     tables = {}
     joining = asyncio.Lock()
@@ -110,11 +114,14 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
     @asynccontextmanager
     async def lifespan(app):
         yield
+        if host:
+            await host.stop(force=True)
         if remote:
             await remote.aclose()
         await asyncio.to_thread(directory.close)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.hosting = host
     app.state.last_use = time.monotonic()
     app.state.streams = 0
     directory = register_local(app)
@@ -126,8 +133,10 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
         app.state.last_use = time.monotonic()
         if request.method == "POST":
             length = request.headers.get("content-length", "")
-            if (not length.isdecimal() or len(length) > 6 or int(length) > 600000 or
-                    request.headers.get("content-type", "").split(";")[0] != "application/json"):
+            form = cloud_endpoint and request.url.path == "/api/room/access"
+            expected = "application/x-www-form-urlencoded" if form else "application/json"
+            if (not length.isdecimal() or len(length) > 6 or int(length) > (1024 if form else 600000) or
+                    request.headers.get("content-type", "").split(";")[0] != expected):
                 return Response(status_code=400)
         result = await call_next(request)
         result.headers["X-Frame-Options"] = "DENY"
@@ -136,6 +145,8 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
 
     @app.get("/")
     async def index():
+        if cloud_endpoint and not remote:
+            return login_page(cloud=True, direct=True)
         return FileResponse(assets / ("index.html" if remote else "client.html"),
                             headers={"Cache-Control": "no-store"})
 
@@ -147,6 +158,8 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
         if cloud_endpoint is not None:
             if room.url != cloud_endpoint:
                 raise HTTPException(403, "此邀请只能用于指定的训练房。")
+            if not room.code:
+                raise HTTPException(403, "请输入房间密码。")
             origin = cloud_origin
         else:
             try:
@@ -159,8 +172,10 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
             try:
                 if origin.startswith("https:"):
                     login = await client.post("/api/room/access", data={"code": room.code})
+                    if login.status_code == 429:
+                        raise HTTPException(429, "尝试次数过多，请稍后再试。")
                     if login.status_code != 303:
-                        raise HTTPException(403, "房间准入失败，请核对玩家地址和口令。")
+                        raise HTTPException(403, "房间密码不正确。" if cloud_endpoint else "房间准入失败，请核对玩家地址和口令。")
                 response = await client.get("/api/lan/room")
                 if response.status_code == 403:
                     raise HTTPException(403, "专职主持电脑不能入座，请换到玩家电脑。")
@@ -172,6 +187,8 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
                 if data.get("build") != build:
                     raise HTTPException(409, "资源版本不匹配，请使用房主分发的同版客户端。")
                 tables.update(health=data["health"], models=data["models"])
+                if cloud_endpoint:
+                    tables["health"]["cloud_client"] = True
                 if data.get("local_static"):
                     tables["parts"] = await asyncio.to_thread(local_parts)
                 remote = client
@@ -183,6 +200,34 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
                     await client.aclose()
 
     app.state.join = join
+
+    if cloud_endpoint:
+        @app.post("/api/room/access")
+        async def direct_login(request: Request):
+            from fastapi.responses import RedirectResponse
+            fields = parse_qs((await request.body()).decode("utf-8", "replace"), keep_blank_values=True)
+            values = fields.get("code", [])
+            if len(values) != 1 or not 1 <= len(values[0]) <= 64:
+                return login_page(True, cloud=True, direct=True)
+            try:
+                await join(JoinRoom(url=cloud_endpoint, code=values[0]))
+            except HTTPException as exc:
+                return login_page(True, cloud=True, direct=True, status=exc.status_code, message=exc.detail)
+            return RedirectResponse("/", status_code=303)
+
+    if host:
+        @app.post("/api/local/hosting")
+        async def hosting(request: Request):
+            if not remote:
+                raise HTTPException(409, "请先登录云房间")
+            data = await request.json()
+            if data == {"enabled": True}:
+                await host.enable(remote, True)
+            elif data == {"enabled": False}:
+                await host.stop()
+            else:
+                raise HTTPException(400)
+            return {"ok":True}
 
     @app.api_route("/api/{path:path}", methods=["GET", "POST"])
     async def api(path: str, request: Request):
@@ -199,9 +244,13 @@ def create_player(assets, *, context=None, build=None, cloud_endpoint=None):
             if path != "matches" and not (len(replay) == 2 and replay[0] == "replays" and
                     replay[1].replace("-", "").replace("_", "").isalnum()):
                 raise HTTPException(403)
-        elif path not in {"lan/join", "lan/ready", "lan/leave", "lan/state", "lan/start",
+        elif path not in {"lan/join", "lan/ready", "lan/leave", "lan/state", "lan/start", "lan/desk", "lan/ruling",
                            "drive/input", "drive/control", "drive/armor", "commander", "highlights"}:
             raise HTTPException(403)
+        if host and path in ("lan/join", "lan/desk"):
+            data = await request.json()
+            if isinstance(data, dict) and data.get("create") is True:
+                await host.enable(remote, False)
         req = remote.build_request(request.method, "/api/" + path,
                                    content=await request.body(), headers={"Content-Type": "application/json"})
         try:
@@ -319,6 +368,8 @@ def register_player(app, assets):
             try:
                 while not task.done() and not server.should_exit:
                     await asyncio.wait([task], timeout=3)
+                    if player.state.hosting and player.state.hosting.socket:
+                        continue
                     if not player.state.streams and time.monotonic() - player.state.last_use > 180:
                         server.should_exit = True
             finally:
@@ -344,7 +395,7 @@ def register_player(app, assets):
                 cloud = await asyncio.to_thread(installed_cloud, ROOT)
                 if not cloud:
                     return {"enabled": False, "online": False}
-                endpoint, context, code = cloud
+                endpoint, context = cloud
                 origin = cloud_destination(endpoint)
                 if probe is None or str(probe.base_url).rstrip("/") != origin:
                     if probe is not None:
@@ -352,11 +403,6 @@ def register_player(app, assets):
                     probe = httpx.AsyncClient(base_url=origin, verify=context, trust_env=False,
                                               headers={"Origin": origin}, timeout=3)
                 response = await probe.get("/api/lan/room")
-                if response.status_code == 403:
-                    login = await probe.post("/api/room/access", data={"code": code})
-                    if login.status_code != 303:
-                        raise ValueError
-                    response = await probe.get("/api/lan/room")
                 info = response.raise_for_status().json()
                 if (info["game"] == PROTOCOL and type(info["busy"]) is bool
                         and type(info["used"]) is type(info["capacity"]) is int
@@ -378,13 +424,10 @@ def register_player(app, assets):
             cloud = None
         if not cloud:
             raise HTTPException(409, "缺少云房配置，请完整解压队内联机包。")
-        endpoint, context, code = cloud
-        if invitation.code is not None:
-            if (len(invitation.code) != 8 or not invitation.code.isascii()
-                    or not invitation.code.isdecimal() or invitation.code != code):
-                raise HTTPException(403, "邀请码不正确，请向房主核对 8 位数字。")
-            code = invitation.code
-        return await launch(JoinRoom(url=endpoint, code=code), context, endpoint)
+        if not invitation.code:
+            raise HTTPException(403, "请输入房间密码。")
+        endpoint, context = cloud
+        return await launch(JoinRoom(url=endpoint, code=invitation.code), context, endpoint)
 
     async def launch(room, context=None, endpoint=None):
         nonlocal build
@@ -409,7 +452,11 @@ def register_player(app, assets):
                 if task.done():
                     raise HTTPException(503, "本机客户端启动失败，请重开游戏。")
                 await asyncio.sleep(.01)
-            return {"port": listener.getsockname()[1]}
+            port = listener.getsockname()[1]
+            desktop = getattr(app.state, "desktop", None)
+            if desktop is not None:
+                desktop.player(port, task)
+            return {"port": port}
 
 
 def main():

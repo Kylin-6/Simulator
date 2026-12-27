@@ -625,7 +625,7 @@ def make_arena():
                           face_offset_m=g['face_offset_m'], arm_radius_m=g['arm_radius_m'],
                           coaxial=True, red_face='-axis', source='2027 figures 4-28..4-33; 5.6.3 coaxial red/blue faces'),
                 assembly_frames=assembly_frames,
-                asset='/assets/map-rmuc2027.glb',
+                asset='/assets/map-rmuc2027-terrain.glb',
                 # The 2027 rune faces and tech core keep the chapter-4 geometry; the hangar
                 # platforms are part of the field mesh.
                 structure_assets=dict(base='/assets/base-ch4.glb', outpost='/assets/outpost-ch4.glb',

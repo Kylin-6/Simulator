@@ -51,12 +51,13 @@ export function RulingLog({live}:{live:Live}){
   </section>:null;
 }
 
-export function RefereeControls({live,grant,offline,refresh,revoke}:{
-  live:Live;grant:string;offline:boolean;refresh:()=>void;revoke:()=>void}){
+export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}:{
+  roomSequence?:number;
+  live:Live;grant:string|(()=>Promise<string>);offline:boolean;refresh:()=>void;revoke:()=>void}){
   const [team,setTeam]=useState<TeamId>('red'),[group,setGroup]=useState('队伍');
   const [action,choose]=useState<Key>('set'),[target,setTarget]=useState('');
   const [amount,setAmount]=useState(''),[reason,setReason]=useState(''),[error,setError]=useState('');
-  const [sending,setSending]=useState(false),sequence=useRef(0);
+  const [sending,setSending]=useState(false),sequence=useRef(roomSequence??0);
   const [receipt,setReceipt]=useState(0);
   const side=live.teams[team],ruling=group==='判罚与设备',both=action==='yellow_both';
   const byRobot=group==='机器人'||['yellow','red','locator_offline','locator_online'].includes(action);
@@ -109,7 +110,9 @@ export function RefereeControls({live,grant,offline,refresh,revoke}:{
       (byRobot&&robot?unitName(robot):both?'双方':teamTitle(team))))return;
     setSending(true);setError('');
     try{
-      const reply=await request<{index:number}>('/api/host/referee',{match_id:live.match_id,grant,sequence:++sequence.current,command});
+      const token=typeof grant==='string'?grant:await grant();
+      const reply=await request<{index:number}>(roomSequence===undefined?'/api/host/referee':'/api/lan/ruling',
+        {match_id:live.match_id,grant:token,sequence:++sequence.current,command});
       setReceipt(reply.index);
       setAmount('');setReason('');refresh();
     }catch(err){

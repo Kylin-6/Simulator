@@ -7,8 +7,13 @@ import './multiplayer.css';
 const linux='git clone --depth 1 --single-branch --branch linux https://github.com/SnowStain/Simulator.git ARTINX-Soul-LAN && cd ARTINX-Soul-LAN && sh scripts/serve_lan.sh';
 const startWindows='.\\Host-ARTINX-Soul.cmd';
 const panel='http://127.0.0.1:62717/';
-const tabs=['加入房间','Windows 开房','Linux 部署'];
-type Options={addresses:string[];running:boolean};
+const tabs=['加入房间','本机开房','Linux 部署'];
+type Options={addresses:string[];running:boolean;port?:number};
+function panelUrl(port?:number){
+  if(port===undefined)return panel;
+  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('本机主持台尚未就绪。');
+  return 'http://127.0.0.1:'+port+'/';
+}
 
 export function roomAddress(address:string){
   const text=address.trim();
@@ -55,7 +60,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
   async function host(){
     if(busy||!ip)return;
     setBusy(true);setError('');
-    try{await request('/api/local/hosting',{ip});location.assign(panel);}
+    try{const result=await request<{port?:number}>('/api/local/hosting',{ip});location.assign(panelUrl(result.port));}
     catch(e){setError((e as Error).message);setBusy(false);}
   }
   return <dialog className="bay-dialog multiplayer" ref={dialog} aria-labelledby="room-title"
@@ -68,7 +73,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
       {tab===0?<RoomFinder discovery={discovery} installed={discovery} parse={roomAddress}/>:tab===1?<section>
         <strong>本机专职主持</strong>
         <p>本机负责仿真和开赛，可选观众或裁判。其他电脑通过玩家地址入座，本机不能驾驶。仅在可信局域网开房，比赛期间请保留主持窗口。</p>
-        {mode==='host'?options?.running?<a className="room-panel" href={panel}>返回正在运行的主持台 →</a>:<>
+        {mode==='host'?options?.running?<a className="room-panel" href={panelUrl(options.port)}>返回正在运行的主持台 →</a>:<>
           <label htmlFor="room-ip">玩家所在的网卡</label>
           <select id="room-ip" value={ip} disabled={busy} onChange={e=>setIp(e.target.value)}>
             <option value="">{!options?'正在读取网卡':options.addresses.length?'选择本机局域网地址':'未找到局域网地址，请检查网络连接'}</option>

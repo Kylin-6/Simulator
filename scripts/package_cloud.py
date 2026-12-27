@@ -27,10 +27,9 @@ def read_invitation(path, certificate):
         raise ValueError("Expected only a team client certificate and its private key.")
     if ssl.PEM_cert_to_DER_cert(certs[0].decode("ascii")) == ssl.PEM_cert_to_DER_cert(certificate.read_text("ascii")):
         raise ValueError("Never package a server credential.")
-    _, code = credentials(certificate, path)
-    if not re.fullmatch(r"[0-9]{8}", code):
-        raise ValueError("The simulator expects an eight-digit invitation code.")
-    return data
+    credentials(certificate, path)
+    # Keep the certificate and key, never redistribute a legacy room code.
+    return b"ARTINX-ROOM-2\n" + body
 
 
 def archive(game, invitation):
@@ -83,12 +82,11 @@ def main():
         (game / "scripts/server.crt").write_bytes(cert + b"\n")
         (game / "scripts/cloud-address.txt").write_text(args.endpoint + "\n", encoding="ascii")
         (game / "联机说明.txt").write_text(
-            "完整解压后双击 Play-ARTINX-Soul.cmd，选择「多人联机」，点击湖北云房或输入 8 位邀请码。\n"
+            "完整解压后双击 Play-ARTINX-Soul.cmd，选择「多人联机」，点击云房间并输入房间密码。\n"
             "也可双击 Play-Cloud.cmd 直达云房。游戏期间请保持窗口开启。\n"
-            "玩家选择机位并准备。观众不占机位，开赛后点「进入观战」。\n"
+            "空闲时以裁判、观众或玩家创建房间，全员准备后房主开赛。已有房间时可加入或排队创建，观战保留排位。\n"
             "单人或局域网请打开 Play-ARTINX-Soul.cmd。\n"
-            "所有队员使用相同的包，入房后各自选择机位，无需另领邀请或输入口令。\n"
-            "只把此包发给队友。拿到包即可作为玩家或观众进房，无法主持云房或担任裁判。\n",
+            "所有队员使用相同的包，密码请向主持人领取。只把此包发给队友。\n",
             encoding="utf-8-sig")
         archive(game, invitation)
         game.parent.rename(out)

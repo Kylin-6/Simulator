@@ -246,6 +246,7 @@ class DrivingTests(unittest.TestCase):
                    opponent_lineup={**lineup, "3": 2734, "4": 2735})
         self.control("ready", 1)
         self.wait_tick(5)
+        self.assertEqual(self.room.battle.jump_pilots, ["blue-3"])
         for r in self.room.frame["robots"]:
             if r["slot"] not in (3, 4):
                 continue

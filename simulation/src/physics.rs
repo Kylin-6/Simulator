@@ -140,6 +140,11 @@ pub(super) fn balance_model(season: u32, model: u32) -> bool {
     season == 2027 && matches!(model, 305 | 2735)
 }
 
+// Measure the ledge from the same axle as the tyre casts and collider.
+fn balance_axle_x(d: &Value) -> f64 {
+    if d["slot"] == 2735 { folding_infantry::pose(2735, 0.)[4] } else { 0. }
+}
+
 // At steady yaw the motor replaces the energy dissipated by Rapier damping.
 // 60 W includes the 3 W idle draw. Inertia is read from the actual chassis.
 fn spin_damping(inertia: f64, efficiency: f64) -> f64 {
@@ -177,7 +182,7 @@ impl BalanceMeter {
     }
 }
 
-/// A piloted 305 braces the nose on the near lip and folds both legs.
+/// A piloted balance chassis braces the nose on the near lip and folds both legs.
 /// Distances are world projections along the approach captured at contact.
 /// An oblique edge can put the two tyres on different sides of the riser.
 #[derive(Clone, Copy)]
@@ -239,7 +244,7 @@ pub struct PhysicsWorld {
     jump_until: Vec<f64>,
     jump_ready: Vec<f64>,
     jump_strength: Vec<f64>,
-    // Only recorded single-player 305 commands opt into the short landing controller.
+    // Recorded pilot IDs opt into the short landing controller in solo and LAN games.
     jump_pilots: Vec<String>,
     landing_at: Vec<Option<f64>>,
     tuck_until: Vec<f64>,
@@ -989,7 +994,7 @@ impl PhysicsWorld {
     /// front of a platform, a ramp, a drop or a tread beyond the leg stroke.
     fn balance_ledge(&self, arena: &Arena, body: &RigidBody, d: &Value, now: f64) -> Option<BalanceStep> {
         let pose = body.position();
-        let hip = pose * point![0., 0., n(d, "hip_height_m")];
+        let hip = pose * point![balance_axle_x(d), 0., n(d, "hip_height_m")];
         let front = pose.rotation * Vector::x();
         let axis = vector![front.x, front.y, 0.].try_normalize(0.01)?;
         let side = vector![-axis.y, axis.x, 0.] * (n(d, "track_m") * 0.5);
@@ -1433,7 +1438,8 @@ impl PhysicsWorld {
             // Serial legs have full-turn hip joints. A robot that comes to rest on its side,
             // nose or roof swings its legs round to the floor and turns itself back upright.
             let serial = legged && d["leg_type"] == "serial";
-            let pilot = serial && r.model_slot == Some(305) && self.jump_pilots.contains(&r.id);
+            let pilot = serial && matches!(r.model_slot, Some(305 | 2735)) && self.jump_pilots.contains(&r.id);
+            let balance_stance = r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch));
             if pilot && (!powered || self.righting[i] || self.landing_at[i].is_some_and(|end| now > end + 1e-9)) {
                 self.landing_at[i] = None;
             }
@@ -1444,11 +1450,11 @@ impl PhysicsWorld {
             let mut floor_angle = None;
             if disabled || !balance_pilot || self.righting[i] || -down.z < 0.8
                 || self.balance_steps[i].is_some_and(|s| now - s.started > 0.8
-                    || (s.phase == StepPhase::Approach && (a.climb == 0. || a.jump > 0.)))
+                    || (s.phase == StepPhase::Approach && (!balance_stance || a.climb == 0. || a.jump > 0.)))
             {
                 self.balance_steps[i] = None;
             }
-            let prepare_step = balance_pilot && !disabled && !self.righting[i] && a.climb > 0. && a.yaw_rate.is_none()
+            let prepare_step = balance_pilot && balance_stance && !disabled && !self.righting[i] && a.climb > 0. && a.yaw_rate.is_none()
                 && self.landing_at[i].is_none() && a.jump == 0. && now >= self.tuck_until[i];
             if prepare_step && r.grounded && self.balance_steps[i].is_none() && -down.z > 0.95
                 && a.mv[0] * r.heading.cos() + a.mv[1] * r.heading.sin() >= 0.
@@ -1515,7 +1521,7 @@ impl PhysicsWorld {
                 // wheels on the tread and the drive carries the hull on, then the legs retract.
                 // The push is a fraction of a jump, sized to the step it found.
                 let step_limit = n(d, "step_climb_m");
-                if powered && !balance_pilot
+                if powered && !balance_pilot && balance_stance
                     && a.climb > 0.0
                     && step_limit > 0.0
                     && r.grounded
@@ -1562,7 +1568,7 @@ impl PhysicsWorld {
                 }
                 // Jump: legs push at a fixed thrust until they reach full length, then tuck.
                 if powered && self.balance_steps[i].is_none() && a.jump > 0.0 && r.grounded && !righting && now >= self.jump_ready[i]
-                    && (r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch))) {
+                    && balance_stance {
                     self.jump_until[i] = now + n(d, "jump_duration_s");
                     self.jump_strength[i] = a.jump;
                     if pilot {
@@ -1617,7 +1623,7 @@ impl PhysicsWorld {
                         // Tucked while swinging, then pushing the body off the floor.
                         if planted_angle { n(d, "leg_nominal_m") } else { leg_min }
                     } else if let Some(step) = self.balance_steps[i] {
-                        let x = (pose * point![0., 0., n(d, "hip_height_m")]).coords.dot(&step.axis);
+                        let x = (pose * point![balance_axle_x(d), 0., n(d, "hip_height_m")]).coords.dot(&step.axis);
                         match step.phase {
                             StepPhase::Approach => leg_max,
                             StepPhase::Brace => n(d, "leg_nominal_m") + 0.03,
@@ -1638,7 +1644,7 @@ impl PhysicsWorld {
                         let nominal = n(d, "leg_nominal_m");
                         (nominal + (end - now - PHYSICS_DT).max(0.0)*n(d,"leg_speed_mps")).min(leg_max)
                     } else {
-                        a.leg_height.filter(|_|r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch)))
+                        a.leg_height.filter(|_|balance_stance)
                             .unwrap_or(n(d, "leg_nominal_m"))
                             .clamp(leg_min, leg_max)
                     };
@@ -1878,7 +1884,7 @@ impl PhysicsWorld {
             // both tyres clear it, then return traction to the actual patches.
             let stepping = self.balance_steps[i].is_some();
             if let Some(step) = self.balance_steps[i].as_mut() {
-                let hub = pose * point![0., 0., hip];
+                let hub = pose * point![balance_axle_x(d), 0., hip];
                 let x = hub.coords.dot(&step.axis);
                 let axle = hub + pose.rotation * vector![0., 0., -r.legs[0].min(r.legs[1])];
                 let gap = step.near - axle.coords.dot(&step.axis);
@@ -1886,7 +1892,9 @@ impl PhysicsWorld {
                 // beyond the rounded trunk. Its low front corner is 246.4 mm
                 // ahead of the hip and 95.6 mm below it. Allow pitch settling.
                 let pitch = n(d, "pitch_hold_rad") + 0.025;
-                let nose = 0.0956 * pitch.cos() + 0.2464 * pitch.sin();
+                let nose = if r.design_slot() == 2735 {
+                    folding_infantry::origin_clearance(hip, pitch)
+                } else { 0.0956 * pitch.cos() + 0.2464 * pitch.sin() };
                 let brace_z = step.top + step.brace_height.max(nose);
                 // Detect the tyre at the riser, independently of the early
                 // braking probe. Only contact starts the downward stroke.
@@ -2597,7 +2605,8 @@ impl PhysicsWorld {
                 // The collider already represents the last clear position. Only a
                 // moving mast needs a new shape and a clearance query.
                 if target != r.transform_progress && (r.design_slot()!=2735 ||
-                    (r.grounded && !righting && now>=self.jump_until[i] && now>=self.tuck_until[i])) {
+                    (r.grounded && !righting && !stepping && self.landing_at[i].is_none()
+                        && now>=self.jump_until[i] && now>=self.tuck_until[i] && now>=self.climb_push_until[i])) {
                     let step = PHYSICS_DT / n(d, "transform_time_s").max(0.1);
                     let progress = approach(r.transform_progress, target, step);
                     let height = n(d, "muzzle_z_m");

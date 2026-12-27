@@ -1,5 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ChevronRight,Coins,Eye,Grid2X2,Map,Maximize2,Menu,Pause,Radio,RadioTower,Rocket,ShieldCheck,Swords,Video,X} from 'lucide-react';
+import {touch} from './mobile/device';
+import {LookPad,Hold} from './mobile/TouchControls';
 import {clock} from './media';
 import {SentryCommander} from './SentryCommand';
 import {DartCommander} from './DartCommand';
@@ -17,7 +19,7 @@ type Panel='orders'|'sentry'|'dart';
 const modes=[['attack','进攻','分散接近建筑，识别装甲后俯冲撞击'],['scout','侦察','分散巡视敌方半场'],['intercept','反导','提前布防，撞上飞镖有 50% 概率报废']] as const;
 type Props={
   feedback?:Pick<import('./media').ArenaAudio,'ui'>;
-  gimbal:HangarGimbal;
+  gimbal:HangarGimbal;mouseScale:number;
   frame:Frame;hangar:Robot;matchId:string;events:MatchEvent[];paused:boolean;
   envelope:import('./sentryOrders').CommandEnvelope;onPause:()=>void;onFullscreen:()=>void;
 };
@@ -100,7 +102,7 @@ function useGimbalPointer(active:boolean){
   return {surface,request,locked,denied};
 }
 
-export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen,feedback}:Props){
+export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen,feedback}:Props){
   const {team}=hangar;
   const [panel,setPanel]=useState<Panel|null>(null);
   const [destination,setDestination]=useState<[number,number]>();
@@ -295,7 +297,7 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
   {base&&!hangar.red_card&&blind>0&&<VideoInterruption title="图传中断" seconds={blind}/>}
   <div ref={pointer.surface} inert={paused} onPointerMove={e=>{
     if(document.pointerLockElement!==e.currentTarget||!document.hasFocus())return;
-    if(canLook)turn(e.movementX*YAW_SENSITIVITY,-e.movementY*PITCH_SENSITIVITY);
+    if(canLook)turn(e.movementX*YAW_SENSITIVITY*mouseScale,-e.movementY*PITCH_SENSITIVITY*mouseScale);
     else if(quick){
       travel.current+=e.movementY;
       if(Math.abs(travel.current)>38){moveFocus(Math.sign(travel.current));travel.current=0;}
@@ -309,7 +311,7 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
   }} className={`command-station ${team} ${base&&!hangar.red_card?'is-hangar':''} ${panel?'has-panel':''}`}>
     {!base&&<div className="command-view-title">
       <strong>{clock(frame.remaining)}</strong>
-      {map?(sentries.length?'战术地图　点击指派哨兵':'战术地图'):'无人机图传　·　Q / E 切换'}
+      {map?(sentries.length?'战术地图　点击指派哨兵':'战术地图'):touch?'无人机图传':'无人机图传　·　Q / E 切换'}
       {!hangar.red_card&&<ControlScore frame={frame}/>}
     </div>}
     {!hangar.red_card&&(error||enemy?.flights.length||enemy?.phase==='opening'||intercepted.until>frame.time)?
@@ -329,8 +331,9 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
           {destination&&<i className="pending" style={position(...destination)}/>}
         </div>
       </div>:base?<div className="command-gimbal" role="region" aria-label="机库二轴云台"
-        onClick={canLook?pointer.request:undefined}>
-        {canLook&&!pointer.locked&&<div className="command-grab" role="status">
+        onClick={canLook&&!touch?pointer.request:undefined}>
+        {touch&&canLook&&<LookPad look={(x,y)=>turn(x*YAW_SENSITIVITY*2.1*mouseScale,-y*PITCH_SENSITIVITY*2.1*mouseScale)}/>}
+        {!touch&&canLook&&!pointer.locked&&<div className="command-grab" role="status">
           {pointer.denied?'点击重试锁定':'左键接管云台　·　右键指挥'}
         </div>}
         {!panel&&<div className="command-channel">
@@ -342,27 +345,8 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
           <span><kbd>M</kbd>战术地图</span>{!lost&&<span><kbd>N</kbd>四分屏</span>}
           {!!sentries.length&&<span><kbd>J</kbd>哨兵指挥</span>}{d&&<span><kbd>I</kbd>飞镖控制</span>}
         </aside>}
-        {!deck&&<div className="pilot-reticle">
-          <svg className="pilot-heatring" viewBox="0 0 96 96" fill="none" aria-label="云台方向">
-            <path d="M20 40V29H31 M65 29H76V40 M20 56V67H31 M65 67H76V56" stroke="white" strokeWidth="1.4"/>
-            <path d="M35 48H43 M53 48H61 M48 39V43 M48 53V57" stroke="#ecfff9" strokeWidth="1.5"/>
-            <circle cx="48" cy="48" r="1.8" fill="var(--signal)"/>
-            <g ref={heading} transform={'rotate('+(-sideAngles(side,gimbal).pan*180/Math.PI)+' 48 48)'}><path d="M43 12L48 6 53 12Z" fill="var(--signal)"/></g>
-          </svg>
-        </div>}
-        <aside className="command-health" aria-label="无人机血量">
-          <header><Radio size={15}/>无人机编队 <strong>{hangar.drones?.filter(d=>d.state==='flying').length} / {hangar.drones?.length} 在空</strong>
-            <em>{fleetTask}</em></header>
-          {hangar.drones?.map(drone=>{
-            const index=drone.index;
-            const hp=drone.state!=='disabled'?Math.max(0,drone.integrity):0;
-            const fraction=hp/Math.max(.01,capacity.current);
-            return <div key={index} className={fraction<.3?'low':''}>
-              <b>0{index}</b><small>{taskLabel(drone)}</small><span>{droneStatus(drone,frame.time)}</span>
-              <i><em style={{width:fraction*100+'%'}}/></i><strong>{hp} / {capacity.current}</strong><small>{drone.battery_wh.toFixed(1)} Wh</small>
-            </div>;
-          })}
-        </aside>
+        <GimbalInstruments frame={frame} hangar={hangar} gimbal={gimbal} side={side} deck={deck}
+          heading={heading} fleetTask={fleetTask} maxHP={capacity.current}/>
       </div>:<div className="command-grid">
         {commandChannels.map(index=>{
           const drone=hangar.drones?.find(item=>item.index===index);
@@ -375,13 +359,14 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
       </div>}
     {d&&!hangar.red_card&&blind<=0&&<DartMonitor gimbal={gimbal} team={team} flights={d.flights} time={frame.time}/>}
     {panel&&<div className="command-dismiss" onClick={close}/>}
+    {touch&&!panel&&<div className="touch-top"><Hold label="战况" code="Tab"/><Hold label="换侧" code="KeyE"/><Hold label="暂停" code="KeyP"/></div>}
     {!panel&&<button className="command-toggle" onClick={menu} aria-label="指挥菜单" aria-haspopup="dialog">
       <Menu size={16}/><span>指挥</span><kbd>V</kbd>
     </button>}
     {panel==='orders'&&<section className="command-drawer command-orders" role="dialog" aria-label="指挥菜单">
       <header><RadioTower size={19}/><b>指挥台</b><span><Coins size={14}/>{Math.floor(frame.teams[team].resources)}</span>
         <button data-sound="back" onClick={close} aria-label="关闭指挥菜单"><X size={17}/></button></header>
-      <h3>机位选择<span>← → 切换机号</span></h3>
+      <h3>机位选择<span>{touch?'点选机号':'← → 切换机号'}</span></h3>
       <div className="command-units" role="group" aria-label="机位选择">
         <button data-command aria-pressed={!unit} onClick={()=>setUnit(0)}>全队<small>{fleetTask}</small></button>
         {aircraft.map(d=><button key={d.index} data-command aria-label={d.index+' 号机'} disabled={!available.includes(d)}
@@ -411,10 +396,39 @@ export function CommanderStation({gimbal,frame,hangar,matchId,events,paused,enve
         <button data-command onClick={onFullscreen}><Maximize2 size={14}/>全屏<kbd>F</kbd></button>
         <button data-command onClick={onPause}><Pause size={14}/>暂停<kbd>P</kbd></button>
       </div>
-      <footer>{pointer.locked?'滚轮选择　左键确认　V / 右键收起':'按快捷键或点击选择　·　V 收起'}</footer>
+      <footer>{touch?'点选机号和任务，点右上角关闭':pointer.locked?'滚轮选择　左键确认　V / 右键收起':'按快捷键或点击选择　·　V 收起'}</footer>
     </section>}
     {d&&!hangar.red_card&&<DartCommander {...common} feedback={feedback} station={{team,envelope,open:panel==='dart',focusTarget:setFocus,toggle:()=>toggle('dart'),locked:pointer.locked,back:()=>toggle('orders')}}/>}
     <SentryCommander {...common} station={{team,envelope,open:panel==='sentry',close,destination}}/>
   </div>
+  </>;
+}
+
+export function GimbalInstruments({frame,hangar,gimbal,side,deck=false,heading,fleetTask,maxHP}:{
+  frame:Frame;hangar:Robot;gimbal:HangarGimbal;side:number;deck?:boolean;heading?:React.RefObject<SVGGElement|null>;
+  fleetTask?:string;maxHP:number;
+}){
+  return <>
+        {!deck&&<div className="pilot-reticle">
+          <svg className="pilot-heatring" viewBox="0 0 96 96" fill="none" aria-label="云台方向">
+            <path d="M20 40V29H31 M65 29H76V40 M20 56V67H31 M65 67H76V56" stroke="white" strokeWidth="1.4"/>
+            <path d="M35 48H43 M53 48H61 M48 39V43 M48 53V57" stroke="#ecfff9" strokeWidth="1.5"/>
+            <circle cx="48" cy="48" r="1.8" fill="var(--signal)"/>
+            <g ref={heading} transform={'rotate('+(-sideAngles(side,gimbal).pan*180/Math.PI)+' 48 48)'}><path d="M43 12L48 6 53 12Z" fill="var(--signal)"/></g>
+          </svg>
+        </div>}
+        <aside className="command-health" aria-label="无人机血量">
+          <header><Radio size={15}/>无人机编队 <strong>{hangar.drones?.filter(d=>d.state==='flying').length} / {hangar.drones?.length} 在空</strong>
+            <em>{fleetTask}</em></header>
+          {hangar.drones?.map(drone=>{
+            const index=drone.index;
+            const hp=drone.state!=='disabled'?Math.max(0,drone.integrity):0;
+            const fraction=hp/Math.max(.01,maxHP);
+            return <div key={index} className={fraction<.3?'low':''}>
+              <b>0{index}</b><small>{taskLabel(drone)}</small><span>{droneStatus(drone,frame.time)}</span>
+              <i><em style={{width:fraction*100+'%'}}/></i><strong>{hp} / {maxHP}</strong><small>{drone.battery_wh.toFixed(1)} Wh</small>
+            </div>;
+          })}
+        </aside>
   </>;
 }

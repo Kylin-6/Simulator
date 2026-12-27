@@ -318,23 +318,22 @@ test('the X-wing model stays with its shot through retargeting, impact and team 
   assert.equal(fleet.children[1].visible,false);
 });
 
-test('both player maps lose only the baked wells and drives on the instance',async()=>{
-  for(const url of ['/assets/map-rmuc2027-terrain.glb','/assets/map-rmuc2027-play.glb']){
-    const source=await load(url),map=source.clone(true);
-    const meshes=root=>{
-      const names=[];
-      root.traverse(node=>{if(node.isMesh)names.push(node.name);});
-      return names;
-    };
-    const before=meshes(source);
-    removeStaticDartStations(map);
-    const after=meshes(map);
-    assert.deepEqual(meshes(source),before);
-    assert.deepEqual(before.filter(name=>!after.includes(name)).sort(),[
-      'CADDartDrive19A','CADDartDrive19B','CADDartGuide19A','CADDartGuide19B',
-      'CADDartMechanism19A','CADDartMechanism19B','CADDartWell18A','CADDartWell18B',
-    ]);
-  }
+test('the measured map loses only the baked wells and drives on the instance',async()=>{
+  const url='/assets/map-rmuc2027-terrain.glb';
+  const source=await load(url),map=source.clone(true);
+  const meshes=root=>{
+    const names=[];
+    root.traverse(node=>{if(node.isMesh)names.push(node.name);});
+    return names;
+  };
+  const before=meshes(source);
+  removeStaticDartStations(map);
+  const after=meshes(map);
+  assert.deepEqual(meshes(source),before);
+  assert.deepEqual(before.filter(name=>!after.includes(name)).sort(),[
+    'CADDartDrive19A','CADDartDrive19B','CADDartGuide19A','CADDartGuide19B',
+    'CADDartMechanism19A','CADDartMechanism19B','CADDartWell18A','CADDartWell18B',
+  ]);
 });
 
 test('STEP rails, painted launchers and ammunition follow independent team snapshots',async()=>{

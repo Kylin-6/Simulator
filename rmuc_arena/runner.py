@@ -469,6 +469,14 @@ class Policy:
     def close(self):
         self.disabled = True
         if hasattr(self, "process"):
+            if os.name == "nt" and self.sandbox == "trusted-local" and self.process.poll() is None:
+                # The built-in worker exits on EOF. Avoid starting a taskkill
+                # process per robot simultaneously at the end of a hosted game.
+                try:
+                    self.process.stdin.close()
+                    self.process.wait(timeout=1)
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
             if self.sandbox == "docker":
                 # Killing docker's client alone does not always kill its container.
                 try:
@@ -559,7 +567,7 @@ class Battle:
         from .battle_settings import normalize
         battle_settings = normalize(battle_settings or {}, season)
         sentries = sentry_options(season, sentry_modes, sentry_manual_confirmation)
-        measured = bool(driver) and season == "2027"
+        measured = season == "2027"
         self.match, self.sandbox, self.policies, self.closed = Match(seed, duration, map_name, lineups=lineups, battle_settings=battle_settings, player_terrain=measured, **sentries), sandbox, [], False
         self.commander = CommanderOrders(self.match.robots)
         # Player hangars run in the simulation. Record the high-level order so
@@ -599,7 +607,7 @@ class Battle:
                 if (robot["team"] in self.command_teams and robot["role"] == "sentry"
                         and (robot["team"], str(robot["slot"])) not in self.ground_slots):
                     self.sentry_routes[robot["id"]] = self.pool.submit(field, self.match.arena, robot)
-        self.jump_pilots = [r["id"] for r in self.match.robots if r["model_slot"] == 305
+        self.jump_pilots = [r["id"] for r in self.match.robots if r["model_slot"] in (305, 2735)
                             and (r["team"], str(r["slot"])) in self.ground_slots]
         self.jump_pilot = self.jump_pilots[0] if self.jump_pilots else None
         self.actions, self.diagnostics = [], []
@@ -740,7 +748,7 @@ class Battle:
                 self._trigger_edges.pop(key, None)
             elif key in self.ground_slots and pressed:
                 self._trigger_edges[key] = now
-            if key in self.ground_slots and robot["model_slot"] == 305 and validated.get("jump"):
+            if robot["id"] in self.jump_pilots and validated.get("jump"):
                 # A short jump press can be followed by aim or movement before
                 # the 20 Hz loop samples it. Never hold the impulse as a level.
                 self._jump_edges[key] = (validated.pop("jump"), now)

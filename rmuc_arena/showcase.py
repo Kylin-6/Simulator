@@ -189,7 +189,7 @@ def github_login(value):
     url = re.fullmatch(r"(?:https?://)?(?:www\.)?github\.com/([^/?#\s]+)/?", text, re.IGNORECASE)
     login = url.group(1) if url else text
     if not _GITHUB_LOGIN.fullmatch(login):
-        raise ValueError("github must be a GitHub username such as RM-Arena")
+        raise ValueError("github must be a GitHub username")
     return login
 
 

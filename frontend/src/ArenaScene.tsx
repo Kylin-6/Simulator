@@ -1,3 +1,4 @@
+import {touch} from './mobile/device';
 import {bindDogleg} from './dogleg';
 import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
@@ -39,14 +40,14 @@ import {bindDualHeavy} from './dualHeavy';
 import {runeActive,runeArmLight} from './runeLights';
 import {useRobotScene,isCustomAsset} from './customModels';
 import {batchStaticStructure} from './rigidMeshes';
-import {bindRobotLod,fieldDetailNodes,STEP_FIELD,STEP_OUTPOST,PREVIOUS_STEP_FIELD} from './robotLod';
+import {bindRobotLod,fieldDetailNodes,STEP_FIELD,STEP_OUTPOST} from './robotLod';
 import {DART_ASSET,STATION_ASSET,createDartFleet,createDartStation,removeStaticDartStations} from './dartStations';
 import {BASE_RECEIVER,bindDartDetector,restoreBaseCrown} from './baseCrown';
 import {BASE_STICKER,DETECTOR_STICKER,installBaseStickers} from './baseStickers';
 import {updateDartFlights} from './dartScene';
 import {MapDetails,StructureDetails} from './fieldDetails';
 import {createTechCore} from './techCore';
-import {concreteSurface,disposeSurface,floorSurface,type SurfaceSet} from './fieldSurfaces';
+import {fieldFinish} from './fieldSurfaces';
 import {ArenaLighting,ArmourHalos,fieldLighting} from './arenaLighting';
 
 type Controls=React.ElementRef<typeof OrbitControls>;
@@ -102,7 +103,7 @@ const TRANSITION_S=.5;
 // Pose of the selected rig, scoped to one scene and one draw.
 const groundLenses=new WeakMap<MutableRefObject<RenderFeed>,GroundPose>();
 // Stable tuples: a fresh array on every React render would make R3F resize the renderer each frame.
-const BROADCAST_DPR:[number,number]=[1,1.2],FPV_DPR:[number,number]=[.8,1];
+const BROADCAST_DPR:[number,number]=touch?[.9,1.35]:[1,1.2],FPV_DPR:[number,number]=touch?[1,1.5]:[.8,1];
 // Adaptive resolution trades pixels for frames only when frames are genuinely too slow: below this
 // frame time the field keeps its full device-pixel-ratio cap, and a step down never goes past
 // `SLOW_FLOOR` of that cap. The thresholds are absolute wall-clock times so they mean the same on a
@@ -123,11 +124,6 @@ const arenaMotion={alpha:1,alphaRaw:1,age:0,pace:null as number|null,aimYaw:0,ai
 // The field map is left as loaded: its materials are restyled by name and carry baked contact shadows per material.
 // Picked-up energy units are scenery too, and forty tiny parts each; they merge but keep their shadows.
 const STRUCTURE_ASSET=/^\/assets\/(?:base-|outpost-|tech-core-|rune-)/,PROP_ASSET=/^\/assets\/energy-unit-/;
-function stepMap(frame:Frame|null|undefined){
-  const arena=frame?.arena as (Frame['arena'] & {field_geometry?:{player_terrain?:boolean}})|undefined;
-  return arena?.field_geometry?.player_terrain===true?STEP_FIELD:PREVIOUS_STEP_FIELD;
-}
-function hasStepField(frame:Frame){return frame.arena.asset==='/assets/map-rmuc2027.glb'&&!!frame.teams.red.resource_units&&!!frame.teams.blue.resource_units;}
 // The three sockets sit on #4449640; #4491234 raises the front seat.
 // The real side plate's origin is the face centre. Fit its actual lowest
 // point including the housing, instead of reusing the old 12 mm proxy.
@@ -158,7 +154,7 @@ function stepLowerArmour(root:THREE.Object3D){
 function useAsset(url:string,team?:TeamId,part?:THREE.Object3D,originalBase?:THREE.Object3D){
   const scene=useRobotScene(url);
   const asset=useMemo(()=>{const clone=cloneForTeam(scene,team);
-    if(url===STEP_FIELD||url===PREVIOUS_STEP_FIELD){
+    if(url===STEP_FIELD){
       // Detach from this clone only. The structure renderers pose their own
       // team-tinted copies of these groups using the existing engine transforms.
       removeStaticDartStations(clone);
@@ -412,10 +408,10 @@ function DroneModel({robot,droneId,index,team,url,feed,selected,onSelect}:{robot
   </group>;
 }
 
-function BaseModel({team,feed,url,measured}:{team:TeamId;feed:MutableRefObject<RenderFeed>;url:string;measured:boolean}){
-  const field=useRobotScene(measured?stepMap(feed.current.frame):url);
-  const part=measured?field.getObjectByName('StepBase_'+team):undefined;
-  const receiver=measured&&feed.current.frame?.bases[team]?.step_base_armor;
+function BaseModel({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>;url:string}){
+  const field=useRobotScene(STEP_FIELD);
+  const part=field.getObjectByName('StepBase_'+team);
+  const receiver=feed.current.frame?.bases[team]?.step_base_armor;
   const original=useGLTF(receiver?BASE_RECEIVER:url).scene;
   const asset=useAsset(url,team,part,original),group=useRef<THREE.Group>(null),opening=useRef(0);
   const [sticker,detectorSticker]=useTexture([BASE_STICKER,DETECTOR_STICKER]);
@@ -463,9 +459,9 @@ function BaseModel({team,feed,url,measured}:{team:TeamId;feed:MutableRefObject<R
 }
 
 // A 2027 outpost rebuilt by the other team carries that team's lights and shell tint.
-function OutpostModel({team,feed,url,measured}:{team:TeamId;feed:MutableRefObject<RenderFeed>;url:string;measured:boolean}){
-  const asset=useAsset(measured?STEP_OUTPOST:url,team),group=useRef<THREE.Group>(null),rotor=asset.getObjectByName('ArmorRotor');
-  const detail=useMemo(()=>measured?bindRobotLod(asset):null,[asset,measured]);
+function OutpostModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFeed>}){
+  const asset=useAsset(STEP_OUTPOST,team),group=useRef<THREE.Group>(null),rotor=asset.getObjectByName('ArmorRotor');
+  const detail=useMemo(()=>bindRobotLod(asset),[asset]);
   // Same as the base: the glowing and tinted materials are collected once instead of walking the
   // whole outpost model on every frame.
   const tinted=useMemo(()=>{const glow:THREE.MeshStandardMaterial[]=[],primary:THREE.MeshStandardMaterial[]=[];asset.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of Array.isArray(o.material)?o.material:[o.material]){if(!(m instanceof THREE.MeshStandardMaterial))continue;if(m.name.startsWith('TeamGlow'))glow.push(m);else if(m.name.startsWith('TeamPrimary'))primary.push(m);}});return {glow,primary};},[asset]);
@@ -476,7 +472,7 @@ function OutpostModel({team,feed,url,measured}:{team:TeamId;feed:MutableRefObjec
     if(rotor)rotor.rotation.y=-(was+Math.atan2(Math.sin(turn),Math.cos(turn))*liveAlpha(feed.current));const held=b.owner??team;
     for(const m of tinted.glow){m.emissiveIntensity=b.hp>0?(m.userData.glow??=m.emissiveIntensity)*(1+pulse('outpost-'+team,.25)*2.5):0;m.color.set(b.hp>0?LED_COLORS[held]:'#1a1c20');m.emissive.set(LED_COLORS[held]);}
     for(const m of tinted.primary)m.color.set(SHELL[held]);});
-  return <group ref={group}><primitive object={asset}/>{!measured&&<StructureDetails asset={asset} url={url}/>}</group>;
+  return <group ref={group}><primitive object={asset}/></group>;
 }
 
 
@@ -486,20 +482,18 @@ function lamp(m:THREE.MeshStandardMaterial,on:boolean,color:THREE.Color,intensit
 
 const STEP_RUNE='/assets/rune-rmuc2027.glb';
 function runeAsset(frame:Frame){
-  const arena=frame.arena as Frame['arena'] & {field_geometry?:{player_terrain?:boolean}};
-  return arena.field_geometry?.player_terrain===true&&arena.structure_assets?.rune==='/assets/rune-ch4v2.glb'
-    ?STEP_RUNE:arena.structure_assets?.rune;
+  return frame.arena.structure_assets?.rune==='/assets/rune-ch4v2.glb'
+    ?STEP_RUNE:frame.arena.structure_assets?.rune;
 }
 
 // One coaxial lamp face per team (5.5.2): red faces the red half, blue the blue half.
 function RuneFace({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>;url:string}){
   const asset=useAsset(url,team),group=useRef<THREE.Group>(null),rotor=asset.getObjectByName('RuneRotor');
   const detail=useMemo(()=>{
-    const frame=feed.current.frame;
-    if(!frame||(url!==STEP_RUNE&&(url!=='/assets/rune-ch4v2.glb'||!hasStepField(frame))))return null;
+    if(url!==STEP_RUNE)return null;
     const sphere=new THREE.Box3().setFromObject(asset).getBoundingSphere(new THREE.Sphere());
     return {select:bindRobotLod(asset),radius:sphere.radius};
-  },[asset,url,feed]);
+  },[asset,url]);
   const arms=useMemo(()=>{
     const list=[0,1,2,3,4].map(()=>({frame:[] as THREE.MeshStandardMaterial[],target:[] as THREE.MeshStandardMaterial[],ring:[] as THREE.MeshStandardMaterial[],arrows:[[],[],[],[]] as THREE.MeshStandardMaterial[][]}));
     const logo:THREE.MeshStandardMaterial[]=[];
@@ -561,7 +555,7 @@ const displayedSeats=new WeakMap<MutableRefObject<RenderFeed>,Partial<Record<Tea
 type TechCoreProps={team:TeamId;feed:MutableRefObject<RenderFeed>;url:string};
 function TechCore(props:TechCoreProps){
   const arena=props.feed.current.frame?.arena;
-  return arena?.asset==='/assets/map-rmuc2027.glb'&&arena.layout_revision==='chapter4-2027-v2'&&props.url==='/assets/tech-core-ch4v2.glb'
+  return arena?.layout_revision==='chapter4-2027-v2'&&props.url==='/assets/tech-core-ch4v2.glb'
     ? <TechCore2027 {...props}/> : <LegacyTechCore {...props}/>;
 }
 function TechCore2027({team,feed}:TechCoreProps){
@@ -628,15 +622,6 @@ function LegacyRuneModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFe
   return <group>{[0,1,2,3,4].map(i=><group key={i}><group ref={e=>{heads.current[i]=e;}}><mesh><boxGeometry args={[.35,.35,.045]}/><meshStandardMaterial color="#172027" metalness={.65} roughness={.4}/></mesh><mesh ref={e=>{cards.current[i]=e;}} position={[0,0,.027]}><circleGeometry args={[.15,32]}/><meshStandardMaterial color={TEAM_COLORS[team]} emissive={TEAM_COLORS[team]} side={THREE.DoubleSide} metalness={.35} roughness={.55}/></mesh>{[.05,.10,.146].map(radius=><mesh key={radius} position={[0,0,.029]}><ringGeometry args={[radius-.003,radius,32]}/><meshBasicMaterial color="#283039" side={THREE.DoubleSide}/></mesh>)}</group><mesh ref={e=>{beams.current[i]=e;}}><boxGeometry args={[.065,1,.04]}/><meshStandardMaterial color="#364149" metalness={.7} roughness={.45}/></mesh></group>)}</group>;
 }
 
-// Tileable concrete for the field (UV = world metres x 0.4): the highland's grey camouflage patches and the floor's grain.
-function concreteTexture(base:string,patches:string[],grain:number,blobs:number,seed:number){
-  const size=1024,canvas=document.createElement('canvas');canvas.width=canvas.height=size;const ctx=canvas.getContext('2d')!;let s=seed;const r=()=>{s=(s*16807)%2147483647;return s/2147483647;};
-  ctx.fillStyle=base;ctx.fillRect(0,0,size,size);
-  for(let i=0;i<blobs;i++){const x=r()*size,y=r()*size,radius=50+r()*190,color=patches[Math.floor(r()*patches.length)],alpha=.12+r()*.22,squash=.45+r()*.55,turn=r()*Math.PI;
-    for(const dx of [-size,0,size])for(const dy of [-size,0,size]){ctx.save();ctx.translate(x+dx,y+dy);ctx.rotate(turn);ctx.scale(1,squash);const g=ctx.createRadialGradient(0,0,0,0,0,radius);g.addColorStop(0,color);g.addColorStop(.45,color);g.addColorStop(1,'rgba(128,128,128,0)');ctx.globalAlpha=alpha;ctx.fillStyle=g;ctx.fillRect(-radius,-radius,radius*2,radius*2);ctx.restore();}}
-  ctx.globalAlpha=1;const image=ctx.getImageData(0,0,size,size);for(let i=0;i<image.data.length;i+=4){const n=(r()-.5)*grain;image.data[i]+=n;image.data[i+1]+=n;image.data[i+2]+=n;}ctx.putImageData(image,0,0);
-  const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(.25,.25);t.anisotropy=8;return t;
-}
 
 function DartStations({feed,arena}:{feed:MutableRefObject<RenderFeed>;arena:Frame['arena']}){
   const [station,launcher]=useGLTF([STATION_ASSET,DART_ASSET]);
@@ -658,55 +643,26 @@ function DartStations({feed,arena}:{feed:MutableRefObject<RenderFeed>;arena:Fram
 }
 
 function ArenaMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:MutableRefObject<RenderFeed>}){
-  const measured=hasStepField(frame);
-  const url=measured?stepMap(frame):frame.arena.asset||`/assets/map-${frame.arena.name}.glb`;
-  const asset=useAsset(url),season=frameSeason(frame);
+  // A replay's asset URL, its terrain flag and the teams' station snapshots
+  // are never inputs to map selection. Use one terrain for the whole match.
+  const asset=useAsset(STEP_FIELD);
+  const finish=useMemo(()=>fieldFinish(asset,frame.arena.width,frame.arena.height),
+    [asset,frame.arena.width,frame.arena.height]);
+  useEffect(()=>()=>{finish?.relief.map.dispose();finish?.grain.dispose();},[finish]);
   useLayoutEffect(()=>{
-    if(url===STEP_FIELD)return batchMeasuredFloor(asset);
-  },[asset,url]);
-  const concrete=useMemo(()=>season==='2027'?null:{highland:concreteTexture('#86898d',['#6a6d71','#5a5e62','#9a9da0','#77797d'],18,150,2026),floor:concreteTexture('#2c2e32',['#232528','#36383c','#1e2023'],12,110,7)},[season]);
-  // 2027 follows manual figures 4-1 to 4-3: mottled grey concrete highlands and kerbs, a near-black speckled floor and
-  // matt paint. Colour, bump and roughness maps per surface; the GLB adds baked contact shadows (aoMap, second UV set).
-  const surfaces=useMemo<{highland:SurfaceSet;floor:SurfaceSet}|null>(()=>season==='2027'?{highland:concreteSurface('#77736e',2027),floor:floorSurface('#35353a',7)}:null,[season]);
-  useEffect(()=>()=>{if(concrete){concrete.highland.dispose();concrete.floor.dispose();}if(surfaces){disposeSurface(surfaces.highland);disposeSurface(surfaces.floor);}},[concrete,surfaces]);
-  useMemo(()=>{
-    const seen=new Set<THREE.Material>();
-    asset.traverse(o=>{if(!(o instanceof THREE.Mesh))return;for(const m of (Array.isArray(o.material)?o.material:[o.material]) as THREE.MeshStandardMaterial[]){
-    if(seen.has(m))continue;
-    seen.add(m);
-    if(['RedFieldPaint','BlueFieldPaint','WhiteFieldPaint','FieldBlack','HighlandAsphalt','ProtectiveMetal','ConcreteSide','MeasuredField','MeasuredKerb','MeasuredSide','PadEnamel_red','PadEnamel_blue'].some(name=>m.name.startsWith(name))){
-      bounce.bind(m);m.needsUpdate=true;
+    if(!finish)return;
+    for(const [material,kind] of finish.surfaces){
+      bounce.bind(material,finish,kind);
+      material.needsUpdate=true;
     }
-    if(surfaces){
-      if(m.name==='MeasuredField'&&m.map){m.map.anisotropy=8;continue;}
-      if(m.name==='MeasuredKerb'||m.name==='MeasuredSide'){
-        m.map=surfaces.highland.map;m.color.setScalar(m.name==='MeasuredKerb'?1.34:.86);continue;
-      }
-      const surface=(set:SurfaceSet,tint:number,rough:number)=>{m.map=set.map;m.bumpMap=set.bump;m.bumpScale=.56;m.roughnessMap=set.rough;m.roughness=rough;m.metalness=0;m.color.setScalar(tint);m.needsUpdate=true;};
-      if(m.name.startsWith('RedFieldPaint')){m.color.set('#b8352d');m.emissive.set('#b8352d');m.emissiveIntensity=.18;m.roughness=.55;m.metalness=0;}
-      else if(m.name.startsWith('BlueFieldPaint')){m.color.set('#2c55b6');m.emissive.set('#2c55b6');m.emissiveIntensity=.2;m.roughness=.55;m.metalness=0;}
-      else if(m.name.startsWith('WhiteFieldPaint')){m.color.set('#cfcfcb');m.emissive.set('#ffffff');m.emissiveIntensity=.03;m.roughness=.6;m.metalness=0;}
-      else if(m.name.startsWith('HighlandAsphalt'))surface(surfaces.highland,1,1);
-      else if(m.name.startsWith('FieldBlack'))surface(surfaces.floor,.94,.85);
-      else if(m.name.startsWith('ProtectiveMetal')){surface(surfaces.highland,1.14,.86);m.metalness=.42;}
-      else if(m.name.startsWith('ConcreteSide'))surface(surfaces.highland,.86,1);
-      continue;
-    }
-    if(m.name.startsWith('RedFieldPaint')){m.color.set('#cf362b');m.emissive.copy(m.color);m.emissiveIntensity=.22;m.roughness=.58;}
-    else if(m.name.startsWith('BlueFieldPaint')){m.color.set('#265ac7');m.emissive.copy(m.color);m.emissiveIntensity=.24;m.roughness=.58;}
-    else if(m.name.startsWith('WhiteFieldPaint')){m.emissive.set('#ffffff');m.emissiveIntensity=.22;}
-    else if(m.name.startsWith('HighlandAsphalt')){m.map=concrete!.highland;m.color.set('#ffffff');m.roughness=.84;m.needsUpdate=true;}
-    else if(m.name.startsWith('FieldBlack')){m.map=concrete!.floor;m.color.set('#ffffff');m.roughness=.72;m.needsUpdate=true;}
-    else if(m.name.startsWith('ProtectiveMetal')){m.color.multiplyScalar(1.25);}
-    else if(m.name.startsWith('ConcreteSide')){m.map=concrete!.highland;m.color.set('#8a8c8e');m.roughness=.9;m.needsUpdate=true;}
-  }});},[asset,bounce,concrete,surfaces]);
+  },[bounce,finish]);
+  useLayoutEffect(()=>batchMeasuredFloor(asset),[asset]);
   // Small field props (plate edges, bolts, sign posts) cast shadows nobody can see, and every caster
   // is a full draw in the shadow pass. The terrain and the big masses keep theirs.
   useEffect(()=>{asset.traverse(o=>{if(!(o instanceof THREE.Mesh)||!o.castShadow)return;if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();const radius=o.geometry.boundingSphere?.radius??0;if(radius>0&&radius<.45)o.castShadow=false;});},[asset]);
   // Only fixed batches. The units, tags, core and
   // articulated bases have their own transforms and never enter this list.
   const fieldDetail=useMemo(()=>{
-    if(!measured)return [];
     asset.updateWorldMatrix(true,true);
     return [...fieldDetailNodes].flatMap(name=>{
       const node=asset.getObjectByName(name);
@@ -715,38 +671,16 @@ function ArenaMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:Mutabl
       const bounds=node.geometry.boundingSphere.clone().applyMatrix4(node.matrixWorld);
       return [{bounds,select:bindRobotLod(node)}];
     });
-  },[asset,measured]);
+  },[asset]);
   useFrame(({camera,gl})=>{
     for(const {bounds,select} of fieldDetail)select(camera,bounds.center,gl.domElement.height,false,bounds.radius);
   });
-  const units=useMemo(()=>(['red','blue'] as const).map(team=>{
-    const node=asset.getObjectByName('AvailableUnit_'+team);
-    if(node&&frame.arena.asset==='/assets/map-rmuc2027.glb'){
-      const ready=node.getObjectByName(team==='red'?'ReadyUnit':'ReadyUnit001');
-      if(ready){
-        const staged=heavyUnit();
-        staged.position.copy(ready.position);
-        node.remove(ready);
-        node.add(staged);
-        return {team,node:staged};
-      }
-      return {team,node:node.getObjectByName('HeavyEnergyUnit')};
-    }
-    return {team,node};
-  }),[asset,frame.arena.asset]);
-  useFrame(()=>{
-    const f=feed.current.frame;if(!f)return;
-    for(const {team,node} of units)if(node){
-      const held=f.robots.some(r=>r.team===team&&r.unit_pickup?.held&&r.unit_pickup.stage!=='carrying');
-      node.visible=!held&&((f.teams[team] as {energy_units_left?:number|null}).energy_units_left??1)>0;
-    }
-  });
-  return <group><primitive object={asset}/>{measured&&<>
+  return <group><primitive object={asset}/>
     <DartStations arena={frame.arena} feed={feed}/>
     <SupplyTags arena={frame.arena} asset={asset}/>
     <ResourceStation team="red" frame={frame} feed={feed}/>
     <ResourceStation team="blue" frame={frame} feed={feed}/>
-  </>}<MapDetails arena={frame.arena} measured={!!asset.getObjectByName('CADGantry19A')}/>{frame.arena.zones.filter(z=>!z.id.includes('_road_')&&!z.id.includes('_highland_')&&!z.id.includes('_tunnel_')&&!z.id.includes('_fly_')).map(z=><Zone key={z.id} id={z.id} x={z.x} y={z.y} radius={z.radius} elevation={toHeight(frame,z.x,z.y)} feed={feed} floorOnly={!!frame.arena.layout_revision}/>)}</group>;
+    <MapDetails arena={frame.arena}/>{frame.arena.zones.filter(z=>!z.id.includes('_road_')&&!z.id.includes('_highland_')&&!z.id.includes('_tunnel_')&&!z.id.includes('_fly_')).map(z=><Zone key={z.id} id={z.id} x={z.x} y={z.y} radius={z.radius} elevation={toHeight(frame,z.x,z.y)} feed={feed} floorOnly={!!frame.arena.layout_revision}/>)}</group>;
 }
 function Zone({id,x,y,radius,elevation,feed,floorOnly}:{id:string;x:number;y:number;radius:number;elevation:number;feed:MutableRefObject<RenderFeed>;floorOnly:boolean}){
   const ring=useRef<THREE.Mesh>(null),pad=useRef<THREE.Mesh>(null),beacon=useRef<THREE.Mesh>(null),tint=useMemo(()=>new THREE.Color(),[]);
@@ -1038,7 +972,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
   // Adaptive resolution and the 5.6.1 logistics link run in their own frame callback. The first-person
   // arm and mining views return early from the camera director, but they show the same FPV feed, so
   // the resolution trade and the base-damage degradation have to apply to every one of them.
-  useFrame(({gl},dt)=>{
+  useFrame(({gl,size},dt)=>{
     // Sample ~1 s of frames and move the pixel ratio one notch toward the frame-time target.
     const p=perf.current;
     // Table 5-19: a damaged own base lowers the *first-person feed* to λ² of its pixels, so each side
@@ -1051,6 +985,10 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     const fpvFrame=feed.current.frame,fpvTeam=fpvFrame?.robots.find(r=>r.id===selected)?.team;
     const link=mode==='fpv'&&firstPerson.current&&fpvTeam?fpvResolutionScale(fpvFrame,fpvTeam):1;
     p.ceiling=mode==='fpv'?FPV_DPR[1]:BROADCAST_DPR[1];
+    if(touch){
+      // Bound the drawing buffer on tablets and leave HUD text at native resolution.
+      p.ceiling=Math.min(p.ceiling,window.devicePixelRatio,Math.sqrt(1250000/Math.max(1,size.width*size.height)));
+    }
     if(p.ratio>p.ceiling)p.ratio=p.ceiling;
     const applied=p.ratio*link;
     // The buffer is set on the renderer directly, never through R3F's `setDpr`: the store's dpr is
@@ -1098,7 +1036,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
       p.hz=1/avg;
       // Learn whether the compositor can present high refresh, then target a steady
       // 144 in the cockpit. Keep the original thresholds on slower displays.
-      if(p.fastFrames>p.frames/5)p.highRefresh=true;
+      if(!touch&&p.fastFrames>p.frames/5)p.highRefresh=true;
       p.time=0;p.frames=0;p.fastFrames=0;
       const high=mode==='fpv'&&p.highRefresh;
       const slow=high?1/140:SLOW_FRAME_S,fast=high?.88/FPV_TARGET:FAST_FRAME_S;
@@ -1115,7 +1053,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
           p.probeWait=Math.min(32,p.probeWait*2);
         }
       }
-      const floor=p.ceiling*SLOW_FLOOR;
+      const floor=touch?Math.min(1,p.ceiling):p.ceiling*SLOW_FLOOR;
       let next=p.ratio;
       // A single slow window (a snapshot decode, a shader compile, a hitched transition) is never worth
       // rebuilding the drawing buffer for, in any view: two consecutive windows have to miss.
@@ -1139,7 +1077,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
       // every fourth frame: a map refreshed a few times a second leaves each robot's shadow trailing a
       // step behind it, which reads as lag rather than as a cheaper picture. The thresholds are
       // absolute milliseconds so they mean the same thing on a 60 Hz and a 240 Hz panel.
-      p.shadow=mode==='fpv'?(p.hz>=120?3:2):
+      p.shadow=touch?(avg>.026?4:avg>.018?3:2):mode==='fpv'?(p.hz>=120?3:2):
         avg>.026?Math.min(4,p.shadow+1):avg<.018?Math.max(1,p.shadow-1):p.shadow;
     }
   });
@@ -1223,7 +1161,7 @@ class SceneBoundary extends Component<{children:ReactNode;onRetry:()=>void;audio
 // move robots inside `feed`, so rebuilding the React tree for each of them is wasted work.
 function sceneSignature(frame:Frame){
   // The native referee supplies station poses on the first simulation step.
-  let key=`${frame.bases.red.step_base_armor?BASE_RECEIVER:''}|${hasStepField(frame)?stepMap(frame):''}|${runeAsset(frame)??''}|${frame.season??''}|${frame.rules}|${frame.arena.layout_revision??''}|${frame.arena.asset}|${frame.arena.width}x${frame.arena.height}|${frame.arena.structure_assets?.base??''}|${frame.arena.structure_assets?.outpost??''}|${frame.arena.structure_assets?.core??''}|${frame.arena.assembly_frames?'a':''}${frame.runes?'r':''}${frame.outposts?'o':''}`;
+  let key=`${frame.bases.red.step_base_armor?BASE_RECEIVER:''}|${frame.teams.red.resource_units?.length??0},${frame.teams.blue.resource_units?.length??0}|${runeAsset(frame)??''}|${frame.season??''}|${frame.rules}|${frame.arena.layout_revision??''}|${frame.arena.width}x${frame.arena.height}|${frame.arena.structure_assets?.base??''}|${frame.arena.structure_assets?.core??''}|${frame.arena.assembly_frames?'a':''}${frame.runes?'r':''}${frame.outposts?'o':''}`;
   for(const r of frame.robots)key+=`|${r.id},${r.team},${r.role},${r.model_slot},${r.model_asset??''},${r.drones?.length??0}`;
   return key;
 }
@@ -1239,6 +1177,9 @@ function Prewarm({feed,onReady}:{feed:MutableRefObject<RenderFeed>;onReady?:()=>
     const generation=feed.current.generation;
     if(!generation||generation===done.current)return;
     done.current=generation;
+    // WebView can implement compileAsync synchronously. Only compile visible
+    // materials on first draw instead of blocking on every off-screen rig.
+    if(touch)return;
     void gl.compileAsync(scene,camera).then(()=>{
       if(done.current===generation)sortMatchSurfaces(gl,scene);
     }).catch(()=>undefined);
@@ -1289,7 +1230,7 @@ function ArenaSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
   // Keep models mounted. CommandView masks bodies per lens without rebuilding assets.
   const bodies=frame.robots;
   const bounce=useMemo(()=>fieldLighting(frame.robots.length),[frame.robots.length]);
-  function retry(){useGLTF.clear([STATION_ASSET,DART_ASSET]);for(const url of new Set([...(hasStepField(frame)?[stepMap(frame),STEP_OUTPOST,BASE_RECEIVER,runeAsset(frame)??STEP_RUNE]:[frame.arena.asset]),...Object.values(frame.arena.structure_assets||{}),...frame.robots.map(r=>r.model_asset||`/assets/robot-${r.role}.glb`),...frame.robots.filter(r=>r.drones?.length&&r.model_asset).map(r=>r.model_asset!.replace('/robot-','/drone-'))]))useGLTF.clear(url);}
+  function retry(){useGLTF.clear([STATION_ASSET,DART_ASSET]);for(const url of new Set([STEP_FIELD,STEP_OUTPOST,BASE_RECEIVER,runeAsset(frame)??STEP_RUNE,...Object.values(frame.arena.structure_assets||{}),...frame.robots.map(r=>r.model_asset||`/assets/robot-${r.role}.glb`),...frame.robots.filter(r=>r.drones?.length&&r.model_asset).map(r=>r.model_asset!.replace('/robot-','/drone-'))]))useGLTF.clear(url);}
   // Resolution is the largest single cost in this scene: the arena fills the screen with merged
   // geometry, so capping the device pixel ratio near 1.25 cuts fragment work by roughly 40%
   // versus the previous 1.6 ceiling without a visible change at normal viewing distance.
@@ -1297,7 +1238,7 @@ function ArenaSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
   // The boolean default reapplies PCFSoft on configure, invalidating the
   // PCF programs warmed at mount when off-screen chassis enter the view.
   const dpr=mode==='fpv'?FPV_DPR:BROADCAST_DPR;
-  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows="percentage" dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{antialias:true,powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
+  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows="percentage" dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{antialias:!touch,powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
     // Where the draw calls come from, on demand: the render tree is deeply nested, so a flat mesh
     // count says nothing about which subtree to attack. Bucketing by the nearest named ancestor (or the
     // top-level child) is what turns "1175 calls" into "the venue is 400 of them", and the name-stem
@@ -1327,7 +1268,7 @@ function ArenaSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
     <Venue season={frameSeason(frame)} arena={frame.arena}/>
     {!shot&&jumpMarks&&isJumpView(frame,mode,selected,pilot)&&
       <JumpApproach arena={frame.arena} feed={feed} pilot={selected} enabled={jumpMarks}/>}
-    <Suspense fallback={pilot?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm feed={feed} onReady={onReady}/><ArenaMap frame={frame} feed={feed} bounce={bounce}/><BaseModel measured={hasStepField(frame)} team="red" feed={feed} url={frame.arena.structure_assets?.base||'/assets/base.glb'}/><BaseModel measured={hasStepField(frame)} team="blue" feed={feed} url={frame.arena.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel measured={hasStepField(frame)} team="red" feed={feed} url={frame.arena.structure_assets?.outpost||'/assets/outpost.glb'}/><OutpostModel measured={hasStepField(frame)} team="blue" feed={feed} url={frame.arena.structure_assets?.outpost||'/assets/outpost.glb'}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.arena.structure_assets?.core&&frame.arena.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.arena.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.arena.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.arena.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
+    <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm feed={feed} onReady={onReady}/><ArenaMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.arena.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.arena.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.arena.structure_assets?.core&&frame.arena.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.arena.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.arena.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.arena.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
       ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} groundView={mode==='fpv'&&!commander&&!shot}/>
       :<RobotModel lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}</Suspense>
     {/* The world-space plates are DOM overlays (drei `Html`): a pilot has none of them, so they

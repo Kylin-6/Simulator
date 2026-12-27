@@ -61,8 +61,9 @@ fn player_terrain_tunnel_soffits_and_dart_openings() {
         assert!(ray(&world,point![x,y,1.0],vector![d,0.,0.])>1.6);
         assert!(ray(&world,point![x,y,0.15],vector![d,0.,0.])<0.2);
     }
-    let classic = Engine::new(42, 5., "rmuc2027").unwrap();
-    assert!(classic.arena.field_geometry["player_terrain"].is_null());
-    assert!(classic.arena.terrain.iter().all(|t| t.profile_m.is_empty() && t.plane_m.is_none()));
+    let default_game = Engine::new(42, 5., "rmuc2027").unwrap();
+    assert_eq!(default_game.arena.field_geometry["player_terrain"], true);
+    assert_eq!(default_game.arena.asset, "/assets/map-rmuc2027-terrain.glb");
+    assert_eq!(default_game.arena.terrain.iter().filter(|t| !t.profile_m.is_empty()).count(), 2);
     assert!(Engine::new_with_terrain(42, 5., "rmuc2026", None, None, true).is_err());
 }

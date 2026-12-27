@@ -1,6 +1,6 @@
 # ARTINX-Soul 局域网训练
 
-全队共用一个完整版。打开 `Play-ARTINX-Soul.cmd` 后，在「多人联机」选择「湖北云房」或输入 8 位邀请码，亦可双击 `Play-Cloud.cmd` 直达。参阅[云房玩家说明](CLOUD_CLIENT.md)和[云房部署说明](CLOUD_SERVER.md)。下文的普通局域网入口仍然只用于可信网络。
+全队共用一个完整版。打开 `Play-ARTINX-Soul.cmd` 后，在「多人联机」选择「云房间」并输入房间密码，亦可双击 `Play-Cloud.cmd` 直达。参阅[云房玩家说明](CLOUD_CLIENT.md)和[云房部署说明](CLOUD_SERVER.md)。下文的普通局域网入口仍然只用于可信网络。
 
 一个服务进程主持一间 RMUC 2027 房间。仿真、AI、机位和回放都在服务端，玩家电脑用浏览器渲染、操作。普通 HTTP 和 WebSocket 模式只用于可信局域网。异地训练使用下方私网与 TLS 方案。不向公网映射端口，不经反向代理。服务不连接真实裁判设备。
 

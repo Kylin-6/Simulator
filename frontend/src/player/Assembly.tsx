@@ -1,7 +1,10 @@
 import {useEffect,useState} from 'react';
 import {ArrowRight,Bot,Check,Pause,Gamepad2,Lock,RotateCw} from 'lucide-react';
+import {touch} from '../mobile/device';
+import {TouchHelp} from '../mobile/TouchControls';
 import {robotImage} from '../thumbnails';
 import {runeOperator} from '../pilotRune';
+import {balanceInfantry} from '../pilotHud';
 import {clock,playerSeat,modelsFor,modes,sides,roleTitle,shortName,teamTitle,type Catalog,type Plan,type Squad} from './formation';
 import {PLAYER_TEAM_NAMES,type RobotHardware,type Season,type TeamId} from '../types';
 
@@ -18,6 +21,7 @@ function UnitArt({asset,team,slot}:{asset:string;team:TeamId;slot:number}){
 }
 
 function Controls({model,season}:{model:RobotHardware;season:Season}){
+  if(touch)return <TouchHelp air={model.role==='aerial'}/>;
   if(model.role==='aerial')return <div className="bay-guide">
     <div className="bay-caption">指挥手操作 · 开局在库待命</div>
     <div><kbd>V / 右键</kbd>呼出指挥菜单 · ← → 选机</div>
@@ -42,9 +46,8 @@ function Controls({model,season}:{model:RobotHardware;season:Season}){
     {runeOperator(model)&&<><div><kbd>Q</kbd>装甲板 / 能量机关自瞄</div>
       <div><kbd>F</kbd>长按 2 秒启动能量机关</div></>}
     {((model.step_climb_m??0)>0||model.slot===2771||model.slot===2711)&&<div><kbd>X</kbd>按住登阶</div>}
-    {model.slot===305&&<div><kbd>空格 / Z</kbd>普通跳 / 大跳</div>}
+    {balanceInfantry(model.slot)&&<div><kbd>空格 / Z</kbd>普通跳 / 大跳</div>}
     {(model.slot===2734||model.slot===2735)&&model.transform_allowed&&<div><kbd>E</kbd>降姿过洞 / 复位</div>}
-    {model.slot===2735&&<div><kbd>空格</kbd>平衡姿态跳跃</div>}
     {(model.slot===2733||model.slot===2773||model.slot===2774)&&model.transform_allowed&&<div><kbd>E</kbd>折叠 / 展开云台</div>}
     <div><kbd>P / Esc</kbd>暂停与操作说明</div>
   </div>;
@@ -87,7 +90,7 @@ export function Assembly({catalog,plan,setPlan,seatStep,focus,next,team,setEditi
           const air=item.role==='aerial',mode=squad.modes[slot];
           return <button key={slot} data-slot={slot} data-sound-model={item.slot} aria-pressed={selected} disabled={seatStep&&mode==='off'} data-control={driver(slot)?'player':mode}
             onClick={()=>update(seatStep?{seat:slot}:{focus:slot})}>
-            <b>{slot}</b><UnitArt key={asset+team} asset={asset} team={team} slot={slot}/>
+            <b>{slot}</b>{!touch&&<UnitArt key={asset+team} asset={asset} team={team} slot={slot}/>}
             <div><strong>{roleTitle(item)}</strong><small>{item.name}</small></div>
             <span>{driver(slot)?<><Gamepad2 size={15}/>{air?'指挥':'驾驶'}</>:mode==='ai'?<><Bot size={15}/>AI</>:mode==='idle'?<><Pause size={13}/>待机</>:'不上场'}</span>
           </button>;
@@ -100,6 +103,11 @@ export function Assembly({catalog,plan,setPlan,seatStep,focus,next,team,setEditi
       <div className="bay-caption"><i/>{teamTitle(team)} {PLAYER_TEAM_NAMES[team]}　/　{focus} 号{title}</div>
       <h2>{shortName(model)}</h2>
       <p>{model.focus}</p>
+      {seatStep&&!command&&variants.length>1&&<label className="bay-skin">可选型号 · {variants.length}
+        <select data-model-picker="" aria-label={title+'型号'} value={model.slot} onChange={e=>update({lineup:{...lineup,[focus]:Number(e.target.value)}})}>
+          {variants.map(item=><option key={item.slot} value={item.slot}>{item.name}</option>)}
+        </select>
+      </label>}
       {command&&<label className="bay-skin">无人机库
         <select data-model-picker="" aria-label="无人机库" value={model.slot} onChange={e=>update({lineup:{...lineup,[focus]:Number(e.target.value)}})}>
           {variants.map(item=><option key={item.slot} value={item.slot}>{item.name} · {item.drone_count} 架</option>)}

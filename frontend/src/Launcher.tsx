@@ -20,12 +20,13 @@ const HistoryPage=lazy(()=>import('./player/HistoryPage'));
 const PlayerMatch=lazy(()=>import('./player/PlayerMatch'));
 type Route='home'|'drive'|'seat'|'history';
 type Session={connection:DriverConnection;config:Formation};
-type Health=Pick<Catalog,'engine'|'version'|'duration'|'simulation_hz'>&{lan?:boolean;local_hosting?:boolean;local_discovery?:boolean};
+type Health=Pick<Catalog,'engine'|'version'|'duration'|'simulation_hz'>&{lan?:boolean;local_hosting?:boolean;local_discovery?:boolean;cloud?:boolean;cloud_client?:boolean};
 const entry=():Route=>location.hash==='#drive'?'seat':location.hash==='#history'?'history':'home';
 
 export function Launcher(){
   const [route,setRoute]=useState<Route>(entry),[catalog,setCatalog]=useState<Catalog>(),[plan,setPlan]=useState<Plan>();
   const [lan,setLan]=useState(false);
+  const [cloud,setCloud]=useState<'browser'|'client'>();
   const [discovery,setDiscovery]=useState(false);
   const [localMode,setLocalMode]=useState<'legacy'|'local'|'host'>('local');
   const [multiplayer,setMultiplayer]=useState(()=>location.hash==='#multiplayer');
@@ -93,6 +94,7 @@ export function Launcher(){
       const {duration,simulation_hz,engine,version}=health;
       const data={...playerHardware(hardware),duration,simulation_hz,engine,version,skins:[...(hardware.builtin_skins??[]),...uploaded]};
       setDiscovery(health.local_discovery===true);
+      setCloud(health.cloud?'browser':health.cloud_client?'client':undefined);
       setLocalMode(health.lan===undefined?'legacy':health.local_hosting?'host':'local');
       setLan(health.lan===true);setCatalog(data);setPlan(previous=>previous??savedPlan(data));
       if(inHistory||health.lan)return;
@@ -160,8 +162,8 @@ export function Launcher(){
     {error&&<><span role="alert">{error}</span><button onClick={()=>{setError('');setReload(n=>n+1);}}>重新连接</button></>}
   </Loading>;
 
-  if(lan)return <Suspense fallback={<Loading message="正在连接局域网"/>}>
-    <LanLobby catalog={catalog} sound={sound} onSound={toggleSound} onHome={home} onHistory={()=>navigate('history')}
+    if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
+    <LanLobby cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} onHome={home} onHistory={()=>navigate('history')}
       play={next=>{if(sound)void audio.enable().catch(e=>setError(e.message));setSession(next);}}/>
   </Suspense>;
 

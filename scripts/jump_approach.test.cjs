@@ -28,6 +28,12 @@ test('only the active balance pilot has the 2027 jump markings',()=>{
   }
   assert.equal(isJumpView({...frame,arena:config.maps.rmuc2026},'fpv',robot.id,robot.id),false);
   assert.equal(jumpDriver({frame},robot.id),robot);
+  const origin={...robot,model_slot:2735,transform_progress:0};
+  const drive={...frame,robots:[origin]};
+  assert.ok(isJumpView(drive,'fpv',origin.id,origin.id));
+  assert.equal(jumpDriver({frame:drive},origin.id),origin);
+  origin.transform_progress=1;
+  assert.equal(jumpDriver({frame:drive},origin.id),null);
   for(const props of [{paused:true},{replay:true},{prematch:{stage:'countdown'}},{frame:null},{frame:{...frame,status:'finished'}}]){
     assert.equal(jumpDriver({frame,...props},robot.id),null);
   }

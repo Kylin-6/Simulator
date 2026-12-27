@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.play_client import JoinRoom, cloud_destination, create_player
+from scripts.play_client import cloud_destination, create_player
 
 
 def credentials(certificate: Path, invitation: Path):
@@ -20,15 +20,16 @@ def credentials(certificate: Path, invitation: Path):
         raise ValueError("联机包缺少入场文件，请重新完整解压队内联机包。")
     with invitation.open("rb") as stream:
         header = stream.readline(96).strip()
-    tag, _, code = header.partition(b" ")
-    if tag != b"ARTINX-ROOM-1" or not 1 <= len(code) <= 64 or not all(33 <= c <= 126 for c in code):
+    tag, _, old = header.partition(b" ")
+    if header != b"ARTINX-ROOM-2" and not (
+            tag == b"ARTINX-ROOM-1" and 1 <= len(old) <= 64 and all(33 <= c <= 126 for c in old)):
         raise ValueError("无法识别入场文件，请向主持人领取最新版联机包。")
     # Use only the room's public trust anchor, never the system-wide CA list.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_verify_locations(cafile=str(certificate))
     tls.load_cert_chain(str(invitation), password=b"")
-    return tls, code.decode("ascii")
+    return tls
 
 
 async def run(invitation: Path, no_open: bool):
@@ -37,10 +38,9 @@ async def run(invitation: Path, no_open: bool):
         raise ValueError("游戏资源缺失，请先完整解压联机包。")
     endpoint = (ROOT / "scripts/cloud-address.txt").read_text("ascii").strip()
     cloud_destination(endpoint)
-    tls, code = credentials(ROOT / "scripts/server.crt", invitation)
-    print("正在连接训练房并校验本机资源…", flush=True)
+    tls = credentials(ROOT / "scripts/server.crt", invitation)
+    print("正在准备云房登录页…", flush=True)
     app = create_player(assets, context=tls, cloud_endpoint=endpoint)
-    await app.state.join(JoinRoom(url=endpoint, code=code))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()

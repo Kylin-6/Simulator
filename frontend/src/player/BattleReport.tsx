@@ -4,6 +4,7 @@ import {PLAYER_TEAM_NAMES,ROLE_NAMES,formatControl,frameSeason,is42,type Frame,t
 import {fortressReserve} from '../pilotHud';
 import {clock} from '../media';
 import {readRadar,type RadarFeed} from '../radarIntel';
+import {touch} from '../mobile/device';
 import './battleReport.css';
 
 type Props={frame:Frame;robot:Robot;images:Record<string,string>;pin:string|null};
@@ -164,10 +165,10 @@ export function ReportView(props:Props){
   const radar=readRadar(frame,robot.team);
   return <div className="battle-report" role="region" aria-label="双方战况">
     <div className="br-board">
-      <div className="br-head"><h2>双方战况</h2><time>{clock(frame.remaining)}</time><span>松开 <kbd>Tab</kbd> 收起</span></div>
+      <div className="br-head"><h2>双方战况</h2><time>{clock(frame.remaining)}</time><span>{touch?'松开战况收起':<>松开 <kbd>Tab</kbd> 收起</>}</span></div>
       <div className="br-pair"><Side {...props} team="red" radar={radar}/><Side {...props} team="blue" radar={radar}/></div>
       <Signal feed={radar} frame={frame} team={robot.team}/>
-      <div className="br-foot"><span>按住 Tab 时按 <b>1　3　4　7</b> 关注对应敌机，再按一次取消</span><span>雷达易伤已计入总易伤　·　横线表示无数据或无增益</span></div>
+      <div className="br-foot">{!touch&&<span>按住 Tab 时按 <b>1　3　4　7</b> 关注对应敌机，再按一次取消</span>}<span>雷达易伤已计入总易伤　·　横线表示无数据或无增益</span></div>
     </div>
   </div>;
 }

@@ -1,0 +1,40 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_sni 111.170.46.186
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://111.170.46.186 {
+	bind 111.170.46.186
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+			disable_http_challenge
+		}
+	}
+	@home path / /soul
+	redir @home /soul/ 302
+	@site {
+		method GET HEAD
+		path /soul/*
+	}
+	handle @site {
+		reverse_proxy https://111.170.46.186:62719 {
+			header_up Host 111.170.46.186:62719
+			header_up -Cookie
+			header_up -Authorization
+			header_down -Set-Cookie
+			transport http {
+				tls_trust_pool file /opt/artinx/https/room-public.crt
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+

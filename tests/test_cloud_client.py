@@ -4,7 +4,7 @@ from pathlib import Path
 import ssl
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
 from fastapi import FastAPI, HTTPException
@@ -40,12 +40,17 @@ class CloudClientTests(unittest.TestCase):
             with patch("scripts.play_client.installed_cloud", return_value=None):
                 self.assertFalse(client.get(status).json()["enabled"])
                 self.assertEqual(client.post(join, headers={"origin": origin}, json={}).status_code, 409)
-            with patch("scripts.play_client.installed_cloud", return_value=(self.url, None, "01234567")):
+            with patch("scripts.play_client.installed_cloud", return_value=(self.url, None)):
                 self.assertEqual(client.get(status, headers={"sec-fetch-site": "cross-site"}).status_code, 403)
                 self.assertEqual(client.post(join, json={}).status_code, 403)
                 self.assertEqual(client.post(join, headers={"origin": origin}, json={"url": self.url}).status_code, 422)
-                for code in ("", "01234568", "1234567"):
-                    self.assertEqual(client.post(join, headers={"origin": origin}, json={"code": code}).status_code, 403)
+                for body in ({}, {"code": ""}):
+                    self.assertEqual(client.post(join, headers={"origin": origin}, json=body).status_code, 403)
+                with patch("scripts.play_client.create_player") as player:
+                    check = AsyncMock(side_effect=HTTPException(403, "denied"))
+                    player.return_value.state.join = check
+                    self.assertEqual(client.post(join, headers={"origin": origin}, json={"code": "Test"}).status_code, 403)
+                    self.assertEqual(check.await_args.args[0], JoinRoom(url=self.url, code="Test"))
 
     def test_cloud_cannot_switch_origin_or_disable_verification(self):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)

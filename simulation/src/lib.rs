@@ -991,12 +991,13 @@ impl Engine {
             return Err("duration must be in [1,420]; rulebook matches use 420".into());
         }
         let mut arena = conf.maps.get(map).ok_or("Unknown map")?.clone();
-        if player_terrain {
+        // All RMUC 2027 sessions share the terrain used by the STEP mesh.
+        // A saved or omitted player_terrain flag cannot select another map.
+        if arena.name == "rmuc2027" || player_terrain {
             if arena.name != "rmuc2027" || arena.layout_revision != "chapter4-2027-v2" {
                 return Err("Measured player terrain requires RMUC 2027 chapter 4 v2".into());
             }
             // Publish the identical geometry to all clients before static snapshots are cached.
-            // Legacy replays and policy matches never opt in.
             #[derive(Deserialize)]
             struct Patch {
                 terrain: Vec<Terrain>,

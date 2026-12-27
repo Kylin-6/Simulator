@@ -185,17 +185,18 @@ fn default_lineup_fields_heavy_infantry_sentry_and_aerial_system() {
 }
 
 #[test]
-fn every_wheel_legged_infantry_model_supports_f_step_climbing() {
+fn every_wheel_legged_infantry_model_supports_step_climbing() {
     let designs = config().robot_designs;
     let infantry: Vec<_> = designs.values()
         .filter(|design| design["role"] == "infantry" && design["chassis_type"] == "wheel_legged")
         .collect();
-    assert_eq!(infantry.len(), 4);
+    let models = [3, 304, 305, 2731, 2735];
+    assert_eq!(infantry.len(), models.len());
     for design in infantry {
         assert_eq!(design["step_climb_m"], 0.2, "{}", design["slot"]);
         assert_eq!(design["capabilities"]["step_climb_m"], 0.2, "{}", design["slot"]);
     }
-    for model in [3, 304, 305, 2731] {
+    for model in models {
         let mut m = Engine::new_with_lineups(
             42,
             30.0,
@@ -206,7 +207,7 @@ fn every_wheel_legged_infantry_model_supports_f_step_climbing() {
         m.step(&json!({"red":{"3":{"climb":1.0}}}));
         assert!(
             !m.events.iter().any(|event| event["type"] == "invalid_action"),
-            "model {model} rejected the F step-climb command"
+            "model {model} rejected the X step-climb command"
         );
     }
 }
@@ -936,9 +937,10 @@ fn tunnel_passages_match_the_road_area_plan() {
     assert!(walls("red_road_tunnel_side").is_empty());
     let posts = walls("red_road_tunnel_post");
     assert_eq!(posts.len(), 2);
-    // Posts run along y (rotated a quarter turn): their centres sit 0.8 + 0.1 m apart.
-    let centre = |w: &Wall| w.x + w.w / 2.0;
-    assert!(((centre(&posts[1]) - centre(&posts[0])).abs() - 0.9).abs() < 1e-6);
+    // Measure the clear opening. The two STEP posts have different widths.
+    let (left,right) = if posts[0].x < posts[1].x { (&posts[0],&posts[1]) } else { (&posts[1],&posts[0]) };
+    assert_eq!((left.rotation,right.rotation),(0.,0.));
+    assert!((right.x - left.x - left.w - 0.8).abs() < 1e-6);
     let ramp = m.arena.terrain.iter().find(|t| t.id == "red_road_tunnel_ramp").unwrap();
     // Heights above the tilted floor (1.5 degrees toward the long sides).
     let above = |y: f64| height_at(&m.arena, 9.32, y) - (15.0 - y) * m.arena.floor_slope_deg.to_radians().tan();
@@ -1589,18 +1591,13 @@ fn solo_2027_heavy_assembly_budget_and_launcher_are_distinct_from_supply() {
 
 #[test]
 fn solo_2027_pairing_recovery_and_new_record_only_budget_reset() {
-    // Same parking locations as the measured successful single-arm sessions.
+    // Park between the measured sockets, as in the two-pin player test.
     for (grade, previous) in [(3, 2), (4, 3), (3, 3), (3, 4)] {
         let mut m = match_();
         let h = docked_heavy(&mut m, 2);
-        let [dx, dy, angle]: [f64; 3] = if grade == 4 {
-            [-0.24, 0.52, 50.0]
-        } else {
-            [0.0, 0.32, 80.0]
-        };
+        let angle = 90.0_f64;
         let z = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap();
-        let x = z.x + dx;
-        let y = z.y + dy;
+        let (x, y) = (z.x, z.y);
         place(&mut m, h, x, y);
         let r = &mut m.robots[h];
         r.heading = angle.to_radians();

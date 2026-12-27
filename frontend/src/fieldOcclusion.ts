@@ -1,0 +1,84 @@
+import * as THREE from 'three';
+
+// The field has both walkable slopes and vertical returns. Project
+// only its fixed solids, once per layout. Units, robots, gantry and moving
+// equipment keep using the directional shadow map.
+const solids=new Set(['MeasuredField','MeasuredKerb','MeasuredSide','Step27_Powder']);
+const samplesPerMetre=64;
+const heightRange=2;
+
+export function fieldRelief(root:THREE.Object3D,width:number,depth:number){
+  const w=Math.ceil(width*samplesPerMetre),h=Math.ceil(depth*samplesPerMetre);
+  const heights=new Uint8Array(w*h);
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+  root.updateWorldMatrix(true,true);
+  root.traverseVisible(mesh=>{
+    if(!(mesh instanceof THREE.Mesh)||!solids.has(mesh.material.name))return;
+    const {index,attributes:{position}}=mesh.geometry;
+    function project(p:THREE.Vector3,i:number){
+      p.fromBufferAttribute(position,index?index.getX(i):i).applyMatrix4(mesh.matrixWorld);
+      // Pixel centres are at integer coordinates here.
+      p.x=(p.x/width+.5)*w-.5;
+      p.z=(p.z/depth+.5)*h-.5;
+    }
+    const count=index?index.count:position.count;
+    for(let i=0;i<count;i+=3){
+      project(a,i);project(b,i+1);project(c,i+2);
+      const left=Math.max(0,Math.ceil(Math.min(a.x,b.x,c.x))),right=Math.min(w-1,Math.floor(Math.max(a.x,b.x,c.x)));
+      const top=Math.max(0,Math.ceil(Math.min(a.z,b.z,c.z))),bottom=Math.min(h-1,Math.floor(Math.max(a.z,b.z,c.z)));
+      b.sub(a);c.sub(a);
+      const det=b.x*c.z-b.z*c.x;
+      if(Math.abs(det)<1e-6)continue;
+      for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+        const u=((x-a.x)*c.z-(y-a.z)*c.x)/det;
+        const v=((y-a.z)*b.x-(x-a.x)*b.z)/det;
+        if(u< -1e-6||v< -1e-6||u+v>1.000001)continue;
+        const k=y*w+x,level=(a.y+u*b.y+v*c.y)*255/heightRange;
+        heights[k]=Math.min(255,Math.max(heights[k],Math.round(level)));
+      }
+    }
+  });
+  const map=new THREE.DataTexture(heights,w,h,THREE.RedFormat);
+  map.generateMipmaps=true;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.magFilter=THREE.LinearFilter;
+  map.needsUpdate=true;
+  return {map,scale:new THREE.Vector3(1/width,heightRange,1/depth)};
+}
+
+export type FieldRelief=ReturnType<typeof fieldRelief>;
+
+// A mip level averages the surfaces around the fragment. A flat (even
+// inclined) floor receives no occlusion. A step cuts off progressively more
+// of the overhead light towards the joint, on either side of the key light.
+export const fieldOcclusion=/* glsl */`
+uniform sampler2D uRelief;
+uniform vec3 uReliefScale;
+float floorShade(vec3 p,vec3 n){
+  vec2 uv=p.xz*uReliefScale.xz+.5;
+  float wall=1.0-smoothstep(.25,.78,abs(n.y));
+  vec2 outward=n.xz*wall*uReliefScale.xz;
+  float nearHeight=textureLod(uRelief,uv+outward*.046,1.6).r*uReliefScale.y;
+  float midHeight=textureLod(uRelief,uv+outward*.12,3.2).r*uReliefScale.y;
+  float wideHeight=textureLod(uRelief,uv+outward*.32,4.8).r*uReliefScale.y;
+  vec3 rise=vec3(nearHeight,midHeight,wideHeight)-p.y;
+  float blocked=dot(smoothstep(vec3(.009,.012,.022),vec3(.06,.11,.18),rise),vec3(.31,.24,.19));
+  float foot=wall*(1.0-smoothstep(.0,.15,abs(nearHeight-p.y)));
+  // The perimeter is outside the brightest overlap of the overhead banks.
+  vec2 edge=smoothstep(vec2(.29,.31),vec2(.51,.52),abs(uv-.5));
+  float overhead=(1.0-.19*edge.x)*(1.0-.24*edge.y);
+  return overhead*(1.0-blocked)*(1.0-.54*foot);
+}
+
+// Two taps along the short light path reject spill behind a step. Don't
+// treat an overhead cover at the lamp as a wall on the way to the floor.
+float lightPath(vec3 source,vec3 p){
+  vec3 a=mix(source,p,.35),b=mix(source,p,.72);
+  vec2 rise=vec2(
+    textureLod(uRelief,a.xz*uReliefScale.xz+.5,0.0).r,
+    textureLod(uRelief,b.xz*uReliefScale.xz+.5,0.0).r
+  )*uReliefScale.y-vec2(a.y,b.y);
+  if(min(rise.x,rise.y)>.015&&textureLod(uRelief,source.xz*uReliefScale.xz+.5,0.0).r*uReliefScale.y>source.y+.055)return 1.0;
+  return 1.0-smoothstep(.015,.055,max(rise.x,rise.y));
+}
+`;

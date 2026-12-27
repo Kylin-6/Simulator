@@ -19,6 +19,17 @@ body{background:radial-gradient(ellipse at 12% 0%,#352062,transparent 55%),#0f09
 .host .mast button{min-width:96px}
 .host .bay-mark{width:52px}
 .host .soul-sign{width:115px;color:var(--signal)}
+.host .occupancy{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.host .occupancy>div{background:#19132b;border:1px solid var(--edge);padding:14px 18px;display:grid;gap:9px}
+.host .occupancy small{display:flex;gap:8px;align-items:center}
+.host .occupancy svg{color:#c2aaff}
+.host .occupancy strong{font:700 clamp(15px,1.45vw,22px) var(--mono)}
+.host .occupancy>div>div{height:4px;background:#3d3257}
+.host .occupancy i{display:block;height:100%;background:#ba9fff}
+.host .occupancy>div:nth-child(n+3) i{background:var(--signal)}
+.host button.copy-link{margin-top:7px;min-height:28px;padding:4px 9px;font-size:13px}
+@media(max-width:900px){.host .occupancy{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:530px){.host .occupancy{gap:6px}.host .occupancy>div{padding:10px}.host .occupancy strong{font-size:13px}.host .mast button{min-width:0;padding:8px 11px}}
 .host small,.host footer,.host .result{color:var(--soft);font-size:13px}
 .host :is(.room,.referee,.ruling-log,.watch,.result){background:#1c1430;border:1px solid var(--edge);padding:16px 20px;margin-bottom:16px}
 .host .room{border-top:2px solid var(--violet);gap:14px 28px}

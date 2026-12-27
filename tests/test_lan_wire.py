@@ -1,11 +1,28 @@
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from rmuc_arena.lan import Lobby
+from rmuc_arena.lan_assets import fingerprint
 from rmuc_arena.lan_wire import packed_delta
 from scripts.play_client import destination
 
 
 class WireTests(unittest.TestCase):
+    def test_private_referee_entry_is_independent_of_installed_player(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            assets = dist / "assets"
+            assets.mkdir()
+            (dist / "index.html").write_text("game.js")
+            (assets / "game.js").write_text("game")
+            before = fingerprint(dist)
+            (assets / "referee.html").write_text("ref.js")
+            (assets / "ref.js").write_text("private panel")
+            self.assertEqual(fingerprint(dist), before)
+            (assets / "game.js").write_text("updated")
+            self.assertNotEqual(fingerprint(dist), before)
+
     def test_origin(self):
         for value in ("http://127.0.0.1:1234", "https://10.1.2.3", "http://192.168.0.1:62717"):
             self.assertEqual(destination(value+"/"), value)

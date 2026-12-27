@@ -3,9 +3,12 @@ import {Coins,Flag,Gamepad2,Maximize2,Minimize2,RotateCcw,Volume2,VolumeX,X} fro
 import {cargoLabel,unitsOnBoard,ROLE_NAMES,type Frame,type Robot} from './types';
 import {runeOperator,runeWindow} from './pilotRune';
 import {TEAM_LABEL} from './matchStats';
+import {GimbalSensitivity,type GimbalSetting} from './GimbalSensitivity';
 import {canExtractCore,coreName,coreTravel,nextCoreStep,onAssemblyCard,pairDeadlines,pairedStep,type AssemblySnapshot,type CoreJob,type CoreSummary} from './pilotHud';
+import {touch} from './mobile/device';
+import {TouchHelp} from './mobile/TouchControls';
 import './driveHud.css';
-import {directFold} from './pilotHud';
+import {balanceInfantry,directFold} from './pilotHud';
 
 const roleName=(robot:Robot)=>robot.role==='heavy'?'重装':ROLE_NAMES[robot.role];
 
@@ -15,7 +18,7 @@ export function RuneProgress({frame,robot,hold}:{frame:Frame;robot:Robot;hold:nu
   if(state.status==='idle'&&hold!==null){
     const small=frame.time<180;
     return <div className="pilot-work pilot-rune">
-      <div className="pilot-work-head"><b>按住 F · 启动{small?'小':'大'}能量机关</b><em>{hold===1?'等待裁判确认':Math.floor(hold*100)+'%'}</em></div>
+      <div className="pilot-work-head"><b>{touch?'继续长按 · 启动':'按住 F · 启动'}{small?'小':'大'}能量机关</b><em>{hold===1?'等待裁判确认':Math.floor(hold*100)+'%'}</em></div>
       <div className="pilot-work-track"><i style={{width:hold*100+'%'}}/></div>
       <small>剩余 {small?state.small_chances:state.large_chances} 次机会 · 启动后 20 秒内完成击打</small>
     </div>;
@@ -43,8 +46,8 @@ export function DriveStart({robot,countdown,legs,climb,armed}:{robot:Robot;count
     {counting?<div key={countdown} className="pilot-countdown-number">{countdown}</div>
       :<strong>{countdown===0?'等待开赛':'正在准备驾驶舱'}</strong>}
     <div className="pilot-countdown-caption">{counting?'可自由驾驶 · 距己方基地超过 5 米判红牌':'等待比赛信号'}</div>
-    <div className="drive-brief">WASD 移动　·　鼠标转向{armed&&'　·　左键开火'}
-      {legs&&'　·　空格跳跃'}{robot.model_slot===305&&'　·　Z 大跳'}{climb&&'　·　按住 X 登阶'}{runeOperator(robot)&&'　·　长按 F 2 秒启动能量机关'}　·　{(robot.model_slot===2734||robot.model_slot===2735)?'E 降姿 / 复位　·　P 菜单':directFold(robot)?'E 折叠 / 展开云台　·　P 菜单':robot.transform_allowed?'P 菜单内折叠或展开云台':'P 菜单'}</div>
+    {touch?<div className="drive-brief">左侧摇杆移动　·　滑动转向{armed&&'　·　按住开火'}</div>:<div className="drive-brief">WASD 移动　·　鼠标转向{armed&&'　·　左键开火'}
+      {legs&&'　·　空格跳跃'}{balanceInfantry(robot.model_slot)&&'　·　Z 大跳'}{climb&&'　·　按住 X 登阶'}{runeOperator(robot)&&'　·　长按 F 2 秒启动能量机关'}　·　{(robot.model_slot===2734||robot.model_slot===2735)?'E 降姿 / 复位　·　P 菜单':directFold(robot)?'E 折叠 / 展开云台　·　P 菜单':robot.transform_allowed?'P 菜单内折叠或展开云台':'P 菜单'}</div>}
   </div>;
 }
 
@@ -65,7 +68,7 @@ export function FoldStatus({robot,wanted}:{robot:Robot;wanted:boolean|null}){
   const text=low?(progress===0?(wanted?'等待降姿':raised?'已恢复常态':'')
     :wanted===false?'正在复位 · 留意上方净空':'降姿过洞')
     :progress===0?(wanted?'请求折叠云台':raised?'云台已展开':'')
-    :progress>=1?(wanted===false?'等待展开 · 留意上方净空':directFold(robot)?'云台已折叠 · E 展开':'云台已折叠')
+    :progress>=1?(wanted===false?'等待展开 · 留意上方净空':directFold(robot)&&!touch?'云台已折叠 · E 展开':'云台已折叠')
     :wanted===false?`展开中 · 折叠量 ${Math.round(progress*100)}% · 留意上方净空`
     :`折叠量 ${Math.round(progress*100)}%`;
   // The 2733 has a persistent meter. Keep separate prompts for pending requests
@@ -75,7 +78,8 @@ export function FoldStatus({robot,wanted}:{robot:Robot;wanted:boolean|null}){
 }
 
 export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,gold,fullscreen,onFullscreen,
-  sound,onSound,onResume,onWatch,onExit,confirming,onConfirm}:{
+  sound,onSound,onResume,onWatch,onExit,confirming,onConfirm,sensitivity}:{
+  sensitivity:GimbalSetting;
   lan?:boolean;robot:Robot;paused:boolean;canBuy:boolean;atSupply:boolean;masked:boolean;legs:boolean;climb:boolean;sentry:boolean;
   clearing:boolean;reviveCost:number;gold:number;fullscreen:boolean;onFullscreen:()=>void;
   sound:boolean;onSound:()=>void;onResume:(revive:boolean)=>void;onWatch:()=>void;onExit:()=>void;confirming:boolean;onConfirm:(confirm:boolean)=>void;
@@ -93,7 +97,7 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
     <div ref={panel} className="pilot-panel drive-menu" role={confirming?'alertdialog':'dialog'} aria-modal="true"
       aria-label={confirming?lan?'确认退出驾驶':'确认结束比赛':'驾驶菜单'} onKeyDown={event=>{
         if(event.key!=='Tab')return;
-        const items=event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        const items=event.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled');
         const first=items[0],last=items[items.length-1];
         if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
@@ -122,16 +126,17 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
             <span><b>发射机构</b>{names[profile.weapon_profile]}{locked}</span>
           </>}
           {robot.role==='hero'&&profile.profile&&<span><b>英雄类型</b>{names[profile.profile]}{locked}</span>}
-          {legs&&<span><b>腿长</b>{(robot.legs?.[0]??0).toFixed(2)}<small>m · 空格跳跃{robot.model_slot===305?' / Z 大跳':''}</small></span>}
+          {legs&&<span><b>腿长</b>{(robot.legs?.[0]??0).toFixed(2)}<small>m{!touch&&' · 空格跳跃'}{!touch&&balanceInfantry(robot.model_slot)?' / Z 大跳':''}</small></span>}
         </div>}
+        <GimbalSensitivity {...sensitivity}/>
         <div className="pilot-actions">
           {clearing&&!masked&&<button className="pilot-clear-revive" disabled={gold<reviveCost} onClick={()=>onResume(true)}><Coins size={13}/>立即复活 · {reviveCost} 金币</button>}
           <button className="pilot-act-resume" aria-label="继续比赛" onClick={()=>onResume(false)}><RotateCcw size={13}/>继续操控</button>
-          <button className="pilot-act-fullscreen" onClick={onFullscreen}>{fullscreen?<Minimize2 size={13}/>:<Maximize2 size={13}/>}{fullscreen?'退出全屏':'全屏'}</button>
+          {!touch&&<button className="pilot-act-fullscreen" onClick={onFullscreen}>{fullscreen?<Minimize2 size={13}/>:<Maximize2 size={13}/>}{fullscreen?'退出全屏':'全屏'}</button>}
           {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>观战模式</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>退出驾驶</button>
         </div>
-        {robot.role==='aerial'?<div className="pilot-keys">
+        {touch?<TouchHelp air={robot.role==='aerial'}/>:robot.role==='aerial'?<div className="pilot-keys">
           <span><kbd>Q / E</kbd>三侧云台与四分屏</span><span><kbd>V / 右键</kbd>指挥菜单</span>
           <span><kbd>按住 Tab</kbd>双方战况与雷达情报</span>
           <span><kbd>H</kbd>甲板近景</span><span><kbd>M / N</kbd>地图 / 四机图传</span><span><kbd>J</kbd>哨兵指挥</span>
@@ -142,11 +147,11 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
         <div className="pilot-keys">
           <span><kbd>WASD</kbd>移动底盘</span><span><kbd>鼠标 / 方向键</kbd>转动云台</span>
           {armed&&<><span><kbd>左键</kbd>开火</span><span><kbd>按住右键</kbd>{runeOperator(robot)?'自瞄追踪':'辅助瞄准装甲'}</span></>}
-          <span><kbd>C</kbd>{robot.model_slot===305||robot.model_slot===2735?'超电加速':'超电输出 200 W'}</span>
+          <span><kbd>C</kbd>{balanceInfantry(robot.model_slot)?'超电加速':'超电输出 200 W'}</span>
           <span><kbd>Shift</kbd>自旋，A / D 换向</span>
           {(legs||armed)&&<span><kbd>空格</kbd>{legs?'跳跃':'开火'}</span>}
-          {robot.model_slot===305&&<span><kbd>Z</kbd>大跳 · 松开可再跳</span>}
-          {robot.model_slot===305&&<span><kbd>U</kbd>显示 / 隐藏起跳线</span>}
+          {balanceInfantry(robot.model_slot)&&<span><kbd>Z</kbd>大跳 · 松开可再跳</span>}
+          {balanceInfantry(robot.model_slot)&&<span><kbd>U</kbd>显示 / 隐藏起跳线</span>}
           {canBuy&&<span><kbd>O</kbd>本地买弹</span>}
           <span><kbd>H</kbd>远程补给</span>
           <span><kbd>按住 Tab</kbd>双方战况与雷达情报</span>
