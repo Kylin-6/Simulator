@@ -1,5 +1,5 @@
 const fs=require('node:fs'),cp=require('node:child_process'),path=require('node:path'),assert=require('node:assert/strict'),net=require('node:net');
-const root=process.cwd(),dir=fs.mkdtempSync(path.resolve('build/tls-'));
+const root=process.cwd(),dir=require('./test_directory.cjs')('tls-');
 const ip=process.argv[2],openssl=process.argv[3]||'openssl';
 const exe=path.resolve('player/target/release/artinx-player.exe');
 process.chdir(dir);

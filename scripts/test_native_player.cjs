@@ -4,12 +4,17 @@ const dir=process.argv[2];
 const exe=path.resolve(dir||'player/target/release','artinx-player'+ext);
 const dist=path.resolve(dir||'.','frontend/dist');
 const verify=path.resolve('simulation/target/release/rmuc-sim'+ext);
-fs.mkdirSync('build',{recursive:true});
+
 // Use real published lineups so the smoke test cannot depend on retired designs.
 const catalog=require('../player/catalog.json');
 const season=catalog.health.seasons['2027'];
 const ids=season.legal_models;
-const roster=Array.from({length:3},(_,round)=>{
+const roles=Object.values(season.roles);
+const rounds=Math.max(...roles.map(role=>Math.ceil(
+  ids.filter(id=>catalog['drive/models'].models[id].role===role).length /
+  roles.filter(r=>r===role).length
+)));
+const roster=Array.from({length:rounds},(_,round)=>{
   const used={};
   return Object.fromEntries(Object.entries(season.roles).map(([slot,role])=>{
     const models=ids.filter(id=>catalog['drive/models'].models[id].role===role);
@@ -21,7 +26,7 @@ const roster=Array.from({length:3},(_,round)=>{
 });
 assert.deepEqual(new Set(roster.flatMap(lineup=>Object.values(lineup))),new Set(ids));
 async function test(lan,lineup){
-const cwd=fs.mkdtempSync(path.resolve('build/test-player-'));
+const cwd=require('./test_directory.cjs')('test-player-');
 const child=spawn(exe,['--dist',dist,'--port','0',...(lan?['--lan']:[])],{cwd,windowsHide:true,stdio:['ignore','pipe','inherit']});
 try{
 const url=await new Promise((resolve,reject)=>{child.once('exit',code=>reject(Error('exit '+code)));child.stdout.once('data',d=>resolve(String(d).trim().split(' ').pop()))});
@@ -79,6 +84,7 @@ const file=path.join(cwd,'.soul_data/native',auth[0].match_id+'.json');
 for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
 for(const team of ['red','blue']){
+  if(replay.frames[0].robots.find(r=>r.id===team+'-7').model_slot!==2771)continue;
   const three=team===(lan?'red':'blue');
   assert.equal(replay.metadata.skins[team]['2771'].id,three?'dogleg-three':'dogleg');
   assert.equal(replay.frames[0].robots.find(r=>r.id===team+'-7').friction_wheels??2,three?3:2);

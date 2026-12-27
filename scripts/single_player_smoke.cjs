@@ -42,7 +42,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   const press=name=>page.getByRole('button',{name}).first().click();
   const snap=name=>page.screenshot({path:'.tmp-qa/'+name+'.png'});
   try{
-    await page.goto(url+'/#strategy',{waitUntil:'domcontentloaded'});
+    await page.goto(new URL('/#strategy',url).href,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.bay-modes');
     assert.match(await page.title(),/ARTINX-Soul \(A-SOUL\)/);
     assert.equal(await page.getByText('策略仿真').count(),0);
@@ -51,13 +51,13 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await page.waitForTimeout(900);
     await snap('menu');
     await press('机体档案');
-    await page.locator('.bay-dossier').waitFor();
-    const first=await page.locator('.bay-dossier h2').innerText();
+    await page.locator('.bay.atlas').waitFor();
+    const first=await page.locator('.bay.atlas h2').innerText();
     await page.keyboard.press('ArrowRight');
-    assert.notEqual(await page.locator('.bay-dossier h2').innerText(),first);
+    assert.notEqual(await page.locator('.bay.atlas h2').innerText(),first);
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Escape');
-    await page.locator('.bay-dossier').waitFor({state:'hidden'});
+    await page.locator('.bay.atlas').waitFor({state:'hidden'});
     await page.evaluate(()=>{
       const plan=JSON.parse(localStorage.getItem('soul.player.plan.v3'));
       plan.squads['2027']=plan.squads['2027'][plan.team];

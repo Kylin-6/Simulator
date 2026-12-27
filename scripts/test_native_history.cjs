@@ -9,8 +9,8 @@ const assert = require('node:assert/strict');
 const game = process.argv[2];
 const exe = path.resolve(game || 'player/target/release', 'artinx-player' + (process.platform === 'win32' ? '.exe' : ''));
 const dist = path.resolve(game || '.', 'frontend/dist');
-fs.mkdirSync('build', {recursive: true});
-const root = fs.mkdtempSync(path.resolve('build/history-test-'));
+
+const root = require('./test_directory.cjs')('history-test-');
 const old = path.join(root,'cup-data');
 const journal = path.join(old,'soul.sqlite3');
 const native = path.join(root,'native');
