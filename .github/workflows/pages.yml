@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -27,12 +28,42 @@ jobs:
           bun-version: '1.3.14'
       - run: bun install --frozen-lockfile
       - run: rustup target add wasm32-unknown-unknown
-      - name: 核对公开下载并生成首页
+      - name: 核对公开下载并生成官网与指南
+        id: site
         run: bun website/pages.tsx
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建单人训练
+      - name: 校验并解压同一正式版的网页游戏
+        if: steps.site.outputs.web_url != ''
+        env:
+          WEB_URL: ${{ steps.site.outputs.web_url }}
+          WEB_HASH: ${{ steps.site.outputs.web_hash }}
+        run: |
+          curl --fail --location --retry 3 --output game.tar.gz "$WEB_URL"
+          echo "$WEB_HASH  game.tar.gz" | sha256sum --check
+          python3 - <<'PY'
+          import tarfile
+          with tarfile.open('game.tar.gz','r:gz') as game:
+              if not all(f.isdir() or f.isfile() for f in game):
+                  raise ValueError('Unexpected archive entry')
+              game.extractall('build/pages/play',filter='data')
+          PY
+          test -s build/pages/play/index.html
+          test -s build/pages/play/soul_mobile.wasm
+      - name: 从当前源码构建网页游戏
+        if: steps.site.outputs.web_url == ''
         run: bun scripts/build_web_play.cjs
+      - name: 核对试玩版本和发布目录
+        run: |
+          node - <<'JS'
+          const assert=require('node:assert/strict'),fs=require('node:fs');
+          const path='build/pages/';
+          const read=name=>JSON.parse(fs.readFileSync(path+name,'utf8'));
+          assert.equal(read('play/api/health').version,read('desktop-release.json').version);
+          assert.deepEqual(read('play/api/custom-models'),[]);
+          assert.ok(WebAssembly.validate(fs.readFileSync(path+'play/soul_mobile.wasm')));
+          assert.ok(read('search.json').length>0);
+          JS
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/pages
