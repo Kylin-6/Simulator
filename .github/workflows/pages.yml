@@ -1,6 +1,15 @@
 name: 发布网页版
 on:
   workflow_dispatch:
+    inputs:
+      play_asset:
+        description: '提前同步网页试玩时填写 ARTINX-Soul-Web.tar.gz 附件 ID，留空跟随正式版'
+        type: string
+        required: false
+      play_version:
+        description: '提前同步的试玩版本号，例如 0.8.4'
+        type: string
+        required: false
   release:
     types: [published]
 
@@ -33,13 +42,20 @@ jobs:
         run: bun website/pages.tsx
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLAY_ASSET: ${{ inputs.play_asset }}
+          PLAY_VERSION: ${{ inputs.play_version }}
       - name: 校验并解压同一正式版的网页游戏
         if: steps.site.outputs.web_url != ''
         env:
           WEB_URL: ${{ steps.site.outputs.web_url }}
           WEB_HASH: ${{ steps.site.outputs.web_hash }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl --fail --location --retry 3 --output game.tar.gz "$WEB_URL"
+          auth=()
+          if [[ "$WEB_URL" == https://api.github.com/repos/SnowStain/Simulator/releases/assets/* ]]; then
+            auth=(-H "Authorization: Bearer $GITHUB_TOKEN" -H 'Accept: application/octet-stream')
+          fi
+          curl --fail --location --retry 3 "${auth[@]}" --output game.tar.gz "$WEB_URL"
           echo "$WEB_HASH  game.tar.gz" | sha256sum --check
           python3 - <<'PY'
           import tarfile
@@ -54,12 +70,14 @@ jobs:
         if: steps.site.outputs.web_url == ''
         run: bun scripts/build_web_play.cjs
       - name: 核对试玩版本和发布目录
+        env:
+          PLAY_VERSION: ${{ steps.site.outputs.play_version }}
         run: |
           node - <<'JS'
           const assert=require('node:assert/strict'),fs=require('node:fs');
           const path='build/pages/';
           const read=name=>JSON.parse(fs.readFileSync(path+name,'utf8'));
-          assert.equal(read('play/api/health').version,read('desktop-release.json').version);
+          assert.equal(read('play/api/health').version,process.env.PLAY_VERSION);
           assert.deepEqual(read('play/api/custom-models'),[]);
           assert.ok(WebAssembly.validate(fs.readFileSync(path+'play/soul_mobile.wasm')));
           assert.ok(read('search.json').length>0);
