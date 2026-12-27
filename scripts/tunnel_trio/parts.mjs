@@ -1,3 +1,8 @@
+import {speedWindows17} from '../../frontend/src/sm01.ts'
+import {toCreasedNormals} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import sm01CAD from '../sm01-cad.json' with {type:'json'}
+import {smallArmor} from '../small_armor.mjs'
+import {sentryBadgeContours} from '../../frontend/src/robotRig.ts'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries,mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -64,10 +69,13 @@ export function hub(p,x,y,z,r,d){
 }
 function glyph(g,style){
  if(style==='rook'){
-  const path=[[-32,37],[-16,37],[-16,41],[16,41],[16,37],[32,37],[32,14],[23,14],[12,3],[12,-16],[-12,-16],[-12,3],[-23,14],[-32,14],[-32,37]]
-  for(const pts of [path,[[-14,-22],[14,-22],[26,-37],[-26,-37],[-14,-22]]]){
-   for(let i=1;i<pts.length;i++)rod(g,white,[...pts[i-1],10],[...pts[i],10],2.7)
-  }
+  const points=ring=>ring.map(([x,y])=>new T.Vector2(x,y))
+  const badge=sentryBadgeContours.map(([outer,inner])=>{
+   const shape=new T.Shape(points(outer))
+   shape.holes.push(new T.Path(points(inner)))
+   return shape
+  })
+  geo(g,white,new T.ShapeGeometry(badge),0,0,9.2)
  }else if(style==='4'){
   plate(g,white,0,0,10,[[-34,-8],[-2,43],[15,43],[-17,-8],[5,-8],[5,24],[21,38],[21,-8],[33,-8],[33,-22],[21,-22],[21,-42],[5,-42],[5,-22],[-34,-22]],1.5)
  }else{
@@ -84,28 +92,9 @@ export function gamePlates(){plateIndex=0}
 export function armor(p,m,style,x,y,z,yaw,tilt=-PI/12){
  const mount=group(p,'',x,y,z);mount.rotation.y=yaw
  const g=group(mount);g.rotation.x=tilt
- panel(g,black,0,0,-6,151,119,12,10)
- panel(g,edge,0,0,2,127,125,8,7)
- panel(g,carbon,0,0,7,123,121,4,7)
- for(const s of sides){
-  box(g,black,s*69,0,1,13,103,14,3)
-  box(g,m,s*69,0,9,6,68,5,2)
-  box(g,ice,s*69,0,12,1.5,60,1)
-  for(const k of sides)bolt(g,53*s,52*k,10,2.3)
- }
- if(style==='4'){
-  for(const s of sides){
-   for(const y of [-51,51]){
-    disc(g,edge,s*53,y,10,4,1,'z',16)
-    disc(g,rubber,s*53,y,11,2.2,1,'z',6)
-    box(g,black,s*68,y,-3,12,15,15,2)
-   }
-   // F1119 has a short diffusing window and black surrounds.
-   box(g,black,s*69,0,11,11,77,5,3)
-   box(g,m,s*69,0,14,8,54,4,3)
-   box(g,ice,s*69,0,16,5,50,2,2)
-  }
- }
+ const holder=group(g,'',0,0,9)
+ holder.rotation.y=-PI/2
+ smallArmor(holder,{body:black,panel:carbon,bolts:edge,lamp:m},1000)
  if(plateIndex===null)glyph(g,style)
  else {
   const id=plateIndex++
@@ -137,18 +126,24 @@ export function camera(p,x,y,z,size=14){
  disc(p,glass,x+28,y,z,size*.67,2,'x')
  disc(p,ice,x+29,y+size*.3,z+size*.19,1.2,1,'x',7)
 }
+// 三摩擦/枪管测速模块.SLDPRT, Default. Exit at X=0, bore on +X.
+// SolidWorks visible solids without the two trailing cables. 0.01 mm units.
+const raw17=new T.BufferGeometry()
+raw17.setAttribute('position',new T.Float32BufferAttribute(sm01CAD.points.map(n=>n*.01),3))
+raw17.setIndex(sm01CAD.indices)
+raw17.computeBoundingBox()
+const sm01=toCreasedNormals(raw17,PI/5)
+export function speed17(parent,x,y,z){
+ const g=group(parent,'MuzzleSpeedModule',x,y,z)
+ geo(g,black,sm01)
+ geo(g,blue,speedWindows17(20.05))
+ return g
+}
 export function barrel(p,x,y,z,len){
- const g=group(p,'',x,y,z),height=39
- box(g,edge,len/2,0,0,len,height,40,5)
- box(g,black,len/2,0,0,len+1,33,42,3)
- ring(g,black,len+4,0,0,17,7,10,'x')
- disc(g,rubber,len+1,0,0,10,1,'x')
- for(const s of sides){
-  box(g,steel,len*.56,0,s*21, len*.70,7,1)
-  for(let i=0;i<5;i++)box(g,carbon,11+i*6,5,s*22,3,16,2).rotation.z=-.32
-  for(const t of [5,len-6])disc(g,silver,t,-9,s*21,1.7,3,'z',6)
- }
- return {front:x+len,top:y+height/2,z}
+ const front=x+len
+ speed17(p,front,y,z)
+ // Keep one CAD quantization step (0.01 mm) between the roof and VT03.
+ return {front,top:y+(Math.round(raw17.boundingBox.max.y*100)+1)/100,z}
 }
 export function wheel(p,stem,r,wide=37){
  const g=group(p,stem)

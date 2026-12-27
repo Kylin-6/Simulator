@@ -1,7 +1,10 @@
 import * as T from 'three'
 import {PI,turn,sides,sin,cos,atan2,hypot,black,carbon,edge,silver,steel,white,rubber,cream,orange,yellow,glass,copper,blue,red,green,ice,
-group,geo,box,disc,ring,rod,wire,oct,plate,panel,bolt,hub,armor,lightBar,camera,barrel,wheel,shield,rig,batch} from './parts.mjs'
+group,geo,box,disc,ring,rod,wire,oct,plate,panel,bolt,hub,armor,lightBar,camera,barrel,speed17,wheel,shield,rig,batch} from './parts.mjs'
 import fit from './fit.json' with {type:'json'}
+import {populateVT03} from './vt03.mjs'
+import {vt03Lens} from '../ground_parts.mjs'
+import {tdtEye,bindTdtLoom} from '../../frontend/src/tdt.ts'
 
 export const data=[
  {key:'ecust',school:'华东理工大学',name:'低姿越隧串联腿',type:'步兵',short:'华东理工',feature:'撑腿起跳',axis:'串联腿收拢',detail:'双轮差速 · 串联腿联动侧装甲，车首和车尾有辅助滚轮',ref:[0,6],duration:1.25},
@@ -311,9 +314,17 @@ function tdt(root,b){
  }
  pivot(b,0,48,0,104,15)
  const big=group(b,'MainYaw',0,56)
+ const anodized=new T.MeshStandardMaterial({name:'TdtAnodized',color:0x343844,metalness:.63,roughness:.39})
+ const satin=new T.MeshStandardMaterial({name:'TdtSatin',color:0x737987,metalness:.72,roughness:.32})
+ ring(big,anodized,0,-1,0,110,6,7,'y',64)
+ ring(big,satin,0,-2,0,110.5,2,1,'y',64)
+ for(let i=0;i<16;i++){
+  const a=i*turn/16
+  disc(big,steel,107*cos(a),2.6,107*sin(a),1.8,1,'y',6)
+ }
  // The overhanging rear shell stays on the large yaw bearing throughout roll.
  // A separate collar carries the small yaw axis at the front of the shaft.
- plate(big,black,0,1,0,[[-170,-93],[-150,-112],[149,-112],[170,-91],[170,59],[132,59],[120,41],[46,41],[22,112],[-150,112],[-170,93]],9).rotation.x=-PI/2
+ plate(big,black,0,1,0,[[-170,-93],[-150,-112],[149,-112],[170,-91],[170,59],[132,59],[123,68],[123,115],[113,125],[70,125],[57,112],[-150,112],[-170,93]],9).rotation.x=-PI/2
  // The rear load bay and electronics share a chamfered shell, independently of the roll cradle.
  const back=group(big,'RearBay')
  // Main shell. The long bearing is carried by the centre of the yaw platform.
@@ -322,19 +333,36 @@ function tdt(root,b){
  const roof=group(skin,'Roof')
  const outline=[[-225,-166],[-187,-208],[77,-208],[111,-172],[111,172],[77,208],[-187,208],[-225,166]]
  const layer=(g,m,y,t,points)=>plate(g,m,0,y,0,points.map(([x,z])=>[x,-z]),t).rotation.x=-PI/2
- layer(roof,black,103,6,outline)
+ layer(roof,anodized,103,6,outline)
+ // Twin vent banks and captive screws on the moving cover (F885).
+ for(const k of sides){
+  deck(roof,edge,-60,106.5,k*148,187,1,61,7)
+  deck(roof,black,-60,107.2,k*148,184,1,58,6)
+  for(let j=0;j<13;j++){
+   const u=-132+12*j
+   box(roof,rubber,u,108,k*148,7,1,40).rotation.y=.39*k
+   box(roof,anodized,u+4,108.4,k*148,2,1.5,41).rotation.y=.39*k
+  }
+  for(const [u,w] of [[-204,151],[-176,194],[-50,194],[71,194],[99,158],[99,68]]){
+   disc(roof,black,u,106.4,w*k,4,1,'y',12)
+   disc(roof,satin,u,107,w*k,2.7,1,'y',12)
+   disc(roof,rubber,u,107.6,w*k,1.4,.45,'y',6)
+  }
+ }
  layer(skin,carbon,94,12,outline)
- layer(skin,black,74,29,[[-225,-166],[-187,-208],[77,-208],[111,-172],[111,-50],[-73,-50],[-73,50],[111,50],[111,172],[77,208],[-187,208],[-225,166]])
+ // Open the left front corner under the roof for the transverse roll motor.
+ layer(skin,black,74,29,[[-225,-166],[-187,-208],[77,-208],[111,-172],[111,-126],[58,-126],[58,-50],[-73,-50],[-73,50],[111,50],[111,172],[77,208],[-187,208],[-225,166]])
  const belly=group(back,'ElectricalBay')
  deck(belly,black,-125,35,0,102,53,214,24)
  deck(belly,edge,-125,10,0,101,5,215,24)
  for(const k of sides){
-  deck(belly,carbon,-20,40,89*k,254,43,73,15)
-  deck(belly,black,-20,22,89*k,254,6,75,14)
-  deck(belly,edge,-19,58,89*k,259,5,74,16)
+  const relief=k<0?52:0
+  deck(belly,carbon,-20-relief/2,40,89*k,254-relief,43,73,15)
+  deck(belly,black,-20-relief/2,22,89*k,254-relief,6,75,14)
+  deck(belly,edge,-19-relief/2,58,89*k,259-relief,5,74,16)
   const face=group(skin,'',-54,82,k*207)
   const width=253
-  panel(face,black,0,0,0,width,40,7,5)
+  panel(face,anodized,0,0,0,width,40,7,5)
   for(let j=0;j<15;j++){
    const cx=-(width/2)+17+j*15
    box(face,rubber,cx,0,k*4,9,28,3,1).rotation.z=-.62
@@ -344,9 +372,12 @@ function tdt(root,b){
   heatsink(belly,-107,43,k*124,94,26,12)
   box(skin,black,-221,80,k*52.5,24,37,18,3)
   for(const a of [-189,-144,-86,-41,18,78])disc(skin,silver,a,107,k*104,2,2,'y',8)
-  for(let j=0;j<6;j++)box(skin,edge,-165+j*13,106,k*170,5,1,29).rotation.y=-.43
   const board=group(belly,'',8,41,k*132)
-  panel(board,black,0,0,0,121,43,9,5)
+  panel(board,anodized,0,0,0,121,43,9,5)
+  for(const dx of [-54,54])for(const dy of [-15,15])bolt(board,dx,dy,k*6,2)
+  ring(board,satin,22,0,k*12,11,.9,1,'z',24)
+  disc(board,steel,22,0,k*12,4,2,'z',16)
+  for(const a of [0,PI/2])box(board,black,22,0,k*13,33,1.5,1).rotation.z=a+.45
   for(const y of [-17,17])box(board,edge,0,y,5*k,116,3,3)
   disc(board,rubber,22,0,k*6,17,6,'z')
   ring(board,steel,22,0,k*10,16,1.6,2,'z')
@@ -360,6 +391,22 @@ function tdt(root,b){
   }
   wire(board,black,[[-45,9,11*k],[-42,17,16*k],[-20,22,13*k],[6,18,11*k]],2.1)
  }
+ // The camera shelf belongs to the large yaw stage, above the left armour.
+ const pan=group(big,'TdtSightYaw',tdtEye.x*1000,tdtEye.y*1000-b.position.y-big.position.y,tdtEye.z*1000)
+ const tilt=group(pan,'TdtSightPitch')
+ const cameraBody=group(tilt,'VT03',...vt03Lens.map(v=>-v))
+ populateVT03(cameraBody)
+ deck(cameraBody,anodized,39,-1.5,2,82,3,67,5)
+ for(const u of [14.5,63.3]){
+  for(const s of sides){
+   disc(cameraBody,satin,u,2.4,s*26,2.3,1.3,'y',12)
+   disc(cameraBody,black,u,3.1,s*26,1.2,.4,'y',6)
+  }
+  box(cameraBody,edge,u,-2,29,10,4,23)
+  box(cameraBody,anodized,u,7,37,10,20,5)
+  disc(cameraBody,silver,u,12,34,2.4,2,'z',8)
+ }
+ wire(cameraBody,rubber,[[1,13,0],[-10,13,0],[-15,10,13],[-17,14,36]],2.3)
  disc(skin,white,-65,106.5,0,44,1,'y',40)
  ring(skin,edge,-65,107.5,0,37,4,1,'y')
  for(let j=-1;j<=1;j++)box(skin,edge,-65+j*11,108,0,6,1.5,31).rotation.y=-.36
@@ -408,7 +455,7 @@ function tdt(root,b){
  }
  const cradle=group(big,'RollStand')
  deck(cradle,black,x,8,9,132,12,93)
- deck(cradle,edge,x,14,8,120,4,87)
+ deck(cradle,anodized,x,14,8,120,4,87)
  for(const k of sides){
   box(cradle,carbon,x+k*43,28,0,18,45,73,5)
   box(cradle,edge,x+k*43,29,37,14,31,4,2)
@@ -423,57 +470,271 @@ function tdt(root,b){
  const roll=group(big,'Roll',x,52,0)
  const outputX=176
  const lever=group(roll,'OutputYoke',outputX,0,0)
- disc(roll,edge,77,0,0,16,154,'x')
- for(const a of [77,105,126])ring(roll,steel,a,0,0,22,6,6,'x')
- for(const a of [outputX-30,outputX+30]){
-  disc(lever,black,a-outputX,0,0,28,10,'x')
-  disc(lever,edge,a-outputX,0,0,21,12,'x')
-  for(let j=0;j<6;j++)disc(lever,silver,a-outputX+7,16*cos(j*PI/3),16*sin(j*PI/3),2,2,'x',8)
+ ring(roll,edge,46,0,0,16,5,180,'x')
+ for(const a of [77,105])ring(roll,steel,a,0,0,22,6,6,'x')
+ // F254/F885: motor and shaft are parallel to X. In this plane local +u
+ // points towards -Z, +v up. Pulley proportions are a visual fit only.
+ const transmission=group(big,'TdtRollTransmission',119,52,0)
+ const spacing=90,small=14,large=28
+ const rollMotor=group(transmission,'TdtRoll4310',-55,0,-spacing)
+ rollMotor.rotation.y=PI/2
+ housing4310(rollMotor)
+ const bracket=group(transmission,'TdtRollBracket',-10,0,-spacing)
+ bracket.rotation.y=PI/2
+ plate(bracket,anodized,0,0,0,[[-32,-46],[32,-46],[32,19],[18,32],[-18,32],[-32,19]],5,[[0,0,19]])
+ for(const side of sides){
+  box(bracket,edge,side*26,-44,-17,12,5,39)
+  for(const u of [-29,-10])disc(bracket,satin,side*26,-41,u,2.4,1.5,'y',8)
+  for(const v of [-17,17])bolt(bracket,side*17,v,3,2.2)
  }
- box(lever,black,0,11,0,51,45,64,6)
- pivot(lever,0,35,0,40,20)
- const yaw=group(roll,'TrimYaw',outputX,46,0)
- deck(yaw,black,0,3,0,90,9,82)
- for(const z of [32,47]){
-  plate(yaw,carbon,0,0,z,[[-35,0],[26,0],[29,28],[14,66],[26,103],[9,127],[-24,123],[-32,90],[-27,61],[-42,32]],6,
-   [[-6,22,12],[-12,49,9],[-6,75,8],[-3,99,12]])
-  for(const k of sides)rod(yaw,edge,[k*22,10,z],[k*15,93,z],3)
+ wire(transmission,rubber,[[-46,0,-60],[-49,-11,-54],[-51,-28,-60],[-62,-30,-72]],2)
+ const input=group(transmission,'TdtRollInput',0,0,-spacing)
+ const output=group(roll,'TdtRollOutput',transmission.position.x,0,0)
+ input.userData.rollRatio=large/small
+ disc(input,steel,-2.5,0,0,8,20,'x')
+ disc(input,satin,8,0,0,6,1.5,'x')
+ disc(input,black,9,0,0,3,1,'x',6)
+ for(const [wheel,r,count] of [[input,small,18],[output,large,36]]){
+  const face=group(wheel)
+  face.rotation.y=PI/2
+  const bore=wheel===input?7.9:15.9
+  ring(face,anodized,0,0,0,r-1,r-1-bore,11,'z',count*2)
+  for(let j=0;j<count;j++){
+   const a=j*turn/count
+   box(face,edge,(r-.6)*cos(a),(r-.6)*sin(a),0,1.15,1.9,10).rotation.z=a
+  }
+  for(const side of sides)ring(face,satin,0,0,side*5.9,r+1.5,r+1.5-bore,1,'z',count*2)
+  ring(face,black,0,0,6.5,r-1,r-1-bore,1)
+  for(let j=0;j<6;j++){
+   const a=j*turn/6,d=(bore+r)/2
+   if(wheel===input)bolt(face,d*cos(a),d*sin(a),7,1.25)
+  }
  }
- hub(yaw,-3,34,41,25,21)
- hub(yaw,0,100,42,28,24)
+ // Outer tangents and both arcs form a closed belt with a hollow centre.
+ const belt=group(transmission,'TdtRollBelt')
+ belt.rotation.y=PI/2
+ const tangent=Math.acos((large-small)/spacing)
+ function outlineBelt(offset){
+  const pts=[]
+  for(const [u,r,start,end] of [[0,large,tangent,turn-tangent],[spacing,small,-tangent,tangent]]){
+   for(let j=0;j<=36;j++){
+    const a=start+(end-start)*j/36
+    pts.push(new T.Vector2(u+(r+offset)*cos(a),(r+offset)*sin(a)))
+   }
+  }
+  return pts
+ }
+ const profile=new T.Shape(outlineBelt(2.3))
+ profile.holes.push(new T.Path(outlineBelt(0).reverse()))
+ geo(belt,rubber,new T.ExtrudeGeometry(profile,{depth:10,bevelEnabled:false}).translate(0,0,-5))
+ // Fixed cheeks close the bearing recess while leaving the motor end visible.
+ const beltGuard=group(transmission,'TdtRollGuard')
+ beltGuard.rotation.y=PI/2
+ plate(beltGuard,black,0,0,-7.6,[[-33,-26],[-25,-34],[66,-34],[66,34],[-25,34],[-33,26]],1.6,[[0,0,23]])
+ const cutout=Array.from({length:25},(_,i)=>{
+  const a=PI/2-i*PI/24
+  return [18*cos(a),18*sin(a)]
+ })
+ plate(beltGuard,carbon,0,0,7.9,[[0,-34],[30,-34],[41,-27],[41,27],[30,34],[0,34],...cutout],1.6)
+ for(const k of sides){
+  box(beltGuard,black,15,33*k,0,30,2,15)
+  disc(beltGuard,edge,33,28*k,0,2.3,15)
+  disc(beltGuard,steel,33,28*k,9,2.1,1,'z',10)
+  disc(beltGuard,black,33,28*k,9.6,1.1,.4,'z',6)
+ }
+ // F254/F885 annotation: the hollow roll shaft passes under the small
+ // yaw motor. The mount and loom roll with the shaft, not with TrimYaw.
+ const seat=30
+ const shaft=group(lever,'TdtRollTube')
+ ring(shaft,black,-42,0,0,25,14,8,'x')
+ ring(shaft,satin,-46,0,0,24,4,2,'x')
+ for(let j=0;j<8;j++)disc(shaft,silver,-47,21*cos(j*PI/4),21*sin(j*PI/4),1.7,2,'x',8)
+ ring(shaft,edge,1,0,0,16,5,82,'x')
+ for(const k of sides){
+  const cap=group(shaft,'',k*36,0,0)
+  cap.rotation.y=PI/2
+  plate(cap,black,0,0,0,oct(31,25,5),6,[[0,0,16.1]])
+  ring(cap,anodized,0,0,3*k,22,6,3)
+  for(const u of [-25,25])for(const v of [-18,18])bolt(cap,u,v,3.8*k,2)
+  box(shaft,carbon,0,0,k*29,68,48,4)
+  box(shaft,edge,0,-22,k*26,71,5,6)
+  for(const u of [-32,32])bolt(shaft,u,19,k*31,2)
+  for(const u of [-28,28])disc(shaft,satin,u,seat+.7,k*28,2.7,2,'y',8)
+ }
+ deck(shaft,anodized,0,seat-3,0,82,6,76,8)
+ deck(shaft,black,0,-24,0,73,3,58,5)
+ ring(shaft,black,42,0,0,19,8,4,'x')
+ ring(shaft,satin,44,0,0,17,2,1.5,'x')
+ ring(shaft,rubber,44,0,0,12,3,4,'x')
+ for(let j=0;j<8;j++){
+  const a=j*turn/8
+  disc(shaft,steel,45,14*cos(a),14*sin(a),1.2,1.5,'x',8)
+ }
+ const loom=group(lever,'TdtRollLoom')
+ wire(loom,rubber,[[26,0,-4],[44,0,-4],[49,3,-4],[54,12,-5],[54,26,-5],[46,38,-3],[35,42,0]],3.3)
+ // Separate sleeved feed through the same gland. The upper end follows
+ // the moving neck while the lower end stays in the roll shaft.
+ const feed=group(lever,'TdtGimbalFeed')
+ const route=[[26,0,4],[44,0,4],[49,4,5],[54,15,9],[57,28,16],
+  [58,44,25],[56,62,33],[50,78,36],[41,85,35],[32,86,34]]
+ geo(feed,black,new T.TubeGeometry(new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p))),40,4,10))
+ const stator=group(lever,'Tdt6020Stator',0,seat,0)
+ ring(stator,black,0,19,0,33.35,25,38,'y',48)
+ for(const y of [2,6,35,37])ring(stator,anodized,0,y,0,33.35,2,1.4,'y',48)
+ ring(stator,satin,0,38,0,32,4,1,'y',48)
+ for(let j=0;j<12;j++){
+  const a=j*turn/12
+  disc(stator,steel,30*cos(a),38.6,30*sin(a),1.3,1,'y',8)
+ }
+ box(stator,edge,33,12,0,5,12,17,1)
+ const yaw=group(roll,'TrimYaw',outputX,seat+46,0)
+ const rotor=group(yaw,'Tdt6020Rotor',0,-1,0)
+ ring(rotor,anodized,0,-3,0,27,19,6,'y',48)
+ ring(rotor,steel,0,-5,0,27.3,1.5,1,'y',48)
+ for(let j=0;j<8;j++)disc(rotor,silver,24*cos(j*PI/4),-6,24*sin(j*PI/4),1.6,1,'y',8)
+ deck(yaw,black,0,2,0,90,6,82)
+ box(yaw,edge,28,10,34,12,12,13,2)
+ disc(yaw,rubber,35,10,34,5.5,5,'x')
+ wire(yaw,black,[[28,10,34],[26,9,24],[28,12,15],[33,23,13],[31,48,16],
+   [11,67,18],[-18,78,23],[-29,93,30],[-16,100,36],[0,100,36]],3.6)
+ disc(yaw,edge,0,100,34,7,7,'z')
+ // Roll rotates about +X to -90 degrees. Local -Z is the side that drops.
+ // Keep the optical and pitch frames right-handed and reflect only the neck.
+ const neck=group(yaw,'TdtNeck')
+ neck.scale.z=-1
+ const cheek=group(neck,'TdtNeckOuter')
+ plate(cheek,carbon,0,0,47,[[-39,0],[31,0],[32,35],[17,68],[22,102],[10,122],[-19,122],[-29,94],[-25,65],[-39,39]],6,
+   [[-3,34,21],[-6,75,8],[0,100,11]])
+ // The inner cheek steps inward below the pitch bearing to clear the can.
+ plate(neck,carbon,0,0,-1.55,[[-39,0],[31,0],[31,37],[12,65],[-21,65],[-39,40]],6,
+   [[-3,34,19]])
+ plate(neck,carbon,0,0,34,[[-24,64],[13,64],[21,101],[10,122],[-19,122],[-27,94]],5,
+   [[-6,75,8],[0,100,11]])
+ for(const u of [-30,24]){
+  box(neck,edge,u,6,22,8,6,49,1)
+  disc(neck,steel,u,9,21,2.4,2,'y',8)
+  for(const z of [-5,51])bolt(z>0?cheek:neck,u,7,z,2.2)
+ }
+ for(const u of [-18,10]){
+  box(neck,anodized,u,65,16,6,4,38,1)
+  disc(neck,steel,u,65,40,3,10)
+  bolt(cheek,u,65,51,2)
+ }
+ // F885 and the marked four pivots. Equal cranks keep the coupler
+ // parallel to the fixed centre line throughout the pitch stroke.
+ const motor=group(neck,'Tdt4310',-3,34,0)
+ // 4310 减速机-rau 3505 3d-20250718.stp: axial stations 0, 6.5, 42.55 mm.
+ // Fixed can between inner faces z=1.45 and 44. Only the output crosses the cheek.
+ housing4310(group(motor,'Tdt4310Housing',0,0,1.45))
+ function housing4310(can){
+ disc(can,black,0,0,21.275,28.5,42.55,'z',48)
+ for(const t of [1.65,6.5,38,41])ring(can,anodized,0,0,t,28.65,1,1,'z',48)
+ ring(can,satin,0,0,6.5,28.7,1,.5,'z',48)
+ disc(can,anodized,0,0,-.7,18,1.5)
+ ring(can,steel,0,0,-1.5,14,1,1)
+ disc(can,black,0,0,-1.6,9,2)
+ for(const t of [0,PI/2,PI,3*PI/2])disc(can,satin,12*cos(t),12*sin(t),-2,1.5,1,'z',8)
+ box(can,edge,-27,0,9,6,14,12,1)
+ }
+ wire(neck,rubber,[[-33,34,10],[-43,33,10],[-44,19,13],[-32,7,13]],2)
+ disc(motor,edge,0,0,47,20.5,6)
+ ring(motor,satin,0,0,50,19,1,1)
+ ring(motor,black,0,0,50,15,3,1)
+ for(let i=0;i<10;i++){
+  const a=i*turn/10
+  disc(motor,rubber,17*cos(a),17*sin(a),50.3,1.6,1,'z',10)
+  if(i%2===0)disc(motor,silver,17*cos(a),17*sin(a),50.8,1.2,.6,'z',6)
+ }
+ disc(neck,black,0,100,40,15,21)
+ ring(neck,satin,0,100,50,14,3,2)
+ const lower=group(motor,'TdtPitchDrive')
+ const upper=group(neck,'TdtPitchOutput',0,100,0)
+ const pinX=-15,pinY=-17
+ for(const crank of [lower,upper]){
+  disc(crank,steel,0,0,crank===lower?49:41,7,crank===lower?10:26)
+  disc(crank,anodized,0,0,52,10,3)
+  plate(crank,edge,0,0,52.5,[[-6,5],[6,-5],[-12,-20],[-18,-14]],3)
+  disc(crank,satin,pinX,pinY,53,5,4)
+  disc(crank,black,0,0,54,6,2)
+  if(crank===upper){
+   disc(crank,satin,0,0,57,5,4)
+   disc(crank,black,0,0,59,3,2,'z',6)
+  }else bolt(crank,0,0,55,3)
+  for(let i=0;i<4;i++)bolt(crank,7*cos(i*PI/2),7*sin(i*PI/2),54,1.4)
+ }
+ const link=group(lower,'TdtPitchLink',pinX,pinY,56)
+ const dx=upper.position.x-motor.position.x,dy=upper.position.y-motor.position.y
+ const beam=group(link)
+ beam.rotation.z=-atan2(dx,dy)
+ const length=hypot(dx,dy)
+ plate(beam,anodized,0,0,0,[[-5,0],[-3,12],[-3,length-12],[-5,length],[5,length],[3,length-12],[3,12],[5,0]],3)
+ box(beam,steel,0,length/2,1.6,1,length-18,.5)
+ for(const y of [0,length]){
+  disc(beam,edge,0,y,0,5,3)
+  disc(beam,silver,0,y,-1,3,6)
+  disc(beam,black,0,y,2.6,2,1.2,'z',6)
+ }
  for(const q of [0,1]){
-  wire(yaw,black,[[-17+q*12,3,19],[-43-q*9,16,28],[-48-q*5,81,34],[-32,119,37+q*7],[-5,127,23]],4)
-  box(yaw,green,13,59+q*17,51,8,3,2)
+  wire(neck,black,[[-17+q*12,3,19],[-39,16,22+q*10],[-41,44,23+q*10],[-43,81,31+q*9],[-32,119,37+q*7],[-5,127,23]],3.5)
+  box(cheek,green,13,59+q*17,51,8,3,2)
  }
- wire(yaw,black,[[-19,-8,26],[-46,16,45],[-52,64,47],[-51,103,47],[-18,113,30]],4)
- wire(yaw,steel,[[-19,1,39],[-38,54,45],[-26,87,44]],2)
- wire(yaw,black,[[-14,0,-13],[-36,45,-27],[-26,98,-28]],4)
+ wire(neck,black,[[-19,4,26],[-42,16,43],[-42,64,48],[-44,103,47],[-18,113,30]],3.5)
+ wire(neck,steel,[[-19,1,39],[-38,54,45],[-26,87,44]],2)
+ wire(neck,black,[[-14,0,-13],[-36,45,-27],[-26,98,-28]],4)
  const pitch=group(yaw,'Pitch',0,100,0)
- panel(pitch,black,-7,4,0,86,73,62,12)
- plate(pitch,carbon,0,0,0,[[-51,20],[-40,55],[-27,66],[12,65],[27,54],[36,24],[18,14],[-45,12]],56)
+ plate(pitch,black,0,0,0,[[-50,12],[-41,40],[-5,40],[4,31],[4,-32],[-14,-32],[-26,-23],[-43,-9]],62)
+ plate(pitch,carbon,0,0,0,[[-51,20],[-40,55],[-27,66],[12,65],[18,56],[4,50],[4,14],[-45,12]],56)
  deck(pitch,edge,-6,66,0,48,3,55)
- for(const s of sides){
-  disc(pitch,black,36,13,s*19,19,17)
-  disc(pitch,steel,36,13,s*20,16,14)
-  for(let k=0;k<6;k++)disc(pitch,black,36+9*cos(k*PI/3),13+9*sin(k*PI/3),s*28,2,4)
+ // Compact TDT trial rig, centred on the game barrel's +X axis.
+ const station=23
+ for(const side of sides){
+  const flange=station+side*19
+  ring(pitch,edge,flange,10,0,29,18,4,'x')
+  ring(pitch,steel,flange,10,0,29.5,2,2,'x')
+ }
+ ring(pitch,black,56,10,0,18,7,29,'x')
+ for(const x of [46,66])ring(pitch,edge,x,10,0,20,3,5,'x')
+ for(let i=0;i<3;i++){
+  const mount=group(pitch,'TdtRollerMount'+i,station,10,0)
+  mount.rotation.x=i*turn/3
+  const wheel=group(mount,'TdtFriction'+i,0,25,0)
+  ring(wheel,cream,0,0,0,16.5,5,13)
+  disc(wheel,steel,0,0,0,11.6,13)
+  for(const side of sides){
+   disc(wheel,silver,0,0,7*side,10.5,2)
+   disc(wheel,black,0,0,8*side,2.6,2)
+   for(let j=0;j<5;j++)disc(wheel,black,6*cos(turn*j/5),6*sin(turn*j/5),8.1*side,1.5,1,'z',8)
+  }
+  disc(mount,black,0,25,14,11,10)
+  disc(mount,edge,0,25,19,8,2)
+  for(const side of sides){
+   const z=side*10.5
+   plate(mount,edge,0,0,z,[[-20,19],[-12,19],[-6,23],[6,23],[12,19],[20,19],[20,26],[7,31],[-7,31],[-20,26]],3)
+   for(const x of [-16,16])bolt(mount,x,23,z+side*2,2)
+  }
+  disc(mount,steel,0,25,-10,6,4)
+  bolt(mount,0,25,-13)
  }
  for(const s of sides){
-  for(const j of [-1,1])bolt(pitch,-16+j*26,21,s*35)
-  box(pitch,edge,-15,15,35*s,53,19,3,1)
-  for(let i=0;i<5;i++)box(pitch,black,-34+i*9,15,37*s,4,14,1).rotation.z=-.42
-  wire(pitch,black,[[-3,-22,s*34],[-29,-31,s*44],[-59,2,s*40],[-48,26,s*34]],3)
+  for(const j of [-1,1])bolt(pitch,-21+j*18,21,s*33)
+  box(pitch,edge,-21,15,32*s,44,19,3,1)
+  for(let i=0;i<4;i++)box(pitch,black,-34+i*9,15,34*s,4,14,1).rotation.z=-.42
+  if(s>0)wire(pitch,black,[[-3,-22,s*34],[-29,-31,s*44],[-59,2,s*40],[-48,26,s*34]],3)
  }
  camera(pitch,101,-29,0,11)
  box(pitch,steel,121,-29,0,8,32,37,3)
- barrel(pitch,38,10,0,112)
+ barrel(pitch,70,10,0,80)
  for(const s of sides){
   const z=s*25
-  plate(pitch,carbon,0,0,z,[[-38,12],[33,34],[53,10],[137,7],[137,-43],[23,-45],[-39,-21]],4,
-    [[-23,7,8],[24,-12,9],[49,-22,9],[74,-22,10],[100,-22,10],[124,-22,6]])
-  for(const x of [37,64,91,118])rod(pitch,edge,[x,-39,z],[x+16,-6,z],2.3)
-  for(const x of [12,46,131])bolt(pitch,x,-39,z+s*3)
-  box(pitch,blue,66,11,s*24,11,4,3)
-  box(pitch,green,12,-10,s*31,8,5,2)
+  if(s>0)plate(pitch,carbon,0,0,z,[[-38,12],[4,24],[4,-27],[42,-27],[42,7],[137,7],[137,-43],[23,-45],[-39,-21]],4,
+    [[-23,7,8],[59,-22,9],[84,-22,9],[105,-22,9],[124,-22,6]])
+  else plate(pitch,carbon,0,0,z,[[42,7],[137,7],[137,-43],[70,-43],[42,-24]],4,
+    [[59,-18,8],[84,-22,9],[105,-22,9],[124,-22,6]])
+  rod(pitch,edge,[s>0?46:55,s>0?-39:-31,z],[68,-6,z],2.3)
+  for(const x of [73,94,118])rod(pitch,edge,[x,-39,z],[x+16,-6,z],2.3)
+  for(const x of s>0?[12,46,131]:[72,131])bolt(pitch,x,-39,z+s*3)
+  box(pitch,blue,78,8,s*23,11,4,4)
+  box(pitch,green,-9,-10,s*31,8,5,2)
  }
  return ({f,a,e,t,wheels:w})=>{
   // 32.63–33.07 s. Keep the downward sightline, then roll away from the camera.
@@ -485,8 +746,11 @@ function tdt(root,b){
   const split=.28-.20*smooth(-e/(12*deg))
   big.rotation.y=(a*(1-split)+.76*scan)*track
   yaw.rotation.y=(a*split+.29*sin(t*turn/1.8))*track-deg*3*smooth((f-.22)/.78)
-  pitch.rotation.z=-deg*19+(e+.29*scan)*track+deg*10*smooth((f-.65)/.35)
+  pitch.rotation.z=-deg*10+Math.max(0,Math.min(45*deg,e+.29*scan))*track+deg*smooth((f-.65)/.35)
+  lower.rotation.z=upper.rotation.z=pitch.rotation.z
+  link.rotation.z=-pitch.rotation.z
   roll.rotation.x=-(PI/2)*smooth(progress)+.18*sin(t*turn/1.8)*track
+  input.rotation.x=roll.rotation.x*input.userData.rollRatio
   wheels.forEach((o,i)=>o.rotation.z=w[i])
  }
 }
@@ -638,20 +902,9 @@ function njust(root,b){
   for(let j=0;j<6;j++)disc(drive,black,17*cos(j*PI/3),22,17*sin(j*PI/3),1.8,2,'y',8)
   box(pitch,edge,-36,6,k*29,32,31,9,3)
  }
- // The outer shroud and the visible aperture are separate. Keep the inner circle dark.
  const tube=group(pitch,'Shroud',0,11,0)
- panel(tube,black,90,0,0,88,31,35,4)
- deck(tube,edge,91,15,0,68,2,26,3)
- box(tube,black,85,18,0,31,4,13,1)
- ring(tube,black,134,0,0,13,4,3,'x')
- const bore=new T.MeshStandardMaterial({name:'Bore',color:0x020204,roughness:1,metalness:0})
- disc(tube,bore,134.3,0,0,9,1,'x')
- box(tube,black,88,-17,0,76,9,30,3)
- box(tube,steel,124,-17,-3,2,4,8,1)
+ speed17(tube,134,0,0)
  for(const k of sides){
-  box(tube,edge,106,0,18*k,46,9,1)
-  for(let j=0;j<9;j++)box(tube,copper,87+5*j,0,18.6*k,3,6,1)
-  for(const x of [65,129])disc(tube,silver,x,0,19*k,1.3,1,'z',8)
   disc(tube,steel,54,0,21*k,15,7,'z')
   disc(tube,black,54,0,25*k,10,3,'z')
   for(const q of sides)disc(tube,silver,54,10*q,25*k,1.8,2,'z',8)
@@ -667,12 +920,8 @@ function njust(root,b){
  }
  // A short parallel linkage carries the slender raised sight. Its offset is independent of the camera.
  const scope=group(pitch,'Sight')
- deck(scope,black,-1,-13,0,85,3,41,3)
- box(scope,black,0,0,0,78,23,35,3)
- box(scope,edge,38,0,0,3,22,35,2)
- box(scope,glass,40,0,0,1,15,26,1)
- for(const s of sides)for(let j=0;j<5;j++)box(scope,edge,-29+7*j,0,s*17.5,2,9,1)
- for(let j=0;j<5;j++)box(scope,edge,-25+7*j,11,0,3,1.5,28)
+ deck(scope,black,-1,-vt03Lens[1]-1.5,0,85,3,41,3)
+ populateVT03(group(scope,'VT03',40.5-vt03Lens[0],-vt03Lens[1],0))
  const rods=[],linkLength=39,rootZ=-26
  for(const x of [78,118]){
   disc(tube,black,x,-4,-22,7,8,'z')
@@ -697,7 +946,9 @@ function njust(root,b){
   yaw.rotation.y=a*(1-f)
   // The raised barrel lies above the fixed camera. It levels out for travel.
   pitch.rotation.z=(e+.14*(1-clamp(e>0?e/(24*deg):-e/(12*deg))))*(1-f)
-  const angle=-PI/2+(PI/2+Math.asin((-8-rootZ)/linkLength))*(sight??1)*(1-f)
+  // Fold the same 39 mm links past horizontal to clear the existing roof.
+  const stow=-Math.acos((37.19247055-20-(37.55-vt03Lens[1]))/linkLength)
+  const angle=stow+(Math.asin((-8-rootZ)/linkLength)-stow)*(sight??1)*(1-f)
   for(const o of rods)o.rotation.x=angle
   scope.position.set(98,20+linkLength*cos(angle),rootZ+linkLength*sin(angle))
  }
@@ -706,8 +957,11 @@ export function build(index){
  const info=data[index],{root,body}=rig(info.key.toUpperCase())
  const update=[ecust,tdt,njust][index](root,body)
  batch(root)
+ const flex=index===1?bindTdtLoom(root,1):null
+ const trim=index===1?root.getObjectByName('TrimYaw'):null
  function pose({fold=0,yaw=0,pitch=0,special=0,spin=[0,0,0,0],sight,suspension}={}){
   update({f:clamp(fold),a:yaw,e:pitch,t:special,wheels:spin,sight,suspension})
+  if(flex)flex(trim.rotation.y)
   root.updateMatrixWorld(true)
  }
  pose()

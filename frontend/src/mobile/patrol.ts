@@ -26,7 +26,7 @@ export class Patrol {
   drive(f:Frame,r:Robot){
     const mark=r.commander_marker;
     if(!mark)return;
-    const a=f.court,g=course(a,r),pos=xy(r);
+    const a=f.court,g=course(f,r),pos=xy(r);
     if(mark.time!==this.issued){
       const route=g.plan(r,mark.point,[],undefined,false,true);
       if(!route.length)return stop;
@@ -41,7 +41,7 @@ export class Patrol {
       g.cost(p,q)===dist(p,q)&&g.clear(p,q);
     if(!this.until){
       if(this.nav.crossing||!r.grounded||dist(pos,center)>r.radius||!g.clear(pos,center,true,false)){
-        return this.nav.drive(a,r,center,f.time,f.robots);
+        return this.nav.drive(f,r,center);
       }
       this.until=f.tick+Math.round(15/f.dt);
       this.pause(f);

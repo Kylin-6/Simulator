@@ -198,6 +198,8 @@ pub struct Robot {
     pub slot: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_slot: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friction_wheels: Option<u64>,
     pub team: String,
     pub role: String,
     pub x: f64,
@@ -533,7 +535,9 @@ pub struct Team {
     pub next_tech_income: f64,
     /// 2027 control degree (5.6.2) and the inputs of the heavy launcher's unlock time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub control: Option<f64>,
+    pub control: Option<u64>,
+    #[serde(skip)]
+    control_ticks: [u32; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_lowest_hp: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1124,6 +1128,7 @@ impl Engine {
                 robots.push(Robot {
                     id: format!("{team}-{slot}"),
                     slot,
+                    friction_wheels: None,
                     model_slot: (lineups.is_some() || deployment.model != slot).then_some(deployment.model),
                     team: team.into(),
                     role: role.into(),
@@ -1269,7 +1274,7 @@ impl Engine {
                     armor_center_z_m: d["armor_center_z_m"].as_f64().unwrap(),
                     armor_side_center_z_m: d["armor_side_center_z_m"].as_f64(),
                     // Four independently measured active faces on A234, CAD +Z is field -Y.
-                    armor_hit_centers_m: if matches!(deployment.model,2734|2735) {
+                    armor_hit_centers_m: if physics::folding_infantry::sampled(deployment.model) {
                         Some(physics::folding_infantry::plates(deployment.model,0.))
                     } else if deployment.model == 2773 {
                         Some([[0.264426,0.,0.102158],[-0.000101,0.248671,0.102158],
@@ -1780,6 +1785,7 @@ impl Engine {
     }
     fn eye(r: &Robot) -> [f64; 3] {
         if r.design_slot()==2774 { return physics::tdt_eye(r); }
+        if let Some(eye)=physics::folding_infantry::eye(r) { return eye; }
         // FPV camera on the gimbal; the engineer's sits on its lift mast.
         let height = if r.role == "engineer" {
             0.50

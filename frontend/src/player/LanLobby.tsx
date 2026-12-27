@@ -1,12 +1,12 @@
-import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowRight,Check,Crown,History,LogOut,Network,Volume2,VolumeX} from 'lucide-react';
 import {PLAYER_TEAM_NAMES,type TeamId} from '../types';
-import {touch} from '../mobile/device';
+import {playerWindow,touch} from '../mobile/device';
 import {robotImage} from '../thumbnails';
 import {RefereeControls,RulingLog} from '../RefereeControls';
 import type {Live} from '../hostTypes';
-import {modelsFor,roleTitle,shortName,sides,teamTitle,type Catalog} from './formation';
-import {Backdrop,Mark,Signature} from './Identity';
+import {DOGLEG_THREE,THREE_GIMBAL,modelsFor,roleTitle,shortName,sides,teamTitle,type Catalog} from './formation';
+import {Backdrop,TeamLogo} from './Identity';
 import {localConnection,request,type DriverConnection,type Formation,type LanPlayer} from './transport';
 import './lan.css';
 
@@ -19,7 +19,7 @@ type Lobby={busy:boolean;dedicated:boolean;players:Member[];you:LanPlayer|null;p
     watching:number;limit:number;live?:Live;grant?:string;sequence?:number};
   watch_match?:string;watch_free?:number;
   match?:{match_id:string;sequence:number;players:LanPlayer[]}};
-type Props={catalog:Catalog;cloud?:'browser'|'client';sound:boolean;onSound:()=>void;onHistory:()=>void;onHome:()=>void;
+type Props={catalog:Catalog;cloud?:'browser'|'client';sound:boolean;onSound:()=>void;settings:ReactNode;onHistory:()=>void;onHome:()=>void;
   play:(session:{config:Formation;connection:DriverConnection})=>void};
 const same=(a:LanPlayer|null,b:LanPlayer)=>a?.team===b.team&&a.slot===b.slot;
 
@@ -37,11 +37,13 @@ function Portrait({url,team,slot}:{url:string;team:TeamId;slot:number}){
   return <span className="lan-unit">{src&&<img src={src} alt=""/>}</span>;
 }
 
-export default function LanLobby({catalog,cloud,sound,onSound,onHistory,onHome,play}:Props){
+export default function LanLobby({catalog,cloud,sound,onSound,settings,onHistory,onHome,play}:Props){
+  const {location}=playerWindow();
   const [room,setRoom]=useState<Lobby>(),[name,setName]=useState(''),[error,setError]=useState(''),[offline,setOffline]=useState(false);
   const [pending,setPending]=useState(false);
   const [watch,setWatch]=useState('');
-  const [choices,setChoices]=useState<Record<string,number>>({});
+  const [choices,setChoices]=useState<Record<string,number|typeof THREE_GIMBAL>>({});
+  const hasThree=catalog.builtin_skins?.some(s=>s.base_model===2771&&s.id===THREE_GIMBAL);
   const token=useRef<string|null>(null),requestNo=useRef(0),locked=useRef(false);
   const label=(unit:Catalog['models'][string])=>unit.role==='aerial'?unit.name+' · '+unit.drone_count+' 架':shortName(unit);
   const rules=catalog.seasons['2027'];
@@ -129,8 +131,8 @@ export default function LanLobby({catalog,cloud,sound,onSound,onHistory,onHome,p
     void poll();
     return()=>{active=false;requestNo.current++;window.clearTimeout(timer);};
   },[watch]);
-  function join(team:TeamId,slot:number,model:number){
-    void sync('join',{team,slot,model,name:name.trim()||teamTitle(team)+slot+' 号',
+  function join(team:TeamId,slot:number,model:number,three=false){
+    void sync('join',{team,slot,model,...(three?{friction_wheels:3}:{}),name:name.trim()||teamTitle(team)+slot+' 号',
       ...(creation?{create:creation.free,room_number:creation.number}:{})});
   }
   if(watch)return <Suspense fallback={<p>正在加载战场…</p>}>
@@ -138,7 +140,7 @@ export default function LanLobby({catalog,cloud,sound,onSound,onHistory,onHome,p
   </Suspense>;
   return <div className="bay lan"><Backdrop/><main>
     <header className="lan-head">
-      <div className="bay-brand"><Mark/><div><Signature/><span>LABORATORY</span></div></div>
+      <TeamLogo/>
       <div className="lan-server"><Network size={15}/>{location.host}</div>
       <div className="bay-tools">
         {creation?.relay&&cloud==='client'&&<button disabled={pending||offline||creation.assigned}
@@ -148,6 +150,7 @@ export default function LanLobby({catalog,cloud,sound,onSound,onHistory,onHome,p
           try{await request('/api/room/logout',{});remember(null);location.replace('/');}
           catch{setError('退出失败，请重试');}
         }}><LogOut size={18}/>退出云房间</button>}
+        {settings}
         <button data-sound="none" aria-label={sound?'关闭声音':'开启声音'} onClick={onSound}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
       </div>
     </header>
@@ -206,26 +209,30 @@ export default function LanLobby({catalog,cloud,sound,onSound,onHistory,onHome,p
           const key=team+'-'+slot;
           const owner=room?.players.find(p=>p.team===team&&p.slot===slot);
           const mine=!!owner&&same(you,owner);
-          const model=owner?.model??choices[key]??rules.default_lineup[slot];
+          const choice=owner?(owner.friction_wheels===3?THREE_GIMBAL:owner.model):choices[key]??rules.default_lineup[slot];
+          const three=choice===THREE_GIMBAL,model=three?2771:choice;
           const options=modelsFor(catalog,'2027',slot),unit=catalog.models[model];
           const title=teamTitle(team)+slot+' 号';
-          const url=portraitUrl(catalog,model);
+          const url=three?DOGLEG_THREE:portraitUrl(catalog,model);
           return <div className={'lan-seat'+(mine?' mine':'')} key={slot} data-seat={key}>
             <b>{String(slot).padStart(2,'0')}</b>
             {url&&<Portrait key={model} team={team} slot={slot} url={url}/>}
             <div className="lan-model">{roleTitle(unit)}
               {options.length>1&&(!owner||mine)&&!me?.ready&&!room?.busy?
-                <select data-model-picker="" aria-label={title+'机体'} disabled={disabled||!!role} value={model} onChange={e=>{
-                  const value=Number(e.target.value);
+                <select data-model-picker="" aria-label={title+'机体'} disabled={disabled||!!role} value={choice} onChange={e=>{
+                  const value=e.target.value===THREE_GIMBAL?THREE_GIMBAL:Number(e.target.value);
                   setChoices(prev=>({...prev,[key]:value}));
-                  if(mine)join(team,slot,value);
-                }}>{options.map(o=><option key={o.slot} value={o.slot}>{label(o)}</option>)}</select>
-                :<small>{shortName(unit)}</small>}
+                  if(mine)join(team,slot,value===THREE_GIMBAL?2771:value,value===THREE_GIMBAL);
+                }}>{options.flatMap(o=>o.slot===2771&&hasThree?[
+                  <option key={o.slot} value={o.slot}>{label(o)} · 二摩擦</option>,
+                  <option key={THREE_GIMBAL} value={THREE_GIMBAL}>{label(o)} · 三摩擦</option>
+                ]:[<option key={o.slot} value={o.slot}>{label(o)}</option>])}</select>
+                :<small>{shortName(unit)}{three?' · 三摩擦':''}</small>}
             </div>
             {owner?<div className="lan-owner"><strong title={owner.name}>{owner.host&&<Crown size={14}/>}{owner.name}</strong>
               <small className={owner.ready?'ok':''}>{mine?'你 · ':''}{room?.busy?'比赛中':owner.ready?'已准备':'未准备'}</small></div>
               :<button data-sound-model={model} disabled={disabled||!!role||me?.ready||!!creation?.free&&!available}
-                aria-label={(creation?.free?(canHost?'创建房间并加入':'等待开房'):'加入')+title} onClick={()=>join(team,slot,model)}>
+                aria-label={(creation?.free?(canHost?'创建房间并加入':'等待开房'):'加入')+title} onClick={()=>join(team,slot,model,three)}>
                 {room?.busy?'AI':me?'换位':creation?.free?(canHost?'创建':'待开房'):'加入'}{!room?.busy&&<ArrowRight size={14}/>}</button>}
           </div>;
         })}

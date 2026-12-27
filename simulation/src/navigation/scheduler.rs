@@ -41,6 +41,11 @@ fn key(r: &V) -> (String, u64, u64, bool, bool) {
         yes(&r["transform_allowed"]),
     )
 }
+fn field_for(court: &V, r: &V, models: &std::collections::BTreeMap<String,V>, rules: &V) -> Field {
+    let fit = models.get(&r["model_slot"].to_string())
+        .and_then(|model| tunnel_fit(r, model, rules));
+    Field::new(court, r, fit)
+}
 impl Scheduler {
     pub fn setup(&mut self, e: &Engine, q: &V) -> Result<V, String> {
         let interval = q["interval"]
@@ -101,7 +106,7 @@ impl Scheduler {
             if approach {
                 Field::approach(&court, r)
             } else {
-                Field::new(&court, r)
+                field_for(&court, r, &e.robot_models, &config.rulebook_2027)
             }
         };
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
@@ -197,7 +202,7 @@ impl Scheduler {
                     Some(
                         self.fields
                             .entry(key(r))
-                            .or_insert_with(|| Field::new(&self.court, r)),
+                            .or_insert_with(|| field_for(&self.court, r, &e.robot_models, &self.rules)),
                     )
                 } else {
                     None
@@ -310,7 +315,7 @@ impl Scheduler {
         let field = self
             .fields
             .entry(key(&r))
-            .or_insert_with(|| Field::new(&self.court, &r));
+            .or_insert_with(|| field_for(&self.court, &r, &e.robot_models, &self.rules));
         let nav = self
             .routes
             .entry((robot.id.clone(), yes(&q["commander"])))
@@ -338,7 +343,9 @@ impl Scheduler {
                     .insert(robot.id.clone(), Patrol::new(field, goal, e.tick));
             }
             if let Some(p) = self.patrols.get_mut(&robot.id) {
-                return Ok(json!({"patrol":true,"motion":p.movement(field,&r,e.tick)}));
+                let mut motion = p.movement(field, &r, e.tick);
+                transit_controls(&r, e.time(), &mut motion);
+                return Ok(json!({"patrol":true,"motion":motion}));
             }
         }
         let allies: Vec<_> = e
@@ -347,13 +354,14 @@ impl Scheduler {
             .filter(|m| m.team == robot.team)
             .map(|m| json!(m))
             .collect();
-        let motion = nav.drive(
+        let mut motion = nav.drive(
             field,
             &r,
             goal,
             e.time(),
             &allies.iter().collect::<Vec<_>>(),
         );
+        transit_controls(&r, e.time(), &mut motion);
         Ok(json!({"motion":motion,"cross":nav.crossing.is_some()}))
     }
 }

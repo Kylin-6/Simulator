@@ -21,9 +21,6 @@ fn covered(o: &V, r: &V, p: &V) -> bool {
 fn held(p: &V, team: &str) -> bool {
     p["controller"] == team && p["control"] == "full"
 }
-fn tunnel(r: &V) -> bool {
-    yes(&r["transform_allowed"])
-}
 fn ready(m: &V) -> bool {
     yes(&m["alive"]) && !yes(&m["weak"]) && n(&m["hp"]) >= 0.29 * n(&m["max_hp"])
 }
@@ -39,6 +36,29 @@ struct View<'a> {
     near: Vec<&'a V>,
 }
 impl View<'_> {
+    fn fit(&self, r: &V) -> Option<TunnelFit> {
+        tunnel_fit(r, &self.o["robot_models"][r["model_slot"].to_string()], self.rules)
+    }
+
+    fn infantry(&self) -> Vec<&V> {
+        let mut infantry: Vec<_> = list(&self.o["robots"]).iter()
+            .filter(|m| m["role"] == "infantry" && yes(&m["alive"]))
+            .map(|m| (m, self.fit(m)))
+            .filter(|(m, fit)| ready(m) || m.get("weak_until").is_some() && fit.is_some())
+            .collect();
+        let compare_fit = infantry.iter().any(|(m, _)| rm26(m));
+        infantry.sort_by(|(a, left), (b, right)| {
+            right.is_some().cmp(&left.is_some())
+                .then_with(|| match (left, right) {
+                    (Some(x), Some(y)) if compare_fit => x.seconds.total_cmp(&y.seconds)
+                        .then_with(|| y.clearance.total_cmp(&x.clearance)),
+                    _ => std::cmp::Ordering::Equal,
+                })
+                .then_with(|| a["slot"].as_u64().cmp(&b["slot"].as_u64()))
+        });
+        infantry.into_iter().map(|(m, _)| m).collect()
+    }
+
     fn resupply(&self, state: &mut Ground, out: &mut V) -> bool {
         let (r, o, team, t) = (self.r, self.o, self.team, self.t);
         let economy = &o["teams"][team];
@@ -103,20 +123,12 @@ impl View<'_> {
         let sentry = r["role"] == "sentry";
         let mates = list(&o["robots"]);
         let guard = mates.iter().find(|m| ready(m) && m["role"] == "sentry");
-        if held(home, team) && !secure && !sentry && tunnel(r) {
+        if held(home, team) && !secure && !sentry && f.tunnel.is_some() {
             if let Some(g) = guard {
                 secure = dist(xy(g), zone(a, &format!("{team}_central"))) < 5.;
             }
         }
-        let mut infantry: Vec<_> = mates
-            .iter()
-            .filter(|m| {
-                m["role"] == "infantry"
-                    && yes(&m["alive"])
-                    && (ready(m) || m.get("weak_until").is_some() && tunnel(m))
-            })
-            .collect();
-        infantry.sort_by_key(|m| (!tunnel(m), m["slot"].as_u64()));
+        let infantry = self.infantry();
         let point = infantry.is_empty() || infantry[0]["slot"] == r["slot"];
         let alone = infantry.len() < 2;
         let fortress = &self.rules["buffs"]["fortress"];
@@ -148,10 +160,17 @@ impl View<'_> {
                 return ("intercept", &HOME);
             }
             if captured && covered(o, r, away) {
-                if open && tunnel(r) {
+                if open && f.tunnel.is_some() {
                     return ("siege", &SIEGE);
                 }
                 return ("support", &SCREEN);
+            }
+            // Only leave the home screen if another robot is actually on the
+            // friendly post and an ally has already reached the other one.
+            if rm26(r) && f.tunnel.is_some() && covered(o, r, home)
+                && list(&away["active"]).iter().any(|side| side == team)
+            {
+                return ("support", &SUPPORT);
             }
             return ("screen", &[HOME[0], HOME[1], HOME[2], SCREEN[0], SCREEN[1]]);
         }
@@ -172,9 +191,9 @@ impl View<'_> {
         if !covered(o, r, away)
             && t > 22.
             && dist(xy(r), target) + 2.5 < dist(xy(lead), target)
-            && (!tunnel(r)
+            && (f.tunnel.is_none()
                 || f.route(xy(r), target, None, false, None).0 + 2.5
-                    < Field::new(a, lead)
+                    < Field::new(a, lead, self.fit(lead))
                         .route(xy(lead), target, None, false, None)
                         .0)
         {
@@ -191,7 +210,7 @@ impl View<'_> {
         {
             return ("escort", &SCREEN);
         }
-        if secure && !captured && guard.is_some() && ready(r) && tunnel(r) {
+        if secure && !captured && guard.is_some() && ready(r) && f.tunnel.is_some() {
             return ("flank", &SIEGE[..2]);
         }
         ("flank", &SUPPORT)
@@ -212,10 +231,10 @@ impl Ground {
     fn objective(&mut self, v: &View, f: &mut Field, job: &'static str, points: &[P]) -> P {
         let (t, r, a, team) = (v.t, v.r, v.a, v.team);
         if let Some(g) = self.goal {
-            if tunnel(r) && self.nav.crossing.is_some() {
+            if f.tunnel.is_some() && self.nav.crossing.is_some() {
                 return g;
             }
-            if self.job == "flank" && matches!(job, "capture" | "hold") && tunnel(r) {
+            if self.job == "flank" && matches!(job, "capture" | "hold") && f.tunnel.is_some() {
                 if t - *self.relief.get_or_insert(t) < 2. {
                     return g;
                 }
@@ -240,7 +259,7 @@ impl Ground {
                 return g;
             }
         }
-        let graph = points.len() > 1 && tunnel(r);
+        let graph = points.len() > 1 && f.tunnel.is_some();
         let mut goals: Vec<_> = points.iter().map(|&p| local(a, team, p)).collect();
         if graph && matches!(job, "flank" | "support" | "siege") {
             let id = format!("{}_trapezoid", v.other);
@@ -322,7 +341,7 @@ impl Ground {
         let visible = list(&o["vision"][r["slot"].to_string()]["enemies"]);
         let mut enemies = vec![];
         for e in list(&o["enemies"]) {
-            if tunnel(r) {
+            if yes(&r["transform_allowed"]) {
                 if !visible.contains(&e["id"]) {
                     continue;
                 }
@@ -365,6 +384,9 @@ impl Ground {
         out.as_object_mut()
             .unwrap()
             .extend(motion.as_object().unwrap().clone());
+        if transit_controls(r, t, &mut out) {
+            return out;
+        }
         let firing = weapon::track(o, r, &v.enemies, goal, &mut out, speed, other);
         if r["role"] == "sentry" && t >= n(&r["posture_ready_at"]) {
             let hp = n(&r["hp"]);
@@ -385,5 +407,30 @@ impl Ground {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn point_infantry_uses_fold_time_then_clearance_in_a_mixed_roster() {
+        let config = rmuc_sim::config();
+        for (third, fourth, point) in [
+            (2736,2737,4), (2738,2737,3), (2737,2738,4), (305,2736,4),
+            (2736,2736,3), (2733,2734,3),
+        ] {
+            let robot = |slot: u32, model: u32| json!({"model_slot":model,"slot":slot,"role":"infantry",
+                "alive":true,"hp":200,"max_hp":200,
+                "transform_allowed":config.robot_designs[&model.to_string()]["transform_allowed"]});
+            let mut o = json!({"robots":[robot(3,third),robot(4,fourth)],"robot_models":{}});
+            for model in [third, fourth] {
+                o["robot_models"][model.to_string()] = config.robot_designs[&model.to_string()].clone();
+            }
+            let v = View { o:&o, r:&o["robots"][0], a:&V::Null, rules:&config.rulebook_2027,
+                t:0., team:"red", other:"blue", enemies:vec![], near:vec![] };
+            assert_eq!(v.infantry()[0]["slot"], point, "{third}/{fourth}");
+        }
     }
 }

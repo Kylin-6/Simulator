@@ -1,3 +1,4 @@
+import type {ShowClock} from './player/showMotion';
 import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
@@ -6,7 +7,7 @@ import {cloneForTeam} from './teamMaterials';
 import {HEAVY_CONCEPT,bindHeavyConcept,previewHeavy,demoCore,demoSeat,heavyUnit} from './heavyConcept';
 import type {TeamId} from './types';
 
-export function HeavyPreview({team,demo,playing=true,playhead,onStage}:{team:TeamId;demo:boolean;playing?:boolean;playhead:MutableRefObject<number>;onStage:(i:number)=>void}){
+export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{clock?:ShowClock;team:TeamId;demo:boolean;playing?:boolean;playhead:MutableRefObject<number>;onStage:(i:number)=>void}){
   const source=useRobotScene(HEAVY_CONCEPT),unit=useMemo(heavyUnit,[]),core=useMemo(demoCore,[]);
   useEffect(()=>core.dispose,[core]);
   const {asset,rig,ore}=useMemo(()=>{
@@ -22,11 +23,12 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage}:{team:Tea
   const stageRef=useRef(0);
   useFrame((_,dt)=>{
     if(demo&&playing)playhead.current+=Math.min(dt,.05);
-    const {stage,t,pitch,age}=previewHeavy(rig,playhead.current,demo,core);
+    const {stage,t,pitch,age}=previewHeavy(rig,clock?.action==='底盘行驶'?0:playhead.current,demo,core);
+    if(clock)for(const wheel of rig.wheels)wheel.rotation.z=clock.action==='底盘行驶'?-clock.phase*Math.PI*8:0;
     if(stage!==stageRef.current){stageRef.current=stage;onStage(stage);}
-    socket.current!.visible=demo&&t<3.8;
+    socket.current!.visible=demo&&clock?.action!=='底盘行驶'&&t<3.8;
     bench.current!.visible=demo&&stage===2;
-    ore.visible=demo&&t<2.5;
+    ore.visible=demo&&clock?.action!=='底盘行驶'&&t<2.5;
     const shot=ball.current!;
     shot.visible=demo&&age<.48;
     if(shot.visible){

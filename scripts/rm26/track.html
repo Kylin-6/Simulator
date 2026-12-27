@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,"><title>ARTINX · RM26 过洞试车场</title>
+<style>
+*{box-sizing:border-box} [hidden]{display:none!important}
+:root{color-scheme:dark;--lime:#c6ff52;--paper:#f7f6ff;--dim:#c4bed9;--violet:#6041aa;--line:#eeeaff29;--panel:#171424ec;font:15px/1.4 'Segoe UI','Microsoft YaHei',sans-serif;color:var(--paper);background:#100e1a;user-select:none}
+body{margin:0;overflow:hidden}canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+main{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;background:linear-gradient(180deg,#110c20aa,transparent 32%,transparent 69%,#0f0c20aa)}
+header,.panel,.bar,.summary,.tools,nav,.row,#pad{display:flex;align-items:center;gap:8px}
+button,input{font:inherit;accent-color:var(--lime);touch-action:none;cursor:pointer;pointer-events:auto}
+button{border:1px solid var(--line);border-radius:8px;color:var(--paper);background:#282338;min-height:37px;padding:7px 13px;white-space:nowrap;transition:background .14s}
+button:hover{background:#443461}button:focus-visible,input:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+button[aria-pressed=true]{background:var(--violet);border-color:#b99bff}button.main{font-weight:650;color:#19162a;background:var(--lime);border-color:transparent}
+button.main:hover{background:#dbff91}button:active,button.active{transform:translateY(1px);background:#7353be}
+header{justify-content:space-between;padding:14px clamp(16px,3vw,48px);border-bottom:1px solid var(--line);background:#120e21ee;pointer-events:auto;gap:14px}
+strong{letter-spacing:.055em;font:italic 900 19px Arial,sans-serif;white-space:nowrap}strong em{color:var(--lime)}.title{font-weight:650;white-space:nowrap;letter-spacing:.08em}
+nav{flex:1;justify-content:center;gap:6px}nav button{font-size:14px;background:transparent;padding:7px 10px}
+kbd{font:600 12px 'Consolas',monospace;display:inline-block;color:#d0c3ff;border:1px solid #c8b9ff35;min-width:20px;line-height:19px;text-align:center;border-radius:4px;margin-right:6px}
+nav button[aria-pressed=true] kbd{background:#e2d9ff;color:#241348}
+.summary{align-items:flex-start;justify-content:space-between;padding:clamp(14px,3vw,42px);text-shadow:0 2px 9px #120e21e8}
+.kicker{color:var(--lime);font:600 13px/1.5 Consolas,monospace;letter-spacing:.1em}h1{font-weight:660;font-size:clamp(21px,2.45vw,38px);margin:5px 0}
+#description{color:#ece7fa;max-width:min(410px,43vw);font-size:14px}
+.stat{text-align:right;min-width:146px}.stat b{font:600 37px/1.25 Consolas,monospace;letter-spacing:-.04em}.stat small{font-size:15px;color:#e1dcef}
+#margin{color:#ffce88;font-size:15px;font-weight:650}#margin.clear{color:var(--lime)}
+footer{padding:0 16px 18px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.panel{max-width:100%;flex-wrap:wrap;justify-content:center;background:var(--panel);border:1px solid var(--line);padding:10px 12px;border-radius:14px;box-shadow:0 12px 40px #0a06184d;pointer-events:auto;backdrop-filter:blur(12px)}
+.bar{font:14px Consolas,monospace;gap:12px;width:min(560px,85vw);background:#151221e6;border-radius:20px;padding:7px 16px}
+#lane{height:5px;position:relative;flex:1;border-radius:5px;background:#4b455f}
+#tunnel{position:absolute;inset-block:-3px;background:#a383ff70;border-inline:2px solid #c4b1ff}
+#car{position:absolute;width:10px;height:10px;top:50%;background:var(--lime);border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 10px #c6ff52a0}
+#message{font-size:15px;background:#100d1ee0;border-radius:8px;padding:7px 15px;margin-bottom:1px;text-align:center;font-weight:550}
+#message.warn{color:#ffce88}#message.success{color:var(--lime)}
+#progress{width:clamp(70px,12vw,162px)}output{font:14px Consolas,monospace;width:4ch}
+.guide{font-size:13px;letter-spacing:.03em;color:#e2ddf5;text-shadow:0 1px 3px #100d1e}
+#pad{display:none;position:absolute;left:15px;bottom:146px}#pad button{font-size:18px;width:46px;height:46px;padding:5px;background:#151023dc}
+#loading{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#171323;z-index:4;padding:30px}
+@media(max-width:1200px){header{gap:8px}.title{display:none}nav button{padding:7px}nav kbd{margin-right:4px}header .row{gap:4px}.tools button{padding:7px 9px}}
+@media(max-width:980px){header{flex-wrap:wrap;padding:8px 16px}nav{order:3;flex-basis:100%}nav button{flex:1}nav kbd{display:none}.title{display:block}header button{font-size:13px;min-height:32px;padding:4px 9px}.guide{font-size:12px}.panel{gap:5px;padding:7px}.panel button{font-size:13px;min-height:33px;padding:6px 9px}.summary{padding:14px 18px}}
+@media(pointer:coarse){#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.guide{display:none}}
+@media(max-width:710px){.guide,#description,.title{display:none}nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}nav button{font-size:12px;padding:3px 4px;min-height:30px}.summary{padding:12px}.kicker{font-size:11px}.stat{min-width:105px}.stat b{font-size:25px}h1{font-size:19px;max-width:52vw}#margin{font-size:12px}.row{gap:4px}footer{gap:6px;padding:0 6px 8px}#message{font-size:12px}#pad{bottom:180px}#progress{width:80px}.bar{font-size:12px}strong{font-size:15px}}
+@media(max-height:600px){header{padding:6px 10px;flex-wrap:nowrap}header strong,header .title,.guide,#description,.kicker,.bar{display:none}nav{display:flex;order:0;gap:3px}nav button{min-height:30px;font-size:12px;padding:4px 5px}nav kbd{display:none}header .row button{font-size:12px;padding:5px}.summary{padding:5px 12px}.stat b{font-size:21px}h1{font-size:19px}.panel,footer{gap:4px;padding:4px}.panel button{font-size:12px;padding:4px 7px;min-height:30px}#message{font-size:12px;padding:4px 8px}#pad{bottom:54px;left:8px}#pad button{width:34px;height:34px;font-size:14px}}
+#annotations{pointer-events:none;cursor:auto}#detailTools{display:flex;gap:5px;margin-top:14px;flex-wrap:wrap}
+#detailTools button{font-size:13px;padding:5px 11px;min-height:33px;background:#181425e0}
+#detailTools button[aria-pressed=true]{background:var(--violet)}
+#detailTools button:hover{border-color:#b99bff}
+#length{font:14px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;color:#e1dcef;margin-top:4px}
+:is(#legend,#driveLegend){display:flex;gap:20px;justify-content:center;background:#130d22ed;padding:8px 15px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap;font-size:14px}
+:is(#legend,#driveLegend) span:before{display:inline-block;content:"";background:currentColor;margin-right:6px;width:9px;height:9px;border-radius:2px}
+dialog{width:min(1190px,96vw);background:#161224;color:white;padding:0;border:1px solid #5e536f;border-radius:16px;max-height:93dvh}
+dialog::backdrop{background:#0c0718cb;backdrop-filter:blur(6px)}
+dialog header{position:sticky;top:0;padding:12px 19px;z-index:2}
+#referenceGrid{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));padding:20px}
+#referenceGrid figure{margin:0}#referenceGrid figure:only-child{max-width:830px;margin:auto;width:100%}
+#referenceGrid svg{width:100%;max-height:58vh;display:block}
+#referenceGrid figure div{background:#0e0a19;border-radius:8px;overflow:hidden}
+#referenceGrid figcaption{font-size:16px;font-weight:650;margin-top:10px}
+#referenceGrid p{margin:6px 0 0;color:#d0c8e4}
+#referenceGrid.plain svg g{display:none}
+#referenceDialog footer{padding:0 18px 20px;color:var(--dim);text-align:center}
+@media(max-width:710px){nav{grid-template-columns:repeat(5,1fr)}#detailTools{margin-top:9px;gap:3px}#detailTools button{font-size:12px;padding:4px 7px;min-height:29px}:is(#legend,#driveLegend){font-size:11px;gap:8px;padding:6px 9px}#length{font-size:12px}dialog header{gap:5px;padding:9px;font-size:13px}#referenceGrid{padding:12px}#pad{bottom:158px}}
+@media(max-height:600px){#detailTools{margin-top:3px}#detailTools button{min-height:28px;padding:3px 7px;font-size:12px}:is(#legend,#driveLegend){padding:4px 10px;font-size:11px}#length{font-size:12px}}
+</style></head><body>
+<canvas id="view" aria-label="三维试车场，拖动旋转，滚轮缩放"></canvas>
+<main id="hud">
+<canvas id="annotations" hidden aria-hidden="true"></canvas>
+<div><header><strong>ARTINX <em>/</em></strong><span class="title">过洞试车场</span><nav id="list" aria-label="切换机器人"></nav><div class="row"><button id="team">蓝方</button><button id="photo">快照</button></div></header>
+<section class="summary"><div><div class="kicker" id="mode">RM26</div><h1 id="name"></h1><div id="description"></div><div id="detailTools">
+<button id="mark" aria-pressed="false">云台范围 G</button><button id="front" aria-pressed="false">正视 J</button><button id="motion" aria-pressed="false" hidden>传动 K</button><button id="frames">原图标注</button>
+</div></div>
+<div class="stat"><div class="kicker">净高 250 mm</div><b id="height">—</b> <small>mm</small><div id="margin"></div><div id="length"></div></div></section></div>
+<div id="pad"><button data-key="KeyQ">↶</button><button data-key="KeyW">↑</button><button data-key="KeyR">↷</button>
+<button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div>
+<footer>
+<div id="legend" hidden><span style="color:#5fe7ff">上俯仰</span><span style="color:#ffc35f">支架与连杆</span><span style="color:#b69aff">偏航与随动舱</span><span style="color:#b9ff45">供弹链</span></div>
+<div id="driveLegend" hidden><span style="color:#ffc35f">大 Pitch · 收折</span><span style="color:#5fe7ff">小 Pitch · 俯仰</span></div>
+<div id="message"></div>
+<div class="bar" id="meter"><span id="speed"></span><div id="lane"><i id="tunnel"></i><i id="car"></i></div><span id="clock"></span></div>
+<div class="panel">
+<button class="main" id="fold">收车 E</button><input type="range" id="progress" aria-label="折叠进度" min="0" max="1000"><output id="percent"></output>
+<div class="tools"><button id="demo">自动过洞</button><button id="camera">切换视角 V</button><button id="inspect">查看模型</button></div>
+<div class="tools"><button id="pause">暂停</button><button id="reset">复位</button></div>
+</div>
+<div class="guide">WASD 行驶　 Q / R 转向　 Shift 加速　 方向键调云台　 空格暂停　 Tab 复位　 拖动旋转 · 滚轮缩放　 H 隐藏界面</div>
+</footer></main>
+<dialog id="referenceDialog" aria-labelledby="referenceTitle">
+<header><b id="referenceTitle"></b><div class="row"><button id="raw">查看原图</button><button id="close">返回</button></div></header>
+<section id="referenceGrid"></section>
+<footer>青色为上俯仰，橙色为支承与连杆，紫色为偏航与随动舱。白色虚线为底盘，绿色虚线为遮挡部分的供弹走向示意。</footer>
+</dialog>
+<div id="loading">正在加载五台机器人…</div>
+<script type="application/json" id="fleet">__FLEET__</script>
+<script type="application/json" id="framesData">__FRAMES__</script>
+<script type="module">__JS__</script></body></html>

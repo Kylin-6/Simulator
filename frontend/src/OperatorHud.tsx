@@ -1,6 +1,7 @@
+import {keyLabel,movement,tr} from './player/options';
 import {memo} from 'react';
 import {cargoLabel,is42,type Frame,type MatchEvent,type Robot,type TeamId} from './types';
-import {balanceInfantry,directFold,inBalanceStance,postureWindow} from './pilotHud';
+import {balanceInfantry,lowersChassis,directFold,inBalanceStance,postureWindow} from './pilotHud';
 import {runeAvailability,runeOperator} from './pilotRune';
 import {clock} from './media';
 
@@ -111,16 +112,17 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
   const runeHint=rune&&runeAvailability(frame,r);
   const action=(key:string,label:string,on=false)=><div className={on?'on':''}><kbd>{key}</kbd>{label}</div>;
   const folded=(r.transform_progress??0)>=1-1e-8;
-  const low=r.model_slot===2734||r.model_slot===2735;
+  const low=lowersChassis(r.model_slot);
   const stance=folded?'后撑低姿':(r.transform_progress??0)>1e-8?'姿态切换':'双轮平衡';
+  const lift=folded?'云台已沉降':(r.transform_progress??0)>1e-8?'云台升降':'云台已升起';
   const suspension=folded?'低姿过洞':(r.transform_progress??0)>1e-8?'悬挂调整':'悬挂收紧';
   const launcher=r.launcher==='installed'||r.launcher==='fitted';
   return <>
     {r.hp<r.max_hp*.25&&<div className="operator-critical" aria-hidden/>}
-    {rune&&<div className="operator-rune">{runeHint||<><kbd>F</kbd>长按开启{large?'大':'小'}能量机关 ({available})</>}</div>}
+    {rune&&<div className="operator-rune">{runeHint||<><kbd>{keyLabel('KeyF')}</kbd>{large?tr('长按开启大能量机关','長按啟動大能量機關','Hold for large rune','長押しで大ルーン起動'):tr('长按开启小能量机关','長按啟動小能量機關','Hold for small rune','長押しで小ルーン起動')} ({available})</>}</div>}
     {balance&&!fold&&<TerrainModes mode={landing?3:jumping||r.grounded===false?2:climbing?1:0}/>}
-    {fold&&<div className="operator-task fold"><span>{low?(r.model_slot===2735?stance:suspension):'云台'+(folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开')}</span>
-      <meter aria-label={low?'降姿进度':'云台折叠量'} min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
+    {fold&&<div className="operator-task fold"><span>{low?(r.model_slot===2735?stance:r.model_slot===2776?lift:suspension):'云台'+(folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开')}</span>
+      <meter aria-label={r.model_slot===2776?'云台沉降进度':low?'降姿进度':'云台折叠量'} min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
     {heavy&&<div className="operator-task heavy"><span>能量单元</span>
       <b>{units} / {r.dual_cargo?4:3}</b><i/>{r.dual_cargo?cargoLabel(r):r.arm_count===2?'双臂':'单臂'}<i/>{assembly?'科技核心装配中':launcher?'42 mm 已装配':r.launcher==='installing'?'发射机构装配中':'42 mm 待装配'}</div>}
     {sentry&&<div className="operator-task stance">
@@ -131,22 +133,22 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
     </div>}
     <aside className="operator-modes" aria-label="底盘和兵种操作">
       <strong>{heavy?'HEAVY':sentry?'SENTRY':'CHASSIS'} MODE</strong>
-      {action('SHIFT','自旋',spinning)}
-      {r.supercap_energy_j!==undefined&&action('C','超电',boost)}
-      {ready&&climb&&action('X','登阶',climbing)}
-      {ready&&legs&&action('SPACE','跳跃',jumping&&!high)}
-      {ready&&balance&&action('Z','大跳',jumping&&high)}
-      {ready&&balance&&action('U','起跳线',marks)}
-      {fold&&action('E',low?(folded?'恢复常态':'降姿过洞'):(folded?'展开云台':'折叠云台'),folded)}
+      {action('SHIFT',tr('自旋','自旋','Spin','旋回'),spinning)}
+      {r.supercap_energy_j!==undefined&&action(keyLabel('KeyC'),tr('超电','超電','Boost','加速'),boost)}
+      {ready&&climb&&action(keyLabel('KeyX'),tr('登阶','登階','Climb','段差'),climbing)}
+      {ready&&legs&&action(keyLabel('Space'),tr('跳跃','跳躍','Jump','ジャンプ'),jumping&&!high)}
+      {ready&&balance&&action(keyLabel('KeyZ'),tr('大跳','大跳','High jump','大ジャンプ'),jumping&&high)}
+      {ready&&balance&&action(keyLabel('KeyU'),tr('起跳线','起跳線','Guide','踏切線'),marks)}
+      {fold&&action(keyLabel('KeyE'),r.model_slot===2776?(folded?'升起云台':'降下云台'):low?(folded?'恢复常态':'降姿过洞'):(folded?'展开云台':'折叠云台'),folded)}
       {heavy&&action('I',assembly?'操作核心':'取矿 / 装配',!!r.unit_pickup||assembly)}
       {heavy&&!launcher&&action('J','长按安装',r.launcher==='installing')}
       {heavy&&launcher&&action('R','吊射瞄具')}
       {sentry&&action('Y','姿态强化',!!r.posture_enhanced)}
     </aside>
-    <div className="operator-keys">{canBuy&&<span><kbd>O</kbd>本地买弹</span>}<span><kbd>H</kbd>远程补给</span><span><kbd>P</kbd>驾驶菜单</span><span><kbd>Tab</kbd>战况</span></div>
+    <div className="operator-keys">{canBuy&&<span><kbd>{keyLabel('KeyO')}</kbd>{tr('本地买弹','本地買彈','Ammo','弾薬')}</span>}<span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','補給')}</span><span><kbd>P</kbd>{tr('驾驶菜单','駕駛選單','Menu','メニュー')}</span><span><kbd>Tab</kbd>{tr('战况','戰況','Score','戦況')}</span></div>
     <div className="operator-input">
-      <span>发射</span><small>{heavy&&!launcher?'安装发射机构后开火':'左键  开火　　 右键  辅助瞄准'}</small>
-      <span>控制</span><small>W A S D  移动　 鼠标  转动云台</small>
+      <span>{tr('发射','發射','Fire','射撃')}</span><small>{heavy&&!launcher?'安装发射机构后开火':'左键  开火　　 右键  辅助瞄准'}</small>
+      <span>{tr('控制','控制','Drive','操作')}</span><small>{movement()} {tr('移动　 鼠标  转动云台','移動　 滑鼠  轉動雲台','Move · Mouse to aim','移動　マウスで照準')}</small>
     </div>
   </>;
 }

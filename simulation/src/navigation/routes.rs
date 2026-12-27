@@ -118,6 +118,61 @@ pub(super) enum Leg {
 }
 use Leg::*;
 type Path = Vec<(P, Leg)>;
+
+// The rules describe a range of lintel heights. Plan for the lowest one,
+// using the width with the chassis aligned, including the side armour.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TunnelFit {
+    pub seconds: f64,
+    pub clearance: f64,
+    passage: f64,
+    width: f64,
+    length: f64,
+}
+pub(super) fn tunnel_fit(r: &V, model: &V, rules: &V) -> Option<TunnelFit> {
+    if !yes(&r["transform_allowed"]) || !yes(&model["transform_allowed"])
+        || !yes(&model["capabilities"]["tunnel"])
+    {
+        return None;
+    }
+    let geometry = &rules["terrain_geometry"];
+    let positive = |v: &V| v.as_f64().filter(|n| n.is_finite() && *n > 0.);
+    let mut heights = list(&geometry["tunnel_clearance_m"]).iter();
+    let mut roof = positive(heights.next()?)?;
+    for h in heights {
+        roof = roof.min(positive(h)?);
+    }
+    let passage = positive(&geometry["tunnel_passage_m"])?;
+    let width = positive(&model["extended_m"][1])?;
+    let length = positive(&model["extended_m"][0])?;
+    let seconds = positive(&model["transform_time_s"])?;
+    let clearance = roof - positive(&model["folded_height_m"])?;
+    (clearance >= 0. && width <= passage).then_some(TunnelFit {
+        seconds, clearance, passage, width, length,
+    })
+}
+
+pub(super) fn rm26(r: &V) -> bool {
+    matches!(r["model_slot"].as_u64(), Some(2736 | 2737 | 2738 | 2775 | 2776))
+}
+
+// A commander marker replaces the AI's movement but normally retains the
+// other commands. Override those too while the cradle is aligned for transit.
+pub(super) fn transit_controls(r: &V, t: f64, out: &mut V) -> bool {
+    if !rm26(r) || !yes(&out["transform"]) && n(&r["transform_progress"]) <= 1e-8 {
+        return false;
+    }
+    out["transform"] = json!(yes(&out["transform"]));
+    out["aim"] = out.get("heading").unwrap_or(&r["heading"]).clone();
+    out["pitch"] = json!(0.);
+    out["fire"] = json!(false);
+    if r["role"] == "sentry" && t >= n(&r["posture_ready_at"]) {
+        out["posture"] = json!("move");
+        out["posture_enhanced"] = json!(false);
+    }
+    true
+}
+
 pub(super) struct Field {
     input: Input,
     walls: Vec<Barrier>,
@@ -129,16 +184,17 @@ pub(super) struct Field {
     approach_costs: Option<(P, bool, Vec<f64>)>,
     width: f64,
     radius: f64,
+    pub tunnel: Option<TunnelFit>,
 }
 
 impl Field {
-    pub fn new(a: &V, r: &V) -> Self {
-        Self::build(a, r, false)
+    pub fn new(a: &V, r: &V, tunnel: Option<TunnelFit>) -> Self {
+        Self::build(a, r, false, tunnel)
     }
     pub fn approach(a: &V, r: &V) -> Self {
-        Self::build(a, r, true)
+        Self::build(a, r, true, None)
     }
-    fn build(a: &V, r: &V, approach: bool) -> Self {
+    fn build(a: &V, r: &V, approach: bool, tunnel: Option<TunnelFit>) -> Self {
         let radius = n(&r["radius"]);
         let margin = if approach { 0.36 } else { radius + 0.025 };
         let mut boxes = vec![];
@@ -214,7 +270,7 @@ impl Field {
                     link(p(8.13, y), p(10.76, y), Steps);
                     link(p(8.25, 11.82), p(8.25, 13.65), Road);
                 }
-                if yes(&r["transform_allowed"]) {
+                if tunnel.is_some() {
                     for (name, before, after) in [
                         ("road_tunnel", 0.93, 0.44),
                         ("near_tunnel", 1.75, 0.66),
@@ -265,6 +321,7 @@ impl Field {
             approach_costs: None,
             width: n(&a["width"]),
             radius,
+            tunnel,
         };
         // Static arcs cannot leave an inflated obstacle. Reject those
         // endpoints once, before the pairwise swept-footprint checks.
@@ -555,7 +612,7 @@ impl Nav {
         self.reverse = false;
         self.jumped = None;
     }
-    fn traverse(&mut self, r: &V, t: f64) -> Option<V> {
+    fn traverse(&mut self, r: &V, t: f64, fit: Option<TunnelFit>, near: &[&V]) -> Option<V> {
         let (k, a, b) = self.crossing?;
         let u = unit(a, b);
         let length = dist(a, b);
@@ -579,9 +636,15 @@ impl Nav {
             self.reverse = true;
             self.avoid = Some((b, t + 8.));
         }
-        if self.reverse && (along <= 0.05 || t - self.since > 7.) {
+        let folding = k == Tunnel && rm26(r);
+        // Do not give up the low posture while an obstruction still traps the
+        // robot between portals. Back out along the same line before rerouting.
+        if self.reverse && (along <= 0.05 || !folding && t - self.since > 7.) {
             self.crossing = None;
             self.path.clear();
+            if folding {
+                return Some(json!({"move":[0.,0.],"transform":false}));
+            }
             return None;
         }
         let sign = if self.reverse { -1. } else { 1. };
@@ -602,6 +665,38 @@ impl Nav {
             || !rolling_drop && (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
         {
             return Some(out);
+        }
+        if folding {
+            // Correct an off-centre approach before the front corners reach
+            // the portal. Include the increased footprint at a residual yaw.
+            if let Some(d) = fit {
+                let width = d.width * error.cos().abs() + d.length * error.sin().abs();
+                if !self.reverse && along < 0.25 && 2. * drift.abs() + width > d.passage {
+                    let c = (-drift * 1.5).clamp(-0.22, 0.22);
+                    out["move"] = json!([-u[1] * c, u[0] * c]);
+                    return Some(out);
+                }
+            }
+            // A stationary or slower vehicle can enter after route selection.
+            // Leave braking distance in either direction without unfolding.
+            let speed = (speed * sign).max(0.);
+            let remaining = if self.reverse { along } else { gap };
+            for m in near {
+                if r["id"] == m["id"] || m["role"] == "aerial" {
+                    continue;
+                }
+                let offset = sub(xy(m), xy(r));
+                let ahead = sign * dot(offset, u);
+                let span = n(&r["radius"]) + n(&m["radius"]);
+                if ahead <= 0. || ahead > remaining + 0.35 || cross(offset, u).abs() >= span {
+                    continue;
+                }
+                let lead = (dot(vel(m), u) * sign).max(0.);
+                if ahead < span + (speed * speed - lead * lead).max(0.) / 6. + 0.08 {
+                    out["brake"] = json!(true);
+                    return Some(out);
+                }
+            }
         }
         if matches!(k, Steps | Road) && !self.reverse {
             let lead = if k == Steps { 1.05 } else { 1.09 } - along;
@@ -651,7 +746,7 @@ impl Nav {
         false
     }
     pub fn drive(&mut self, f: &mut Field, r: &V, goal: P, t: f64, near: &[&V]) -> V {
-        if let Some(out) = self.traverse(r, t) {
+        if let Some(out) = self.traverse(r, t, f.tunnel, near) {
             return out;
         }
         let start = xy(r);
@@ -668,10 +763,10 @@ impl Nav {
             if let Some(link) = f.resume(start, goal) {
                 self.enter(link, t);
                 self.path.clear();
-                return self.traverse(r, t).unwrap_or_else(stop);
+                return self.traverse(r, t, f.tunnel, near).unwrap_or_else(stop);
             }
         }
-        let tunnel = yes(&r["transform_allowed"]);
+        let tunnel = f.tunnel.is_some();
         if new || tunnel && self.reroute(r, t, near) {
             let traffic = tunnel.then_some((r, near, t - self.blocked.unwrap_or(t) >= 2.4));
             let path = f.route(start, goal, self.avoid(t), false, traffic).1;
@@ -702,7 +797,7 @@ impl Nav {
                 self.path.remove(0);
                 self.path[0].1 = Drive;
                 self.enter((k, target, next), t);
-                return self.traverse(r, t).unwrap_or_else(stop);
+                return self.traverse(r, t, f.tunnel, near).unwrap_or_else(stop);
             }
             if gap > 0.25 && !(gap < 1.1 && f.clear(start, next, 0, true)) {
                 break;
@@ -756,19 +851,98 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tunnel_fit_uses_the_lowest_roof_and_full_width() {
+        let config = rmuc_sim::config();
+        let rules = &config.rulebook_2027;
+        for id in [2736, 2737, 2738, 2775, 2776] {
+            let r = json!({"model_slot":id,"transform_allowed":true});
+            let mut d = config.robot_designs[&id.to_string()].clone();
+            let fit = tunnel_fit(&r, &d, rules).unwrap();
+            assert!(fit.clearance > 0. && fit.width < fit.passage);
+            d["folded_height_m"] = json!(0.251);
+            assert!(tunnel_fit(&r, &d, rules).is_none());
+            d["folded_height_m"] = json!(0.25);
+            d["extended_m"][1] = json!(0.801);
+            assert!(tunnel_fit(&r, &d, rules).is_none());
+            d["extended_m"][1] = json!(0.6);
+            d["capabilities"]["tunnel"] = json!(false);
+            assert!(tunnel_fit(&r, &d, rules).is_none());
+        }
+    }
+
+    #[test]
+    fn fold_center_yield_reverse_and_restore() {
+        let config = rmuc_sim::config();
+        for id in [2736, 2737, 2738, 2775, 2776] {
+            let mut nav = Nav::default();
+            let mut r = json!({"model_slot":id,"id":"red-3","x":0.,"y":0.,
+                "transform_allowed":true,"transform_progress":0.9,"heading":0.,"radius":0.25,"grounded":true});
+            let fit = tunnel_fit(&r, &config.robot_designs[&id.to_string()], &config.rulebook_2027);
+            let dims = fit.unwrap();
+            r["y"] = json!((dims.passage - dims.width) * 0.5 + 0.01);
+            nav.enter((Tunnel, [0., 0.], [2.35, 0.]), 0.);
+            let fold = nav.traverse(&r, 0., fit, &[]).unwrap();
+            assert!(yes(&fold["transform"]));
+            assert_eq!(point(&fold["move"]), [0.; 2]);
+            r["transform_progress"] = json!(1.);
+            let center = nav.traverse(&r, 1., fit, &[]).unwrap();
+            assert_eq!(n(&center["move"][0]), 0.);
+            assert!(n(&center["move"][1]) < 0.);
+            r["y"] = json!(0.);
+            r["x"] = json!(0.8);
+            assert!(n(&nav.traverse(&r, 1.5, fit, &[]).unwrap()["move"][0]) > 0.);
+            let front = json!({"id":"red-4","x":1.3,"y":0.,"radius":0.25});
+            let wait = nav.traverse(&r, 1.6, fit, &[&front]).unwrap();
+            assert!(yes(&wait["brake"]) && yes(&wait["transform"]));
+            let retreat = nav.traverse(&r, 5., fit, &[&front]).unwrap();
+            assert!(n(&retreat["move"][0]) < 0. && yes(&retreat["transform"]));
+            let rear = json!({"id":"red-7","x":0.35,"y":0.,"radius":0.25});
+            let stuck = nav.traverse(&r, 10., fit, &[&rear]).unwrap();
+            assert!(yes(&stuck["transform"]) && yes(&stuck["brake"]));
+            r["x"] = json!(0.02);
+            let mut back = nav.traverse(&r, 11., fit, &[]).unwrap();
+            assert!(nav.crossing.is_none() && back["transform"] == false);
+            assert!(transit_controls(&r, 11., &mut back));
+            assert_eq!(back["fire"], false);
+        }
+    }
+
+    #[test]
+    fn a_sentry_marker_cannot_inherit_attack_during_folding_or_recovery() {
+        for id in [2775, 2776] {
+            let mut r = json!({"model_slot":id,"role":"sentry","heading":1.1,"posture_ready_at":0.});
+            for (p, request) in [(0.,true),(0.5,true),(1.,true),(1.,false),(0.2,false)] {
+                r["transform_progress"] = json!(p);
+                let mut cmd = json!({"fire":true,"pitch":0.4,"posture":"attack"});
+                if request { cmd["transform"] = json!(true); }
+                assert!(transit_controls(&r, 2., &mut cmd));
+                assert_eq!(cmd["fire"], false);
+                assert_eq!(cmd["transform"], request);
+                assert_eq!(cmd["aim"], r["heading"]);
+                assert_eq!(cmd["posture"], "move");
+                assert_eq!(n(&cmd["pitch"]), 0.);
+            }
+            r["transform_progress"] = json!(0.);
+            let mut restored = json!({"fire":true});
+            assert!(!transit_controls(&r, 3., &mut restored));
+            assert_eq!(restored, json!({"fire":true}));
+        }
+    }
+
+    #[test]
     fn heavy_can_leave_step_edge_before_yaw_settles() {
         let mut nav = Nav::default();
         let a = [10.76, 7.08];
         let b = [8.13, 7.08];
         let mut r = json!({"role":"heavy","grounded":true,"heading":1.44,"x":10.76,"y":7.34});
         nav.enter((Drop, a, b), 0.);
-        assert_eq!(point(&nav.traverse(&r, 0.).unwrap()["move"]), [0.; 2]);
+        assert_eq!(point(&nav.traverse(&r, 0., None, &[]).unwrap()["move"]), [0.; 2]);
         r["x"] = json!(10.06);
-        let action = nav.traverse(&r, 1.).unwrap();
+        let action = nav.traverse(&r, 1., None, &[]).unwrap();
         assert!(point(&action["move"])[0] < 0.);
         assert_eq!(n(&action["heading"]), PI);
         nav.enter((Steps, b, a), 2.);
-        assert_eq!(point(&nav.traverse(&r, 2.).unwrap()["move"]), [0.; 2]);
+        assert_eq!(point(&nav.traverse(&r, 2., None, &[]).unwrap()["move"]), [0.; 2]);
     }
 }
 

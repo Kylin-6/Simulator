@@ -26,6 +26,7 @@ fn run(state: &mut Option<Engine>, request: Value) -> Result<Value, String> {
             request["map"].as_str().ok_or("map required")?,
             Some(lineups), None, true,
         )?;
+        engine.configure_dogleg_gimbals(&request["skins"]);
         engine.configure_sentries_2027(request.get("sentry_modes"), None)?;
         *state = Some(engine);
         return Ok(state.as_ref().unwrap().snapshot());

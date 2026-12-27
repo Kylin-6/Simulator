@@ -37,10 +37,15 @@ impl Engine {
         let sign = if r.team == "red" { 1.0 } else { -1.0 };
         let facing = Vector3::new(normal.cos() * sign, normal.sin() * sign, 0.0);
         let now = self.time();
+        // Smooth, replayable detection drift in the target plane. Keep one
+        // observation fixed throughout the flight-time solve.
+        let phase = self.seed as f64 * 0.73 + i as f64 * 2.4 + arm as f64 * 1.7;
+        let (side, up) = rune_detection_bias(phase, now);
+        let bias = Vector3::new(-facing.y, facing.x, 0.0) * side + Vector3::z() * up;
         // The published angle is already at the end of this tick. Predict
         // the moving face at the crossing time, including fractional ticks.
         let next = now + DT;
-        let mut delta = Vector3::from(self.rune_target_points(&r.team)[arm]) - pivot;
+        let mut delta = Vector3::from(self.rune_target_points(&r.team)[arm]) + bias - pivot;
         if delta.dot(&facing) <= 0.0 {
             return;
         }
@@ -53,7 +58,7 @@ impl Engine {
             }
             let angle = self.rune_angle
                 + self.rune_direction * self.rune_motor_integral(next, now + flight);
-            delta = Vector3::from(self.rune_points_at(&r.team, angle)[arm]) - pivot;
+            delta = Vector3::from(self.rune_points_at(&r.team, angle)[arm]) + bias - pivot;
             let mut point = direction * r.muzzle_reach_m;
             let mut v = direction * speed + velocity;
             let mut remaining = flight;
@@ -82,12 +87,36 @@ impl Engine {
     }
 }
 
+// Vary tracking speed without increasing the per-axis error limit.
+fn rune_detection_bias(phase: f64, now: f64) -> (f64, f64) {
+    let x = phase + now * 4.1 + 0.40 * (now * 16.7 + phase).sin();
+    let y = phase * 1.3 + now * 5.3 + 0.40 * (now * 18.9 - phase).cos();
+    (0.055 * x.sin(), 0.055 * y.cos())
+}
+
 // The 17 mm projectile in Engine::fly_projectiles.
 const DRAG_17: f64 = 0.5 * 1.225 * 0.47 * std::f64::consts::PI * 0.0084 * 0.0084 / 0.0032;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rune_tracking_varies_between_ticks_within_detection_limits() {
+        let mut travel = 0.0;
+        for arm in 0..5 {
+            let phase = 42.0 * 0.73 + arm as f64 * 1.7;
+            let mut prev = rune_detection_bias(phase, 0.0);
+            for tick in 1..=400 {
+                let (x, y) = rune_detection_bias(phase, tick as f64 * DT);
+                assert!(x.abs() <= 0.055 && y.abs() <= 0.055);
+                travel += (x - prev.0).hypot(y - prev.1);
+                prev = (x, y);
+            }
+        }
+        let mean_step = travel / 2000.0;
+        assert!((0.015..0.020).contains(&mean_step), "{mean_step}");
+    }
 
     #[test]
     fn rune_late_click_fires_once_and_cannot_transfer_to_the_next_light() {
@@ -114,8 +143,9 @@ mod tests {
 
     #[test]
     fn rune_tracking_slews_without_firing_then_one_click_hits_each_rotor_mode() {
+        let mut distances = Vec::new();
         for (team, large, slot, model) in [
-            ("red", false, 3, 2731), ("blue", true, 3, 2731),
+            ("red", false, 3, 2733), ("blue", true, 3, 2733),
             ("red", false, 7, 2771), ("blue", true, 7, 2773),
             ("red", false, 7, 2773), ("blue", true, 7, 2771),
         ] {
@@ -146,12 +176,15 @@ mod tests {
                     .iter()
                     .filter(|e| e["type"] == "shot" && e["robot"] == key)
                     .count();
-                hits += m
+                for event in m
                     .events
                     .iter()
                     .filter(|e| e["type"] == "rune_hit" && e["valid"] == true
                         && e["robot"] == key && e["arm"] == lock["arm"])
-                    .count();
+                {
+                    hits += 1;
+                    distances.push(event["distance_m"].as_f64().unwrap());
+                }
                 if tick < 10 {
                     assert_eq!(shots, 0);
                 }
@@ -163,5 +196,8 @@ mod tests {
                 "{team} {model}: shot must intersect the selected moving target"
             );
         }
+        // Perfect recognition averaged 54 mm across these fixed shots.
+        let mean = distances.iter().sum::<f64>() / distances.len() as f64;
+        assert!(mean > 0.060, "rune assist too accurate: {distances:?}");
     }
 }

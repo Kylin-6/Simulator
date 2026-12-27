@@ -19,21 +19,28 @@ const auth=[];
 if(lan){
 const catalog=await api('drive/models');
 const infantry=Object.values(catalog.models).filter(m=>m.role==='infantry').map(m=>m.slot);
-assert.deepEqual(infantry,[305,2733,2734,2735]);
+assert.deepEqual(infantry,[305,2733,2734,2735,2736,2737,2738]);
+for(const model of [2775,2776]){
+  const seat=await api('lan/join',{team:'blue',slot:7,model,name:'test'});
+  assert.equal(seat.you.model,model);
+  await api('lan/leave',{player_id:seat.player_id});
+}
 for(const slot of [3,4]) for(const model of infantry){
   const seat=await api('lan/join',{team:'red',slot,model,name:'test'});
   assert.equal(seat.you.model,model);
   await api('lan/leave',{player_id:seat.player_id});
 }
 for(const team of ['red','blue']){
-const {player_id}=await api('lan/join',{team,slot:7,model:2771,name:team});
+const seat=await api('lan/join',{team,slot:7,model:2771,name:team,friction_wheels:team==='red'?3:2});
+const {player_id}=seat;
+assert.equal(seat.you.friction_wheels??2,team==='red'?3:2);
 await api('lan/ready',{player_id,ready:true});auth.push({player_id,team,slot:7,sequence:0});
 }
 await api('lan/start',{player_id:auth[1].player_id},409);
 const state=await api('lan/start',{player_id:auth[0].player_id});
 for(const a of auth)a.match_id=state.match.match_id;
 }else{
-const data=await api('drive/start',{season:'2027',team:'blue',slot:7,lineup});
+const data=await api('drive/start',{season:'2027',team:'blue',slot:7,lineup,blue_skins:{2771:'dogleg-three'}});
 auth.push({player_id:data.player_id,match_id:data.match_id,team:'blue',slot:7,sequence:0})
 }
 let latest;const ws=new WebSocket(url.replace('http:','ws:')+'api/drive/ws');
@@ -56,6 +63,11 @@ await wait(s=>s.frame.tick>=9);await control('pause');if(!lan)await wait(s=>s.pa
 const file=path.join(cwd,'.soul_data/native',auth[0].match_id+'.json');
 for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
+for(const team of ['red','blue']){
+  const three=team===(lan?'red':'blue');
+  assert.equal(replay.metadata.skins[team]['2771'].id,three?'dogleg-three':'dogleg');
+  assert.equal(replay.frames[0].robots.find(r=>r.id===team+'-7').friction_wheels??2,three?3:2);
+}
 assert.equal(replay.static.court.asset,'/assets/map-rmuc2027-terrain.glb');
 assert.equal(replay.static.court.field_geometry.player_terrain,true);
 if(!lan)assert.equal((await api('matches')).length,1);

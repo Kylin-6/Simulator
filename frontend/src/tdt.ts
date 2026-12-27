@@ -3,23 +3,47 @@ import type {Robot} from './types';
 
 // Coordinates in metres in the approved rig (+X nose, +Y up, +Z right).
 // In the 852 x 532 hangar image the centre hits the bevel of the left armour.
-// At zero yaw the lens is 10 mm above the annotated point. The horizontal
+// At zero yaw the lens is 20 mm above the annotated point. The horizontal
 // offset stays fixed on the large yaw stage throughout a chassis spin.
 const tilt=Math.PI/12;
-export const tdtEye=new Vector3(.0635-.007,.123+.0625*Math.cos(tilt)+.006*Math.sin(tilt)+.010,
+export const tdtEye=new Vector3(.0635-.007,.123+.0625*Math.cos(tilt)+.006*Math.sin(tilt)+.020,
   -.251+.0625*Math.sin(tilt)-.006*Math.cos(tilt));
 
 const deg=Math.PI/180,knots=[0,.23,.44,.55,.67,.78,1];
 const smooth=(p:number)=>{const u=Math.min(1,Math.max(0,p));return u*u*(3-2*u);};
+// The feed shares the small yaw axis in X/Z. Distribute twist along the
+// free section only, leaving both strain reliefs rigid in their own frames.
+export function bindTdtLoom(asset:Object3D,unitsPerMm=.001){
+  const mesh=asset.getObjectByName('TdtGimbalFeed')?.children.find(o=>o instanceof Mesh);
+  if(!(mesh instanceof Mesh))return;
+  const geometry=mesh.geometry=mesh.geometry.clone();
+  const pos=geometry.getAttribute('position'),normal=geometry.getAttribute('normal');
+  const rest=pos.clone(),normals=normal.clone();
+  const weights=Array.from({length:pos.count},(_,i)=>smooth((pos.getY(i)/unitsPerMm-32)/42));
+  let last=0;
+  return (angle:number)=>{
+    if(angle===last)return;
+    last=angle;
+    for(let i=0;i<weights.length;i++){
+      const a=angle*weights[i],c=Math.cos(a),s=Math.sin(a);
+      const x=rest.getX(i),z=rest.getZ(i),nx=normals.getX(i),nz=normals.getZ(i);
+      pos.setXYZ(i,x*c+z*s,rest.getY(i),z*c-x*s);
+      normal.setXYZ(i,nx*c+nz*s,normals.getY(i),nz*c-nx*s);
+    }
+    pos.needsUpdate=normal.needsUpdate=true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  };
+}
 export function tdtAxes(y:number,elevation:number,p:number,fine=0){
   const u=p*6,j=Math.min(5,Math.floor(u)),track=1-smooth(p/.33);
-  const yaw=Math.atan2(Math.sin(y),Math.cos(y)),pitch=elevation+19*deg;
+  const yaw=Math.atan2(Math.sin(y),Math.cos(y)),pitch=Math.max(-10*deg,Math.min(35*deg,elevation))+10*deg;
   const trim=Math.atan2(Math.sin(fine),Math.cos(fine));
   return {
     major:(yaw-trim)*track,
     trim:trim*track-3*deg*smooth((p-.22)/.78),
     roll:-Math.PI/2*smooth(knots[j]+(knots[j+1]-knots[j])*(u-j)),
-    pitch:-19*deg+pitch*track+10*deg*smooth((p-.65)/.35)
+    pitch:-10*deg+pitch*track+deg*smooth((p-.65)/.35)
   };
 }
 
@@ -43,7 +67,7 @@ export function tdtOptics(r:Robot,old=r,t=1){
   q.multiply(rot.setFromAxisAngle(Y,axis.major));
   const eye=tdtEye.clone().applyQuaternion(q);
   q.multiply(rot.setFromAxisAngle(X,axis.roll));
-  muzzle.add(new Vector3(.176,.146,0).applyQuaternion(q));
+  muzzle.add(new Vector3(.176,.176,0).applyQuaternion(q));
   q.multiply(rot.setFromAxisAngle(Y,axis.trim)).multiply(rot.setFromAxisAngle(Z,axis.pitch));
   const direction=X.clone().applyQuaternion(q);
   muzzle.add(new Vector3(0,.010,0).applyQuaternion(q)).addScaledVector(direction,r.muzzle_reach_m??0);

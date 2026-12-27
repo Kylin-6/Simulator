@@ -105,14 +105,14 @@ test('ORIGIN VT03 rides the barrel roof and the pilot sees from its recessed gla
   const d=designs[2735],asset=await load(d.asset),get=n=>asset.getObjectByName(n);
   const head=get('GunPitch'),tx=get('VT03'),eye=get('OpticalCenter'),optic=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
   assert.equal(tx.parent,head);assert.equal(eye.parent,tx);
-  close(tx.position,v(.081495,.0195,0));close(eye.position,v(.073602,.0139504,0));
+  close(tx.position,v(.081495,.02521,0));close(eye.position,v(.073602,.0139504,0));
   const chassis=[];asset.traverse(o=>{if(o.isMesh&&!get('Turret').getObjectById(o.id))chassis.push(o)});
   for(const p of [0,.25,.5,.75,1])for(const angle of [0,...d.pitch_limits_rad]){
     for(let i=0;i<24;i++){
       const yaw=i*Math.PI/12;
       get('Turret').rotation.y=yaw;head.rotation.z=angle;fold(p);asset.updateMatrixWorld(true);
       const pose=optic.sample({},yaw,angle);
-      check(pose,head,v(.155097,.0334504,0));
+      check(pose,head,v(.155097,.0391604,0));
       // Probe the glass clear of both the centre coating and the radial seams.
       const from=eye.localToWorld(v(.02,.00465,.001));
       const hit=new T.Raycaster(from,pose.forward.clone().negate(),0,.03).intersectObject(tx)[0];
@@ -135,8 +135,17 @@ test('Folded and raised infantry and sentry shots use the lens in the posed rig'
       if(id===2733)check(pose,get('GunPitch_CAD'),v(.1495245,.0326504,-.00099934));
       if(id===2771)check(pose,get('GunPitch_CAD'),v(.123662,.0475504,0));
       if(id===2773){
-        const glass=get('GunPitch_Lens');glass.geometry.computeBoundingBox();
-        check(pose,glass,glass.geometry.boundingBox.getCenter(v()));
+        const vt=get('VT03Inverted'),head=get('GunPitch');
+        assert.equal(vt.parent,head);
+        check(pose,head,v(.190117,.0072496,.0451285));
+        vt.updateWorldMatrix(true,false);
+        vt.geometry.computeBoundingBox();
+        const {min,max}=vt.geometry.boundingBox;
+        assert.ok(min.z>get('Bore').position.z);
+        assert.ok(Math.abs(max.y-.0212)<1e-6&&Math.abs(min.y+.01635)<1e-6);
+        const from=pose.position.clone().addScaledVector(pose.forward,.02);
+        const hit=new T.Raycaster(from,pose.forward.clone().negate()).intersectObject(vt)[0];
+        assert.ok(hit&&hit.point.distanceTo(pose.position)<.00002);
       }
     }
   }

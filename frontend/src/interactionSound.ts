@@ -4,6 +4,7 @@ import type {MatchEvent,Robot} from './types';
 // distinct even though they share the same progress field.
 const machines:Partial<Record<number,InterfaceCue>>={
   2711:'tool',2712:'twin',305:'balance',2733:'slide',2734:'njust',2735:'origin',2771:'linkage',2773:'dualYaw',2774:'tdt',
+  2736:'taurus',2737:'rail',2738:'swing',2775:'taurusGuard',2776:'chaserGuard',
   2761:'quadBay',2762:'armoredBay',2763:'tripleBay'
 };
 export const modelSound=(model:number):InterfaceCue=>machines[model]??'select';
@@ -13,7 +14,7 @@ export function mechanismSound(previous:Robot|undefined,now:Robot,events:MatchEv
       !previous.alive||!now.alive||now.red_card)return null;
   const a=previous.transform_progress,b=now.transform_progress;
   if(now.transform_allowed&&a!=null&&b!=null){
-    const dual=now.model_slot===2773||now.model_slot===2774;
+    const dual=now.model_slot===2773||now.model_slot===2774||now.model_slot===2775;
     if(a<1-1e-8&&b>=1-1e-8)return dual?'yawFold':'fold';
     if(a>1e-8&&b<=1e-8)return dual?'yawOpen':'unfold';
   }
@@ -29,7 +30,7 @@ export function mechanismSound(previous:Robot|undefined,now:Robot,events:MatchEv
       case 'self_righted':return 'latch';
       case 'launcher_installed':return 'mount';
       case 'unit_returned':if(e.reason==='station')return 'release';break;
-      case 'posture':return now.model_slot===2773||now.model_slot===2774?'yawLock':'stance';
+      case 'posture':return now.model_slot===2773||now.model_slot===2774||now.model_slot===2775?'yawLock':'stance';
     }
   }
   return null;
@@ -61,6 +62,11 @@ const shapes={
   njust:({tap,motor,air})=>{motor(0,105,810,318,.29);air(12,99,.29,2100);tap(76,535,.66,62);tap(114,535,.53,68);},
   origin:({tap,motor,air})=>{tap(0,286,.68,79);air(11,178,.53,1550);motor(49,125,220,635,.23);tap(174,403,.72,84);},
   tdt:({tap,motor,air})=>{motor(0,152,188,444,.31);motor(61,113,1170,580,.22);air(95,98,.29);tap(163,864,.43,46);tap(196,294,.79,98);},
+  taurus:({tap,motor})=>{motor(0,108,340,920,.24);tap(83,568,.69,60);tap(119,316,.65,82);},
+  rail:({tap,air})=>{air(0,125,.4,1800);tap(27,935,.48,57);tap(112,416,.78,85);},
+  swing:({tap,motor})=>{motor(5,120,591,212,.27);for(let i=0;i<4;i++)tap(84+i*18,352+i*29,.48,63);},
+  taurusGuard:({tap,motor})=>{motor(0,145,279,650,.29);motor(64,113,952,447,.26);tap(162,329,.77,89);},
+  chaserGuard:({tap,air,motor})=>{air(0,72,.34);motor(31,136,892,348,.28);tap(116,530,.71,64);tap(162,268,.78,111);},
   quadBay:tools=>bay(tools,4,850),
   tripleBay:tools=>bay(tools,3,660),
   armoredBay:tools=>bay(tools,2,466),

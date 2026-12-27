@@ -128,7 +128,8 @@ export function stage(canvas){
   shade.material.opacity=.86-Math.min(.7,Math.max(0,box.min*4))
   bounce.color.set(i===2?0xff1706:0x007dff);bounce.position.set(x,.061,z);bounce.intensity=i===2?.038:.011
   sun.position.set(x+1.6,2.9,z+1.25);sun.target.position.set(x,0,z)
-  const tx=drive?x+.24:x,ty=drive?.139:((i===0?.157:.165)+(i===0&&t.special?Math.max(0,box.top-.34)*.65:0)),tz=drive?z*.6:z
+  const focus=drive?null:view.focus
+  const tx=drive?x+.24:focus?.x??x,ty=drive?.139:focus?.y??((i===0?.157:.165)+(i===0&&t.special?Math.max(0,box.top-.34)*.65:0)),tz=drive?z*.6:focus?.z??z
   const {az,el,dist}=view,d=dist*Math.max(1,(drive?1.75:1.21)/cam.aspect)
   cam.position.set(tx+d*sin(az)*cos(el),ty+d*sin(el),tz+d*cos(az)*cos(el))
   cam.lookAt(tx,ty,tz)
@@ -136,5 +137,5 @@ export function stage(canvas){
   ren.render(scene,cam)
   vehicle.position.set(0,0,0);vehicle.rotation.y=0;vehicle.updateMatrixWorld(true)
  }
- resize();reset();return {view,draw,resize,reset,ren}
+ resize();reset();return {view,draw,resize,reset,ren,cam}
 }

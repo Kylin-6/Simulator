@@ -13,6 +13,7 @@ function load(file,globals={}){
   vm.runInNewContext(code,scope);
   return scope.exports;
 }
+imports['./player/options']=load('player/options.ts');
 imports['./types']=load('types.ts');
 imports['./assemblyNotes']=load('assemblyNotes.ts');
 imports['./logistics']=load('logistics.ts');
@@ -81,6 +82,20 @@ test('2027 fortress distinguishes contact, control, the single holder and usable
 });
 imports['./media']={clock:()=> '06:50'};
 imports['./matchStats']=load('matchStats.ts');
+test('2027 verdict follows the referee for control, damage, remaining HP and draws',()=>{
+  const {verdict}=imports['./matchStats'];
+  const frame={season:'2027',reason:'timeout',winner:'red',teams:{red:{control:1,attack_damage:0},blue:{control:0,attack_damage:100}}};
+  assert.match(verdict(frame).detail,/累计控制度高/);
+  frame.teams.blue={control:1,attack_damage:0.1};
+  frame.winner='blue';
+  assert.match(verdict(frame).detail,/攻击伤害高/);
+  frame.teams.red.attack_damage=0.1;
+  assert.match(verdict(frame).detail,/总剩余血量高/);
+  frame.winner=null;
+  assert.equal(verdict(frame).headline,'双方平局');
+  frame.reason='base_destroyed';
+  assert.equal(verdict(frame).headline,'双方平局');
+});
 imports['./fortressAlert']=load('fortressAlert.ts');
 imports['./radarIntel']=load('radarIntel.ts');
 imports['./MiniMap']=load('MiniMap.tsx');
@@ -596,11 +611,11 @@ test('both report perspectives read opponents only through the side relay for al
     for(const [role,slot] of [['heavy',1],['infantry',3],['infantry',4],['sentry',7],['aerial',6]]){
       const me={...player,team,role,slot,id:team+'-'+slot};
       const frame={season:'2027',robots:[me,enemy],remaining:343,status:'running',time:3,tick:8,
-        radar:{[team]:station},teams:{[team]:{resources:112,control:23.0499999999},[other]:{resources:7234,control:23.1}},bases:structures,outposts:structures};
+        radar:{[team]:station},teams:{[team]:{resources:112,control:23.0499999999},[other]:{resources:7234,control:24.1}},bases:structures,outposts:structures};
       const render=()=>renderToStaticMarkup(React.createElement(ReportView,{frame,robot:me,images:{},pin:id}));
       const text=render();
       assert.equal(text.match(/控制度/g).length,2);
-      assert.ok(text.includes('23.05')&&text.includes('23.1'));
+      assert.ok(text.includes('>23</b>')&&text.includes('>24</b>'));
       for(const value of ['ARTINX','BRTINX','123','246','403','504','已关注','防御+30%'])assert.ok(text.includes(value),value);
       assert.doesNotMatch(text,/9217|6431|9837|7234/);
       frame.tick=10;

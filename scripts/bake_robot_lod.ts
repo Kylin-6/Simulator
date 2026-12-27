@@ -85,7 +85,7 @@ function remapProfiles(g:THREE.BufferGeometry,src:Uint32Array,full:THREE.BufferG
 
 async function bake(tolerance:number){
   const bytes:Buffer[]=[],saved=new Map<number,Uint32Array>();
-  for(const url of [BALANCE_CAD,OMNI_CAD,'/assets/rm27/robot-2771-spec2027.glb',HEAVY_CONCEPT,STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-ch4v2.glb','/assets/rune-rmuc2027.glb',HEAVY_DUAL,'/assets/rm27/A234.glb']){
+  for(const url of [BALANCE_CAD,OMNI_CAD,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/robot-2771-three.glb',HEAVY_CONCEPT,STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-ch4v2.glb','/assets/rune-rmuc2027.glb',HEAVY_DUAL,'/assets/rm27/A234.glb']){
     const buf=await readFile('frontend/public'+url);
     const loader=new GLTFLoader();
     // Only index and vertex streams are read. Bun has no browser image decoder.
@@ -127,7 +127,7 @@ async function bake(tolerance:number){
           const sharedHead=url===BALANCE_CAD||url==='/assets/rm27/robot-2771-spec2027.glb';
           const pitch=n.parent?.name==='GunPitch_CAD';
           let shell=src;
-          if((sharedHead||url===OMNI_CAD)&&pitch&&n.material.name==='RobotMatteGraphite'){
+          if((sharedHead||url===OMNI_CAD||url==='/assets/rm27/robot-2771-three.glb')&&pitch&&n.material.name==='RobotMatteGraphite'){
             const omni=url===OMNI_CAD;
             // A separate subpixel pass would discard the recessed lens.
             ({kept:shell,next:optic}=remapProfiles(g,src,vt03Profiles(omni),vt03Profiles(omni,error)));

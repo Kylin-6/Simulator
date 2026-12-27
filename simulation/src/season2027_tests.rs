@@ -330,8 +330,8 @@ fn a_destroyed_outpost_is_rebuilt_for_the_team_that_takes_full_control() {
     for _ in 0..40 {
         m.step(&json!({}));
     }
-    assert!(m.teams["blue"].control.unwrap() >= 1.9);
-    assert_eq!(m.teams["red"].control.unwrap(), 0.0);
+    assert!(m.teams["blue"].control.unwrap() >= 2);
+    assert_eq!(m.teams["red"].control.unwrap(), 0);
 }
 
 #[test]
@@ -764,9 +764,56 @@ fn mining_one_unit_takes_the_deliberate_slow_arm_time() {
 }
 
 #[test]
+fn control_pairs_count_independent_uninterrupted_seconds() {
+    let mut m = match_();
+    m.positions.get_mut("blue_base").unwrap().controller = "red".into();
+    m.positions.get_mut("blue_outpost").unwrap().controller = "red".into();
+    for _ in 0..19 { m.step(&json!({})); }
+    assert_eq!(m.teams["red"].control, Some(0));
+    m.positions.get_mut("blue_outpost").unwrap().controller = "blue".into();
+    m.step(&json!({}));
+    assert_eq!(m.teams["red"].control, Some(3));
+    m.positions.get_mut("blue_outpost").unwrap().controller = "red".into();
+    for _ in 0..19 { m.step(&json!({})); }
+    assert_eq!(m.teams["red"].control, Some(3));
+    m.teams.get_mut("blue").unwrap().attack_damage = 100.0;
+    m.duration = 2.0;
+    m.step(&json!({}));
+    assert_eq!(m.teams["red"].control, Some(7));
+    assert_eq!(m.winner.as_deref(), Some("red"));
+}
+
+#[test]
+fn winner_2027_follows_rule_5_8() {
+    let mut m = match_();
+    m.tick = (m.duration / DT) as u64;
+    for r in &mut m.robots { r.hp = 100.0; r.alive = true; }
+    m.bases.get_mut("red").unwrap().hp = 1.0;
+    m.check_winner_2027();
+    assert_eq!(m.winner, None);
+    let i = robot(&m, "red-6");
+    m.robots[i].hp += 1.0;
+    m.check_winner_2027();
+    assert_eq!(m.winner.as_deref(), Some("red"));
+    m.robots[i].alive = false;
+    m.check_winner_2027();
+    assert_eq!(m.winner.as_deref(), Some("blue"));
+    m.teams.get_mut("red").unwrap().attack_damage = 0.1;
+    m.check_winner_2027();
+    assert_eq!(m.winner.as_deref(), Some("red"));
+    m.teams.get_mut("red").unwrap().control = Some(1);
+    m.bases.get_mut("red").unwrap().hp = 0.0;
+    m.check_winner_2027();
+    assert_eq!(m.winner.as_deref(), Some("blue"));
+    m.bases.get_mut("blue").unwrap().hp = 0.0;
+    m.check_winner_2027();
+    assert_eq!((m.winner, m.reason.as_deref()), (None, Some("base_destroyed")));
+}
+
+#[test]
 fn timeout_ranks_control_degree_before_damage() {
     let mut m = Engine::new(42, 2.0, "rmuc2027").unwrap();
-    m.teams.get_mut("red").unwrap().control = Some(3.0);
+    m.teams.get_mut("red").unwrap().control = Some(3);
     m.teams.get_mut("blue").unwrap().attack_damage = 900.0;
     for _ in 0..40 {
         m.step(&json!({}));
@@ -1673,6 +1720,64 @@ fn solo_2027_pairing_recovery_and_new_record_only_budget_reset() {
 }
 
 #[test]
+fn rm26_folded_vehicles_clear_tunnel_and_recover() {
+    for model in [2736,2737,2738,2775,2776] {
+        let sentry = model == 2775 || model == 2776;
+        let slot = if sentry { "7" } else { "3" };
+        let mut m = Engine::new_with_terrain(42,60.0,"rmuc2027",lineup(&[
+            (1,2711),(3,if sentry {2733} else {model}),(4,305),(6,2762),
+            (7,if sentry {model} else {2771}),
+        ]),None,true).unwrap();
+        let i = robot(&m, &format!("red-{slot}"));
+        let x = 9.32;
+        let yaw = std::f64::consts::FRAC_PI_2;
+        place(&mut m, i, x, 11.7);
+        let r = &mut m.robots[i];
+        r.heading = yaw;
+        r.quaternion = [0.,0.,(yaw/2.).sin(),(yaw/2.).cos()];
+        let upright_plates = r.armor_hit_centers_m.unwrap();
+        let design = &config().robot_designs[&model.to_string()];
+        m.physics = Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+        let fold = json!({"player_drive":true,"red":{(slot):{"transform":true,"heading":yaw}}});
+        let unfold = json!({"player_drive":true,"red":{(slot):{"transform":false,"heading":yaw}}});
+        for _ in 0..60 {m.step(&fold);}
+        let r = &m.robots[i];
+        assert!(r.crouched && r.transform_progress>0.999, "{model} fold {}",r.transform_progress);
+        let sample=physics::folding_infantry::pose(model,r.transform_progress);
+        assert!((r.muzzle_height_m-sample[3]).abs()<1e-7);
+        assert!(sample[0]<=0.25 && (sample[0]-design["folded_height_m"].as_f64().unwrap()).abs()<1e-7);
+        assert_eq!(r.armor_hit_centers_m.unwrap(),physics::folding_infantry::plates(model,r.transform_progress));
+        assert_eq!(r.armor_hit_centers_m.unwrap()[0][2]<upright_plates[0][2],model==2738);
+        let mut under_roof = false;
+        for _ in 0..400 {
+            let r = &m.robots[i];
+            let steer = (x-r.x)*1.5;
+            if !under_roof && r.y>=12.84 {
+                for _ in 0..18 {m.step(&unfold);}
+                let r = &m.robots[i];
+                let free = (1.0-18.0*DT/design["transform_time_s"].as_f64().unwrap()).max(0.0);
+                let top = r.z+physics::folding_infantry::pose(model,r.transform_progress)[0];
+                println!("{model} under roof y={} progress={} top={top}",r.y,r.transform_progress);
+                assert!(top<0.522616,"{model} clearance");
+                let open = physics::folding_infantry::pose(model,free)[0]+r.z;
+                if open>=0.522616 {assert!(r.transform_progress>free+1e-6,"{model} roof stop");}
+                under_roof=true;
+            }
+            m.step(&json!({"player_drive":true,"red":{(slot):{"move":[steer,0.6],"heading":yaw,"transform":true,"power":120}}}));
+            if m.robots[i].y>13.62 {break;}
+        }
+        let r = &m.robots[i];
+        println!("{model} exit x={} y={} z={} up={} buffs={:?}",r.x,r.y,r.z,r.upright,r.crossing_buffs);
+        assert!(under_roof && r.y>13.4 && r.z>0.15 && r.upright>0.8 && !r.tipped,"{model} exit");
+        assert!(r.crossing_buffs.contains_key("tunnel_through"),"{model} buff");
+        for _ in 0..60 {m.step(&unfold);}
+        let r = &m.robots[i];
+        assert!(r.transform_progress<1e-7 && !r.crouched,"{model} restore");
+        assert_eq!(r.armor_hit_centers_m.unwrap(),upright_plates);
+    }
+}
+
+#[test]
 fn a234_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
     let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
         lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2773)]), None, true).unwrap();
@@ -1726,11 +1831,30 @@ fn tdt_friction_scales_real_launch_cone_and_ten_metre_pattern_once() {
             assert_eq!(design["friction_wheels"], if key == "2774" { 3 } else { 2 });
         }
     }
+    compare_gimbal_spread(2774);
+}
+
+#[test]
+fn dogleg_friction_is_per_team_and_replayable() {
+    compare_gimbal_spread(2771);
+}
+
+fn compare_gimbal_spread(model: u32) {
     let make = || Engine::new_with_terrain(42, 60.0, "rmuc2027",
-        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+        lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, model)]), None, true).unwrap();
     let mut three = make();
     let mut two = make();
-    two.robot_models.get_mut("2774").unwrap()["friction_wheels"] = json!(2);
+    if model == 2771 {
+        let catalog: Value = serde_json::from_str(include_str!("../../player/catalog.json")).unwrap();
+        let head = catalog["drive/models"]["builtin_skins"].as_array().unwrap().iter()
+            .find(|h| h["id"] == "dogleg-three").unwrap();
+        three.configure_dogleg_gimbals(&json!({"red":{"2771":head}}));
+        assert_eq!(three.robots[robot(&three,"red-7")].friction_wheels, Some(3));
+        assert_eq!(three.robots[robot(&three,"blue-7")].friction_wheels, None);
+        assert_eq!(three.robot_models["2771"]["friction_wheels"], 2);
+    } else {
+        two.robot_models.get_mut("2774").unwrap()["friction_wheels"] = json!(2);
+    }
     let i = robot(&three, "red-7");
     let mut actions = vec![Action::default(); three.robots.len()];
     actions[i].fire = true;
@@ -1749,7 +1873,7 @@ fn tdt_friction_scales_real_launch_cone_and_ten_metre_pattern_once() {
             let p = m.projectiles.pop().unwrap();
             assert_eq!(origin, [p.x, p.y, p.z]);
             let v = rapier3d::na::Vector3::new(p.vx - 1., p.vy + 0.5, p.vz - m.robots[i].vz);
-            assert!((v.norm() - m.robot_models["2774"]["muzzle_speed_mps"].as_f64().unwrap()).abs() < 1e-9);
+            assert!((v.norm() - m.robot_models[&model.to_string()]["muzzle_speed_mps"].as_f64().unwrap()).abs() < 1e-9);
             let theta = v.normalize().dot(&rapier3d::na::Vector3::from(axis)).clamp(-1., 1.).acos();
             assert!(theta.to_degrees() <= [0.3, 0.2][k]);
             radii[k] = 10. * theta.tan();
@@ -1764,7 +1888,7 @@ fn tdt_friction_scales_real_launch_cone_and_ten_metre_pattern_once() {
 #[test]
 fn tdt_upright_elevation_reaches_and_stops_at_35_degrees() {
     let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
-        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+        lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2774)]), None, true).unwrap();
     let i = robot(&m, "red-7");
     for _ in 0..20 {
         m.step(&json!({"player_drive":true,"red":{"7":{"aim":0.0,"pitch":0.78}}}));
@@ -1772,6 +1896,10 @@ fn tdt_upright_elevation_reaches_and_stops_at_35_degrees() {
     let mut r = m.robots[i].clone();
     assert_eq!(r.transform_progress, 0.);
     assert!((r.pitch.to_degrees()-35.).abs()<1e-8, "pitch {}",r.pitch.to_degrees());
+    for _ in 0..20 {
+        m.step(&json!({"player_drive":true,"red":{"7":{"aim":0.0,"pitch":-0.78}}}));
+    }
+    assert!((m.robots[i].pitch.to_degrees()+10.).abs()<1e-8);
     // Compare the local mechanical stop independently of any terrain roll.
     r.quaternion = [0.,0.,0.,1.];
     let (_,axis) = physics::muzzle(&r);
@@ -1782,8 +1910,8 @@ fn tdt_upright_elevation_reaches_and_stops_at_35_degrees() {
     let eye = Engine::eye(&r);
     assert!((eye[0]-r.x-0.24061936463882685).abs()<1e-9);
     assert!((eye[1]-r.y-0.0565).abs()<1e-9);
-    assert!((eye[2]-r.z-0.1949232784136819).abs()<1e-9);
-    for degrees in [-31_f64, 0., 35.] {
+    assert!((eye[2]-r.z-0.2049232784136819).abs()<1e-9);
+    for degrees in [-10_f64, 0., 35.] {
         r.pitch = degrees.to_radians();
         assert_eq!(Engine::eye(&r),eye);
         assert_eq!(physics::sight_direction(&r),[1.,0.,0.]);
@@ -1794,14 +1922,14 @@ fn tdt_upright_elevation_reaches_and_stops_at_35_degrees() {
 #[test]
 fn tdt_folded_axis_follows_the_left_side_of_the_rig() {
     let m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
-        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+        lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2774)]), None, true).unwrap();
     let mut r = m.robots[robot(&m, "red-7")].clone();
     r.quaternion = [0.,0.,0.,1.];
     r.transform_progress = 1.;
     let (origin, axis) = physics::muzzle(&r);
-    // GLB rolls the 146 mm yoke towards Three -Z, beside the left armour.
+    // GLB rolls the 176 mm yoke towards Three -Z, beside the left armour.
     let tilt = (-9_f64).to_radians();
-    assert!((origin[1]-r.y+0.146 + r.muzzle_reach_m*tilt.sin() + 0.010*tilt.cos()).abs() < 1e-9);
+    assert!((origin[1]-r.y+0.176 + r.muzzle_reach_m*tilt.sin() + 0.010*tilt.cos()).abs() < 1e-9);
     assert!((axis[1]+tilt.sin()).abs()<1e-9);
     assert!((axis[2]-3_f64.to_radians().sin()*tilt.cos()).abs()<1e-9);
 }
@@ -1809,7 +1937,7 @@ fn tdt_folded_axis_follows_the_left_side_of_the_rig() {
 #[test]
 fn tdt_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
     let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
-        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2774)]), None, true).unwrap();
+        lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2774)]), None, true).unwrap();
     let i = robot(&m, "red-7");
     let x = 9.32;
     let yaw = std::f64::consts::FRAC_PI_2;

@@ -289,6 +289,8 @@ impl Room {
                 let skin = match m.as_u64().unwrap() {
                     2711 => "heavy-concept",
                     2712 => "heavy-dual",
+                    2771 if self.lan && human.is_some_and(|p| p.public["friction_wheels"] == 3) => "dogleg-three",
+                    2771 if !self.lan && q[format!("{side}_skins")]["2771"] == "dogleg-three" => "dogleg-three",
                     2771 => "dogleg",
                     305 if self.lan || side != user.team() && q["opponent_lineup"].is_null() => {
                         "balance"
@@ -331,6 +333,7 @@ impl Room {
                 sentry[p.team()] = json!(q["sentry_mode"].as_str().unwrap_or("automatic"))
             }
         }
+        e.configure_dogleg_gimbals(&skins);
         e.configure_sentries_2027(Some(&sentry), None)?;
         for r in &e.robots {
             if r.role == "aerial" && modes[&r.team][r.slot.to_string()] != "idle" {
@@ -921,7 +924,10 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
             }) {
                 return Err("机位已被占用".into());
             }
-            let v = json!({"team":q["team"],"slot":q["slot"],"model":q["model"],"name":name});
+            let mut v = json!({"team":q["team"],"slot":q["slot"],"model":q["model"],"name":name});
+            if q["model"] == 2771 && q["friction_wheels"] == 3 {
+                v["friction_wheels"] = json!(3);
+            }
             let k = match i {
                 Some(k) => {
                     room.players[k].public = v;

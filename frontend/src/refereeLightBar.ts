@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {dualFace,li01Parts} from './li01Geometry';
+import rm26Assets from './rm26Assets.json';
 import exportsByUrl from './lightBarExports.json';
 import {lodKey} from './robotLod';
 
@@ -88,7 +89,7 @@ function attach(parent:T.Object3D,position:T.Vector3,rear45:boolean,light:T.Mesh
 const prepared=new WeakMap<T.Object3D,T.Object3D>();
 export function prepareLightBar(source:T.Object3D,url:string,finish:(rig:T.Object3D)=>T.Object3D){
   const installation=cad.get(url),dual=url==='/assets/robot-heavy-dual.glb';
-  const integrated=url==='/assets/rm27/TDT.glb'||url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb';
+  const integrated=Object.prototype.hasOwnProperty.call(rm26Assets,url)||url==='/assets/rm27/TDT.glb'||url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb';
   if(!installation&&!dual&&!integrated)return finish(source);
   const cached=prepared.get(source);
   if(cached)return cached;

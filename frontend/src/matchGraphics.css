@@ -1,0 +1,33 @@
+/* Shared programme transitions, clipped to their own camera viewport. */
+.match-sweep{position:absolute;inset:0;z-index:12;overflow:hidden;pointer-events:none;display:grid;place-items:center;animation:match-out .54s both}
+.match-sweep>div{position:absolute;inset:-5% 49.95% -5% -8%;background:linear-gradient(120deg,#0b0916,#2d2148);border-right:3px solid #f8d182;transform:skew(-9deg);animation:match-left .54s cubic-bezier(.72,0,.28,1) both}
+.match-sweep>div+div{inset:-5% -8% -5% 49.95%;transform:rotate(180deg) skew(-9deg);animation-name:match-right}
+.match-sweep>svg{position:relative;width:12%;color:white;filter:drop-shadow(0 4px 22px #ceb5ff66);animation:match-emblem .47s both}
+.match-sweep.trophy,.match-sweep.trophy>div{animation-duration:.79s}
+.match-sweep.trophy>svg{animation-duration:.71s}
+.match-sweep.trophy>div{background:radial-gradient(ellipse at 100% 50%,#553226,#21192d 52%,#0e0c18)}
+@keyframes match-out{0%,95%{visibility:visible}100%{visibility:hidden}}
+@keyframes match-left{0%,24%{translate:0}100%{translate:-105% 0}}
+@keyframes match-right{0%,24%{translate:0}100%{translate:105% 0}}
+@keyframes match-emblem{0%{scale:.72}42%{scale:1;opacity:1}100%{scale:1.7;opacity:0}}
+.paused .match-sweep,.paused .match-sweep *{animation-play-state:paused}
+.lineup-radar{width:min(33vw,60vh);height:auto;position:absolute;overflow:visible;animation:match-graph .52s both}
+.lineup-radar text{fill:#f4f1ff;text-anchor:middle;font:600 15px var(--display,system-ui)}
+.lineup-radar polygon:nth-last-child(-n+2){transform-origin:center;animation:match-graph .6s .2s both}
+@keyframes match-graph{from{opacity:0;scale:.36}}
+.li-cut:has(.li-comparison) .li-open-vs{visibility:hidden}
+.li-comparison{position:absolute;z-index:5;inset:27% 33% 7%;display:grid;place-items:center;background:radial-gradient(ellipse,#0e0c20 48%,transparent 74%)}
+.li-comparison .lineup-radar{width:94%;max-height:90%}
+.li-comparison small{align-self:end;color:#e2def5;font-size:21px}
+.match-clock{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;pointer-events:none;isolation:isolate;background:radial-gradient(ellipse,#0a0915b5,transparent 63%)}
+.match-clock i{position:absolute;inset:0 50% 50% 0;border:solid #bd85ff;border-width:0 2px 2px 0;box-shadow:inset -2px -2px 15px #ae64f74a;background:linear-gradient(125deg,#0806198c,#0c0b2708);animation:match-pane .88s cubic-bezier(.2,.73,.34,1) both}
+.match-clock i:nth-child(2){inset:0 0 50% 50%;border-width:0 0 2px 2px;--dx:100%;--dy:-100%}
+.match-clock i:nth-child(3){inset:50% 0 0 50%;border-width:2px 0 0 2px;--dx:100%;--dy:100%;border-color:#fbc06b}
+.match-clock i:nth-child(4){inset:50% 50% 0 0;border-width:2px 2px 0 0;--dx:-100%;--dy:100%;border-color:#fbc06b}
+.match-clock strong{position:relative;font:italic 1000 min(22vh,22vw)/1 'Bahnschrift',system-ui;color:white;text-shadow:0 0 12px #e6dcff,0 0 60px #9561f8,0 4px 8px #10081f;animation:match-beat .94s ease-out both}
+@keyframes match-pane{from{translate:var(--dx,-100%) var(--dy,-100%);background-color:#090819}32%,77%{translate:0}to{opacity:.25}}
+@keyframes match-beat{0%{scale:2;opacity:0}22%,84%{scale:1;opacity:1}100%{scale:.97}}
+@media(prefers-reduced-motion:reduce){
+  .match-sweep{display:none}
+  .match-clock *,.lineup-radar,.lineup-radar *{animation:none!important}
+}

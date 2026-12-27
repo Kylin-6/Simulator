@@ -7,9 +7,9 @@ const names=require('../config/player_models_2027.json');
 const catalog=player['drive/models'];
 const season=player.health.seasons['2027'];
 
-test('all twelve player designs have independent physics, matching lineups and shipped models',()=>{
+test('all seventeen player designs have independent physics, matching lineups and shipped models',()=>{
   const ids=season.legal_models.map(String).sort();
-  assert.equal(ids.length,12);
+  assert.equal(ids.length,17);
   for(const table of [names,rules.robot_designs,catalog.models])
     assert.deepEqual(Object.keys(table).sort(),ids);
   assert.deepEqual(rules.seasons['2027'].default_lineup,season.default_lineup);

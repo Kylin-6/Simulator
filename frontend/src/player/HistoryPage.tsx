@@ -1,3 +1,4 @@
+import {tr} from './options';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Download} from 'lucide-react';
 import {CourtScene} from '../CourtScene';
@@ -64,16 +65,16 @@ function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>
       <ControlScore frame={frames[index]}/>
     </div>
     <div className="soul-transport">
-      <button data-sound="back" onClick={close}><ArrowLeft size={15}/>比赛记录</button>
-      <button onClick={()=>{if(index===end)seek(0);setPlaying(!playing);}}>{playing?'暂停':index===end?'重播':'播放'}</button>
+      <button data-sound="back" onClick={close}><ArrowLeft size={15}/>{tr('比赛记录','比賽紀錄','Matches','試合記録')}</button>
+      <button onClick={()=>{if(index===end)seek(0);setPlaying(!playing);}}>{playing?tr('暂停','暫停','Pause','一時停止'):index===end?tr('重播','重播','Restart','最初から'):tr('播放','播放','Play','再生')}</button>
       <time>{frames[index].time.toFixed(1)} / {frames[end].time.toFixed(1)} s</time>
       <input aria-label="回放进度" type="range" min="0" max={end} value={index} onChange={e=>seek(Number(e.target.value))}/>
       <select aria-label="倍速" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,2,4].map(s=><option key={s} value={s}>{s}×</option>)}</select>
       <select aria-label="视角" value={mode} onChange={e=>setMode(e.target.value as CameraMode)}>
-        <option value="orbit">自由视角</option><option value="top">俯视</option><option value="follow">跟随</option><option value="fpv">第一人称</option>
+        <option value="orbit">{tr('自由视角','自由視角','Free camera','自由視点')}</option><option value="top">{tr('俯视','俯視','Overhead','俯瞰')}</option><option value="follow">{tr('跟随','跟隨','Follow','追尾')}</option><option value="fpv">{tr('第一人称','第一人稱','First person','一人称')}</option>
       </select>
       <select aria-label="跟随对象" value={focus} onChange={e=>setFocus(e.target.value)}>{frames[0].robots.map(r=><option key={r.id} value={r.id}>{r.team==='red'?'红':'蓝'}方 {r.slot} 号</option>)}</select>
-      <a href={replayUrl(id)} download><Download size={15}/>导出回放</a>
+      <a href={replayUrl(id)} download><Download size={15}/>{tr('导出回放','匯出回放','Export replay','書き出す')}</a>
     </div>
   </div>;
 }
@@ -135,11 +136,11 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
   if(playback)return <ReplayView data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disableMatch();}}/>;
   return <section className="archive-page soul-archive">
     <Orbit/>
-    <div className="archive-heading"><div><div className="bay-overline"><i/>A-SOUL　/　MATCH JOURNAL</div><h1>比赛回放</h1></div>
-      <button data-sound="back" onClick={onHome}><ArrowLeft size={16}/>返回首页</button>
+    <div className="archive-heading"><div><div className="bay-overline"><i/>A-SOUL　/　MATCH JOURNAL</div><h1>{tr('比赛回放','比賽回放','Replays','リプレイ')}</h1></div>
+      <button data-sound="back" onClick={onHome}><ArrowLeft size={16}/>{tr('返回首页','返回首頁','Home','ホーム')}</button>
     </div>
     {error&&<p role="alert">{error}</p>}
-    {(!matches&&!error||loading)&&<Loading message={loading?'正在加载回放':'正在读取比赛记录'}/>}
+    {(!matches&&!error||loading)&&<Loading message={loading?tr('正在加载回放','正在載入回放','Loading replay','リプレイを読込中'):tr('正在读取比赛记录','正在讀取比賽紀錄','Loading matches','試合記録を読込中')}/>}
     {matches&&<MatchHistory matches={matches} onReplay={open} onVideo={id=>window.open('/api/matches/'+encodeURIComponent(id)+'/video','_blank','noopener')} onDelete={lan?undefined:setPending} onBattle={onBattle}/>}
     {pending&&<DeleteMatchDialog matches={pending} onCancel={()=>setPending(undefined)} onConfirm={remove}/>}
   </section>;

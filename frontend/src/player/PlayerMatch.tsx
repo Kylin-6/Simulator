@@ -1,3 +1,4 @@
+import {tr} from './options';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
@@ -269,11 +270,11 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
         <BroadcastHud frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
           images={images} selected={focus||robot.id} onSelect={id=>{setFocus(id);setCamera('follow');}} round="Round 1/1"/>
         <div className="drive-watch">
-          <button onClick={()=>menu(!paused)}>{paused?'继续比赛':'暂停'}</button>
+          <button onClick={()=>menu(!paused)}>{paused?tr('继续比赛','繼續比賽','Resume','試合再開'):tr('暂停','暫停','Pause','一時停止')}</button>
           <button aria-pressed={camera==='orbit'} onClick={()=>setCamera('orbit')}>自由视角</button>
           <button aria-pressed={camera==='top'} onClick={()=>setCamera('top')}>俯视</button>
           <button aria-pressed={camera==='follow'} onClick={()=>setCamera('follow')}>跟随</button>
-          <button onClick={returnToSeat}>{!touch&&'P '}返回{commander?'指挥':'驾驶'}</button>
+          <button onClick={returnToSeat}>{!touch&&'P '}返回{commander?tr('指挥','指揮','Command','指揮'):tr('驾驶','駕駛','Pilot','操縦')}</button>
         </div>
       </>}
       {drawn&&commander&&!stage&&!watching&&<>
@@ -302,7 +303,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
         <span>个人击毁<strong>{robot?.kills}</strong></span><span>个人伤害<strong>{robot&&Math.round(robot.damage)}</strong></span></div>
       {lan?<button className="bay-action" disabled={live?.busy} onClick={onHome}>{live?.busy?'正在保存回放':'返回联机大厅'}<ArrowRight size={16}/></button>:<>
       <button className="bay-action" disabled={live?.busy||pending} onClick={onRetry}>{pending?'正在部署':live?.busy?'正在保存回放':'再来一局'}<RotateCw size={20}/></button>
-      <section><button disabled={live?.busy||pending} onClick={onEdit}>调整阵容</button><button disabled={pending} onClick={onHome}>返回首页 <ArrowRight size={16}/></button></section></>}
+      <section><button disabled={live?.busy||pending} onClick={onEdit}>{tr('调整阵容','調整陣容','Edit lineup','編成変更')}</button><button disabled={pending} onClick={onHome}>返回首页 <ArrowRight size={16}/></button></section></>}
     </div></div>}
     {!finished&&(!entered||ending||online===false||loading)&&<Loading
       message={ending?'正在结束驾驶':online===false?'连接中断，正在重连':drawn&&loading?`等待场地就绪　${loading.loaded} / ${loading.total}`:drawn?'场地就绪':!frame?'正在连接对局':'正在加载比赛场地'}

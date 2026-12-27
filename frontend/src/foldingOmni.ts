@@ -1,6 +1,7 @@
+import rm26Assets from './rm26Assets.json';
 import {bindFoldingInfantry} from './foldingInfantry';
 import type {Object3D} from 'three';
-import {tdtAxes} from './tdt';
+import {bindTdtLoom,tdtAxes} from './tdt';
 import {bindFoldingOmni as bindInfantry} from './rmCad';
 
 // Scene and preview supply the total yaw and the absolute head elevation each frame.
@@ -8,7 +9,7 @@ import {bindFoldingOmni as bindInfantry} from './rmCad';
 // This simulator clearance sequence is also used by physics::muzzle.
 export function bindFoldingOmni(asset:Object3D):(progress:number,legs?:number[],hip?:number,fine?:number)=>void {
   const model=asset.getObjectByName('Chassis')?.userData.rm27;
-  if(model==='ORIGIN'||model==='NJUST')return bindFoldingInfantry(asset);
+  if(model==='NJUST'||model==='ORIGIN'||Object.prototype.hasOwnProperty.call(rm26Assets,'/assets/rm27/'+model+'.glb'))return bindFoldingInfantry(asset);
   if(model==='TDT')return bindTdt(asset);
   if(model!=='A234')return bindInfantry(asset);
   const joint=(name:string)=>{
@@ -36,11 +37,20 @@ function bindTdt(asset:Object3D){
     return o;
   };
   const major=joint('Turret'),roll=joint('Roll'),trim=joint('TrimYaw'),head=joint('GunPitch');
+  const drive=asset.getObjectByName('TdtPitchDrive'),output=asset.getObjectByName('TdtPitchOutput');
+  const link=asset.getObjectByName('TdtPitchLink');
+  const rollInput=asset.getObjectByName('TdtRollInput');
+  const flex=bindTdtLoom(asset);
   return (p:number,_legs?:number[],_hip?:number,fine=0)=>{
     const axes=tdtAxes(major.rotation.y,head.rotation.z,p,fine);
     major.rotation.y=axes.major;
     trim.rotation.y=axes.trim;
+    flex?.(axes.trim);
     roll.rotation.x=axes.roll;
+    if(rollInput)rollInput.rotation.x=axes.roll*rollInput.userData.rollRatio;
     head.rotation.z=axes.pitch;
+    if(drive)drive.rotation.z=axes.pitch;
+    if(output)output.rotation.z=axes.pitch;
+    if(link)link.rotation.z=-axes.pitch;
   };
 }

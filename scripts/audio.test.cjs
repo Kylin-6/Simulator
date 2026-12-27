@@ -21,7 +21,7 @@ class Context{
  createPanner(){const n=new Node();for(const p of ['positionX','positionY','positionZ'])n[p]=new Param();return n;}createGain(){return new Node();}createMediaStreamDestination(){return new Node();}createConvolver(){return new Node();}
  createDynamicsCompressor(){const n=new Node();for(const p of ['threshold','knee','ratio','attack','release'])n[p]=new Param();return n;}
  createBuffer(channels,length,rate){return {duration:length/rate,getChannelData:()=>new Float32Array(length)};}
- createBufferSource(){const n=new Node();this.sources.push(n);return n;}createOscillator(){return new Node();}createWaveShaper(){return new Node();}createBiquadFilter(){return new Node();}
+ createBufferSource(){const n=new Node();this.sources.push(n);return n;}oscillators=[];createOscillator(){const n=new Node();this.oscillators.push(n);return n;}createWaveShaper(){return new Node();}createBiquadFilter(){return new Node();}
  decodeAudioData(data){
   const duration=data.url===MUSIC.match.url?444.696:data.url.endsWith('/game-finish.mp3')?19.723:
     data.url.includes('/announcer/')?3:data.url.includes('countdown')?5:(data.url.includes('summoning')||data.url.includes('match-theme'))?113.92:32;
@@ -56,7 +56,7 @@ test('2027 recordings carry both control degrees, which decide timeouts, and 202
  const bases={red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}};
  recorder.draw({season:'2027',remaining:200,seed:42,status:'running',court:{name:'rmuc2027'},robots:[],teams:{red:{score:0,control:37.8},blue:{score:0,control:12.2}},bases},null);
  assert.ok(labels.some(([t])=>t==='控制度'));
- assert.ok(labels.some(([t,x])=>t==='37.8'&&x<960)&&labels.some(([t,x])=>t==='12.2'&&x>960));
+ assert.ok(labels.some(([t,x])=>t==='37'&&x<960)&&labels.some(([t,x])=>t==='12'&&x>960));
  labels.length=0;
  recorder.draw({remaining:200,seed:42,status:'running',court:{name:'rmuc2026'},robots:[],teams:{red:{score:0},blue:{score:0}},bases},null);
  assert.ok(!labels.some(([t])=>t==='控制度'));
@@ -66,7 +66,7 @@ const state={page:'court',hangar:false,prematch:null,post:null,status:'ready'};
 test('every cue ships a real theme file, with a single encoding for dual-format themes',()=>{
  const exists=url=>fs.existsSync(path.join(__dirname,'../frontend/public',url));
  const listed=value=>Array.isArray(value)?value:value?[value]:[];
- assert.equal(new Set(Object.values(MUSIC).map(t=>t.url)).size,12);
+ assert.equal(new Set(Object.values(MUSIC).map(t=>t.url)).size,Object.keys(MUSIC).length);
  assert.equal(Object.keys(MUSIC).filter(cue=>MUSIC[cue].uploadOnly).length,0,'no cue may rely on an operator install');
  for(const cue of Object.keys(MUSIC)){
   const chain=[...listed(MUSIC[cue].override),MUSIC[cue].url,...listed(MUSIC[cue].fallback)];
@@ -231,23 +231,28 @@ test('the killing blow on a base does not also play the structure hit under the 
  // A timeout has no explosion to make room for, so any hit keeps its sound.
  assert.deepEqual(audibleEvents([hit,{...finish,reason:'timeout'}]).map(e=>e.type),['base_hit','finish']);
 });
-test('the five recorded pips follow the displayed seconds even if snapshots repeat or stall',async()=>{
+const signals=(a,hz)=>a.context.oscillators.filter(o=>o.frequency.value===hz);
+test('the five referee signals survive clock drift, repeated frames and pause without cutting the backing',async()=>{
  const a=harness(async url=>({ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})}));
- a.bgm('match','live',6,1,414);await a.enable();await flush();
- const track=a.source.node.buffer;
- for(const second of [5,4,3,2,1]){
-   a.bgm('match','live',second,1,420-second);
-   const n=a.source.node,count=a.diagnostics.starts;
-   assert.equal(n.buffer,track);assert.equal(n.loop,false);assert.equal(n.playbackRate.value,1);
-   assert.equal(n.started.offset,426.77-second);assert.equal(n.span,1);
-   assert.ok(n.started.offset+n.span<426.78,'the embedded long horn must stay outside the window');
-   a.context.advance(.25);a.setPaused(true);a.context.advance(10);a.setPaused(false);await flush();
-   a.context.advance(1);n.onended();a.bgm('match','live',second-.1,1,420-second);
-   assert.equal(a.diagnostics.starts,count);
+ a.bgm('match','live',420,1,0);await a.enable();await flush();
+ const first=a.source.node;
+ for(let t=1;t<420;t++){
+   a.context.advance(t%30===0?1.4:1);
+   const second=420-t;
+   a.bgm('match','live',second,1,t);
+   if(second<=5){
+     a.setPaused(true);a.context.advance(10);a.setPaused(false);await flush();
+     a.bgm('match','live',second-.1,1,t);
+   }
+   assert.equal(a.source.node,first);
+   assert.equal(signals(a,393).length,Math.max(0,6-second));
  }
+ assert.equal(a.diagnostics.starts,1);
+ assert.equal(signals(a,786).length,0);
  a.bgm(null);assert.equal(a.musicPlaying,false);
  let results=0;
  a.victory({tick:8400,reason:'timeout'},()=>results++);await flush();
+ assert.equal(signals(a,786).length,1);
  const end=a.context.sources.at(-1);
  assert.equal(end.buffer.url,mediaModule.MATCH_CUES['game-finish'].url);
  assert.equal(end.started.offset,0);assert.equal(end.stopped,undefined);
@@ -256,12 +261,12 @@ test('the five recorded pips follow the displayed seconds even if snapshots repe
 test('a late join plays just the current pip, and custom tracks never use the packaged offsets',async()=>{
  const a=harness(async url=>({ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})}));
  a.bgm('match','late',1.95,1,418);await a.enable();await flush();
- assert.equal(a.diagnostics.starts,1);assert.equal(a.diagnostics.startOffset,424.77);
- a.bgm('match','late',1,8,419);assert.equal(a.diagnostics.startOffset,425.77);
- a.bgm('match','another',1,1,419);assert.equal(a.diagnostics.starts,3);
- const b=harness();b.bgm('match','live',5,1,415);await b.enable();await flush();
+ assert.equal(signals(a,393).length,1);
+ a.bgm('match','late',1,8,419);assert.equal(signals(a,393).length,2);
+ a.bgm('match','another',1,1,419);assert.equal(signals(a,393).length,3);
+ const b=harness();b.setBgmVolume(0);b.bgm('match','live',5,1,415);await b.enable();await flush();
  const node=b.source.node;
- b.bgm('match','live',4,1,416);
+ b.bgm('match','live',4,1,416);assert.equal(signals(b,393).length,2);
  assert.equal(b.source.node,node);assert.equal(node.loop,true);assert.equal(node.started.offset,0);
 });
 test('stopped games stay silent and a cancelled badge cannot advance the next match',async()=>{
@@ -462,7 +467,7 @@ test('every cue shares one level trim, and cue changes crossfade',async()=>{
 });
 test('home and match setup swap music while match, post-match and archive tracks stay original',async()=>{
  const a=harness();a.bgm(broadcastMusicCue({...state,page:'home',post:'mvp',status:'finished'}),'preview');await a.enable();await flush();
- assert.equal(a.diagnostics.track,'/assets/audio/soul-theme.mp3');
+ assert.equal(a.diagnostics.track,'/assets/audio/before-we-roll-out.mp3');
  a.bgm(broadcastMusicCue(state),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/home.mp3');
  a.bgm(broadcastMusicCue({...state,page:'history'}),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/soul-theme.mp3');
  // The victory card has no theme of its own any more: the recorded match-end cue scores it, and the
@@ -551,6 +556,44 @@ test('no interface or actuator audio before activation, out of focus or while hi
  a.silenceInterface();document.hidden=false;await flush();assert.equal(a.diagnostics.interfaceSounds,0);
  a.ui('select');assert.equal(a.diagnostics.interfaceSounds,1);
  a.silenceInterface();assert.equal(a.interfaceGain.gain.value,0);a.dispose();
+});
+
+test('home loops one track independently of UI volume and promotes the output to a match only on launch',async()=>{
+ const files=[];
+ const a=harness(async url=>{files.push(url);return {ok:true,arrayBuffer:async()=>({url})};});
+ a.playHomeMusic();assert.equal(a.context,null);
+ a.setMenuEnabled(true);a.setBgmVolume(0);a.playHomeMusic();assert.equal(a.context,null);
+ a.setBgmVolume(.5);a.playHomeMusic();a.playHomeMusic();await flush();
+ assert.deepEqual(files,[MUSIC.home.url]);assert.equal(a.enabled,false);
+ assert.equal(a.bus,undefined);assert.equal(a.destination,undefined);
+ assert.equal(a.diagnostics.track,MUSIC.home.url);assert.equal(a.source.node.loop,true);
+ const c=a.context,source=a.source.node;
+ c.advance(35);a.playHomeMusic();assert.equal(a.diagnostics.position,3);
+ a.setEffectsVolume(0);assert.equal(a.music.gain.value,.4);
+ a.setBgmVolume(0);assert.equal(a.music.gain.value,0);
+ a.setBgmVolume(.25);a.pauseHomeMusic();c.advance(1);
+ assert.equal(a.diagnostics.position,3);a.playHomeMusic();c.advance(1);
+ assert.equal(a.diagnostics.position,4);assert.equal(a.diagnostics.starts,1);
+ a.stopHomeMusic();assert.ok(source.stopped>c.currentTime);
+ assert.equal(a.buffers.size,0);assert.equal(a.diagnostics.wanted,null);
+ a.bgm('pick','live');await a.enable();await flush();
+ assert.equal(a.context,c);assert.equal(a.diagnostics.cue,'pick');assert.equal(a.bus.gain.value,0);
+ assert.equal(a.music.gain.value,.2);assert.ok(a.destination);
+ a.disableMatch();a.bgm(null);a.playHomeMusic();await flush();
+ assert.equal(a.diagnostics.cue,'home');assert.equal(a.master.gain.value,.8);
+ a.disable();assert.equal(a.musicPlaying,false);assert.equal(a.diagnostics.wanted,null);
+});
+
+test('leaving home during a slow load or while autoplay is blocked cannot leak the song into play',async()=>{
+ let release;
+ const a=harness(url=>new Promise(resolve=>{release=()=>resolve({ok:true,arrayBuffer:async()=>({url})});}));
+ a.setMenuEnabled(true);a.playHomeMusic();a.stopHomeMusic();release();await flush();
+ assert.equal(a.diagnostics.starts,0);assert.equal(a.buffers.size,0);
+ a.playHomeMusic();release();await flush();
+ const source=a.source.node;
+ a.pauseHomeMusic();a.stopHomeMusic();
+ assert.equal(source.stopped,a.context.currentTime);assert.equal(a.musicPlaying,false);
+ assert.equal(a.buffers.size,0);
 });
 
 test('the launcher needs no match mixer and effects gain is independent of music',async()=>{

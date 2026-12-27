@@ -117,6 +117,8 @@ export class SoulAudio {
   private music!:GainNode;private buffers=new Map<string,AudioBuffer>();private loading=new Map<BgmCue,Promise<void>>();private resolved=new Map<BgmCue,string>();private levels=new Map<string,number>();private failures=new Map<BgmCue,string[]>();private source:Music|null=null;private saturation!:Float32Array<ArrayBuffer>;private musicError:string|null=null;private musicStarts=0;
   // During the live countdown matchTime is null. Preload without starting the recording.
   private wanted:MusicRequest|null=null;private paused=false;private closingSecond=0;
+  private signalGain:GainNode|null=null;
+  private resyncMatch=false;
   // Which cue already played its opening recording out, per match/screen, so the hand-off to the
   // looping track happens exactly once and survives speed changes, pause and re-renders.
   private handedOver:{cue:BgmCue;scope:string}|null=null;
@@ -132,18 +134,18 @@ export class SoulAudio {
   // Interface feedback stays available while playback is paused, and follows the same sound switch.
   private interfaceContext:AudioContext|null=null;private interfaceGain:GainNode|null=null;
   private interfaceLast=new Map<InterfaceCue,number>();private interfaceCount=0;private interfaceCue:InterfaceCue|null=null;
-  private menuEnabled=false;private effectsVolume=1;private stageGain!:GainNode;
+  private menuEnabled=false;private homeActive=false;private effectsVolume=1;private stageGain!:GainNode;
   private clips=new Map<InterfaceCue,AudioBuffer>();
   private activeClip:AudioBufferSourceNode|null=null;
   private pendingClip=0;
   setMenuEnabled(value:boolean){
     this.menuEnabled=value;
-    if(!value)this.silenceInterface();
+    if(!value){this.silenceInterface();this.stopHomeMusic();}
   }
   setEffectsVolume(value:number){
     if(!Number.isFinite(value))return;
     const v=this.effectsVolume=Math.max(0,Math.min(1,value));
-    if(this.context){
+    if(this.context&&this.bus){
       const t=this.context.currentTime;
       this.bus.gain.cancelScheduledValues(t);
       this.bus.gain.setValueAtTime(.58*v*(this.announcementVoice?.7:1),t);
@@ -200,26 +202,62 @@ export class SoulAudio {
     this.bgmVolume=Math.max(0,Math.min(1,value));
     if(this.context&&this.music){const t=this.context.currentTime;this.music.gain.cancelScheduledValues(t);this.music.gain.setTargetAtTime(.8*this.bgmVolume,t,.025);}
   }
-  async enable(){
+  private limitedBus(c:AudioContext,threshold:number,knee:number,ratio:number){
+    const limiter=c.createDynamicsCompressor();
+    limiter.threshold.value=threshold;limiter.knee.value=knee;limiter.ratio.value=ratio;
+    limiter.attack.value=.002;limiter.release.value=.2;limiter.connect(this.master);
+    return limiter;
+  }
+  // The launcher only needs the leveled music bus. Build the room, effects and recording
+  // destination on demand when a match or replay actually opens.
+  private musicOutput(){
     if(!this.context){
       const c=this.context=new AudioContext({latencyHint:'interactive'});
-      this.master=c.createGain();this.master.gain.value=.8;this.master.connect(c.destination);this.destination=c.createMediaStreamDestination();this.master.connect(this.destination);
-      const limitedBus=(threshold=-9,knee=8,ratio=6)=>{const limiter=c.createDynamicsCompressor();limiter.threshold.value=threshold;limiter.knee.value=knee;limiter.ratio.value=ratio;limiter.attack.value=.002;limiter.release.value=.2;limiter.connect(this.master);return limiter;};
-      const limiter=limitedBus();
+      this.master=c.createGain();this.master.gain.value=.8;this.master.connect(c.destination);
+      this.music=c.createGain();this.music.gain.value=.8*this.bgmVolume;
+      this.music.connect(this.limitedBus(c,-3,0,20));
+    }
+    const t=this.context.currentTime;
+    this.master.gain.cancelScheduledValues(t);this.master.gain.setTargetAtTime(.8,t,.025);
+    return this.context;
+  }
+  playHomeMusic(){
+    if(!this.menuEnabled||!this.bgmVolume||typeof AudioContext==='undefined')return;
+    try{
+      if(!this.homeActive){
+        this.musicOutput();
+        this.homeActive=true;
+        this.bgm('home','launcher');
+      }
+      // An autoplay restriction can leave resume() pending until a trusted gesture.
+      const c=this.context;
+      if(c&&c.state!=='running')void c.resume().catch(()=>{});
+    }catch{/* A missing audio device must not block the menu. */}
+  }
+  pauseHomeMusic(){
+    if(this.homeActive&&this.context)void this.context.suspend().catch(()=>{});
+  }
+  stopHomeMusic(){
+    if(!this.homeActive)return;
+    this.homeActive=false;this.wanted=null;
+    this.fadeOut(.32);this.trimTracks();
+  }
+  async enable(){
+    this.stopHomeMusic();
+    const c=this.musicOutput();
+    if(!this.bus){
+      this.destination=c.createMediaStreamDestination();this.master.connect(this.destination);
+      const limiter=this.limitedBus(c,-9,8,6);
       this.bus=c.createGain();this.bus.gain.value=.58*this.effectsVolume;this.bus.connect(limiter);
       this.stageGain=c.createGain();this.stageGain.gain.value=this.effectsVolume;this.stageGain.connect(this.master);
       const reverb=c.createConvolver();reverb.buffer=this.room(c,1.25);this.wet=c.createGain();this.wet.gain.value=.34*this.effectsVolume;this.wet.connect(reverb);reverb.connect(limiter);
       this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
-      // Music is already leveled to the shared target, so its bus only needs a true-peak ceiling:
-      // compressing the body of the mix here would undo the loudness normalization. Effects keep the
-      // tighter -9 dB bus limiter; the -3 dB music ceiling leaves headroom for speech on top.
-      this.music=c.createGain();this.music.gain.value=.8*this.bgmVolume;this.music.connect(limitedBus(-3,0,20));
       // Leave headroom when speech is added over a full-volume, unchanged BGM.
       this.announcementBus=c.createGain();this.announcementBus.gain.value=.65;this.announcementBus.connect(limiter);
       this.saturation=new Float32Array(2048);for(let i=0;i<this.saturation.length;i++){const x=i/(this.saturation.length-1)*2-1;this.saturation[i]=Math.tanh(x*1.45)/Math.tanh(1.45);}
     }
-    this.enabled=true;this.master.gain.cancelScheduledValues(this.context.currentTime);this.master.gain.setTargetAtTime(.8,this.context.currentTime,.025);
-    if(this.paused)await this.context.suspend();else await this.context.resume();
+    this.enabled=true;
+    if(this.paused)await c.suspend();else await c.resume();
     const cue=this.wanted?.cue;if(cue)await this.loadTrack(cue);
     this.prepareTransition();this.sync();
     for(const cue of Object.keys(KILL_CUES) as KillCue[])void this.loadAnnouncement(cue);
@@ -241,10 +279,11 @@ export class SoulAudio {
     // a slow decode never leaves a silent gap and every cue change is gradual.
     if(cue===null){this.wanted=null;this.fadeOut(this.source?.cue==='match' ? .08 : MUSIC_CROSSFADE);this.trimTracks();return;}
     const changed=this.wanted?.cue!==cue||this.wanted?.scope!==scope;
-    if(changed)this.closingSecond=0;
+    if(changed){this.closingSecond=0;this.resyncMatch=false;}
+    else if(cue==='match'&&this.wanted?.rate!==1&&rate===1)this.resyncMatch=true;
     if(changed||cue==='countdown'||matchTime!==undefined)this.wanted={cue,scope,remaining,rate,matchTime,at:this.context?.currentTime??0};
     if(cue==='match'&&matchTime===null)this.fadeOut(.2);
-    if(this.enabled){void this.loadTrack(cue);if(changed)this.prepareTransition();this.sync();}
+    if(this.enabled||this.homeActive){void this.loadTrack(cue);if(changed)this.prepareTransition();this.sync();}
   }
   get musicPlaying(){return !!this.source;}
   get diagnostics(){return {state:this.context?.state??'none',cue:this.source?.cue??null,wanted:this.wanted?.cue??null,
@@ -330,7 +369,27 @@ export class SoulAudio {
     if(def.then)this.playSample(e,def.then.cue,after+def.then.after);
     return true;
   }
+  // Match the short and sustained signals in the master on the start clock's effects bus.
+  private refereeSignal(long:boolean){
+    const c=this.context!;
+    this.signalGain?.disconnect();
+    const out=this.signalGain=c.createGain(),t=c.currentTime+.005;
+    out.connect(this.stageGain);
+    const hold=long ? .9 : .12,span=hold+(long ? .32 : .24);
+    out.gain.setValueAtTime(.0001,t);
+    out.gain.exponentialRampToValueAtTime(.48,t+.006);
+    out.gain.setValueAtTime(.48,t+hold);
+    out.gain.exponentialRampToValueAtTime(.0001,t+span);
+    for(const [multiple,level] of [[1,1],[3,.28],[5,.1]]){
+      const osc=c.createOscillator(),partial=c.createGain();
+      osc.type='sine';osc.frequency.value=(long?786:393)*multiple;
+      partial.gain.value=level;osc.connect(partial).connect(out);
+      osc.onended=()=>{osc.disconnect();partial.disconnect();};
+      osc.start(t);osc.stop(t+span);
+    }
+  }
   cancelFinish(){
+    this.signalGain?.disconnect();this.signalGain=null;
     const node=this.finishNode;
     this.finishNode=null;
     if(node)node.stop();
@@ -349,6 +408,7 @@ export class SoulAudio {
     const start=()=>{
       if(!active||!this.enabled||!this.effectsVolume||this.context?.state!=='running')return;
       try{
+        if(frame.reason==='timeout')this.refereeSignal(true);
         const event:MatchEvent={type:'finish',tick:frame.tick,reason:frame.reason??undefined,winner:frame.winner};
         if(frame.reason==='base_destroyed'&&!this.matchBuffers.has('base-destroyed')&&this.matchBuffers.has('game-finish')){
           this.playSample(event,'game-finish');
@@ -463,51 +523,51 @@ export class SoulAudio {
     return handedOver||missing?then:want.cue;
   }
   private sync(){
-    const want=this.wanted;if(!this.enabled||!this.context||!want||this.paused)return;
+    const want=this.wanted;if((!this.enabled&&!this.homeActive)||!this.context||!want||this.paused)return;
     const cue=this.scoring(want);
     if(cue==='match'&&want.matchTime===null)return;
+    if(cue==='match'&&want.matchTime!=null&&this.enabled){
+      const second=want.remaining>0&&want.remaining<=5?Math.ceil(want.remaining):0;
+      if(second&&(!this.closingSecond||second<this.closingSecond)){
+        this.closingSecond=second;
+        this.refereeSignal(false);
+      }
+    }
     if(MUSIC[cue].once&&this.playedOnce?.cue===cue&&this.playedOnce.scope===want.scope)return;
     const chosen=this.resolved.get(cue);
     const buffer=chosen?this.buffers.get(chosen):undefined;if(!buffer)return;
     const countdown=cue==='countdown',rate=countdown?Math.max(.5,Math.min(8,want.rate)):1;
-    const body=cue==='match'&&chosen===MUSIC.match.url&&buffer.duration>=MATCH_BODY.finish;
-    // Let the scoreboard release one second of the original recording at a time.
-    // Even a stalled clock cannot run into the next pip or the baked-in fanfare.
-    const second=body&&want.matchTime!=null&&want.remaining>0&&want.remaining<=5?Math.ceil(want.remaining):0;
-    if(second&&second===this.closingSecond)return;
-    this.closingSecond=second;
+    const body=cue==='match'&&chosen===MUSIC.match.url&&buffer.duration>=MATCH_BODY.loopEnd;
     const loopStart=body?MATCH_BODY.loopStart:0,loopEnd=body?MATCH_BODY.loopEnd:buffer.duration;
     const elapsed=this.context.currentTime-want.at;
-    const target=second?MATCH_BODY.finish-second:
-      countdown?Math.max(0,Math.min(buffer.duration-.001,5-Math.max(0,want.remaining-elapsed*rate))):
+    const target=countdown?Math.max(0,Math.min(buffer.duration-.001,5-Math.max(0,want.remaining-elapsed*rate))):
       body?loopPosition(MATCH_BODY.start+(want.matchTime??0)+elapsed,loopStart,loopEnd):0;
     const s=this.source,same=!!s&&s.cue===cue&&s.scope===want.scope;
-    if(same&&!second&&(!body||s.loop)){
+    const resync=this.resyncMatch&&want.rate===1;
+    this.resyncMatch=false;
+    if(same){
       const drift=Math.abs(this.position(s)-target);
       // Keep the music at normal pitch through fast-forward. Resync once on return to 1×.
-      const seek=body&&want.rate===1&&want.matchTime!=null&&Math.min(drift,Math.abs(drift-(loopEnd-loopStart)))>1.5;
+      const seek=body&&resync&&want.matchTime!=null&&Math.min(drift,Math.abs(drift-(loopEnd-loopStart)))>1.5;
       if(!seek&&(!countdown||drift<.35&&s.rate===rate))return;
     }
     // A cue change crossfades both recordings over the same window; seeking inside one countdown
     // uses a shorter fade so the pips stay in step with the referee clock.
-    const fade=second ? .008 : same?MUSIC_SEEK_FADE:MUSIC_CROSSFADE;
+    const fade=same?MUSIC_SEEK_FADE:MUSIC_CROSSFADE;
     if(s)this.retire(s,fade);
     const c=this.context,node=c.createBufferSource(),gain=c.createGain();node.buffer=buffer;
     // A hand-off cue runs to its end once, so the loop that follows is the other recording.
-    node.loop=!second&&MUSIC[cue].loop&&!MUSIC[cue].then;
+    node.loop=MUSIC[cue].loop&&!MUSIC[cue].then;
     if(node.loop){node.loopStart=loopStart;node.loopEnd=loopEnd;}
     node.playbackRate.value=rate;
     const t=c.currentTime,level=Math.max(.0001,this.cueGain(cue));
     gain.gain.setValueAtTime(.0001,t);
-    gain.gain.exponentialRampToValueAtTime(level,t+fade);
+    if(this.homeActive)gain.gain.setTargetAtTime(level,t,.055);
+    else gain.gain.exponentialRampToValueAtTime(level,t+fade);
     node.connect(gain).connect(this.music);
-    if(second){
-      gain.gain.setValueAtTime(level,t+1-fade);
-      gain.gain.exponentialRampToValueAtTime(.0001,t+1);
-      node.start(t,target,1);
-    }else node.start(t,target);
+    node.start(t,target);
     if(MUSIC[cue].once)this.playedOnce={cue,scope:want.scope};
-    const current:Music={node,gain,offset:target,startedAt:t,cue,scope:want.scope,rate,duration:second?target+1:buffer.duration,loop:node.loop};this.source=current;this.musicStarts++;this.trimTracks();
+    const current:Music={node,gain,offset:target,startedAt:t,cue,scope:want.scope,rate,duration:buffer.duration,loop:node.loop};this.source=current;this.musicStarts++;this.trimTracks();
     node.onended=()=>{node.disconnect();gain.disconnect();if(this.source!==current)return;
       this.source=null;
       if(!MUSIC[cue].then)return;
@@ -531,6 +591,7 @@ export class SoulAudio {
     if(this.source===source)this.source=null;
     if(!this.context)return;
     const t=this.context.currentTime,gain=source.gain.gain;
+    if(this.context.state!=='running'){source.node.stop(t);source.node.disconnect();return;}
     gain.cancelScheduledValues(t);gain.setValueAtTime(Math.max(.0001,gain.value),t);
     gain.exponentialRampToValueAtTime(.0001,t+seconds);
     try{source.node.stop(t+seconds+.02);}catch{}

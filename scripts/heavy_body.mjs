@@ -1,4 +1,6 @@
-import {readFileSync} from 'node:fs';
+import {sm11} from '../frontend/src/sm11.ts';
+import {vt03Body,vt03Lens} from './ground_parts.mjs';
+import {smallArmor} from './small_armor.mjs';
 import {installChassis} from './heavy_chassis.mjs';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -30,16 +32,11 @@ function plate(g,m,outline,thickness,z){
   const geo=new T.ExtrudeGeometry(path,{depth:thickness,bevelEnabled:false});
   return mesh(g,geo,m,0,0,z-thickness/2);
 }
-const sidePlate=JSON.parse(readFileSync(new URL('../frontend/src/sidePlate.json',import.meta.url),'utf8'));
 function armor(g,glow,x,y,z,yaw){
   const a=group(g,x,y,z);a.rotation.y=yaw;
   const face=group(a,0,0,0);face.rotation.x=-PI/12;
   const holder=group(face,0,0,0);holder.rotation.y=-PI/2;
-  for(const [key,material] of Object.entries({body:black,panel:carbon,bolts:edge,lamp:glow})){
-    const {points,indices}=sidePlate[key],geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(points.map(v=>v/100000),3));
-    geo.setIndex(indices);geo.computeVertexNormals();mesh(holder,geo,material,0,0,0);
-  }
+  smallArmor(holder,{body:black,panel:carbon,bolts:edge,lamp:glow},1);
   const digit=group(face,0,0,.0006);
   plate(digit,white,[[-.019,.032],[.003,.055],[.018,.055],[.008,-.055],[-.011,-.055],[-.003,.028],[-.019,.015]],.001,0);
 }
@@ -63,34 +60,9 @@ function chassis(p){
   return joints;
 }
 
-// One hollow detector on the barrel axis. Keep the enlarged housing's flats,
-// LED span and exit plane from heavySpeedModule.ts, without a second sleeve.
 function detector(parent,glow){
-  const g=group(parent,0,0,0),shell=edge;
-  const start=.146,end=.304,half=.0217*42.5/17;
-  function housing(m,from,to,w,h,corner,bore){
-    const profile=new T.Shape([
-      [-w+corner,-h],[w-corner,-h],[w,-h+corner],[w,h-corner],
-      [w-corner,h],[-w+corner,h],[-w,h-corner],[-w,-h+corner],
-    ].map(a=>new T.Vector2(...a)));
-    const aperture=new T.Path();
-    aperture.absarc(0,0,bore,0,2*PI,true);
-    profile.holes.push(aperture);
-    const bevel=.0012;
-    const geo=new T.ExtrudeGeometry(profile,{depth:to-from-2*bevel,curveSegments:16,
-      bevelThickness:bevel,bevelSize:bevel,bevelSegments:1});
-    mesh(g,geo.rotateY(PI/2),m,from+bevel,0,0);
-  }
-  housing(shell,start,end-.012,half-.0012,.047,.014,.025);
-  housing(carbon,end-.012,end-.003,.051,.045,.013,.029);
-  const lip=[[.023,.292],[.029,.292],[.029,.302],[.027,end],[.024,end],[.023,.303],[.023,.292]];
-  mesh(g,new T.LatheGeometry(lip.map(a=>new T.Vector2(...a)),64).rotateZ(-PI/2),edge,0,0,0);
-  for(const s of [-1,1]){
-    const mid=(start+end)/2-.005;
-    box(g,black,mid,0,s*(half+.001),end-start-.037,.017,.004,.002);
-    box(g,glow,mid,0,s*(half+.003),end-start-.046,.008,.002,.001);
-    for(const y of [-.031,.031])disk(g,alloy,end-.002,y,s*.032,.003,.002,'x',8);
-  }
+  const g=group(parent,0,0,0);
+  sm11(g,.304,edge,carbon,glow);
   return g;
 }
 
@@ -212,9 +184,9 @@ function redrawArm(p){
   mesh(p.j1,new T.TubeGeometry(new T.CatmullRomCurve3(path),32,.024,20,false),edge,0,0,0);
   for(const x of [.060,.160])disk(p.j1,steel,x,0,.146,.026,.009,'x',24);
   collar(p.j1,edge,.035,.036,.024,.105,'z');
-  box(p.endPitch,carbon,.068,.063,0,.080,.024,.043,.004);
-  box(p.endPitch,black,.109,.063,0,.005,.018,.033);
-  disk(p.endPitch,finish(0x204564),.113,.063,0,.007,.004,'x',16);
+  // Optical datum on the arm side of the quick-change coupling.
+  vt03Body((geo,color,x,y,z)=>mesh(p.endPitch,geo.scale(.001,.001,.001),finish(color),
+    .113+(x-vt03Lens[0])*.001,.063+(y-vt03Lens[1])*.001,z*.001));
   collar(p.endPitch,edge,.043,.034,.024,.092,'x');
   collar(p.qc,edge,-.017,.071,.026,.028,'x');
   collar(p.qc,carbon,-.008,.075,.026,.013,'x');

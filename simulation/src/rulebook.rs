@@ -239,6 +239,9 @@ impl Engine {
             h.update(include_bytes!("lib.rs"));
             h.update(include_bytes!("rulebook.rs"));
             h.update(include_bytes!("physics.rs"));
+            h.update(include_bytes!("folding_infantry.rs"));
+            h.update(include_bytes!("infantry_envelope.in"));
+            h.update(include_bytes!("rm26_envelope.in"));
             h.update(include_bytes!("dogleg.rs"));
             h.update(include_bytes!("rune_aim.rs"));
             h.update(include_bytes!("../../config/player_terrain_2027.json"));

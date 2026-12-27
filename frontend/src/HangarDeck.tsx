@@ -267,7 +267,7 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
 
 // Use the same mechanical rig in the robot picker. Only the showroom uses
 // a repeating demonstration. Match and replay always consume the lift state.
-export function DeckPreview({model,team,demo}:{model:RobotHardware;team:TeamId;demo:boolean}){
+export function DeckPreview({model,team,demo,clock}:{clock?:import('./player/showMotion').ShowClock;model:RobotHardware;team:TeamId;demo:boolean}){
   const count=model.drone_count!;
   const deck=useMemo(()=>buildDeck(team,count),[team,count]);
   const scene=useRobotScene(model.asset.replace('/robot-','/drone-'));
@@ -284,17 +284,17 @@ export function DeckPreview({model,team,demo}:{model:RobotHardware;team:TeamId;d
   const elapsed=useRef(0);
   useFrame((_,dt)=>{
     if(demo)elapsed.current+=Math.min(.05,dt);
-    const t=elapsed.current+1.9,phase=t%8;
+    const t=clock?.current??elapsed.current+1.9,phase=t%8;
     const smooth=THREE.MathUtils.smoothstep;
     craft.forEach(({body,seat,rotors},i)=>{
       const {platform}=deck.pads[i];
-      const chosen=i===(Math.floor(t/8)+1)%count;
+      const chosen=i===(Math.floor(t/8)+(clock?0:1))%count;
       const rise=!demo?1:chosen?smooth(phase,0,2.2)-smooth(phase,5.8,8):0;
       const flight=chosen&&demo?smooth(phase,2.5,3.8)-smooth(phase,4.2,5.5):0;
       platform.position.y=liftY-.108*(1-rise);
       body.position.copy(platform.position);
       body.position.y+=halfPlate+seat+.103*flight;
-      for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y+=dt*flight*63*(k%2?1:-1);
+      for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?phase*flight*63*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
     });
   });
   return <group scale={4.65}>

@@ -72,12 +72,12 @@ export function hallAtlas(year:string,court?:Court){
   for(let x=0;x<2048;x+=64)fill(x,668,3,79,'#29252b');
   fill(0,512,2048,256,fade(512,256,'#ffe2b82c','#09091657'));
   // Midnight blue and gold in the supplied finals photograph.
-  fill(0,768,2048,128,fade(768,128,'#5d5186','#272856'));
+  fill(0,768,2048,128,fade(768,128,'#7958ae','#372b68'));
   for(const y of [775,885])fill(0,y,2048,4,'#ffda95');
   label('ROBOMASTER  '+year,429,837,76,'#fff9ef',true);
   fill(862,795,457,74,'#ffcf7e');label('THE FINALS',1086,836,61,'#242140',true);
   label('机器人大师赛',1667,834,68,'#ffdc97',true);
-  fill(0,896,2048,128,fade(896,128,'#233553','#11172c'));
+  fill(0,896,2048,128,fade(896,128,'#342848','#101126'));
   for(let i=0;i<2;i++){
     label('ROBOMASTER',335+i*1024,963,74,'#afc2e4',true);
     label(year,820+i*1024,963,83,'#ba945d',true);
@@ -149,9 +149,9 @@ export function hallAtlas(year:string,court?:Court){
   }
   for(const s of [-1,1]){
     for(const x of [-11,0,11])pool(x,s*8,8,6,'#b09d895c');
-    for(const x of [-10.8,10.8])pool(x,s*11.8,4,1.9,'#42d4ed36');
+    for(const x of [-10.8,10.8])pool(x,s*11.2,3.6,2.6,x<0?'#ff234750':'#1f5cff64');
     pool(s*15,0,6,13,'#a8969466');
-    pool(s*19,0,2.1,6,'#42d4ed32');
+    pool(s*18,0,3.4,4,s<0?'#ff173451':'#1548ff69');
     for(const x of [-6,6])pool(x,s*10.32,3,1.35,'#02030aff');
     for(const x of [-10,0,10])pool(x,s*8.5,1.6,1.3,'#05040ce8');
   }

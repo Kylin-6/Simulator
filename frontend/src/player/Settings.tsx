@@ -1,0 +1,75 @@
+import {useState} from 'react';
+import {Check,Maximize2,Minimize2,Volume2,VolumeX} from 'lucide-react';
+import {touch} from '../mobile/device';
+import {actions,assign,choices,defaults,graphics,languages,options,readMusic,saveOptions,tr,type Action,type Language} from './options';
+
+export type SettingsProps={
+  onSound:()=>void;sound:boolean;effects:number;setEffects:(value:number)=>void;
+  hud:number;setHud:(value:number)=>void;onMusic:(value:number)=>void;onLanguage:(value:Language)=>void;
+};
+function actionNames():Record<Action,string>{
+  return {
+    KeyW:tr('前进','前進','Forward','前進'),KeyS:tr('后退','後退','Reverse','後退'),
+    KeyA:tr('左移','左移','Move left','左移動'),KeyD:tr('右移','右移','Move right','右移動'),
+    KeyC:tr('超电加速','超電加速','Boost','加速'),KeyX:tr('登阶','登階','Climb','段差越え'),
+    Space:tr('跳跃 / 开火','跳躍 / 開火','Jump / Fire','ジャンプ / 射撃'),KeyZ:tr('大跳','大跳','High jump','大ジャンプ'),
+    KeyF:tr('启动能量机关','啟動能量機關','Activate rune','ルーン起動'),KeyQ:tr('切换自瞄','切換自瞄','Switch aim','照準切替'),
+    KeyE:tr('变形','變形','Transform','変形'),KeyU:tr('起跳线','起跳線','Jump guide','踏切線'),
+    KeyO:tr('本地购弹','本地購彈','Buy ammo','弾薬購入'),KeyH:tr('远程补给','遠端補給','Resupply','遠隔補給')
+  };
+}
+function Volume({name,value,change,disabled}:{name:string;value:number;change:(v:number)=>void;disabled:boolean}){
+  const percent=Math.round(value*100);
+  return <label className="bay-setting bay-effects"><strong>{name}</strong>
+    <input type="range" min="0" max="100" step="1" aria-label={name} disabled={disabled}
+      value={percent} onChange={e=>change(e.currentTarget.valueAsNumber/100)}/>
+    <output>{percent}%</output>
+  </label>;
+}
+export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,onLanguage,full,toggleFull}:SettingsProps&{full:boolean;toggleFull:()=>void}){
+  const [tab,setTab]=useState(0),[music,setMusic]=useState(readMusic),[saved,setSaved]=useState(true);
+  const [prefs,setPrefs]=useState(options);
+  function update(change:Partial<typeof prefs>){
+    const next={...prefs,...change};
+    setSaved(saveOptions(next));
+    setPrefs(next);
+    onLanguage(next.language);
+  }
+  const tabs=[tr('画质','畫質','Graphics','画質'),tr('声音','聲音','Audio','サウンド'),tr('按键','按鍵','Controls','キー設定'),tr('语言','語言','Language','言語')];
+  const quality=[tr('流畅','流暢','Fast','軽量'),tr('均衡','均衡','Balanced','標準'),tr('高画质','高畫質','High','高画質')];
+  const names=actionNames();
+  return <>
+    <nav className="prefs-tabs">{tabs.map((label,i)=><button key={i} aria-pressed={tab===i} onClick={()=>setTab(i)}>{label}</button>)}</nav>
+    <section className="prefs-body" aria-label={tabs[tab]}>
+      {tab===0&&<>
+        <div className="bay-setting"><strong>{tr('比赛画质','比賽畫質','Match quality','試合画質')}</strong>
+          <div>{graphics.map((q,i)=><button key={q} aria-pressed={prefs.quality===q} onClick={()=>update({quality:q})}>
+            {prefs.quality===q&&<Check size={15}/>}{quality[i]}</button>)}</div></div>
+        {!touch&&document.fullscreenEnabled&&<div className="bay-setting"><strong>{tr('显示模式','顯示模式','Display','表示')}</strong>
+          <button onClick={toggleFull}>{full?<Minimize2 size={17}/>:<Maximize2 size={17}/>}{full?tr('退出全屏','退出全螢幕','Exit fullscreen','全画面解除'):tr('进入全屏','進入全螢幕','Fullscreen','全画面')}</button></div>}
+        <div className="bay-setting"><strong>{tr('界面大小','介面大小','UI size','UI サイズ')}</strong>
+          <div>{[.85,1,1.1].map((size,i)=><button key={size} aria-pressed={hud===size} onClick={()=>setHud(size)}>
+            {hud===size&&<Check size={15}/>}{[tr('紧凑','精簡','Small','小'),tr('标准','標準','Normal','中'),tr('大','大','Large','大')][i]}</button>)}</div></div>
+        <p>{tr('界面大小同时调整菜单、联机房间和驾驶仪表。','介面大小同時調整選單、連線房間與駕駛儀表。','UI size applies to menus, multiplayer rooms and the driving HUD.','メニュー、対戦ルーム、操縦画面の計器をまとめて調整します。')}</p>
+      </>}
+      {tab===1&&<>
+        <div className="bay-setting"><strong>{tr('游戏声音','遊戲聲音','Game audio','ゲーム音声')}</strong>
+          <button data-sound="none" aria-pressed={sound} onClick={onSound}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}{sound?tr('已开启','已開啟','On','オン'):tr('已关闭','已關閉','Off','オフ')}</button></div>
+        <Volume name={tr('音乐音量','音樂音量','Music','音楽')} value={music} change={v=>{setMusic(v);onMusic(v);}} disabled={!sound}/>
+        <Volume name={tr('音效音量','音效音量','Effects','効果音')} value={effects} change={setEffects} disabled={!sound}/>
+      </>}
+      {tab===2&&<>
+        <p>{tr('驾驶键位 · 选择已用按键会交换两个动作。','駕駛按鍵 · 選擇已用按鍵會交換兩個動作。','Driving controls · Choosing a key in use swaps the two actions.','操縦キー · 使用中のキーを選ぶと割り当てが入れ替わります。')}</p>
+        <div className="prefs-keys">{actions.map(a=><label key={a}>{names[a]}
+          <select value={prefs.keys[a]} onChange={e=>update({keys:assign(prefs.keys,a,e.currentTarget.value)})}>
+            {choices.map(code=><option key={code} value={code}>{code==='Space'?tr('空格','空白鍵','Space','スペース'):code.slice(3)}</option>)}
+          </select></label>)}</div>
+        <button onClick={()=>update({keys:defaults})}>{tr('恢复默认键位','還原預設按鍵','Reset controls','初期設定に戻す')}</button>
+      </>}
+      {tab===3&&<div className="prefs-languages">{(Object.keys(languages) as Language[]).map(lang=>
+        <button key={lang} lang={lang} aria-pressed={prefs.language===lang} onClick={()=>update({language:lang})}>
+          {prefs.language===lang&&<Check size={16}/>}{languages[lang]}</button>)}</div>}
+      {!saved&&<p role="alert">{tr('当前设置仅本次有效','目前設定僅本次有效','Settings apply to this session only','設定は今回のみ有効です')}</p>}
+    </section>
+  </>;
+}

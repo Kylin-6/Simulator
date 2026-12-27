@@ -49,7 +49,7 @@ function removeProxies(p,ix,omni){
     for(let c=0;c<3;c++){min[c]=Math.min(min[c],p[i*3+c]);max[c]=Math.max(max[c],p[i*3+c]);}
     ids.push(i);
   }
-  const discard=new Set(['237,6,127','216,160,5.5','60,19,60','42,24,42','34,3,34','155,26,16','35,9,64','50,39,65']);
+  const discard=new Set(['237,6,127','216,160,5.5','60,19,60','42,24,42','34,3,34','155,26,16','35,9,64','50,39,65','90,70,34']);
   const keep=[];
   let replaced;
   for(const {min,max,ids} of groups.values()){
@@ -96,9 +96,23 @@ function occlude(positions,normals,indices,colors){
   }
 }
 
-function refinish(id,node,material,doc,p,n,c,indices){
+// Whole components from the pinned source exports. Drop the old mirrored
+// side covers, their screws, the rectangular computer housing and roof.
+// Keep the neck, pitch links and bearings. Dogleg has a longer fixed prefix.
+function oldCover(index,alloy){
+  return alloy ? (index>=1272&&index<1752)||index>=3024 :
+    (index>=600&&index<876)||(index>=2592&&index<3072)||
+    (index>=3384&&index<3660)||(index>=5376&&index<5856)||(index>=6432&&index<7884)||(index>=8316&&index<8520);
+}
+
+function refinish(id,node,material,doc,p,n,c,indices,three){
   const head=node==='GunPitch_CAD'&&(id===305||id===2771);
   const omni=id===2733&&node==='GunPitch_CAD';
+  if(id===305&&node==='Turret_CAD'){
+    const alloy=material==='MachinedAlloy';
+    if(indices.length!==(alloy?3576:8952))throw Error('Balance head topology changed');
+    indices=indices.filter((_,i)=>!oldCover(i,alloy));
+  }
   let ix=head||omni?removeProxies(p,indices,omni):indices;
   // Recover the hardware budget from tessellated cylinders and sub-mm
   // fasteners. Do this before adding the new cutouts and their hard edges.
@@ -110,7 +124,7 @@ function refinish(id,node,material,doc,p,n,c,indices){
     const [reduced]=opt.simplify(source,pos,3,0,head?Math.min(error,.00035):error,['ErrorAbsolute','Prune']);
     if(reduced.length)ix=Array.from(reduced);
   }
-  for(const {g,color} of dress(id,node,material,doc)){
+  for(const {g,color} of dress(id,node,material,doc,three)){
     const base=p.length/3;
     const pigment=new Color(color).toArray();
     for(const v of g.attributes.position.array)p.push(v*.001);
@@ -144,7 +158,7 @@ function refinish(id,node,material,doc,p,n,c,indices){
 
 // Keep the original node graph, extras, materials and pivots byte-for-byte
 // in meaning, replacing only the four geometry streams of painted primitives.
-export function bakeGround(input,id){
+export function bakeGround(input,id,three=false){
   const b=Buffer.from(input),length=b.readUInt32LE(12);
   const doc=JSON.parse(b.toString('utf8',20,length+20));
   const {accessors,bufferViews}=doc;
@@ -176,6 +190,7 @@ export function bakeGround(input,id){
   if(id===2771){
     const get=name=>doc.nodes.find(n=>n.name===name);
     const pitch=get('GunPitch').translation;
+    if(three)get('GunPitch_CAD').extras={friction_wheels:3};
     for(const from of doc.meshes[get('Turret_CAD').mesh].primitives){
       const alloy=doc.materials[from.material].name==='MachinedAlloy';
       const offset=alloy?384:1152,idx=values(from.indices);
@@ -183,6 +198,7 @@ export function bakeGround(input,id){
       const moving=[],fixed=[];
       idx.forEach((v,i)=>{
         const t=i-offset;
+        if(t>=0&&oldCover(t,alloy))return;
         (t<0||(!alloy&&(t<600||(t>=3072&&t<3384)))?fixed:moving).push(v);
       });
       components.set(from,{ix:fixed});
@@ -212,7 +228,7 @@ export function bakeGround(input,id){
           ix.push(...part.moving.map(i=>base+i));
           pos.push(...part.p);norm.push(...part.n);rgb.push(...part.c);
         }
-        const mesh=refinish(id,key,mat,doc,pos,norm,rgb,ix);
+        const mesh=refinish(id,key,mat,doc,pos,norm,rgb,ix,three);
         update(POSITION,mesh.positions,3);update(NORMAL,mesh.normals,3);
         update(COLOR_0,mesh.colors,4);update(p.indices,mesh.indices,1);
       }
@@ -241,5 +257,6 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     const path='frontend/public/assets/'+file;
     const src=execFileSync('git',['show','c651a3845dd47783f8f1ed578888cfab9b1176d4:'+path],{maxBuffer:8<<20});
     writeFileSync(path,bakeGround(src,id));
+    if(id===2771)writeFileSync('frontend/public/assets/rm27/robot-2771-three.glb',bakeGround(src,id,true));
   }
 }

@@ -3,11 +3,22 @@
 // axle x, half track, then the four moving armour centres in face order.
 use super::*;
 static POSES: [[[f64;19];151];2] = include!("infantry_envelope.in");
-pub(crate) fn pose(slot:u32,p:f64)->[f64;19] {
+// RM26 also samples the longitudinal position of the folding pitch axis.
+include!("rm26_envelope.in");
+pub(crate) fn sampled(slot:u32)->bool {
+    matches!(slot,2734|2735) || index(slot).is_some()
+}
+pub(crate) fn pose(slot:u32,p:f64)->[f64;20] {
+    if let Some(model)=index(slot) {
+        let rows=&ROWS[model];
+        let u=p.clamp(0.,1.)*60.;
+        let i=(u as usize).min(59);
+        return std::array::from_fn(|j|rows[i][j]+(rows[i+1][j]-rows[i][j])*(u-i as f64));
+    }
     let rows=&POSES[match slot {2734=>0,2735=>1,_=>unreachable!()}];
     let u=p.clamp(0.,1.)*150.;
     let i=(u as usize).min(149);
-    std::array::from_fn(|j|rows[i][j]+(rows[i+1][j]-rows[i][j])*(u-i as f64))
+    std::array::from_fn(|j|if j==19 {0.} else {rows[i][j]+(rows[i+1][j]-rows[i][j])*(u-i as f64)})
 }
 pub(crate) fn plates(slot:u32,p:f64)->[[f64;3];4] {
     let sample=pose(slot,p);
@@ -25,7 +36,11 @@ pub(super) fn origin_clearance(hip: f64, pitch: f64) -> f64 {
 pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder {
     let a=pose(slot,p);
     let origin=slot==2735;
-    let (hx,hy,hz,rad)=if origin {ORIGIN_HULL} else {(0.1565,0.1465,0.045,0.065)};
+    let (hx,hy,hz,rad)=if let Some(model)=index(slot) {
+        let [x,y,z,r]=HULLS[model];
+        let slide=if slot==2776 {a[5]-ROWS[model][0][5]} else {0.};
+        (x+slide,y,z,r)
+    } else if origin {ORIGIN_HULL} else {(0.1565,0.1465,0.045,0.065)};
     let mut parts=vec![
         (Isometry::new(vector![0.,0.,a[1]],Vector::y()*-a[2]),SharedShape::cuboid(hx,hy,hz)),
         (Isometry::translation(0.,0.,a[0]-0.06),SharedShape::cuboid(0.09,0.10,0.06)),
@@ -50,7 +65,34 @@ pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder
     }
     ColliderBuilder::compound(parts)
 }
+// The first portion of the animation aligns the head before the arm moves.
+// LevelCarrier cancels ElevationLink so the local camera and bore share one orientation.
+fn head_frame(r:&Robot)->(Vector<f64>, UnitQuaternion<f64>) {
+    let a=pose(r.design_slot(),r.transform_progress);
+    let yaw=r.aim-r.heading;
+    let travel=(1.-r.transform_progress/ALIGNMENT).clamp(0.,1.);
+    let total=yaw.sin().atan2(yaw.cos())*travel;
+    let mount=q(r)*UnitQuaternion::from_axis_angle(&Vector::z_axis(),total);
+    let model=index(r.design_slot()).unwrap();
+    let (base,x)=(YAW_X[model],SMALL_YAW_X[model]);
+    let mut pivot=vector![r.x,r.y,r.z]+q(r)*vector![base,0.,0.]+mount*vector![a[19]-base-x,0.,a[3]];
+    if x!=0. {
+        let coarse=total-total.sin()*std::f64::consts::PI/18.;
+        pivot+=q(r)*UnitQuaternion::from_axis_angle(&Vector::z_axis(),coarse)*vector![x,0.,0.];
+    }
+    (pivot,mount*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-r.pitch*travel))
+}
+pub(crate) fn eye(r:&Robot)->Option<[f64;3]> {
+    let [x,y,z,_]=OPTICS[index(r.design_slot())?];
+    let (pivot,head)=head_frame(r);
+    // Three world (x, y, z) maps to field (x, z, y), as in world.ts.
+    Some((pivot+head*vector![x,z,y]).into())
+}
 pub(super) fn muzzle(r:&Robot)->([f64;3],[f64;3]){
+    if let Some(i)=index(r.design_slot()) {
+        let (pivot,head)=head_frame(r);
+        return ((pivot+head*vector![r.muzzle_reach_m,0.,OPTICS[i][3]]).into(),(head*Vector::x()).into());
+    }
     let a=pose(r.design_slot(),r.transform_progress);
     let (x,y,z,h)=if r.design_slot()==2735 {(0.031,0.,0.100,0.)} else {(0.043,-0.006,0.127,0.011)};
     let yaw=r.aim-r.heading;

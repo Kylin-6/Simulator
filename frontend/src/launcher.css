@@ -6,19 +6,31 @@
   background:var(--night);animation:soul-fade .3s ease-out;
 }
 .bay button,.bay select{border-radius:0;color:white;font-weight:600}
+/* Scale each menu once. Preserve the stage, dialog bounds and scrolling rails. */
+.bay-top>:is(.bay-tools,.bay-back,.bay-steps),.bay-title>:is(.bay-modes,.bay-dossier,.bay-overline,p),
+.bay-rotator>*,.bay-bottom>*,.bay-rail>*,.bay-console>*,.bay-deploy>*,.bay-readout,
+.bay-dialog>div,.lan>main,.soul-archive>:not(.soul-globe,.bay-wait),.soul-brief>*,.drive-recap>div{
+  zoom:var(--menu-scale,1)
+}
+.drive-recap>div{max-height:calc(95dvh / var(--menu-scale,1));overflow:auto}
 .bay .soul-arrival{position:absolute;inset:0;width:100%;height:100%;padding:0;z-index:3;background:#0f091f;border:0;animation:bay-arrive 1.42s cubic-bezier(.76,.02,.25,1) both}
-.bay .soul-arrival .soul-sky{--cx:50%;--cy:50%;opacity:.68}
-.soul-arrival .soul-sky .soul-globe{width:min(84vw,78vh)}
-.soul-arrival .soul-load-brand{top:50%;animation:bay-lock .83s cubic-bezier(.12,.8,.2,1) both}
-.soul-arrival .soul-sign{animation-delay:.18s}
-@keyframes bay-lock{from{opacity:0;scale:1.5;filter:blur(16px)}}
+.soul-arrival .soul-word{animation:soul-reveal .54s ease-out both}
+.soul-skip{position:absolute;left:6.6%;bottom:6%;display:flex;align-items:center;gap:6px;font-size:14px;color:var(--glow)}
+.soul-skip svg{color:var(--signal)}
 @keyframes bay-arrive{0%,55%{clip-path:polygon(0 0,165% 0,110% 100%,0 100%)}100%{clip-path:polygon(0 0,0 0,-55% 100%,0 100%)}}
 .bay :focus-visible,.bay-dialog :focus-visible{outline-color:var(--signal)}
 .bay-home .soul-sky{--cx:68.5%;--cy:43%}
 .bay-home .soul-globe{width:min(105vh,61vw)}
+.bay-home:not(.inspecting)>.soul-sky .soul-globe{opacity:.46}
+.bay-home>.soul-mascot{
+  width:min(116vw,165vh);left:86.5%;top:34%;translate:-50% -20%;opacity:.68;
+  mask-image:radial-gradient(ellipse 23% 24% at 50% 19%,#000 21%,#000b 50%,transparent 100%),
+    linear-gradient(transparent,#000 6%);mask-composite:intersect;
+}
 .bay-prepare .soul-globe{width:min(95vh,75vw);opacity:.7}
 .bay-prepare .soul-sky{background:radial-gradient(ellipse 39% 61% at 50% 45%,#8153f2,#432685 46%,#180d32 75%,#090612)}
 .bay-stage,.bay-veil{position:absolute;inset:0}
+.bay-stage{isolation:isolate}
 .bay-stage canvas{cursor:grab;touch-action:none}
 .bay-stage canvas:active{cursor:grabbing}
 .bay-stage .bay-loading{display:flex;align-items:center;gap:12px;background:#150e28cf;letter-spacing:.06em}
@@ -29,11 +41,7 @@
 .bay-top{top:0;height:var(--head);border-bottom:1px solid var(--edge);z-index:1}
 .bay-top:after,.bay-bottom:before{content:"";width:4px;height:4px;background:var(--night);border:1px solid var(--glow);position:absolute;left:-3px;bottom:-3px}
 .bay-top:before,.bay-bottom:after{content:"";position:absolute;right:0;bottom:-1px;width:52px;height:2px;background:var(--violet)}
-.bay-brand,.bay-tools,.bay-bottom span,.bay-overline,.bay-caption,.bay-steps,.bay-deploy>div,.bay-readout{display:flex;align-items:center}
-.bay-brand{gap:13px}
-.bay-brand .bay-mark{width:clamp(32px,4.7vh,62px)}
-.bay-brand>div{width:clamp(104px,9vw,166px)}
-.bay-brand span{display:block;font:600 clamp(8px,.67vw,12px)/1.4 var(--mono);margin-top:2px;letter-spacing:.65em;text-align:center}
+.bay-tools,.bay-bottom span,.bay-overline,.bay-caption,.bay-steps,.bay-deploy>div,.bay-readout{display:flex;align-items:center}
 .bay-tools{gap:clamp(8px,1.6vw,36px);margin-left:auto}
 .bay-tools button,.bay-back,.bay-rotator button,.bay-steps button{
   padding:10px;background:transparent;color:var(--glow);border-color:transparent;
@@ -228,6 +236,7 @@
   .bay{--pad:4vw;--rail:auto;--head:56px;--foot:64px}
   .bay .soul-sky{--cx:50%;--cy:25%}
   .bay .soul-globe{width:min(96vw,56vh)}
+  .bay-home>.soul-mascot{width:145vw;top:20%;left:84%}
   .bay-prepare .soul-globe{width:min(84vw,45vh)}
   .bay .soul-horizon{top:28%}
   .bay .bay-veil{background:linear-gradient(#09061192,transparent 14% 35%,#0f091fb3 48%,#0a0416 84%)}
@@ -274,7 +283,7 @@
   .bay-title>p,.bay-title>.bay-overline,.bay-pages{display:none}
 }
 @media(max-height:500px) and (min-aspect-ratio:1.15){
-  .bay-title>p,.bay-title>.bay-overline,.bay-bottom span:nth-child(n+4),.bay-pages,.bay-brand span{display:none}
+  .bay-title>p,.bay-title>.bay-overline,.bay-bottom span:nth-child(n+4),.bay-pages{display:none}
   .bay-title h1{width:80%}
   .bay-dossier{max-height:46vh;overflow:auto}
   .bay-prepare{--rail:30vw}
@@ -284,3 +293,24 @@
   .bay-rotator>button{padding:4px}
   .bay-readout{display:none}
 }
+
+.bay-dialog .prefs-tabs,.prefs-languages,.prefs-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.bay-dialog .prefs-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.bay-dialog .prefs-tabs button,.bay-dialog .prefs-languages button{justify-content:center;min-height:42px;padding:4px}
+.bay-dialog .prefs-tabs button[aria-pressed=true],.bay-dialog .prefs-languages button[aria-pressed=true]{background:#4e319b;border-bottom:2px solid var(--signal)}
+.prefs-body{display:grid;align-content:start;gap:16px;min-height:min(235px,38dvh)}
+.prefs-body p{margin:0}
+.prefs-body .bay-setting>div{display:flex;gap:4px;flex-wrap:wrap}
+.prefs-languages{gap:12px}
+.bay-dialog .prefs-languages button{min-height:72px;font-size:16px}
+.prefs-keys{column-gap:24px}
+.prefs-keys label{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:14px}
+.prefs-keys select{background:#291d4a;border:1px solid var(--edge);color:white;min-width:80px;padding:6px}
+@media(max-width:540px){
+  .prefs-keys{grid-template-columns:1fr}
+  .bay-dialog .prefs-tabs{grid-template-columns:1fr 1fr}
+}
+.bay:lang(en) .bay-title>p,.bay:lang(ja) .bay-title>p{letter-spacing:.08em}
+.bay:lang(en) .bay-modes strong,.bay:lang(ja) .bay-modes strong{letter-spacing:.02em}
+.bay:lang(en) .bay-modes,.bay:lang(ja) .bay-modes{width:90%}
+.bay:lang(en) .bay-modes .bay-action strong,.bay:lang(ja) .bay-modes .bay-action strong{font-size:clamp(17px,min(1.55vw,3vh),32px)}

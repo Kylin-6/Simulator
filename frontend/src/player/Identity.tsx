@@ -1,10 +1,29 @@
 import {memo,useId,type ReactNode} from 'react';
 
 export function Mark(){
-  return <svg className="bay-mark" viewBox="0 0 60 54" aria-hidden>
-    <path fill="currentColor" d="M0 53 26 1h8l26 52H47L30 18 13 53Z"/>
-    <path fill="var(--signal)" d="M22 43l5-10h13l-5 10Z"/>
+  return <svg className="bay-mark" viewBox="173 53 455 527" aria-hidden>
+    <path fill="currentColor" d="M400 53 520 122 518 229 306 107Z M173 184 292 116 386 170 173 293Z
+      M533 130 628 184 628 327 530 381Z M173 310 268 254 268 502 173 448Z
+      M283 404 401 471 628 340 628 449 400 580 281 511Z M399 242 465 279 465 354 399 392 334 354 334 279Z"/>
   </svg>;
+}
+
+// Use the lettering from the supplied 800 × 800 lockup, without its black backing.
+export function TeamLogo(){
+  const id=useId();
+  return <span className="bay-brand" role="img" aria-label="ARTINX LABORATORY">
+    <Mark/>
+    <svg viewBox="160 624 480 124" aria-hidden>
+      <mask id={id} maskUnits="userSpaceOnUse" x="160" y="624" width="480" height="124">
+        <image href="/assets/artinx-laboratory.png" width="800" height="800"/>
+      </mask>
+      <rect x="160" y="624" width="480" height="124" fill="currentColor" mask={'url(#'+id+')'}/>
+    </svg>
+  </span>;
+}
+
+export function Mascot(){
+  return <img className="soul-mascot" src="/assets/artinx-mascot.webp" alt="" draggable={false}/>;
 }
 
 export function Wordmark(){
@@ -70,12 +89,20 @@ export function Backdrop(){
   </div>;
 }
 
+export function TeamCover(){
+  return <div className="soul-cover" aria-hidden>
+    <div className="soul-beams"/><Mascot/><div className="soul-dust"/>
+    <div className="soul-cover-title">
+      <TeamLogo/><Wordmark/><span>ASPIRATION OVER RESULTS</span>
+    </div>
+  </div>;
+}
+
 export function Loading({message,step=0,detail,children,complete=false}:{
   message:string;step?:number;detail?:string;children?:ReactNode;complete?:boolean;
 }){
   return <div className={'bay-wait soul-load'+(complete?' is-ready':'')} role="status" aria-live="polite">
-    <Backdrop/>
-    <div className="soul-load-brand" aria-hidden><Mark/><Signature/></div>
+    <TeamCover/>
     <div className="soul-load-copy">
       <div className="soul-load-label">ARTINX-Soul <span>{detail??'ROBOTICS SIMULATOR'}</span></div>
       <strong>{message}</strong>

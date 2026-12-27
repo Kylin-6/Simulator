@@ -1,3 +1,4 @@
+import {options} from './player/options';
 import {touch} from './mobile/device';
 import {bindDogleg} from './dogleg';
 import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,sortMatchSurfaces} from './matchBatches';
@@ -27,7 +28,7 @@ import {chassisLighting,cloneForTeam,LED_COLORS,SHELL} from './teamMaterials';
 import {assemblyExitLeft} from './pilotHud';
 import {Venue} from './venue';
 import type {SoulAudio} from './media';
-import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld} from './world';
+import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld,chassisOrientation} from './world';
 import {fpvResolutionScale} from './logistics';
 import {bindGroundOptics,rideLens,type GroundPose} from './groundOptics';
 import {lobScope,pilotAim,tdtSight,groundSight} from './scope';
@@ -35,6 +36,7 @@ import {bindTdtSightMask,tdtClearRadius} from './tdt';
 import {useSightRenderer,SightRig} from './sight';
 import {legRig,poseLegs,applyArmorNumber} from './robotRig';
 import {bindBalanceFall} from './balanceFall';
+import {plateLamp,reader} from './robotSignals';
 import {bindHeavyConcept,HEAVY_CONCEPT,HEAVY_DUAL,heavyUnit,heavyWorking,poseHeavyFrame} from './heavyConcept';
 import {bindDualHeavy} from './dualHeavy';
 import {runeActive,runeArmLight} from './runeLights';
@@ -211,6 +213,7 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
   const foldMasts=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(o.name.startsWith('FoldMast_'))nodes.push(o);});return nodes;},[asset]);
   const legs=useMemo(()=>legRig(asset),[asset]);
   const foldOmni=useMemo(()=>bindFoldingOmni(asset),[asset]);
+  const sampledWheelPose=useMemo(()=>Array.isArray(asset.getObjectByName('Chassis')?.userData.foldTracks),[asset]);
   const dogleg=useMemo(()=>bindDogleg(asset),[asset]);
   const carried=[asset.getObjectByName('CarriedUnit_0'),asset.getObjectByName('CarriedUnit_1')];
   const heldUnit=useRef<THREE.Group>(null),unitAsset=useAsset('/assets/energy-unit-ch4.glb');
@@ -222,18 +225,23 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
   useEffect(()=>{
     const plates:THREE.Mesh[]=[];
     asset.traverse(o=>{
-      if(o instanceof THREE.Mesh&&o.name==='SideArmorLamps'){
+      if(o instanceof THREE.Mesh&&!isCustomAsset(url)&&plateLamp(o,url)){
         if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
         plates.push(o);
       }
     });
     bounce.plates.set(id,plates);
     bounce.axles.set(id,concept?.wheels??wheelNodes);
-    if(group.current&&role!=='aerial')bounce.rigs.set(id,{
-      root:group.current,head:pitch,kind:body?.userData.rm27,flash:0,
-    });
-    return ()=>{bounce.axles.delete(id);bounce.plates.delete(id);bounce.rigs.delete(id);};
-  },[asset,id,bounce,wheelNodes,concept,body,pitch,role]);
+    // The 305 has open space between its legs. Mount the reader flush
+    // with the CAD belly and follow the chassis through a tip or recovery.
+    const bracket=body?.userData.rm27==='balance'?new THREE.Object3D():null;
+    if(bracket){
+      bracket.position.y=.170-reader.h/2-reader.y;
+      asset.add(bracket);
+    }
+    if(group.current&&role!=='aerial')bounce.rigs.set(id,bracket??group.current);
+    return ()=>{bracket?.removeFromParent();bounce.axles.delete(id);bounce.plates.delete(id);bounce.rigs.delete(id);};
+  },[asset,id,bounce,wheelNodes,concept,role,body,url]);
   const ring=useRef<THREE.Mesh>(null),shield=useRef<THREE.Mesh>(null);const lastPosition=useRef(new THREE.Vector3());
   const lighting=useMemo(()=>chassisLighting(asset),[asset]);
   const balanceFall=useMemo(()=>bindBalanceFall(url,asset,legs,wheelNodes),[url,asset,legs,wheelNodes]);
@@ -262,11 +270,8 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
     // R3F's viewport.dpr stays fixed when the feed or frame budget changes.
     // Select the mesh for the real drawing buffer, keeping our own rig intact.
     updateDetail(camera,posePos,gl.domElement.height,!!hidden);
-    if(r.quaternion){const a=r.quaternion,b=old.quaternion||a;poseNow.set(-a[0],-a[2],-a[1],a[3]).normalize();poseOld.set(-b[0],-b[2],-b[1],b[3]).normalize();
-      // `slerp` only normalises its linear branch: a phase past the newest sample (the frame
-      // compensation) would otherwise leave a non-unit quaternion, and Three reads that as a scaled
-      // rotation matrix, so the hull visibly swelled and skewed for a few frames per packet.
-      group.current.quaternion.copy(poseOld.slerp(poseNow,alpha)).normalize();}else group.current.rotation.y=-r.heading;
+    if(r.quaternion)group.current.quaternion.copy(chassisOrientation(r.quaternion,old.quaternion,alpha,poseOld,poseNow));
+    else group.current.rotation.y=-r.heading;
     // Turret and gun are posed with the same interpolation the first-person eye uses, so the view
     // and the barrel hold an identical yaw and pitch on every rendered frame.
     const aimNow=(old.aim??r.aim??0)+yawDelta(old.aim??r.aim??0,r.aim??0)*alpha;
@@ -286,6 +291,8 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
     if(launcherModule)launcherModule.visible=r.launcher==='fitted'||r.launcher==='installed';
     if(concept)poseHeavyFrame(concept,f,feed.current.previous,r,old,alpha,headingNow-aimNow,
       old.pitch+(r.pitch-old.pitch)*alpha,!!hidden,displayedSeats.get(feed));
+    lighting.power(physicalAlive,r.hp,r.max_hp,r.invulnerable);
+    lighting.heat(r);
     dual?.live(f,feed.current.previous,r,old,alpha,headingNow-aimNow,
       old.pitch+(r.pitch-old.pitch)*alpha,!!hidden,displayedSeats.get(feed));
     // Mirrored model: engine wheel index k sits at model index k^1 (four wheels) or 1-k (two).
@@ -297,7 +304,7 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
     const suspAt=(k:number)=>r.suspension?(old.suspension?old.suspension[k]+(r.suspension[k]-old.suspension[k])*alpha:r.suspension[k]):0;
     steering.forEach((node,i)=>{if(node&&r.steering_angles)node.rotation.y=-steerAt(i^1);});
     const twoWheel=wheelNodes.length===2;
-    const travel=lastPosition.current.distanceTo(posePos);if(travel<1)for(const [i,node] of wheelNodes.entries()){const k=twoWheel?1-i:i^1;node.rotation.z-=r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075));if(legs||r.model_slot===2734||r.model_slot===2735)continue;if(r.suspension)node.position.y=(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075))+(hardware?.suspension_rest_m||.09)-suspAt(k);if(steering[i]&&r.suspension)node.position.y=-suspAt(k)+(hardware?.suspension_rest_m||.09);}lastPosition.current.copy(posePos);
+    const travel=lastPosition.current.distanceTo(posePos);if(travel<1)for(const [i,node] of wheelNodes.entries()){const k=twoWheel?1-i:i^1;node.rotation.z-=r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075));if(legs||sampledWheelPose)continue;if(r.suspension)node.position.y=(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075))+(hardware?.suspension_rest_m||.09)-suspAt(k);if(steering[i]&&r.suspension)node.position.y=-suspAt(k)+(hardware?.suspension_rest_m||.09);}lastPosition.current.copy(posePos);
     dogleg?.live(hardware?.suspension_rest_m??.09,r.suspension?suspAt:null);
     if(legs&&r.legs){
       // Legs follow the frame interpolation; a whole hip turn dropped by the engine is not replayed.
@@ -315,7 +322,8 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
       arm.slew.rotation.y=-q[0];arm.lift.position.y=arm.liftRest+q[1];arm.stage.position.y=q[1]/2;arm.reach.position.x=q[2];arm.yaw.rotation.y=-q[3];arm.pitch.rotation.z=-q[4];arm.roll.rotation.x=-q[5];
       arm.jaws.forEach((jaw,k)=>{if(jaw)jaw.position.z=-(k?1:-1)*(.018+q[6]*.032);});});
     for(const node of rotorNodes)node.rotation.y+=dt*((r.motor_power_w??(r.z>.5?1000:0))>100?90:0);
-    if(body&&!r.quaternion){body.rotation.z=physicalAlive?Math.sin(clock.elapsedTime*8+r.slot)*.006:-.08;body.position.y=physicalAlive?Math.min(.025,r.vx*r.vx*.001):-.08;}
+    // Older replays omit the body quaternion. Sampled rigs already carry their deck height and tilt.
+    if(body&&!sampledWheelPose&&!r.quaternion){body.rotation.z=physicalAlive?Math.sin(clock.elapsedTime*8+r.slot)*.006:-.08;body.position.y=physicalAlive?Math.min(.025,r.vx*r.vx*.001):-.08;}
     if(lift){
       const travel=(state:Robot)=>state.transform_allowed?(state.muzzle_height_m??hardware?.muzzle_z_m??0)-(hardware?.muzzle_z_m??0):state.crouched?-.265:0;
       lift.position.y=THREE.MathUtils.lerp(travel(old),travel(r),alpha);
@@ -329,9 +337,6 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
         const q=(r.unit_pickup?.arm===1?r.arm2_joints:r.arm_joints)||[0,0,0,0,0,0,0],yaw=q[0]+q[3],pitch=q[4];
         heldUnit.current.quaternion.setFromUnitVectors(new THREE.Vector3(1,0,0),new THREE.Vector3(Math.cos(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.sin(yaw)*Math.cos(pitch)));}}
     if(!mast)carried.forEach((node,i)=>{if(node)node.visible=i<r.carried_units;});
-    lighting.power(physicalAlive,r.hp,r.max_hp);
-    const rig=bounce.rigs.get(id);
-    if(rig)rig.flash=pulse('shot:'+id,.09);
     // Team light bars breathe slightly and flare on a hit, so they read as running hardware
     // rather than a flat painted stripe.
     const hit=pulse(id,.18),breathe=1+.16*Math.sin(clock.elapsedTime*5.5+id.length);
@@ -358,7 +363,6 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
     </group>}<PickupHud id={id} feed={feed} hidden={hidden}/></>}
     <mesh ref={ring} rotation={[-Math.PI/2,0,0]} position={[0,.024,0]} visible={selected===id}><ringGeometry args={[.75,.79,48]}/><meshBasicMaterial color="#edc27a" transparent opacity={.9} side={THREE.DoubleSide}/></mesh>
     <mesh ref={shield} position={[0,.47,0]} visible={false}><sphereGeometry args={[.82,20,12]}/><meshBasicMaterial color={TEAM_COLORS[team]} transparent opacity={.1} depthWrite={false}/></mesh>
-    {/* The muzzle glow and flash use the shared Effects pool. */}
   </group>;
 }
 
@@ -990,6 +994,8 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     const fpvFrame=feed.current.frame,fpvTeam=fpvFrame?.robots.find(r=>r.id===selected)?.team;
     const link=mode==='fpv'&&firstPerson.current&&fpvTeam?fpvResolutionScale(fpvFrame,fpvTeam):1;
     p.ceiling=mode==='fpv'?FPV_DPR[1]:BROADCAST_DPR[1];
+    if(options.quality==='performance')p.ceiling=Math.min(p.ceiling,.8);
+    else if(options.quality==='balanced'&&!touch)p.ceiling=Math.min(p.ceiling,mode==='fpv'?1:1.0625);
     if(touch){
       // Bound the drawing buffer on tablets and leave HUD text at native resolution.
       p.ceiling=Math.min(p.ceiling,window.devicePixelRatio,Math.sqrt(1250000/Math.max(1,size.width*size.height)));
@@ -1031,7 +1037,8 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     // decoded) poisons the window it lands in, so that window is thrown away instead of averaged: the
     // only thing a transition used to accomplish here was one step down the resolution ladder.
     if(p.mode!==mode){p.mode=mode;p.time=0;p.frames=0;p.fastFrames=0;p.fast=0;p.cool=0;p.verify=false;p.highRefresh=false;p.shadow=mode==='fpv'?2:1;p.miss=0;}
-    if(dt>.1){p.time=0;p.frames=0;p.fastFrames=0;}
+    // Count sustained overload, but discard a suspended tab or a loading stall.
+    if(dt>.25){p.time=0;p.frames=0;p.fastFrames=0;}
     else{
       p.time+=dt;p.frames++;
       if(dt>1/400&&dt<1/100)p.fastFrames++;
@@ -1084,6 +1091,9 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
       // absolute milliseconds so they mean the same thing on a 60 Hz and a 240 Hz panel.
       p.shadow=touch?(avg>.026?4:avg>.018?3:2):mode==='fpv'?(p.hz>=120?3:2):
         avg>.026?Math.min(4,p.shadow+1):avg<.018?Math.max(1,p.shadow-1):p.shadow;
+      // Keep the moving shadow near 36 Hz on fast displays, with full-rate poses.
+      if(options.quality!=='high'&&!touch)
+        p.shadow=Math.max(p.shadow,Math.min(4,Math.round(p.hz/(options.quality==='performance'?25:36))));
     }
   });
   // Per-frame publish of the interpolation phase, so a stutter can be read off the live page
@@ -1243,7 +1253,7 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
   // The boolean default reapplies PCFSoft on configure, invalidating the
   // PCF programs warmed at mount when off-screen chassis enter the view.
   const dpr=mode==='fpv'?FPV_DPR:BROADCAST_DPR;
-  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows="percentage" dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{antialias:!touch,powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
+  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows="percentage" dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{antialias:!touch&&options.quality==='high',powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
     // Where the draw calls come from, on demand: the render tree is deeply nested, so a flat mesh
     // count says nothing about which subtree to attack. Bucketing by the nearest named ancestor (or the
     // top-level child) is what turns "1175 calls" into "the venue is 400 of them", and the name-stem

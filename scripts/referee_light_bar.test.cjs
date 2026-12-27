@@ -8,13 +8,16 @@ const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
 const {bindDualHeavy}=require('../frontend/src/dualHeavy.ts');
 const old=require('../frontend/src/lightBarExports.json');
 const folder=path.join(__dirname,'../frontend/public/assets');
+const rm26=JSON.parse(fs.readFileSync(path.join(__dirname,'../frontend/src/rm26Assets.json'),'utf8'));
 const current={
+  ...Object.fromEntries(Object.keys(rm26).map(url=>[url,['LI01',[0,0,0]]])),
   '/assets/rm27/NJUST.glb':['LI01',[0,0,0]],
   '/assets/rm27/ORIGIN.glb':['LI01',[0,0,0]],
   '/assets/rm27/TDT.glb':['LI01',[0,0,0]],
   '/assets/rm27/A234.glb':['Turret',[-206.9286,116.4642,0]],
   '/assets/robot-2733-spec2027.glb':['Turret',[-245.12184,234.04608,-.00467]],
   '/assets/rm27/robot-2771-spec2027.glb':['Chassis',[-209.635,234.829,.439]],
+  '/assets/rm27/robot-2771-three.glb':['Chassis',[-209.635,234.829,.439]],
   '/assets/rm27/balance.glb':['ArmorMount_2',[3.5,80,0]],
   '/assets/robot-heavy-dual.glb':['DualBar',[21.5,6,0]],
 };
@@ -123,9 +126,28 @@ test('LI01 world dimensions, support, team power and negative controls across bo
         near(glow.material.uniforms.halfSize.value.toArray().map(x=>x*2000),[243,25.512178]);
       }
     }
+    // LI01 changes state even when power and HP remain unchanged. The
+    // auxiliary identification, other chassis and HP mask are independent.
+    const lit=main.material.emissive.clone(),auxLit=aux.material.emissive.clone();
+    for(const active of [true,false,true]){
+      state.power(true,40,100,active);
+      const light=main.material.emissive;
+      assert.equal(light.g>light.r&&light.g>light.b,active,url);
+      assert.ok(aux.material.emissive.equals(auxLit),url);
+      assert.equal(shader.uniforms.barLevel.value,.4);
+      assert.equal(blue.getObjectByName('LightBarMain').userData.li01Level.value,.5);
+    }
+    state.power(false,40,100,true);
+    assert.equal(main.material.emissiveIntensity,0);
+    assert.equal(shader.uniforms.barLevel.value,0);
+    state.power(true,80,100,true);
+    assert.ok(main.material.emissive.g>main.material.emissive.r);
+    state.power(true,80,100,false);
+    assert.ok(main.material.color.equals(pigment));
+    assert.ok(main.material.emissive.equals(lit));
     fitted++;
   }
-  assert.equal(fitted,15);
+  assert.equal(fitted,16+Object.keys(rm26).length);
 });
 test('LI01 stays rigid and visible through all folding sequences and a seek back',async()=>{
   for(const url of ['/assets/rm27/TDT.glb','/assets/rm27/A234.glb','/assets/robot-2733-spec2027.glb']){
