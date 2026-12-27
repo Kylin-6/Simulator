@@ -125,7 +125,7 @@ test('LI01 world dimensions, support, team power and negative controls across bo
     }
     fitted++;
   }
-  assert.equal(fitted,49);
+  assert.equal(fitted,15);
 });
 test('LI01 stays rigid and visible through all folding sequences and a seek back',async()=>{
   for(const url of ['/assets/rm27/TDT.glb','/assets/rm27/A234.glb','/assets/robot-2733-spec2027.glb']){

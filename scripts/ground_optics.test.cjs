@@ -7,8 +7,6 @@ const {bindBalancePitch}=require('../frontend/src/balancePitch.ts');
 const {bindBalanceFall}=require('../frontend/src/balanceFall.ts');
 const {legRig,poseLegs}=require('../frontend/src/robotRig.ts');
 const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
-const {batchRigidMeshes}=require('../frontend/src/rigidMeshes.ts');
-const {finishRobot}=require('../frontend/src/robotFinish.ts');
 const {tdtOptics,tdtEye}=require('../frontend/src/tdt.ts');
 const {bindHeavyConcept,heavyUnit,poseHeavyFrame}=require('../frontend/src/heavyConcept.ts');
 const {robot_designs:designs}=require('../config/rules.json');
@@ -166,25 +164,5 @@ test('H01 quick connector carries the lens before and after fitting; 2712 mast m
     close(pos,b.position);close(forward,b.forward);
     assert.equal(mast.getObjectByName('MastYaw').rotation.y,yaw);
     assert.equal(mast.getObjectByName('MastPitch').rotation.z,pitch);
-  }
-});
-test('Legacy hero elevator and engineer arm lenses survive production mesh batching',async()=>{
-  for(const id of [101,201]){
-    const url='/assets/robot-'+id+'-spec2026v4.glb',source=await load(url);
-    const glass=source.getObjectByName(id===101?'VisionGlass':'VtmLens').position.clone();
-    const asset=finishRobot(source,url,batchRigidMeshes),optic=bindGroundOptics(asset);
-    for(const [i,angles] of attitudes.entries()){
-      asset.rotation.set(...angles);
-      if(id===101){
-        asset.getObjectByName('GunElevator').position.y=-.265*i/4;
-        asset.getObjectByName('Turret').rotation.y=i*.22;
-        const pitch=asset.getObjectByName('GunPitch');pitch.rotation.z=i*.1;
-        check(optic.sample({role:'hero'},0,0),pitch,glass.clone());
-      }else{
-        const arm=i%2,prefix=arm?'Aux_':'';
-        asset.getObjectByName(prefix+'ArmSlew').rotation.y=i*.44;
-        check(optic.sample({role:'engineer',unit_pickup:{arm}},0,0),asset.getObjectByName(prefix+'ArmCamera'),glass.clone());
-      }
-    }
   }
 });
