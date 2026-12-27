@@ -1,7 +1,7 @@
 //! Rule regressions for the 2027 field, RFID contacts and position control.
 use super::*;
 
-fn arena() -> Engine {
+fn court() -> Engine {
     Engine::new(42, 420.0, "rmuc2027").unwrap()
 }
 
@@ -10,7 +10,7 @@ fn robot(m: &Engine, id: &str) -> usize {
 }
 
 fn card(m: &Engine, id: &str) -> Zone {
-    m.arena.zones.iter().find(|z| z.id == id).unwrap().clone()
+    m.court.zones.iter().find(|z| z.id == id).unwrap().clone()
 }
 
 fn place_on_card(m: &mut Engine, i: usize, id: &str) {
@@ -22,7 +22,7 @@ fn place_on_card(m: &mut Engine, i: usize, id: &str) {
         [z.polygon.iter().map(|p| p[0]).sum::<f64>() / count,
          z.polygon.iter().map(|p| p[1]).sum::<f64>() / count]
     };
-    let surface = z.card_z_m.unwrap_or_else(|| height_at(&m.arena, point[0], point[1]));
+    let surface = z.card_z_m.unwrap_or_else(|| height_at(&m.court, point[0], point[1]));
     let r = &mut m.robots[i];
     r.x = point[0];
     r.y = point[1];
@@ -44,7 +44,7 @@ fn order(m: &mut Engine, id: &str, action: Value) -> Value {
 
 #[test]
 fn commander_modes_are_per_team_locked_and_2027_only() {
-    let mut m = arena();
+    let mut m = court();
     let red = robot(&m, "red-7");
     let blue = robot(&m, "blue-7");
     assert!(m.configure_sentries_2027(Some(&json!({"red":"manual"})),None).is_err());
@@ -70,7 +70,7 @@ fn commander_modes_are_per_team_locked_and_2027_only() {
 
 #[test]
 fn commander_remote_ammo_is_atomic_even_on_odd_ticks_and_retries() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m,"red-7");
     m.tick = 201;
     m.teams.get_mut("red").unwrap().resources = 199.0;
@@ -99,7 +99,7 @@ fn commander_remote_ammo_is_atomic_even_on_odd_ticks_and_retries() {
 
 #[test]
 fn commander_semi_automatic_pays_base_price_and_uses_only_listed_local_cards() {
-    let mut m = arena();
+    let mut m = court();
     m.configure_sentries_2027(Some(&json!({"red":"semi_automatic"})),None).unwrap();
     let i = robot(&m,"red-7");
     m.teams.get_mut("red").unwrap().resources = 200.0;
@@ -122,7 +122,7 @@ fn commander_semi_automatic_pays_base_price_and_uses_only_listed_local_cards() {
 
 #[test]
 fn commander_charges_only_for_valid_markers_and_actual_posture_changes() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m,"red-7");
     m.teams.get_mut("red").unwrap().resources = 500.0;
     for (id,action) in [
@@ -146,7 +146,7 @@ fn commander_charges_only_for_valid_markers_and_actual_posture_changes() {
 
 #[test]
 fn commander_heal_and_instant_revive_buy_complete_orders_only() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m,"red-7");
     m.tick = 200;
     m.teams.get_mut("red").unwrap().resources = 103.0;
@@ -167,7 +167,7 @@ fn commander_heal_and_instant_revive_buy_complete_orders_only() {
 #[test]
 fn commander_manual_confirmation_preserves_default_and_distinguishes_strategy() {
     for (manual,by_commander) in [(false,false),(true,false),(true,true)] {
-        let mut m = arena();
+        let mut m = court();
         m.configure_sentries_2027(None,Some(&json!({"red":manual}))).unwrap();
         let i = robot(&m,"red-7");
         m.robots[i].alive = false;
@@ -195,7 +195,7 @@ fn commander_manual_confirmation_preserves_default_and_distinguishes_strategy() 
 
 #[test]
 fn commander_same_tick_card_and_non_sentry_are_refused_without_charge() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m,"red-7");
     m.teams.get_mut("red").unwrap().resources = 200.0;
     let mut wrong = intervention("red","wrong",json!({"marker":[2,3]}));
@@ -209,7 +209,7 @@ fn commander_same_tick_card_and_non_sentry_are_refused_without_charge() {
 
 #[test]
 fn assembly_protection_counts_only_active_time_and_persists_across_visits() {
-    let mut m = arena();
+    let mut m = court();
     let heavy = robot(&m, "red-1");
     assert_eq!(m.robots[heavy].role, "heavy");
     place_on_card(&mut m, heavy, "red_assembly");
@@ -251,7 +251,7 @@ fn assembly_protection_counts_only_active_time_and_persists_across_visits() {
 
 #[test]
 fn assembly_disables_the_launcher_even_after_protection_runs_out() {
-    let mut m = arena();
+    let mut m = court();
     let h = robot(&m, "red-1");
     place_on_card(&mut m, h, "red_assembly");
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2, 3];
@@ -278,7 +278,7 @@ fn assembly_disables_the_launcher_even_after_protection_runs_out() {
 
 #[test]
 fn a_red_card_ends_an_active_assembly_and_prevents_paid_revival() {
-    let mut m = arena();
+    let mut m = court();
     let h = robot(&m, "red-1");
     m.teams.get_mut("red").unwrap().resources = 500.0;
     let s = m.assemblies.get_mut("red").unwrap();
@@ -297,7 +297,7 @@ fn a_red_card_ends_an_active_assembly_and_prevents_paid_revival() {
 #[test]
 fn the_assembly_clearance_window_ends_on_timeout_revive_or_red_card() {
     for end in ["timeout", "revive", "red"] {
-        let mut m = arena();
+        let mut m = court();
         let h = robot(&m, "red-1");
         m.tick = 1200;
         m.robots[h].alive = false;
@@ -331,7 +331,7 @@ fn the_assembly_clearance_window_ends_on_timeout_revive_or_red_card() {
 
 #[test]
 fn clearing_the_core_still_obeys_the_chassis_power_buffer() {
-    let mut m = arena();
+    let mut m = court();
     let h = robot(&m, "red-1");
     m.tick = 1200;
     m.robots[h].alive = false;
@@ -347,7 +347,7 @@ fn clearing_the_core_still_obeys_the_chassis_power_buffer() {
 
 #[test]
 fn sentry_enhancement_expires_with_its_effect_on_the_same_frame() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-7");
     assert_eq!(m.robots[i].posture_time, [0.0; 3]);
     m.tick = 3700;
@@ -371,7 +371,7 @@ fn sentry_enhancement_expires_with_its_effect_on_the_same_frame() {
 
 #[test]
 fn sentry_yellow_overlaps_a_power_cutoff_while_screen_penalties_accumulate() {
-    let mut m = arena();
+    let mut m = court();
     let sentry = robot(&m, "red-7");
     let teammate = robot(&m, "red-3");
     m.robots[sentry].power_cutoff_until = 5.0;
@@ -393,7 +393,7 @@ fn sentry_yellow_overlaps_a_power_cutoff_while_screen_penalties_accumulate() {
 #[test]
 fn ammo_uses_whole_batches_without_silent_clamping_or_partial_charges() {
     for (id, local, remote, cap) in [("red-3", 10, 100, 1000), ("red-1", 1, 10, 100)] {
-        let mut m = arena();
+        let mut m = court();
         let i = robot(&m, id);
         place_on_card(&mut m, i, "red_supply");
         m.teams.get_mut("red").unwrap().resources = 2000.0;
@@ -431,7 +431,7 @@ fn ammo_uses_whole_batches_without_silent_clamping_or_partial_charges() {
 
 #[test]
 fn only_ground_robots_can_spend_coins_on_remote_health_or_revive() {
-    let mut m = arena();
+    let mut m = court();
     let aerial = robot(&m, "red-6");
     m.teams.get_mut("red").unwrap().resources = 500.0;
     m.rules_rpc_2027(aerial, &json!({"remote_heal":true}));
@@ -444,7 +444,7 @@ fn only_ground_robots_can_spend_coins_on_remote_health_or_revive() {
 
 #[test]
 fn fortress_opening_removes_only_its_vulnerability_for_every_attacker() {
-    let mut m = arena();
+    let mut m = court();
     let infantry = robot(&m, "red-3");
     let sentry = robot(&m, "red-7");
     m.tick = 4000;
@@ -465,7 +465,7 @@ fn fortress_opening_removes_only_its_vulnerability_for_every_attacker() {
 
 #[test]
 fn temporary_position_progress_pauses_when_both_teams_activate() {
-    let mut m = arena();
+    let mut m = court();
     let blue = robot(&m, "blue-3");
     let red = robot(&m, "red-3");
     place_on_card(&mut m, blue, "red_outpost");
@@ -481,7 +481,7 @@ fn temporary_position_progress_pauses_when_both_teams_activate() {
 
 #[test]
 fn rebuilt_outpost_inherits_its_current_owners_buffs() {
-    let mut m = arena();
+    let mut m = court();
     m.outposts.get_mut("red").unwrap().hp = 0.0;
     m.set_position("red_outpost", "full", "blue");
     assert_eq!(m.outposts["red"].owner.as_deref(), Some("blue"));
@@ -497,7 +497,7 @@ fn rebuilt_outpost_inherits_its_current_owners_buffs() {
 
 #[test]
 fn tunnel_time_window_covers_the_whole_crossing() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-3");
     for (tick, id) in [(0, "red_road_tunnel_0"), (50, "red_road_tunnel_1"), (100, "red_road_tunnel_2")] {
         m.tick = tick;
@@ -510,7 +510,7 @@ fn tunnel_time_window_covers_the_whole_crossing() {
 
 #[test]
 fn another_crossing_card_interrupts_the_road_on_the_default_map() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-3");
     for (tick, id) in [(0, "red_road_0"), (20, "red_road_tunnel_0"), (40, "red_road_1")] {
         m.tick = tick;
@@ -523,13 +523,13 @@ fn another_crossing_card_interrupts_the_road_on_the_default_map() {
 #[test]
 fn tunnel_floor_contact_and_roof_crossing_give_different_buffs() {
     for through in [true, false] {
-        let mut m = arena();
+        let mut m = court();
         let i = robot(&m, "red-3");
         for (tick, id) in [(0, "red_road_tunnel_0"), (20, "red_road_tunnel_1"), (40, "red_road_tunnel_2")] {
             m.tick = tick;
             place_on_card(&mut m, i, id);
             if id.ends_with("_1") && !through {
-                let roof = m.arena.obstacles.iter().find(|w| w.id == "red_road_tunnel_roof").unwrap();
+                let roof = m.court.obstacles.iter().find(|w| w.id == "red_road_tunnel_roof").unwrap();
                 m.robots[i].z = roof.bottom + roof.height;
                 assert!(!m.raw_zone_2027(i, "tunnel", None));
             }
@@ -542,7 +542,7 @@ fn tunnel_floor_contact_and_roof_crossing_give_different_buffs() {
 
 #[test]
 fn rfid_detection_uses_the_construction_manual_range() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-4");
     // The far tunnel's inner card has an explicit floor plane under its metal plate (the
     // road tunnel's inner card lies on the ramp and follows it).
@@ -557,14 +557,14 @@ fn rfid_detection_uses_the_construction_manual_range() {
 
 #[test]
 fn supply_invulnerability_keeps_the_two_second_release_delay() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-1");
     place_on_card(&mut m, i, "red_supply");
     m.update_buffs_2027();
     assert!(m.robot_invulnerable_2027(i));
     m.robots[i].x = 5.0;
     m.robots[i].y = 7.5;
-    m.robots[i].z = height_at(&m.arena, 5.0, 7.5);
+    m.robots[i].z = height_at(&m.court, 5.0, 7.5);
     m.tick = 40;
     m.update_buffs_2027();
     assert!(m.contacted_zone_2027(i, "supply", Some("red")));
@@ -577,7 +577,7 @@ fn supply_invulnerability_keeps_the_two_second_release_delay() {
 
 #[test]
 fn destroyed_robots_keep_supply_contact_without_capturing_a_position() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-3");
     place_on_card(&mut m, i, "red_supply");
     m.robots[i].alive = false;
@@ -589,7 +589,7 @@ fn destroyed_robots_keep_supply_contact_without_capturing_a_position() {
 
 #[test]
 fn a_card_cannot_end_the_three_second_instant_respawn_weakness_early() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-3");
     place_on_card(&mut m, i, "red_base");
     m.robots[i].weak = true;

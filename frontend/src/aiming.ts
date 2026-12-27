@@ -2,7 +2,7 @@
 // assisted lock should pick, and where a lobbed shell lands when the crosshair *is* the impact point.
 // Everything here reads the same referee frame the HUD does — obstacle boxes, terrain, armour plates —
 // so the assist and the shot can never disagree with the field that is drawn.
-import type {Arena,Frame,Robot,Structure,TeamId} from './types';
+import type {Court,Frame,Robot,Structure,TeamId} from './types';
 import {terrainHeight} from './terrain';
 import {runeOperator} from './pilotRune';
 
@@ -27,36 +27,36 @@ export const GROUND_PRIORITY_SLOTS=new Set([1,3,4,7]);
 
 export const shortest=(from:number,to:number)=>{const d=(to-from)%(Math.PI*2);return (d>Math.PI?d-Math.PI*2:d<-Math.PI?d+Math.PI*2:d);};
 
-// Prepared sight geometry for one arena. `sightBlocked` runs thousands of times per assist tick
+// Prepared sight geometry for one court. `sightBlocked` runs thousands of times per assist tick
 // (12 plates × 2 eyes × a grid of samples each, and once per 0.1 m of terrain), and it used to take
 // the sine and cosine of every barrier's rotation on every one of those calls. The field never
 // changes during a match and the frame's static half is a single object, so the box list is built
-// once per arena and reused.
+// once per court and reused.
 interface SightBox {cx:number;cy:number;c:number;s:number;hw:number;hh:number;bottom:number;top:number}
-const prepared=new WeakMap<Arena,{boxes:SightBox[]}>();
-function sightGeometry(arena:Arena){
-  let ready=prepared.get(arena);
+const prepared=new WeakMap<Court,{boxes:SightBox[]}>();
+function sightGeometry(court:Court){
+  let ready=prepared.get(court);
   if(!ready){
-    const boxes:SightBox[]=(arena.obstacles??[]).map(w=>{
+    const boxes:SightBox[]=(court.obstacles??[]).map(w=>{
       const a=w.rotation??0;
       return {cx:w.x+w.w/2,cy:w.y+w.h/2,c:Math.cos(a),s:Math.sin(a),
         hw:w.w/2,hh:w.h/2,bottom:w.bottom??0,top:(w.bottom??0)+(w.height??1)};
     });
     ready={boxes};
-    prepared.set(arena,ready);
+    prepared.set(court,ready);
   }
   return ready;
 }
 
 // Sight line from the gimbal eye to a point, through the field the pilot sees: the same obstacle
 // boxes and terrain the renderer draws, so a plate behind a wall or a deck never locks.
-export function sightBlocked(arena:Arena,from:[number,number,number],to:[number,number,number]){
+export function sightBlocked(court:Court,from:[number,number,number],to:[number,number,number]){
   const dx=to[0]-from[0],dy=to[1]-from[1],dz=to[2]-from[2];
   // Exact segment/box test for every barrier. Walking the ray in fixed steps could step over a
   // 0.15 m wall and report a plate behind it as visible. The boxes arrive with their rotation
   // already resolved (see `sightGeometry`), which is the difference between a 12 ms and a 1 ms
   // assist tick.
-  for(const w of sightGeometry(arena).boxes){
+  for(const w of sightGeometry(court).boxes){
     const ax=from[0]-w.cx,ay=from[1]-w.cy,bx=to[0]-w.cx,by=to[1]-w.cy;
     const x0=ax*w.c+ay*w.s,y0=-ax*w.s+ay*w.c,x1=bx*w.c+by*w.s,y1=-bx*w.s+by*w.c;
     let t0=0,t1=1;
@@ -74,7 +74,7 @@ export function sightBlocked(arena:Arena,from:[number,number,number],to:[number,
   const length=Math.hypot(dx,dy,dz),steps=Math.max(1,Math.ceil(length/.1));
   for(let i=1;i<steps;i++){
     const t=i/steps,x=from[0]+dx*t,y=from[1]+dy*t,z=from[2]+dz*t;
-    if(terrainHeight(arena,x,y)>z+.12)return true;
+    if(terrainHeight(court,x,y)>z+.12)return true;
   }
   return false;
 }
@@ -85,7 +85,7 @@ export function sightBlocked(arena:Arena,from:[number,number,number],to:[number,
 // crosshair — and the assist could lock onto the sliver peeking out of cover while the fully exposed
 // one beside it stayed unhittable. The face is sampled on a grid instead, so "least occluded" is a
 // measurement rather than a guess.
-export function plateExposure(arena:Arena,eye:[number,number,number],center:[number,number,number],normal:number[],width=.27,height=.25){
+export function plateExposure(court:Court,eye:[number,number,number],center:[number,number,number],normal:number[],width=.27,height=.25){
   // Two in-plane axes for the plate face: the normal is horizontal-ish, so up and its cross product
   // span it.
   const up:[number,number,number]=[0,0,1];
@@ -96,7 +96,7 @@ export function plateExposure(arena:Arena,eye:[number,number,number],center:[num
   for(const u of [-.4,0,.4])for(const v of [-.4,0,.4]){
     const p:[number,number,number]=[center[0]+right[0]*u*width+up[0]*v*height,center[1]+right[1]*u*width+up[1]*v*height,center[2]+right[2]*u*width+up[2]*v*height];
     total++;
-    if(!sightBlocked(arena,eye,p))clear++;
+    if(!sightBlocked(court,eye,p))clear++;
   }
   return clear/total;
 }
@@ -153,7 +153,7 @@ export type PlateCandidate={id:string;angle:number;distance:number;priority:numb
 
 export type RuneLock={arm:number;hit_deadline:number;pair_deadline:number};
 export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},keep:RuneLock|null,eyeLift:number,opticalCenter?:[number,number,number]):RuneLock|null{
-  const rune=frame.arena.rune,state=frame.runes?.[robot.team];
+  const rune=frame.court.rune,state=frame.runes?.[robot.team];
   if(!rune||rune.axis_yaw===undefined||state?.status!=='activating'||!runeOperator(robot)||!robot.alive||robot.red_card||robot.weak)return null;
   const eye:[number,number,number]=opticalCenter??[robot.x,robot.y,robot.z+(robot.muzzle_height_m??.5)*eyeLift];
   const sign=robot.team==='red'?1:-1;
@@ -163,7 +163,7 @@ export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},
     const dx=t.x-eye[0],dy=t.y-eye[1];
     if(sign*(dx*Math.cos(rune.axis_yaw)+dy*Math.sin(rune.axis_yaw))<=0)continue;
     const yaw=shortest(view.yaw,Math.atan2(dy,dx)),pitch=Math.atan2(t.z-eye[2],Math.hypot(dx,dy))-view.pitch;
-    if(Math.abs(yaw)>LOCK_YAW||Math.abs(pitch)>LOCK_PITCH||sightBlocked(frame.arena,eye,[t.x,t.y,t.z]))continue;
+    if(Math.abs(yaw)>LOCK_YAW||Math.abs(pitch)>LOCK_PITCH||sightBlocked(frame.court,eye,[t.x,t.y,t.z]))continue;
     const lock={arm:t.arm,hit_deadline:state.hit_deadline,pair_deadline:state.pair_deadline};
     if(keep&&keep.arm===lock.arm&&keep.hit_deadline===lock.hit_deadline&&keep.pair_deadline===lock.pair_deadline)return lock;
     const error=Math.hypot(yaw,pitch);
@@ -174,7 +174,7 @@ export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},
 
 // Which enemy plate the assisted lock takes: gather every plate inside the lens with a clear line
 // from both the eye and the muzzle, measure how exposed each face is, then rank them.
-export function lockTarget(robot:Robot,robots:Robot[],arena:Arena,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null,eyeLift=1.27,origins?:{eye:[number,number,number];muzzle:[number,number,number]}){
+export function lockTarget(robot:Robot,robots:Robot[],court:Court,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null,eyeLift=1.27,origins?:{eye:[number,number,number];muzzle:[number,number,number]}){
   const hits:PlateCandidate[]=[];
   const muzzleHeight=robot.muzzle_height_m??.5;
   const baseZ=robot.z||0;
@@ -190,8 +190,8 @@ export function lockTarget(robot:Robot,robots:Robot[],arena:Arena,view:{yaw:numb
     const platePitch=Math.atan2(point[2]-eye[2],distance);
     const pitchOff=Math.abs(platePitch-view.pitch);
     if(yawOff>LOCK_YAW||pitchOff>LOCK_PITCH)return;
-    if(sightBlocked(arena,eye,point))return;
-    if(sightBlocked(arena,muzzle,point))return;
+    if(sightBlocked(court,eye,point))return;
+    if(sightBlocked(court,muzzle,point))return;
     // The true angular separation from the crosshair, so "nearest the reticle" means the same thing
     // for a plate straight ahead as for one near the edge of the lens.
     const cosine=Math.sin(view.pitch)*Math.sin(platePitch)
@@ -228,7 +228,7 @@ export function lockTarget(robot:Robot,robots:Robot[],arena:Arena,view:{yaw:numb
   if(hits.length){
     const best=Math.min(...hits.map(c=>c.angle));
     for(const c of hits){
-      if(c.angle<=best+LOCK_EXPOSURE_BAND) c.exposure=c.plate?.normal?plateExposure(arena,eye,c.plate.point,c.plate.normal):1;
+      if(c.angle<=best+LOCK_EXPOSURE_BAND) c.exposure=c.plate?.normal?plateExposure(court,eye,c.plate.point,c.plate.normal):1;
       else c.exposure=0;
     }
   }
@@ -263,7 +263,7 @@ export function pickPlate<T extends PlateCandidate>(candidates:T[],keep?:string|
 //
 // Everything solid the reticle can meet is a candidate and the *nearest* one wins: enemy armour
 // plates (ray against the plate plane, inside its outline), then any barrier box in the field — a
-// wall, a deck, a barrier, the plinth — and finally the terrain or the arena floor. Without the
+// wall, a deck, a barrier, the plinth — and finally the terrain or the court floor. Without the
 // boxes, aiming at the wall between the shooter and the target put the round on the ground behind
 // it, which is not where the crosshair was.
 export const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number,eyeLift:number,opticalCenter?:[number,number,number]):[number,number,number]|null=>{
@@ -291,7 +291,7 @@ export const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number,eyeLift:n
   // Solid barriers, as the same rotated boxes the renderer and the sight test use. The ray is taken
   // into each box's own frame and clipped against its three slabs, so a shot grazing the top edge
   // lands on the top face instead of passing through the corner.
-  for(const w of frame.arena.obstacles){
+  for(const w of frame.court.obstacles){
     const a=w.rotation??0,c=Math.cos(a),s=Math.sin(a);
     const cx=w.x+w.w/2,cy=w.y+w.h/2;
     const ax=eye[0]-cx,ay=eye[1]-cy;
@@ -315,8 +315,8 @@ export const lobPoint=(robot:Robot,frame:Frame,yaw:number,pitch:number,eyeLift:n
   if(hits.length){hits.sort((a,b)=>a.t-b.t);return hits[0].point;}
   for(let t=1;t<=45;t+=.25){
     const x=eye[0]+dir[0]*t,y=eye[1]+dir[1]*t,z=eye[2]+dir[2]*t;
-    if(x<0||y<0||x>frame.arena.width||y>frame.arena.height)return null;
-    const ground=terrainHeight(frame.arena,x,y);
+    if(x<0||y<0||x>frame.court.width||y>frame.court.height)return null;
+    const ground=terrainHeight(frame.court,x,y);
     if(z<=ground)return [x,y,ground];
   }
   return null;

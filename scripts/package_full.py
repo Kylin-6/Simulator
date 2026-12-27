@@ -1,57 +1,33 @@
 """Reproducible input selection for the portable Windows game, player and host."""
 import argparse
-import importlib.metadata
 from pathlib import Path
 import shutil
-import sys
 import zipfile
 
-from package_lan import files, root
-
-
-def runtime(dest):
-    if sys.platform != "win32" or sys.prefix == sys.base_prefix:
-        raise SystemExit("Use the project virtual environment on Windows.")
-    dest.mkdir()
-    base = Path(sys.base_prefix)
-    for path in [base / "python.exe", base / "LICENSE.txt", *base.glob("*.dll")]:
-        shutil.copyfile(path, dest / path.name)
-    ignore = shutil.ignore_patterns("__pycache__", "test", "tests", "*_test.pyd", "_test*.pyd",
-                                   "site-packages", "idlelib", "ensurepip", "tkinter", "tcl*", "_tkinter*")
-    for sub in ("Lib", "DLLs"):
-        shutil.copytree(base / sub, dest / sub, ignore=ignore)
-    packages = dest / "Lib/site-packages"
-    for name in ("httpx", "httpcore", "anyio", "certifi", "idna", "h11", "uvicorn", "websockets",
-                 "fastapi", "starlette", "pydantic", "pydantic-core", "annotated-doc", "annotated-types",
-                 "typing-extensions", "typing-inspection", "click", "imageio-ffmpeg", "opentelemetry-api"):
-        dep = importlib.metadata.distribution(name)
-        for file in dep.files:
-            if (".." in file.parts or file.is_absolute() or "__pycache__" in file.parts or
-                    file.suffix == ".pyc" or file.name in ("direct_url.json", "RECORD", "INSTALLER", "REQUESTED")):
-                continue
-            path = Path(dep.locate_file(file))
-            if not path.is_file() or not path.resolve().is_relative_to(Path(sys.prefix).resolve()):
-                raise ValueError(path)
-            (packages / file).parent.mkdir(exist_ok=True, parents=True)
-            shutil.copyfile(path, packages / file)
+root = Path(__file__).resolve().parents[1]
 
 
 def assemble(dist, engine, dest):
-    if not all((dist / page).is_file() for page in ("client.html", "index.html", "host.html")):
-        raise SystemExit("Build all game entries first.")
+    if engine.name != "artinx-player.exe" or not engine.is_file():
+        raise ValueError("Pass player/target/release/artinx-player.exe")
+    for page in ("client.html", "index.html", "host.html", "build.txt"):
+        if not (dist / page).is_file():
+            raise ValueError(f"Missing {page}, run bun run build")
     dest.mkdir(parents=True, exist_ok=False)
-    for path in [*files(), root / "Host-ARTINX-Soul.cmd", root / "Play-ARTINX-Soul.cmd"]:
-        if path.is_symlink() or not path.resolve().is_relative_to(root):
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "Host-ARTINX-Soul.cmd", "Play-ARTINX-Soul.cmd"):
+        shutil.copyfile(root / name, dest / name)
+    shutil.copyfile(engine, dest / engine.name)
+    (dest / "docs").mkdir()
+    for path in sorted(dist.rglob("*")):
+        if path.is_symlink() or not path.resolve().is_relative_to(dist):
             raise ValueError(path)
-        name = path.relative_to(root)
-        if name.parts[0] in ("simulation", "tests"):
+        if not path.is_file() or "-custom." in path.name or path.suffix.lower() == ".map":
             continue
-        (dest / name).parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(path, dest / name)
-    (dest / "simulation/target/release").mkdir(parents=True)
-    shutil.copyfile(engine, dest / "simulation/target/release/rmuc-sim.exe")
-    shutil.copytree(dist, dest / "frontend/dist", ignore=shutil.ignore_patterns("*-custom.*", "*.map"))
-    runtime(dest / "runtime")
+        if path.suffix.lower() in {".exe", ".dll", ".py", ".pyd", ".pyc", ".pyw", ".key", ".artinx"}:
+            raise ValueError(path)
+        target = dest / "frontend/dist" / path.relative_to(dist)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
 
 
 if __name__ == "__main__":
@@ -61,7 +37,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     assemble(args.dist.resolve(), args.engine.resolve(), args.output.resolve())
-    with zipfile.ZipFile(args.output.with_suffix(".zip"), "x", zipfile.ZIP_DEFLATED, compresslevel=4) as package:
+    with zipfile.ZipFile(args.output.with_suffix(".zip"), "x", zipfile.ZIP_DEFLATED, compresslevel=7) as package:
         for path in sorted(args.output.rglob("*")):
             if path.is_file():
                 package.write(path, path.relative_to(args.output.parent))

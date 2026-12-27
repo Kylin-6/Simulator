@@ -245,8 +245,8 @@ test('a paused feed parks the playhead and a new match reseeds it',()=>{
 // next packet. The Fritsch–Carlson bound keeps the curve inside the samples without touching ordinary
 // motion, where the tangents already match the segment.
 test('a gap of multiple ticks keeps both the requested lag and the velocity of the pair',()=>{
-  const arena={width:28,height:15};
-  const at=time=>({arena,dt:step,time,robots:[{id:'red-3',x:6+time*2,y:7.5,vx:2,vy:0}]});
+  const court={width:28,height:15};
+  const at=time=>({court,dt:step,time,robots:[{id:'red-3',x:6+time*2,y:7.5,vx:2,vy:0}]});
   for(const length of [1,2,3,6]){
     resetPlayhead();
     const feed={frame:at(1),previous:at(1-length*step),received:100,speed:1,pace:50,
@@ -254,7 +254,7 @@ test('a gap of multiple ticks keeps both the requested lag and the velocity of t
     for(const now of [100,108,116]){
       const alpha=liveAlpha(feed,now),out=new Vector3();
       robotWorld(feed,feed.frame.robots[0],alpha,out);
-      const expected=6+2*(1-context.exports.PLAYHEAD_LAG*step+(now-100)*.001)-arena.width/2;
+      const expected=6+2*(1-context.exports.PLAYHEAD_LAG*step+(now-100)*.001)-court.width/2;
       assert.ok(Math.abs(out.x-expected)<1e-8,`gap ${length} drew ${out.x} at ${now} instead of ${expected}`);
     }
   }
@@ -262,12 +262,12 @@ test('a gap of multiple ticks keeps both the requested lag and the velocity of t
 });
 
 test('a stopped body is never drawn past the sample that stopped it',()=>{
-  const arena={width:28,height:15};
-  const at=(tick,time,x,vx)=>({arena,dt:step,time,tick,robots:[{id:'red-3',x,y:7.5,z:.1,vx,vy:0,vz:0}]});
+  const court={width:28,height:15};
+  const at=(tick,time,x,vx)=>({court,dt:step,time,tick,robots:[{id:'red-3',x,y:7.5,z:.1,vx,vy:0,vz:0}]});
   // 2 m/s into a wall: the last step moves only 1 cm while the reported velocity is unchanged.
   const feed={frame:at(2,2*step,10.01,0),previous:at(1,step,10,2),received:0,pace:50,events:[],
     generation:'live:m1',paused:false,replay:false,alpha:1};
-  const out=new Vector3(),from=10-arena.width/2,to=10.01-arena.width/2;
+  const out=new Vector3(),from=10-court.width/2,to=10.01-court.width/2;
   for(const alpha of [0,.25,.5,.75,1,1.1,1.25,1.6]){
     robotWorld(feed,feed.frame.robots[0],alpha,out);
     if(alpha>=1)assert.ok(Math.abs(out.x-to)<1e-9);
@@ -275,11 +275,11 @@ test('a stopped body is never drawn past the sample that stopped it',()=>{
   }
 });
 test('a body in constant motion is drawn at a constant speed whatever pace the stream reports',()=>{
-  const arena={width:28,height:15};
-  const sample=(tick,time)=>({arena,dt:step,time,tick,robots:[{id:'red-3',x:6+3*time,y:7.5,z:.2,vx:3,vy:0,vz:0}]});
+  const court={width:28,height:15};
+  const sample=(tick,time)=>({court,dt:step,time,tick,robots:[{id:'red-3',x:6+3*time,y:7.5,z:.2,vx:3,vy:0,vz:0}]});
   for(const pace of [16,50,62,80]){
     const feed={frame:sample(2,2*step),previous:sample(1,step),received:0,pace,events:[],generation:'live:m1',paused:false,replay:false,alpha:1};
-    const out=new Vector3(),from=6+3*step-arena.width/2,travel=3*step;
+    const out=new Vector3(),from=6+3*step-court.width/2,travel=3*step;
     // The phase sweeps past the newest sample too: the tail has to continue the same straight line.
     for(const alpha of [0,.25,.5,.75,1,1.25,1.5]){
       robotWorld(feed,feed.frame.robots[0],alpha,out);

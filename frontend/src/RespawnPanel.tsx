@@ -8,9 +8,9 @@ import './pilot.css';
  * when the bar fills. A red-carded chassis never returns, so it gets its own wording instead of a
  * countdown that would never finish.
  */
-export function RespawnPanel({robot,respawnLeft,respawnShare,gold,reviveCost,freePicked=false,fast=false,notice,onBuy,onFree}:{
+export function RespawnPanel({touch=false,robot,respawnLeft,respawnShare,gold,reviveCost,freePicked=false,fast=false,notice,onBuy,onFree}:{
   robot:Robot;respawnLeft:number;respawnShare:number;gold:number;reviveCost:number;freePicked?:boolean;
-  fast?:boolean;notice?:string;
+  touch?:boolean;fast?:boolean;notice?:string;
   onBuy:()=>void;onFree:()=>void;
 }){
   const penalised=!!robot.red_card;
@@ -33,7 +33,7 @@ export function RespawnPanel({robot,respawnLeft,respawnShare,gold,reviveCost,fre
     </div>
     {penalised
       ? <div className="respawn-tips"><div>
-          <p>本局无法复活。按 P 打开驾驶菜单。</p>
+          <p>本局无法复活。{touch?'点暂停':'按 P '}打开驾驶菜单。</p>
         </div></div>
       : <>
         <div className="respawn-tally"><span>免费复活进度 {Math.round(share*100)}%</span><span>队伍金币 {Math.floor(gold)}</span></div>
@@ -52,7 +52,7 @@ export function RespawnPanel({robot,respawnLeft,respawnShare,gold,reviveCost,fre
           </button>
         </div>
         <div className="respawn-tips">
-          <p>{manual?'进度满后按 Y 确认免费复活，无指挥费。':'进度满后自动复活。'}恢复 10% 血量，返回己方补给区或基地解除虚弱。</p>
+          <p>{manual?touch?'进度满后点确认复活，无指挥费。':'进度满后按 Y 确认免费复活，无指挥费。':'进度满后自动复活。'}恢复 10% 血量，返回己方补给区或基地解除虚弱。</p>
           <p>花费金币可立即满血复活，获得 3 秒无敌和 4 秒功率加成。</p>
         </div>
         {notice&&<small className="respawn-note">{notice}</small>}

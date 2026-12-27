@@ -67,7 +67,7 @@ fn lobbed_42mm_follows_the_solved_flat_arc() {
         r.heat = 0.0;
         r.x = 14.0;
         r.y = 7.5;
-        r.z = height_at(&m.arena, 14.0, 7.5) + 0.02;
+        r.z = height_at(&m.court, 14.0, 7.5) + 0.02;
         r.heading = 0.0;
         r.aim = 0.0;
         r.pitch = 0.0;
@@ -325,7 +325,7 @@ fn revive_rounds_the_base_bar_before_applying_logistics() {
 #[test]
 fn instant_revive_weakness_expires_without_a_card() {
     let mut m = match_();
-    m.arena.zones.clear();
+    m.court.zones.clear();
     let i = robot(&m, "red-3");
     m.respawn_2027(i, true);
     m.tick = 59;
@@ -340,7 +340,7 @@ fn instant_revive_weakness_expires_without_a_card() {
 #[test]
 fn normal_revive_still_requires_a_card_to_clear_weakness() {
     let mut m = match_();
-    m.arena.zones.clear();
+    m.court.zones.clear();
     let i = robot(&m, "red-3");
     m.respawn_2027(i, false);
     m.tick = 620;
@@ -355,7 +355,7 @@ fn supply_healing_and_fast_revive_use_delayed_card_contact() {
     let i = robot(&m, "red-3");
     m.robots[i].x = 20.0;
     m.robots[i].y = 7.5;
-    m.arena
+    m.court
         .zones
         .iter_mut()
         .filter(|z| z.kind == "supply" && z.owner.as_deref() == Some("red"))

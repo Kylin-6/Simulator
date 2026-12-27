@@ -10,7 +10,14 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.play_cloud import cloud_destination, credentials
+from ipaddress import IPv4Address
+from urllib.parse import urlsplit
+
+
+def cloud_destination(url):
+    dest = urlsplit(url)
+    if not dest.port or url != f"https://{IPv4Address(dest.hostname)}:{dest.port}/":
+        raise ValueError("请检查联机包中的服务器地址。")
 
 
 def read_invitation(path, certificate):
@@ -27,10 +34,11 @@ def read_invitation(path, certificate):
         raise ValueError("Expected only a team client certificate and its private key.")
     if ssl.PEM_cert_to_DER_cert(certs[0].decode("ascii")) == ssl.PEM_cert_to_DER_cert(certificate.read_text("ascii")):
         raise ValueError("Never package a server credential.")
-    _, code = credentials(certificate, path)
-    if not re.fullmatch(r"[0-9]{8}", code):
-        raise ValueError("The simulator expects an eight-digit invitation code.")
-    return data
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_verify_locations(cafile=str(certificate))
+    tls.load_cert_chain(str(path), password=b"")
+    # Only include the matching client certificate and key. The player logs in separately.
+    return b"ARTINX-ROOM-2\n" + body
 
 
 def archive(game, invitation):
@@ -42,7 +50,7 @@ def archive(game, invitation):
             if not path.is_file():
                 continue
             if (path.is_symlink() or not path.resolve().is_relative_to(game.resolve()) or
-                    path.suffix.lower() in {".artinx", ".key", ".pfx", ".p12", ".log", ".pyc"}):
+                    path.suffix.lower() in {".artinx", ".key", ".pfx", ".p12", ".log", ".py", ".pyd", ".pyc"}):
                 raise ValueError(f"Unexpected package file {path.name}")
             if path.suffix.lower() in {".crt", ".pem", ".txt", ".py", ".json", ".cmd"}:
                 if b"PRIVATE KEY-----" in path.read_bytes():
@@ -78,17 +86,15 @@ def main():
     with tempfile.TemporaryDirectory(dir=out.parent) as staging:
         game = Path(staging) / "release/ARTINX-Soul"
         assemble(args.dist.resolve(), args.engine.resolve(), game)
-        for name in ("Play-Cloud.cmd", "scripts/play_cloud.py", "docs/CLOUD_CLIENT.md"):
+        for name in ("Play-Cloud.cmd", "docs/CLOUD_CLIENT.md"):
             shutil.copyfile(ROOT / name, game / name)
+        (game / "scripts").mkdir(exist_ok=True)
         (game / "scripts/server.crt").write_bytes(cert + b"\n")
         (game / "scripts/cloud-address.txt").write_text(args.endpoint + "\n", encoding="ascii")
         (game / "联机说明.txt").write_text(
-            "完整解压后双击 Play-ARTINX-Soul.cmd，选择「多人联机」，点击湖北云房或输入 8 位邀请码。\n"
-            "也可双击 Play-Cloud.cmd 直达云房。游戏期间请保持窗口开启。\n"
-            "玩家选择机位并准备。观众不占机位，开赛后点「进入观战」。\n"
-            "单人或局域网请打开 Play-ARTINX-Soul.cmd。\n"
-            "所有队员使用相同的包，入房后各自选择机位，无需另领邀请或输入口令。\n"
-            "只把此包发给队友。拿到包即可作为玩家或观众进房，无法主持云房或担任裁判。\n",
+            "完整解压后双击 Play-ARTINX-Soul.cmd。选择「多人联机 → 云房间」，输入房间密码。\n"
+            "Play-Cloud.cmd 直接打开联机菜单。游戏期间保持窗口开启。\n"
+            "队内包含玩家凭据，只能发给队友。\n",
             encoding="utf-8-sig")
         archive(game, invitation)
         game.parent.rename(out)

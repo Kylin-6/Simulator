@@ -116,7 +116,7 @@ test('LI01 world dimensions, support, team power and negative controls across bo
       }
       if(dual){
         const robot={team:'red',alive,carried_units:0};
-        dual.live({time:0,arena:{width:28,height:15}},null,robot,robot,1,0,0,false);
+        dual.live({time:0,court:{width:28,height:15}},null,robot,robot,1,0,0,false);
         const glow=red.getObjectByName('DualGlow');
         assert.equal(glow.material.uniforms.energy.value>0,alive);
         assert.equal(glow.material.uniforms.barLevel,shader.uniforms.barLevel);
@@ -125,7 +125,7 @@ test('LI01 world dimensions, support, team power and negative controls across bo
     }
     fitted++;
   }
-  assert.equal(fitted,49);
+  assert.equal(fitted,15);
 });
 test('LI01 stays rigid and visible through all folding sequences and a seek back',async()=>{
   for(const url of ['/assets/rm27/TDT.glb','/assets/rm27/A234.glb','/assets/robot-2733-spec2027.glb']){

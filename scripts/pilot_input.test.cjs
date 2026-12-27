@@ -7,7 +7,11 @@ const source=fs.readFileSync(path.join(__dirname,'../frontend/src/pilot.tsx'),'u
 const code=ts.transpileModule(source+'\nexport {command,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion};',{
   fileName:'pilot.tsx',compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
-const scope={exports:{},require:id=>id.startsWith('.')?{}:require(id)};
+const hud={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/pilotHud.ts'),'utf8'),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText,hud);
+const scope={exports:{},require:id=>id==='./pilotHud'?hud.exports:id.startsWith('.')?{}:require(id)};
 vm.runInNewContext(code,scope);
 const {command,steeringCadence,SEND_MS,REFRESH_MS}=scope.exports;
 test('305 jumps on a single Z edge or Space, never from repeats or browser shortcuts',()=>{
@@ -18,12 +22,31 @@ test('305 jumps on a single Z edge or Space, never from repeats or browser short
   assert.equal(serialJumpKey(305,{code:'Space'}),'quick');
   assert.equal(serialJumpKey(305,{code:'Space',ctrlKey:true}),undefined);
   assert.equal(serialJumpKey(305,{code:'KeyZ',ctrlKey:true}),undefined);
+  assert.equal(serialJumpKey(2735,{code:'KeyZ'}),'high');
+  assert.equal(serialJumpKey(2735,{code:'Space'}),'quick');
+  assert.equal(serialJumpKey(2735,{code:'KeyZ',repeat:true}),undefined);
+  assert.equal(serialJumpKey(2734,{code:'KeyZ'}),undefined);
   assert.equal(serialJumpKey(2733,{code:'KeyZ'}),undefined);
 });
 const input=(codes=[],spin=0,fire=false,yaw=0)=>command(yaw,0,new Set(codes),spin,{fire,boost:false,limit:65});
 
 const {applyMouseMotion,YAW_SENSITIVITY,PITCH_SENSITIVITY}=scope.exports;
 const motion=(movementX,movementY=0)=>({movementX,movementY});
+test('gimbal mouse sensitivity scales both axes after spike rejection and combines with scope zoom',()=>{
+  for(const scale of [.1,.65,1,2])for(const zoom of [1,1/2.5]){
+    const aim={yaw:0,pitch:0};
+    assert.equal(applyMouseMotion(aim,motion(356,0),zoom,scale),false);
+    assert.ok(applyMouseMotion(aim,motion(120,-18),zoom,scale));
+    assert.ok(Math.abs(aim.yaw-120*YAW_SENSITIVITY*zoom*scale)<1e-12);
+    assert.ok(Math.abs(aim.pitch-18*PITCH_SENSITIVITY*zoom*scale)<1e-12);
+  }
+  const aim={yaw:0,pitch:.7};
+  applyMouseMotion(aim,motion(0,-40),1,2);
+  assert.equal(aim.pitch,.78);
+  applyMouseMotion(aim,motion(0,210),1,2);
+  assert.equal(aim.pitch,-.26);
+});
+
 test('a locked pointer spike cannot turn the sight, steering or movement, and the next sample still works',()=>{
   const aim={yaw:-.01,pitch:.1};
   const drive=()=>command(aim.yaw,aim.pitch,new Set(['KeyW']),0,{fire:false,boost:false,limit:65});

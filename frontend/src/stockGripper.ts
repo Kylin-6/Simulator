@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // The shipped mast tool pivots at ArmWristRoll. Its centre of contact stays
 // 150 mm along +X (arm.tool_length_m). +X is the lateral approach, +/-Y the
 // jaw slides. The axial opening of a gripped unit faces +Z, clear of the palm.
-const stock=new Set(['/assets/robot-2711-spec2027.glb','/assets/robot-2712-spec2027.glb','/assets/robot-2713-spec2027.glb']);
+const stock=new Set(['/assets/robot-2711-spec2027.glb','/assets/robot-2712-spec2027.glb']);
 const fitted=new WeakMap<THREE.Object3D,THREE.Object3D>();
 const material=(color:number,metalness:number,roughness:number)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
 const rubber=material(0x191c21,.05,.84),alloy=material(0xc3c9cd,.68,.35),gold=material(0xc28432,.56,.39),shell=material(0x343945,.52,.38);

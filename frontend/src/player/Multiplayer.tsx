@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {offline} from '../mobile/device';
 import {RoomFinder} from './RoomFinder';
 import {ArrowRight,Check,X} from 'lucide-react';
 import {request} from './transport';
@@ -7,8 +8,13 @@ import './multiplayer.css';
 const linux='git clone --depth 1 --single-branch --branch linux https://github.com/SnowStain/Simulator.git ARTINX-Soul-LAN && cd ARTINX-Soul-LAN && sh scripts/serve_lan.sh';
 const startWindows='.\\Host-ARTINX-Soul.cmd';
 const panel='http://127.0.0.1:62717/';
-const tabs=['加入房间','Windows 开房','Linux 部署'];
-type Options={addresses:string[];running:boolean};
+const tabs=['加入房间','本机开房','Linux 部署'];
+type Options={addresses:string[];running:boolean;port?:number};
+function panelUrl(port?:number){
+  if(port===undefined)return panel;
+  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('本机主持台尚未就绪。');
+  return 'http://127.0.0.1:'+port+'/';
+}
 
 export function roomAddress(address:string){
   const text=address.trim();
@@ -19,6 +25,7 @@ export function roomAddress(address:string){
     !(a===10||a===127||(a===172&&b>=16&&b<=31)||(a===192&&b===168))){
     throw new Error('请使用局域网或训练私网的 IPv4 地址。');
   }
+  if(offline&&a===127)throw new Error('请填写房主电脑在 Wi-Fi 下的局域网地址。');
   if(parts[3]&&(+parts[3]===0||+parts[3]>65535))throw new Error('端口范围为 1 至 65535。');
   const port=parts[3]?':'+parts[3]:parts[1]?'':':62716';
   const url=new URL((parts[1]||'http')+'://'+parts[2]+port+'/');
@@ -55,7 +62,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
   async function host(){
     if(busy||!ip)return;
     setBusy(true);setError('');
-    try{await request('/api/local/hosting',{ip});location.assign(panel);}
+    try{const result=await request<{port?:number}>('/api/local/hosting',{ip});location.assign(panelUrl(result.port));}
     catch(e){setError((e as Error).message);setBusy(false);}
   }
   return <dialog className="bay-dialog multiplayer" ref={dialog} aria-labelledby="room-title"
@@ -63,12 +70,12 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
     <div>
       <div className="bay-dialog-head"><div><div className="bay-overline"><i/>ARTINX　/　SOUL</div>
         <h2 id="room-title">多人联机</h2></div><button aria-label="关闭" onClick={close} disabled={busy}><X size={19}/></button></div>
-      <nav aria-label="联机方式">{tabs.map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
+      <nav aria-label="联机方式">{(offline?tabs.slice(0,1):tabs).map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
         onClick={()=>{setTab(i);setError('');}}>{label}</button>)}</nav>
       {tab===0?<RoomFinder discovery={discovery} installed={discovery} parse={roomAddress}/>:tab===1?<section>
         <strong>本机专职主持</strong>
         <p>本机负责仿真和开赛，可选观众或裁判。其他电脑通过玩家地址入座，本机不能驾驶。仅在可信局域网开房，比赛期间请保留主持窗口。</p>
-        {mode==='host'?options?.running?<a className="room-panel" href={panel}>返回正在运行的主持台 →</a>:<>
+        {mode==='host'?options?.running?<a className="room-panel" href={panelUrl(options.port)}>返回正在运行的主持台 →</a>:<>
           <label htmlFor="room-ip">玩家所在的网卡</label>
           <select id="room-ip" value={ip} disabled={busy} onChange={e=>setIp(e.target.value)}>
             <option value="">{!options?'正在读取网卡':options.addresses.length?'选择本机局域网地址':'未找到局域网地址，请检查网络连接'}</option>

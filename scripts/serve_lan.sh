@@ -14,5 +14,5 @@ if [ ! -f frontend/dist/index.html ]; then
     echo '缺少前端构建。请在完整项目运行 bun run build 或使用包含前端的联机部署包。' >&2
     exit 1
 fi
-cargo build --locked --release --jobs 1 --manifest-path simulation/Cargo.toml
-exec uv run --locked python scripts/play_lan.py "$@"
+cargo build --locked --release --jobs 1 --manifest-path player/Cargo.toml
+exec player/target/release/artinx-player --lan "$@"

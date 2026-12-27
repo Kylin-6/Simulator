@@ -1,0 +1,149 @@
+import type {Frame,Prematch,ServerState,TeamId} from '../types';
+import type {Catalog} from '../player/formation';
+import type {DriverConnection,Formation,PerformanceProfile} from '../player/transport';
+import {balanceInfantry} from '../pilotHud';
+import type {PilotAction} from '../pilot';
+import {introSeconds} from '../intro';
+import type {Mission} from './missions';
+import {opposingDarts,trainingBot,trainingSetup} from './training';
+
+type Order={team:TeamId;slot:number;request_id:string;action:unknown};
+type Reply=Frame&{countdown_distance?:number;error?:string};
+
+export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverConnection>{
+  const {metadata,init}=trainingSetup(plan,catalog);
+  const profiles:Prematch['profiles']=await fetch('/profiles.json').then(r=>r.json());
+  const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
+  let frame:Frame;
+  try{
+    frame=await new Promise<Frame>((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('仿真引擎启动超时，请重试')),30000);
+      worker.onerror=e=>{clearTimeout(timer);reject(new Error(e.message||'无法启动本地引擎'));};
+      worker.onmessage=({data}:MessageEvent<Reply>)=>{
+        clearTimeout(timer);
+        if(data.error)reject(new Error(data.error));else resolve(data);
+      };
+      worker.postMessage(init);
+    });
+  }catch(e){worker.terminate();throw e;}
+  const {team,slot}=plan;
+  const me=()=>frame.robots.find(r=>r.team===team&&r.slot===slot)!;
+  const matchId=crypto.getRandomValues(new Uint32Array(4)).join('-');
+  let accept:((next:ServerState)=>void)|undefined;
+  let timer=0,revision=0,sequence=0,ready=false,paused=false,closed=false,pending=false;
+  let input:PilotAction|undefined,stamp=0,tap=false,jump:PilotAction['jump'],order:PilotAction['buy_ammo'];
+  const memory=new Map<string,Mission>();
+  const orders:Order[]=[],bots=new Map<string,ReturnType<typeof trainingBot>>();
+  let profile:PerformanceProfile|undefined,outside=false;
+  const intro=introSeconds(frame.robots.length);
+  let stage:Prematch|undefined={stage:'self_check',duration:intro,remaining:intro,lineup:true};
+  const check=()=>{stage={stage:'self_check',duration:15,remaining:15,lineup:false,profiles};};
+  const countdown=()=>{stage={stage:'countdown',duration:5,remaining:5,sample:0};};
+  const clear=()=>{input=undefined;tap=false;jump=undefined;order=undefined;orders.length=0;};
+  function publish(error:string|null=null){
+    accept?.({frame,events:frame.events,metadata,paused,speed:1,revision:++revision,error,busy:!closed,
+      sandbox:'training',match_id:matchId,prematch:stage?{...stage}:null});
+  }
+  function close(error:string|null=null){
+    if(closed)return;
+    closed=true;window.clearTimeout(timer);worker.terminate();stage=undefined;clear();
+    frame={...frame,status:'finished',reason:error?'error':frame.reason??'stopped',events:[]};
+    publish(error);
+  }
+  const interval=1000*frame.dt;
+  let due=0;
+  function schedule(){
+    if(!ready||closed||pending||paused)return;
+    window.clearTimeout(timer);
+    due=Math.max(performance.now(),due+interval);
+    timer=window.setTimeout(tick,Math.max(0,due-performance.now()));
+  }
+  function tick(){
+    if(closed||paused)return;
+    if(stage?.stage==='self_check'){
+      stage.remaining=Math.max(0,stage.remaining-frame.dt);
+      if(stage.remaining<.001){if(stage.lineup)check();else countdown();}
+      publish();schedule();return;
+    }
+    const robot=me(),driving=robot.role!=='aerial';
+    const commands:Record<TeamId,Record<string,unknown>>={red:{},blue:{}};
+    if(driving){
+      const active=input&&performance.now()-stamp<=350;
+      const action=active?{...input}:{aim:robot.aim,pitch:robot.pitch,move:[0,0],brake:true,fire:false};
+      if(active&&tap)action.fire=true;
+      if(active&&jump)Object.assign(action,{jump});
+      if(order&&frame.tick%2===0){Object.assign(action,{buy_ammo:order});order=undefined;}
+      if(frame.tick===0&&profile)Object.assign(action,{profile});
+      commands[team][slot]=action;
+      tap=false;jump=undefined;
+    }
+    if(!stage)for(const r of frame.robots){
+      if(plan.modes[r.team][r.slot]!=='ai')continue;
+      if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory));
+      commands[r.team][r.slot]=bots.get(r.id);
+    }
+    if(!stage&&!driving){
+      const opponent=team==='red'?'blue':'red';
+      if(frame.robots.some(r=>r.team===opponent&&r.role==='aerial'&&plan.modes[opponent][r.slot]==='ai')){
+        const order=opposingDarts(frame,opponent);
+        if(order)orders.push(order);
+      }
+    }
+    const setup=frame.tick===0?{player_field:true,player_pickup_lift:true,step_base_armor:true,player_armor:team,
+      ...(balanceInfantry(robot.model_slot)?{jump_pilot:robot.id}:{}),
+      ...(outside?{referee:[{kind:'red',robot:robot.id,reason:'倒计时距己方基地超过 5 米'}]}:{})}:{};
+    pending=true;
+    worker.postMessage({op:stage?'countdown_drive':'step',commands:{...commands,...setup,player_drive:true,
+      ...(orders.length?{commander:orders.splice(0)}:{})}});
+  }
+  worker.onerror=e=>close(e.message||'本地仿真中断');
+  worker.onmessage=({data}:MessageEvent<Reply>)=>{
+    if(closed)return;
+    pending=false;
+    if(data.error){close(data.error);return;}
+    frame={...frame,...data};
+    if(stage?.stage==='countdown'){
+      outside||=(data.countdown_distance??0)>5;
+      stage.outside=outside;
+      stage.sample=(stage.sample??0)+1;
+      stage.remaining=5-stage.sample*frame.dt;
+      if(stage.remaining<=0)stage=undefined;
+    }
+    if(frame.status==='finished'){closed=true;worker.terminate();}
+    publish();schedule();
+  };
+  return {
+    matchId,
+    commandEnvelope:Object.assign(()=>({match_id:matchId,player_id:me().id,sequence:++sequence}),{
+      submit:(command:Order)=>{
+        if(closed||paused||stage||command.team!==team)throw new Error('比赛进行中才可下达指挥指令');
+        if(orders.some(o=>o.slot===command.slot))throw new Error('上一条指挥指令尚未结算');
+        orders.push(command);
+      },
+    }),
+    watch(next,status){accept=next;status(true);publish();return()=>{accept=undefined;};},
+    async input(body){
+      if(paused||closed||stage?.stage==='self_check'||body.team!==team||body.slot!==slot)return;
+      const action=body.action as PilotAction;
+      if(action.fire&&!input?.fire&&!action.rune_target&&!me().dual_launcher)tap=true;
+      if(action.jump)jump=action.jump;
+      if(action.buy_ammo)order=action.buy_ammo;
+      input={...action};delete input.jump;delete input.buy_ammo;
+      stamp=performance.now();
+    },
+    async control(command,value){
+      if(closed)return;
+      switch(command){
+        case 'stop':close();return;
+        case 'ready':ready=true;break;
+        case 'skip_prematch':if(stage?.lineup)check();break;
+        case 'profile':if(stage?.stage==='self_check'){profile=value;stage.selection=value;}break;
+        case 'confirm_profile':if(stage?.stage==='self_check'&&!stage.lineup)countdown();break;
+        case 'pause':paused=true;clear();window.clearTimeout(timer);break;
+        case 'resume':paused=false;break;
+      }
+      publish();schedule();
+    },
+    dispose(){accept=undefined;close();},
+  };
+}

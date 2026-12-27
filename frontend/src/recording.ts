@@ -101,7 +101,7 @@ export class RecordingSession{
   retry(id:string){const job=this.snapshot.jobs.find(j=>j.id===id);if(job?.stage!=='failed'||!this.blobs.has(id))return;this.update(id,{stage:'queued',error:null,progress:null});void this.pump();}
   canRetry(job:SaveJob){return job.stage==='failed'&&this.blobs.has(job.id)&&(job.kind==='clip'||!!job.matchId);}
   hasOriginal(job:SaveJob){return this.blobs.has(job.id);}
-  saveOriginal(id:string){const blob=this.blobs.get(id),job=this.snapshot.jobs.find(j=>j.id===id);if(!blob||!job)return;this.output(blob,`${job.matchId?`rmuc-${job.matchId}`:`rmuc-arena-${stamp()}`}.webm`);this.dismiss(id);}
+  saveOriginal(id:string){const blob=this.blobs.get(id),job=this.snapshot.jobs.find(j=>j.id===id);if(!blob||!job)return;this.output(blob,`${job.matchId?`rmuc-${job.matchId}`:`ARTINX-Soul-${stamp()}`}.webm`);this.dismiss(id);}
   dismiss(id:string){const job=this.snapshot.jobs.find(j=>j.id===id);if(!job||job.stage==='uploading'||job.stage==='transcoding')return;this.blobs.delete(id);this.set({jobs:this.snapshot.jobs.filter(j=>j.id!==id)});}
 
   private output(blob:Blob,name:string){(this.options.save??download)(blob,name);}
@@ -121,7 +121,7 @@ export class RecordingSession{
   private async save(job:SaveJob){
     const blob=this.blobs.get(job.id);
     if(!blob){this.fail(job.id,'原始录像已丢弃');return;}
-    const name=job.matchId?`rmuc-${job.matchId}`:`rmuc-arena-${stamp()}`;
+    const name=job.matchId?`rmuc-${job.matchId}`:`ARTINX-Soul-${stamp()}`;
     let settled=false;
     try{
       if(!blob.size)throw new Error('录像为空，请录制画面后再保存。');

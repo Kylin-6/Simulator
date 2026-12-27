@@ -235,9 +235,9 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
   useEffect(()=>()=>deck.dispose(),[deck]);
   useFrame(({camera})=>{
     const {frame,previous,hangarGimbal}=feed.current;
-    const r=frame?.robots.find(r=>r.id===robot.id),bay=frame?.arena.hangars?.[robot.team];
+    const r=frame?.robots.find(r=>r.id===robot.id),bay=frame?.court.hangars?.[robot.team];
     if(!frame||!r||!bay)return;
-    deck.root.position.set(bay.x-frame.arena.width/2,bay.z,bay.y-frame.arena.height/2);
+    deck.root.position.set(bay.x-frame.court.width/2,bay.z,bay.y-frame.court.height/2);
     deck.root.rotation.y=Math.PI/2-bay.yaw;
     const prev=previous?.robots.find(o=>o.id===r.id);
     const alpha=liveAlpha(feed.current);

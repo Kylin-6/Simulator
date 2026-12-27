@@ -4,15 +4,15 @@ import {PLAYER_TEAM_NAMES,ROLE_NAMES,formatControl,frameSeason,is42,type Frame,t
 import {fortressReserve} from '../pilotHud';
 import {clock} from '../media';
 import {readRadar,type RadarFeed} from '../radarIntel';
+import {touch} from '../mobile/device';
 import './battleReport.css';
 
 type Props={frame:Frame;robot:Robot;images:Record<string,string>;pin:string|null};
 const hotkeys:Record<string,number>={Digit1:1,Digit3:3,Digit4:4,Digit7:7};
-const panel='.pilot-backdrop,.pilot-panel,.command-station.has-panel,[role="dialog"],[role="alertdialog"]';
 const editable='input,textarea,select,[contenteditable="true"]';
 
 // Passive overlay. Do not release the pointer, pause, or clear movement keys.
-// A modal owns Tab as soon as it opens, even if opened with a mouse button.
+// PlayerMatch unmounts this overlay while the P menu owns Tab.
 export function BattleReport(props:Props&{onPin:(id:string|null)=>void}){
   const [held,setHeld]=useState(false);
   const latest=useRef(props),showing=useRef(false);
@@ -23,8 +23,9 @@ export function BattleReport(props:Props&{onPin:(id:string|null)=>void}){
       if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||
           (e.target as Element)?.closest?.(editable))return;
       if(e.code!=='Tab'&&!(showing.current&&hotkeys[e.code]))return;
-      if(document.hidden||document.querySelector(panel)){close();return;}
+      if(document.hidden){close();return;}
       e.preventDefault();
+      if(hotkeys[e.code])e.stopImmediatePropagation(); // Keep pin shortcuts out of command orders.
       if(e.repeat)return;
       if(e.code==='Tab'){showing.current=true;setHeld(true);return;}
       const {frame,robot,pin,onPin}=latest.current;
@@ -49,18 +50,6 @@ export function BattleReport(props:Props&{onPin:(id:string|null)=>void}){
       document.removeEventListener('visibilitychange',close);
     };
   },[]);
-  useLayoutEffect(()=>{
-    if(!held)return;
-    const viewport=document.getElementById('viewport');
-    if(!viewport)return;
-    const check=()=>{if(viewport.querySelector(panel)){showing.current=false;setHeld(false);}};
-    const observer=new MutationObserver(check);
-    observer.observe(viewport,{childList:true});
-    const command=viewport.querySelector('.command-station');
-    if(command)observer.observe(command,{attributes:true,attributeFilter:['class']});
-    check();
-    return ()=>observer.disconnect();
-  },[held]);
   return held?<ReportView {...props}/>:null;
 }
 
@@ -164,10 +153,10 @@ export function ReportView(props:Props){
   const radar=readRadar(frame,robot.team);
   return <div className="battle-report" role="region" aria-label="双方战况">
     <div className="br-board">
-      <div className="br-head"><h2>双方战况</h2><time>{clock(frame.remaining)}</time><span>松开 <kbd>Tab</kbd> 收起</span></div>
+      <div className="br-head"><h2>双方战况</h2><time>{clock(frame.remaining)}</time><span>{touch?'松开战况收起':<>松开 <kbd>Tab</kbd> 收起</>}</span></div>
       <div className="br-pair"><Side {...props} team="red" radar={radar}/><Side {...props} team="blue" radar={radar}/></div>
       <Signal feed={radar} frame={frame} team={robot.team}/>
-      <div className="br-foot"><span>按住 Tab 时按 <b>1　3　4　7</b> 关注对应敌机，再按一次取消</span><span>雷达易伤已计入总易伤　·　横线表示无数据或无增益</span></div>
+      <div className="br-foot">{!touch&&<span>按住 Tab 时按 <b>1　3　4　7</b> 关注对应敌机，再按一次取消</span>}<span>雷达易伤已计入总易伤　·　横线表示无数据或无增益</span></div>
     </div>
   </div>;
 }

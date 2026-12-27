@@ -4,7 +4,6 @@ import * as THREE from 'three';
 // use this same value; magnifying the scope restores the full-resolution mesh.
 export const lodError = .003;
 export const farError = .009;
-export const PREVIOUS_STEP_FIELD='/assets/map-rmuc2027-play.glb';
 export const STEP_FIELD='/assets/map-rmuc2027-terrain.glb';
 export const STEP_OUTPOST='/assets/outpost-rmuc2027.glb';
 export const fieldDetailNodes=new Set(['CADResource19A','CADResource19B',

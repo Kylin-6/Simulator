@@ -152,14 +152,14 @@ export function exchangePhase(progress:number){
 type Dock={forearm:THREE.Vector3;launcher:THREE.Vector3;rotation:THREE.Quaternion};
 type Bench={kind:string;team:string;point:number[];yaw:number;size_m:number[];top_m:number};
 function localDock(frame:Frame,robot:Robot,root:THREE.Object3D):Dock|null{
-  const arena=frame.arena as Frame['arena']&{field_geometry?:{fixtures?:Bench[]}};
-  const bench=arena.field_geometry?.fixtures?.find(f=>f.kind==='workbench'&&f.team===robot.team);
+  const court=frame.court as Frame['court']&{field_geometry?:{fixtures?:Bench[]}};
+  const bench=court.field_geometry?.fixtures?.find(f=>f.kind==='workbench'&&f.team===robot.team);
   if(!bench)return null;
   const {point:[x,y],yaw,size_m:[length,width],top_m}=bench;
   // Two slots along the field-facing edge of the 2027 bench. The deposited module stays
   // here as the chassis drives away. Recompute from the fixture even for a mid-replay seek.
-  const height=terrainHeight(arena,x,y)+top_m+.14;
-  const front=new THREE.Vector3(x+cos(yaw)*length/2-arena.width/2,height,y+sin(yaw)*length/2-arena.height/2);
+  const height=terrainHeight(court,x,y)+top_m+.14;
+  const front=new THREE.Vector3(x+cos(yaw)*length/2-court.width/2,height,y+sin(yaw)*length/2-court.height/2);
   const side=new THREE.Vector3(-sin(yaw),0,cos(yaw)).multiplyScalar(width/4);
   const rotation=root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(new THREE.Quaternion().setFromAxisAngle(Y,PI-yaw));
   return {forearm:root.worldToLocal(front.clone().add(side)),launcher:root.worldToLocal(front.sub(side)),rotation};
@@ -357,14 +357,14 @@ function pickupLocation(r:Robot,frame:Frame,p:Pickup,root:THREE.Object3D,units?:
     const basis=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis,closing,side));
     // The live hull follows a Hermite curve and may advance beyond the last
     // snapshot. Resolve the static socket in that same displayed hull frame.
-    const bore=root.worldToLocal(xyz(unit.bore).sub(new THREE.Vector3(frame.arena.width/2,0,frame.arena.height/2)));
+    const bore=root.worldToLocal(xyz(unit.bore).sub(new THREE.Vector3(frame.court.width/2,0,frame.court.height/2)));
     return {bore,axis:inverse.clone().multiply(basis),unit,up:Y.clone().applyQuaternion(inverse)};
   }
-  const arena=frame.arena as Frame['arena']&{field_geometry?:{fixtures?:Bench[]}};
-  const hub=arena.field_geometry?.fixtures?.find(f=>f.kind==='resource'&&f.team===r.team);
+  const court=frame.court as Frame['court']&{field_geometry?:{fixtures?:Bench[]}};
+  const hub=court.field_geometry?.fixtures?.find(f=>f.kind==='resource'&&f.team===r.team);
   const vector=new THREE.Vector3(direction[0],direction[2],direction[1]).normalize();
   const bore=new THREE.Vector3(hub?.point[0]??point[0],point[2],hub?.point[1]??point[1])
-    .sub(new THREE.Vector3(arena.width/2,0,arena.height/2)).addScaledVector(vector,hub ? .12 : .16);
+    .sub(new THREE.Vector3(court.width/2,0,court.height/2)).addScaledVector(vector,hub ? .12 : .16);
   const axis=inverse.clone().multiply(orientation(atan2(vector.z,-vector.x),0));
   return {bore:root.worldToLocal(bore),axis,unit,up:Y.clone().applyQuaternion(inverse)};
 }
@@ -402,7 +402,7 @@ function extractionProgress(p:Pickup,r:Robot,unit?:StationUnit){
 }
 
 type CoreSeats=Partial<Record<TeamId,THREE.Object3D>>;
-// Offline poses without a mounted arena use the same mechanism as the scene.
+// Offline poses without a mounted court use the same mechanism as the scene.
 const coreSamplers:Partial<Record<TeamId,ReturnType<typeof createTechCore>>>={};
 const indexes=[new THREE.Quaternion(),SEAT,SEAT.clone().invert()];
 function readSeat(root:THREE.Object3D,team:TeamId,frame:Frame,previous:Frame|null,t:number,seats?:CoreSeats,tip?:THREE.Vector3){
@@ -479,7 +479,7 @@ function pinFraction(core:Frame['assemblies'][TeamId]){
 }
 function coreContact(root:THREE.Object3D,frame:Frame,previous:Frame|null,r:Robot,priorRobot:Robot,t:number,seats?:CoreSeats){
   const core=frame.assemblies?.[r.team];
-  if(!core||!frame.arena.assembly_frames||!r.alive||!(r.last_raw_zones??[]).includes(r.team+'_assembly'))return;
+  if(!core||!frame.court.assembly_frames||!r.alive||!(r.last_raw_zones??[]).includes(r.team+'_assembly'))return;
   const returning=['complete','failed'].includes(core.stage);
   if(!returning&&(!['moving','inserting','buffered'].includes(core.stage)||r.arm_mode!=='assembly'))return;
   const pair=core.difficulty===4&&core.second;
@@ -500,7 +500,7 @@ function coreContact(root:THREE.Object3D,frame:Frame,previous:Frame|null,r:Robot
   if(!pair&&!c.inserted&&r.arm_tip&&(core.stage==='moving'||core.stage==='inserting')){
     const from=previous&&old?.attempt===core.attempt&&old?.difficulty===core.difficulty&&priorRobot.arm_mode==='assembly'?priorRobot.arm_tip:undefined;
     tip=xyz(from??r.arm_tip).lerp(xyz(r.arm_tip),t)
-      .sub(new THREE.Vector3(frame.arena.width/2,0,frame.arena.height/2));
+      .sub(new THREE.Vector3(frame.court.width/2,0,frame.court.height/2));
   }
   const end=tip?readSeat(root,r.team,frame,previous,t,seats,tip):seat(second);
   // A successful operation moves the pin before the next physical arm

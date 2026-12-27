@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARTINX-Soul · 云房间</title>
+<style>
+body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 30% 0%,#402580,#0f091f 65%);
+display:grid;place-items:center;color:white;font:16px Roboto,"Source Han Sans SC","Microsoft YaHei",sans-serif}
+form{background:#19132b;border:1px solid #c2abff42;border-top:3px solid #784cf6;padding:clamp(22px,5vw,40px);width:min(365px, 78vw);box-shadow:0 24px 90px #05010e66}
+small{display:flex;align-items:center;gap:14px;color:#c9bfe0;letter-spacing:2px;font-size:12px}h1{font-size:27px;margin:26px 0}p{color:#ffb5ae}
+label{display:block;margin-top:8px;color:#e3dbfc}a{display:block;text-align:center;color:#e3dbfc;font-size:14px;margin-top:12px;text-underline-offset:4px}
+input,button{box-sizing:border-box;width:100%;margin:12px 0;padding:14px 16px;font:inherit;color:white}
+input{border:1px solid #c2abff66;background:#0f091f}button{cursor:pointer;background:linear-gradient(110deg,#6441db,#4f2baa);
+border:0;border-left:4px solid #afff00;clip-path:polygon(0 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%)}
+:focus-visible{outline:2px solid #afff00;outline-offset:2px}button:focus-visible{clip-path:none}button:hover{background:#784cf6}
+</style><form method="post" action="/api/room/access"><small><svg width="35" viewBox="0 0 60 54" aria-hidden="true"><path fill="white" d="M0 53 26 1h8l26 52H47L30 18 13 53Z"/><path fill="#afff00" d="M22 43l5-10h13l-5 10Z"/></svg>ARTINX-SOUL　/　RMUC 2027</small><h1>云房间</h1><small style="margin-bottom:22px;color:#afff00">私人房间，需要密码</small><label>房间密码<input type="password" maxlength="64" required name="code" autocomplete="off" autofocus></label><p role="alert">@ERROR@</p><button>进入联机大厅</button><a href="/host">主持与裁判登录</a></form></html>

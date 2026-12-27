@@ -18,7 +18,7 @@ export const DISPLAY_RATES=[60,75,90,100,120,144,165,240];
 export const displayRate=(hz:number)=>DISPLAY_RATES.reduce((best,rate)=>rate<=Math.max(60,hz)*1.08?rate:best,60);
 export const displayBudget=(hz:number)=>1/displayRate(hz);
 
-export const toWorld=(arena:{width:number;height:number},x:number,y:number,z=0,out=new THREE.Vector3())=>out.set(x-arena.width/2,z,y-arena.height/2);
+export const toWorld=(court:{width:number;height:number},x:number,y:number,z=0,out=new THREE.Vector3())=>out.set(x-court.width/2,z,y-court.height/2);
 
 // How long the newest snapshot pair is blended over. The scene blends over the *measured* gap between
 // snapshots rather than the engine's nominal step, because a server that publishes at 10 Hz while the
@@ -170,8 +170,8 @@ const hermite=(p0:number,p1:number,m0:number,m1:number,t:number)=>{
 export function robotWorld(feed:RenderFeed,r:Robot,alpha:number,out:THREE.Vector3){
   const f=feed.frame!;
   const old=feed.previous?.robots.find(o=>o.id===r.id)||r;
-  const ox=old.x-f.arena.width/2,oy=old.z||0,oz=old.y-f.arena.height/2;
-  const nx=r.x-f.arena.width/2,ny=r.z||0,nz=r.y-f.arena.height/2;
+  const ox=old.x-f.court.width/2,oy=old.z||0,oz=old.y-f.court.height/2;
+  const nx=r.x-f.court.width/2,ny=r.z||0,nz=r.y-f.court.height/2;
   if(old===r){return out.set(nx,ny,nz);}
   // The Hermite's tangents are derivatives with respect to `alpha`, so they are the body's velocity
   // times the *engine* time between the two samples â€?never the wall-clock gap between packets. Using

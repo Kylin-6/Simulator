@@ -1,7 +1,7 @@
 //! Local training vs. rulebook decisions. Use the same channel as replay.
 use super::*;
 
-fn arena() -> Engine {
+fn court() -> Engine {
     Engine::new(42, 420.0, "rmuc2027").unwrap()
 }
 
@@ -37,7 +37,7 @@ fn reject(m: &mut Engine, commands: Value) {
 
 #[test]
 fn no_partial_write_even_after_cards_device_commands_and_damage_xp() {
-    let mut m = arena();
+    let mut m = court();
     m.assemblies.get_mut("red").unwrap().stage = "inserting".into();
     reject(
         &mut m,
@@ -79,7 +79,7 @@ fn no_partial_write_even_after_cards_device_commands_and_damage_xp() {
 
 #[test]
 fn raw_input_types_targets_and_legacy_boundary() {
-    let mut m = arena();
+    let mut m = court();
     let first = json!({"kind":"coins","team":"red","set":30});
     for v in [
         Value::Null,
@@ -143,7 +143,7 @@ fn raw_input_types_targets_and_legacy_boundary() {
 #[test]
 fn ordered_balance_edit_precedes_the_real_grant_once() {
     for (second, grant) in [(1, 800.0), (61, 100.0), (361, 300.0)] {
-        let mut m = arena();
+        let mut m = court();
         m.tick = second * 20;
         let frame = m.step(&json!({"referee":[
             {"kind":"coins","team":"red","set":10,"reason":"补款"},
@@ -178,7 +178,7 @@ fn ordered_balance_edit_precedes_the_real_grant_once() {
 
 #[test]
 fn first_tick_profile_then_level_then_explicit_values() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-3");
     m.advance(&json!({"red":{"3":{"profile":{"chassis":"power","weapon":"burst"}}},"referee":[
         {"kind":"team_state","team":"red","values":{"level_cap":10}},
@@ -236,7 +236,7 @@ fn first_tick_profile_then_level_then_explicit_values() {
 
 #[test]
 fn death_revive_and_cards_keep_distinct_accounting() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-3");
     let j = robot(&m, "blue-4");
     m.tick = 100;
@@ -301,7 +301,7 @@ fn death_revive_and_cards_keep_distinct_accounting() {
 
 #[test]
 fn heat_locks_and_timed_overrides_follow_normal_settlement() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-4");
     m.tick = 21;
     m.advance(
@@ -341,7 +341,7 @@ fn heat_locks_and_timed_overrides_follow_normal_settlement() {
 
 #[test]
 fn physical_stock_and_heavy_clearance() {
-    let mut m = arena();
+    let mut m = court();
     let i = robot(&m, "red-1");
     m.teams.get_mut("red").unwrap().fortress_capacity = 100;
     for units in [3, 5, 0, 6] {

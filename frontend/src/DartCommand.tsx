@@ -7,7 +7,7 @@ import {orderReceipt,postOrder} from './sentryOrders';
 const phases={closed:'已关闭',opening:'开启中',open:'完全开启',closing:'关闭中',cooldown:'冷却中',disabled:'已停用'};
 const choices=Object.entries(dartTargets) as [DartTarget,string][];
 type Props={matchId:string;frame:Frame;events:MatchEvent[];paused:boolean;piloting:boolean;
-  feedback?:Pick<import('./media').ArenaAudio,'ui'>;
+  feedback?:Pick<import('./media').SoulAudio,'ui'>;
   station:{envelope:import('./sentryOrders').CommandEnvelope;team:TeamId;open:boolean;toggle:()=>void;locked:boolean;focusTarget:(i:number)=>void;back:()=>void}};
 
 export function DartCommander({matchId,frame,events,paused,piloting,station,feedback}:Props){

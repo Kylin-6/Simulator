@@ -28,7 +28,7 @@ export function playerHardware(hardware:Hardware):Hardware{
   const dual=hardware.builtin_skins?.find(s=>s.base_model===2712&&s.id==='heavy-dual');
   if(!heavy)throw new Error('缺少六轴快换重装内置外观');
   const models=Object.fromEntries(Object.entries(hardware.models).filter(([,m])=>
-    m.role==='infantry'?m.slot===305||m.slot===2733||m.slot===2734||m.slot===2735:m.role==='sentry'?m.slot===2771||m.slot===2773||m.slot===2774:m.role!=='heavy'||m.slot===heavy.base_model||m.slot===dual?.base_model));
+    identities[m.slot]&&(m.role!=='heavy'||m.slot===heavy.base_model||m.slot===dual?.base_model)));
   const base=models[heavy.base_model];
   if(!base)throw new Error('缺少六轴快换重装机体');
   models[heavy.base_model]={...base,asset:heavy.asset};
@@ -63,7 +63,7 @@ export function newPlan(hardware:Hardware):Plan{
   return {season:hardware.default_season,team:'red',squads:{'2027':{red:squad('2027'),blue:squad('2027')}}};
 }
 
-export const PLAN_KEY='arena.player.plan.v3';
+export const PLAN_KEY='soul.player.plan.v3';
 export const sides:TeamId[]=['red','blue'];
 export const modes:ControlMode[]=['ai','idle','off'];
 export function playerSeat(rules:Rules,squad:Squad){
@@ -74,8 +74,8 @@ export function playerSeat(rules:Rules,squad:Squad){
 export function savedPlan(catalog:Catalog):Plan{
   const plan=newPlan(catalog),season=plan.season,rules=catalog.seasons[season];
   try{
-    const current=localStorage.getItem(PLAN_KEY),v2=localStorage.getItem('arena.player.plan.v2');
-    const value=current??v2??localStorage.getItem('arena.player.plan.v1');
+    const current=localStorage.getItem(PLAN_KEY),v2=localStorage.getItem('soul.player.plan.v2');
+    const value=current??v2??localStorage.getItem('soul.player.plan.v1');
     if(!value)return plan;
     const saved=JSON.parse(value);
     if(!sides.includes(saved.team))return plan;

@@ -1,7 +1,7 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Gamepad2,History,Network,RotateCw,ScanLine,Settings2,Volume2,VolumeX} from 'lucide-react';
 import {SEASON_MAPS,type Frame,type RobotSkin,type TeamId} from './types';
-import {ArenaAudio} from './media';
+import {SoulAudio} from './media';
 import {useInterfaceFeedback} from './interfaceFeedback';
 import {modelSound} from './interactionSound';
 import {Hangar} from './player/Hangar';
@@ -14,18 +14,21 @@ import {deploy,request,type DriverConnection,type Formation} from './player/tran
 import {Backdrop,Loading,Mark,Signature,Wordmark} from './player/Identity';
 import './launcher.css';
 import './player/identity.css';
+import {offline,touch} from './mobile/device';
+import './mobile/phone.css';
 
 const LanLobby=lazy(()=>import('./player/LanLobby'));
 const HistoryPage=lazy(()=>import('./player/HistoryPage'));
 const PlayerMatch=lazy(()=>import('./player/PlayerMatch'));
 type Route='home'|'drive'|'seat'|'history';
 type Session={connection:DriverConnection;config:Formation};
-type Health=Pick<Catalog,'engine'|'version'|'duration'|'simulation_hz'>&{lan?:boolean;local_hosting?:boolean;local_discovery?:boolean};
+type Health=Pick<Catalog,'engine'|'version'|'duration'|'simulation_hz'>&{lan?:boolean;local_hosting?:boolean;local_discovery?:boolean;cloud?:boolean;cloud_client?:boolean};
 const entry=():Route=>location.hash==='#drive'?'seat':location.hash==='#history'?'history':'home';
 
 export function Launcher(){
-  const [route,setRoute]=useState<Route>(entry),[catalog,setCatalog]=useState<Catalog>(),[plan,setPlan]=useState<Plan>();
+  const [route,setRoute]=useState<Route>(()=>offline&&entry()==='history'?'home':entry()),[catalog,setCatalog]=useState<Catalog>(),[plan,setPlan]=useState<Plan>();
   const [lan,setLan]=useState(false);
+  const [cloud,setCloud]=useState<'browser'|'client'>();
   const [discovery,setDiscovery]=useState(false);
   const [localMode,setLocalMode]=useState<'legacy'|'local'|'host'>('local');
   const [multiplayer,setMultiplayer]=useState(()=>location.hash==='#multiplayer');
@@ -35,14 +38,14 @@ export function Launcher(){
   const [arrival,setArrival]=useState(()=>entry()==='home'&&!multiplayer&&!reduced);
   const [session,setSession]=useState<Session>(),[error,setError]=useState(''),[pending,setPending]=useState(false);
   const [reload,setReload]=useState(0),[showIndex,setShowIndex]=useState(0),[dialog,setDialog]=useState<MenuKind>();
-  const [sound,setSound]=useState(()=>{try{return localStorage.getItem('arena.player.sound.v1')!=='off';}catch{return true;}});
+  const [sound,setSound]=useState(()=>{try{return localStorage.getItem('soul.player.sound.v1')!=='off';}catch{return true;}});
   const [hud,setHud]=useState(()=>{
-    try{const v=Number(localStorage.getItem('arena.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
+    try{const v=Number(localStorage.getItem('soul.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
   });
-  const [audio]=useState(()=>new ArenaAudio());
+  const [audio]=useState(()=>new SoulAudio());
   const [effects,setEffects]=useState(()=>{
     try{
-      const saved=Number(localStorage.getItem('arena.player.effects.v1')??1);
+      const saved=Number(localStorage.getItem('soul.player.effects.v1')??1);
       return Number.isFinite(saved)?Math.min(1,Math.max(0,saved)):1;
     }catch{return 1;}
   });
@@ -50,7 +53,7 @@ export function Launcher(){
   useEffect(()=>{audio.setMenuEnabled(sound);},[audio,sound]);
   useEffect(()=>{
     audio.setEffectsVolume(effects);
-    try{localStorage.setItem('arena.player.effects.v1',String(effects));}catch{/* Session only. */}
+    try{localStorage.setItem('soul.player.effects.v1',String(effects));}catch{/* Session only. */}
   },[audio,effects]);
   useEffect(()=>{
     if(route==='history')return;
@@ -70,8 +73,8 @@ export function Launcher(){
   const home=useCallback(()=>navigate('home'),[navigate]);
   useEffect(()=>{
     try{
-      localStorage.setItem('arena.player.sound.v1',sound?'on':'off');
-      localStorage.setItem('arena.player.hud.v1',String(hud));
+      localStorage.setItem('soul.player.sound.v1',sound?'on':'off');
+      localStorage.setItem('soul.player.hud.v1',String(hud));
       if(plan)localStorage.setItem(PLAN_KEY,JSON.stringify(plan));
     }catch{/* Session state still works if persistent storage is unavailable. */}
   },[sound,hud,plan]);
@@ -83,7 +86,7 @@ export function Launcher(){
   useEffect(()=>{
     if(session)return;
     const abort=new AbortController(),signal=abort.signal;
-    const host=window as Window&{arenaDiagnostics?:()=>unknown};
+    const host=window as Window&{soulDiagnostics?:()=>unknown};
     Promise.all([
       request<Hardware>('/api/drive/models',undefined,signal),
       request<RobotSkin[]>('/api/custom-models',undefined,signal),
@@ -93,14 +96,19 @@ export function Launcher(){
       const {duration,simulation_hz,engine,version}=health;
       const data={...playerHardware(hardware),duration,simulation_hz,engine,version,skins:[...(hardware.builtin_skins??[]),...uploaded]};
       setDiscovery(health.local_discovery===true);
+      setCloud(health.cloud?'browser':health.cloud_client?'client':undefined);
       setLocalMode(health.lan===undefined?'legacy':health.local_hosting?'host':'local');
       setLan(health.lan===true);setCatalog(data);setPlan(previous=>previous??savedPlan(data));
+      if(offline){
+        host.soulDiagnostics=()=>({page:entry(),mode:'training',engine});
+        return;
+      }
       if(inHistory||health.lan)return;
-      const preview=await request<{frame:Frame}>('/api/arena-preview?map='+SEASON_MAPS[hardware.default_season],undefined,signal);
-      if(!signal.aborted)host.arenaDiagnostics=()=>({page:entry(),mode:'launcher',connected:true,engine:preview.frame.engine,
+      const preview=await request<{frame:Frame}>('/api/court-preview?map='+SEASON_MAPS[hardware.default_season],undefined,signal);
+      if(!signal.aborted)host.soulDiagnostics=()=>({page:entry(),mode:'launcher',connected:true,engine:preview.frame.engine,
         robots:preview.frame.robots.length,tick:preview.frame.tick,audioEnabled:audio.enabled,audio:audio.diagnostics});
     }).catch(e=>{if(!signal.aborted)setError(e.message);});
-    return()=>{abort.abort();delete host.arenaDiagnostics;};
+    return()=>{abort.abort();delete host.soulDiagnostics;};
   },[inHistory,session,reload,audio]);
   function toggleSound(){
     if(sound)audio.disable();
@@ -116,7 +124,7 @@ export function Launcher(){
     setPending(true);setError('');
     if(sound)void audio.enable().catch(e=>setError(e.message));
     try{
-      const connection=await deploy(config);
+      const connection=offline&&catalog?await (await import('./mobile/localMatch')).localMatch(config,catalog):await deploy(config);
       if(away.current){await connection.control('stop');connection.dispose();return;}
       setSession({connection,config});
     }catch(e){setError((e as Error).message);}
@@ -160,8 +168,8 @@ export function Launcher(){
     {error&&<><span role="alert">{error}</span><button onClick={()=>{setError('');setReload(n=>n+1);}}>重新连接</button></>}
   </Loading>;
 
-  if(lan)return <Suspense fallback={<Loading message="正在连接局域网"/>}>
-    <LanLobby catalog={catalog} sound={sound} onSound={toggleSound} onHome={home} onHistory={()=>navigate('history')}
+    if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
+    <LanLobby cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} onHome={home} onHistory={()=>navigate('history')}
       play={next=>{if(sound)void audio.enable().catch(e=>setError(e.message));setSession(next);}}/>
   </Suspense>;
 
@@ -213,10 +221,10 @@ export function Launcher(){
         <p>机器人对抗模拟器</p>
       </>}
       <nav className="bay-modes" aria-label="主菜单">
-        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{inspect&&squad.modes[focus]!=='off'?'选择此机位':'单人游戏'}</strong><kbd>ENTER</kbd><ArrowRight/></button>
+        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{inspect&&squad.modes[focus]!=='off'?'选择此机位':offline?'单人训练':'单人游戏'}</strong><kbd>ENTER</kbd><ArrowRight/></button>
         {!inspect&&<>
           <button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>多人联机</strong><kbd>LAN</kbd><ArrowRight/></button>
-          <button onClick={()=>navigate('history')}><History/><strong>比赛回放</strong><ChevronRight/></button>
+          {!offline&&<button onClick={()=>navigate('history')}><History/><strong>比赛回放</strong><ChevronRight/></button>}
           <button onClick={()=>setInspect(true)}><ScanLine/><strong>机体档案</strong><ChevronRight/></button>
         </>}
       </nav>
@@ -228,8 +236,8 @@ export function Launcher(){
       <button data-sound-model={adjacent(1)} aria-label="下一台机体" onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
       <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
-    <div className="bay-bottom"><span><i/>{localMode==='legacy'?'旧版单人服务':'本机单人模式'}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
-      <span><RotateCw size={15}/>拖动旋转</span><span><kbd>←</kbd><kbd>→</kbd>切换机体</span></div></>:
+    <div className="bay-bottom"><span><i/>{offline?'离线训练 · 简易 AI':localMode==='legacy'?'旧版单人服务':'本机单人模式'}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
+      <span><RotateCw size={15}/>拖动旋转</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>切换机体</span>}</div></>:
       <Assembly key={route} catalog={catalog} team={team} setEditing={setEditing} plan={plan} setPlan={setPlan} seatStep={route==='seat'} focus={focus}
         next={()=>route==='seat'?void launch(formation(plan,catalog)):navigate('seat')}/>}
     {error&&<button className="bay-error" role="alert" onClick={()=>setError('')}>{error}　×</button>}

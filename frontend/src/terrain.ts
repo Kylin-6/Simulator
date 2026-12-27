@@ -1,4 +1,4 @@
-import type {Arena,Terrain} from './types';
+import type {Court,Terrain} from './types';
 export function pointInPolygon(x:number,y:number,points:number[][]){
  let inside=false;
  for(let i=0;i<points.length;i++){
@@ -37,9 +37,9 @@ function surface(t:Terrain,x:number,y:number,floor:number){
  }
  return t.elevation;
 }
-export function terrainHeight(arena:Arena,x:number,y:number,terrain=arena.terrain){
- const slope=arena.floor_slope_deg??(arena.name==='rmuc2026'?1.5:0);
- const floor=slope?Math.min(y,arena.height-y)*Math.tan(slope*Math.PI/180):0;
+export function terrainHeight(court:Court,x:number,y:number,terrain=court.terrain){
+ const slope=court.floor_slope_deg??(court.name==='rmuc2026'?1.5:0);
+ const floor=slope?Math.min(y,court.height-y)*Math.tan(slope*Math.PI/180):0;
  let highest=0;
  for(const t of terrain){
   if(x<t.x-1e-8||x>t.x+t.w+1e-8||y<t.y-1e-8||y>t.y+t.h+1e-8)continue;

@@ -7,7 +7,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   const browser=await chromium.launch({headless:true,executablePath,args:['--mute-audio','--enable-gpu']});
   const errors=[];
   const press=(page,name)=>page.getByRole('button',{name,exact:true}).click();
-  const read=page=>page.evaluate(()=>window.arenaDiagnostics());
+  const read=page=>page.evaluate(()=>window.soulDiagnostics());
   const join=async(team,name)=>{
     const page=await browser.newPage({viewport:{width:1100,height:700}});
     page.setDefaultTimeout(45000);
@@ -70,7 +70,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     console.log('both scenes loaded');
     await together(p=>p.locator('.cer-skip').click());
     await together(p=>p.locator('.drive-check footer button').click());
-    await together(p=>p.waitForFunction(()=>window.arenaDiagnostics?.().tick>=5));
+    await together(p=>p.waitForFunction(()=>window.soulDiagnostics?.().tick>=5));
     const [a,b]=await together(read);
     assert.equal(a.matchId,b.matchId);
     assert.deepEqual([a.team,a.slot,b.team,b.slot],['red',7,'blue',7]);
@@ -79,7 +79,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await together(p=>p.keyboard.down('w'));
     await red.waitForTimeout(450);
     await together(p=>p.keyboard.up('w'));
-    await together(p=>p.waitForFunction(()=>window.arenaDiagnostics().network?.appliedSequence>0));
+    await together(p=>p.waitForFunction(()=>window.soulDiagnostics().network?.appliedSequence>0));
     if(profile==='--timing'){
       for(const [lag,frameMin] of [[0,0],[65,0],[65,48]]){
         await blue.evaluate(([delay,ms])=>{window.testLag=delay;window.testFrameMin=ms;},[lag,frameMin]);
@@ -99,14 +99,14 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
       }
     }
     await blue.reload({waitUntil:'domcontentloaded'});
-    await blue.waitForFunction(n=>window.arenaDiagnostics?.().connected&&window.arenaDiagnostics().tick>n,b.tick);
+    await blue.waitForFunction(n=>window.soulDiagnostics?.().connected&&window.soulDiagnostics().tick>n,b.tick);
     await blue.waitForFunction(()=>!document.querySelector('.soul-load'));
     const resumed=await read(blue);
     assert.deepEqual([resumed.matchId,resumed.team,resumed.slot],[a.matchId,'blue',7]);
     console.log('blue rejoined',resumed.tick);
     await leave(red);
     const tick=(await read(blue)).tick;
-    await blue.waitForFunction(n=>window.arenaDiagnostics().tick>=n+4,tick);
+    await blue.waitForFunction(n=>window.soulDiagnostics().tick>=n+4,tick);
     assert.equal((await read(blue)).paused,false);
     await leave(blue);
     await blue.waitForFunction(async()=>!(await (await fetch('/api/lan/state',{method:'POST',

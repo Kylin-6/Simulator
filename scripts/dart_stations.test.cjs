@@ -20,7 +20,7 @@ const {BASE_RECEIVER,restoreBaseCrown,bindDartDetector}=loadModule('baseCrown.ts
 const {DART_ASSET,STATION_ASSET,createDartStation,createDartFleet,removeStaticDartStations}=loadModule('dartStations.ts',{
   './teamMaterials':team,'./dartScene':dartScene,'./guidedDart':guided,
 });
-const arena=require('../config/rules.json').maps.rmuc2027;
+const court=require('../config/rules.json').maps.rmuc2027;
 async function load(url){
   const b=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
   // Geometry-only loader for Node. Keep the shipped index buffers and transforms.
@@ -35,7 +35,7 @@ async function load(url){
 test('the dart tip follows the flight, turns in the air and reaches the recorded impact',()=>{
   const fleet=new THREE.Group(),body=new THREE.Group();
   fleet.add(body);
-  const frame=(flights,events=[])=>({arena,darts:{red:{flights},blue:{flights:[]}},events});
+  const frame=(flights,events=[])=>({court,darts:{red:{flights},blue:{flights:[]}},events});
   const rising=frame([{fired:37,position:[2,1,2],direction:[1,0,1]}]);
   const falling=frame([{fired:37,position:[24,7,2],direction:[1,1,-1]}]);
   const heading=()=>new THREE.Vector3(0,1,0).applyQuaternion(body.quaternion);
@@ -49,7 +49,7 @@ test('the dart tip follows the flight, turns in the air and reaches the recorded
     const end=frame([],[{type,team:'red',fired:37,x:25,y:7.6,z:1.1}]);
     updateDartFlights(fleet,end,falling,1);
     assert.ok(body.visible&&heading().y<0);
-    assert.ok(body.position.distanceTo(new THREE.Vector3(25-arena.width/2,1.1,7.6-arena.height/2))<1e-6);
+    assert.ok(body.position.distanceTo(new THREE.Vector3(25-court.width/2,1.1,7.6-court.height/2))<1e-6);
     updateDartFlights(fleet,frame([]),end,1);
     assert.equal(body.visible,false);
   }
@@ -87,7 +87,7 @@ test('only friendly guided darts transmit, from the interpolated apex along the 
     const sign=team==='red'?1:-1;
     const dart=(fired,z)=>({fired,target,position:[14-sign*z,7,6],direction:[sign,.2,z]});
     // Both sides fired at the same time. The other dart is already descending.
-    const snapshot=(...flights)=>({arena,time:38.25,events:[],darts:{
+    const snapshot=(...flights)=>({court,time:38.25,events:[],darts:{
       [team]:{flights,blind_until:0,phase:'open'},[other]:{flights:[dart(37,-1)]}}});
     const up=snapshot(dart(37,1)),down=snapshot(dart(37,-1));
     const draw=(frame,t,hangar={team})=>{
@@ -248,7 +248,7 @@ test('each base has six fixed small stickers, plus the moving four-hole detector
 test('flights keep their launch colours, carbon fins and CAD nose axis through slot reuse',async()=>{
   const source=await load(DART_ASSET),fleet=createDartFleet(source);
   const shot={fired:30,position:[12,6,4],direction:[1,0,-1]};
-  const frame=(red,blue)=>({arena,darts:{red:{flights:red},blue:{flights:blue}},events:[]});
+  const frame=(red,blue)=>({court,darts:{red:{flights:red},blue:{flights:blue}},events:[]});
   const both=frame([shot],[shot]);
   updateDartFlights(fleet,both,null,1);
   const first=fleet.children[0],other=fleet.children[1];
@@ -274,7 +274,7 @@ test('flights keep their launch colours, carbon fins and CAD nose axis through s
 test('the X-wing model stays with its shot through retargeting, impact and team slot reuse',async()=>{
   const fleet=createDartFleet(await load(DART_ASSET));
   const shot=(target,fired)=>({fired,target,position:[14,7,4],direction:[1,0,-1]});
-  const frame=(red,blue=[],events=[])=>({arena,events,darts:{
+  const frame=(red,blue=[],events=[])=>({court,events,darts:{
     red:{target:'fixed',flights:red},blue:{target:'terminal_moving',flights:blue},
   }});
   const first=frame([shot('random_moving',30),shot('outpost',31)],[shot('fixed',31),shot('terminal_moving',32)]);
@@ -318,28 +318,27 @@ test('the X-wing model stays with its shot through retargeting, impact and team 
   assert.equal(fleet.children[1].visible,false);
 });
 
-test('both player maps lose only the baked wells and drives on the instance',async()=>{
-  for(const url of ['/assets/map-rmuc2027-terrain.glb','/assets/map-rmuc2027-play.glb']){
-    const source=await load(url),map=source.clone(true);
-    const meshes=root=>{
-      const names=[];
-      root.traverse(node=>{if(node.isMesh)names.push(node.name);});
-      return names;
-    };
-    const before=meshes(source);
-    removeStaticDartStations(map);
-    const after=meshes(map);
-    assert.deepEqual(meshes(source),before);
-    assert.deepEqual(before.filter(name=>!after.includes(name)).sort(),[
-      'CADDartDrive19A','CADDartDrive19B','CADDartGuide19A','CADDartGuide19B',
-      'CADDartMechanism19A','CADDartMechanism19B','CADDartWell18A','CADDartWell18B',
-    ]);
-  }
+test('the measured map loses only the baked wells and drives on the instance',async()=>{
+  const url='/assets/map-rmuc2027-terrain.glb';
+  const source=await load(url),map=source.clone(true);
+  const meshes=root=>{
+    const names=[];
+    root.traverse(node=>{if(node.isMesh)names.push(node.name);});
+    return names;
+  };
+  const before=meshes(source);
+  removeStaticDartStations(map);
+  const after=meshes(map);
+  assert.deepEqual(meshes(source),before);
+  assert.deepEqual(before.filter(name=>!after.includes(name)).sort(),[
+    'CADDartDrive19A','CADDartDrive19B','CADDartGuide19A','CADDartGuide19B',
+    'CADDartMechanism19A','CADDartMechanism19B','CADDartWell18A','CADDartWell18B',
+  ]);
 });
 
 test('STEP rails, painted launchers and ammunition follow independent team snapshots',async()=>{
   const [station,model]=await Promise.all([load(STATION_ASSET),load(DART_ASSET)]);
-  const red=createDartStation('red',station,model,arena),blue=createDartStation('blue',station,model,arena);
+  const red=createDartStation('red',station,model,court),blue=createDartStation('blue',station,model,court);
   const light=bay=>bay.root.getObjectByName('StationIndicators').material.emissive;
   assert.ok(!light(red).equals(light(blue)));
   for(const [side,bay,other] of [['red',red,blue],['blue',blue,red]]){

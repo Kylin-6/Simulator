@@ -59,8 +59,8 @@ fn enemy_projectiles_behind_a_base_are_not_visible() {
 fn source_defaults_roster_and_structures() {
     let m = Engine::new(42, 420.0, "rmuc2026").unwrap();
     assert_eq!(m.robots.len(), 12);
-    assert_eq!(m.arena.width, 28.0);
-    assert_eq!(m.arena.height, 15.0);
+    assert_eq!(m.court.width, 28.0);
+    assert_eq!(m.court.height, 15.0);
     assert_eq!(
         m.robots
             .iter()
@@ -205,11 +205,11 @@ fn rulebook_timeout_tiebreaker_preserves_outpost_destruction_history() {
 #[test]
 fn chapter4_positions_and_module_dimensions_follow_the_manual() {
     let m = Engine::new(42, 420.0, "rmuc2026").unwrap();
-    assert_eq!(m.arena.bases["red"], [2.407, 7.5]);
-    assert_eq!(m.arena.outposts["blue"], [17.008, 3.643]);
-    assert_eq!(m.arena.outposts["red"], [10.992, 11.357]);
+    assert_eq!(m.court.bases["red"], [2.407, 7.5]);
+    assert_eq!(m.court.outposts["blue"], [17.008, 3.643]);
+    assert_eq!(m.court.outposts["red"], [10.992, 11.357]);
     let fort = m
-        .arena
+        .court
         .terrain
         .iter()
         .find(|t| t.id == "red_fortress")
@@ -218,25 +218,25 @@ fn chapter4_positions_and_module_dimensions_follow_the_manual() {
     assert!((fort.h - 1.9398969).abs() < 1e-6);
     assert_eq!(fort.elevation, 0.15);
     let central = m
-        .arena
+        .court
         .terrain
         .iter()
         .find(|t| t.id == "central_highland")
         .unwrap();
     assert!((central.w - 7.7).abs() < 1e-9);
     assert!((central.h - 10.82).abs() < 1e-9);
-    assert_eq!(m.arena.layout_revision, "chapter4-2026-v3");
+    assert_eq!(m.court.layout_revision, "chapter4-2026-v3");
 }
 
 #[test]
 fn polygon_surfaces_do_not_fill_their_empty_bounding_corners() {
     let m = Engine::new(42, 420.0, "rmuc2026").unwrap();
     let floor = |y: f64| y.min(15.0 - y) * 1.5_f64.to_radians().tan();
-    assert!((height_at(&m.arena, 10.2, 2.2) - floor(2.2)).abs() < 1e-9);
-    assert!((height_at(&m.arena, 14.0, 3.5) - floor(3.5) - 0.4).abs() < 1e-9);
+    assert!((height_at(&m.court, 10.2, 2.2) - floor(2.2)).abs() < 1e-9);
+    assert!((height_at(&m.court, 14.0, 3.5) - floor(3.5) - 0.4).abs() < 1e-9);
     // Figure 4-27 [5]: 10.5 degree slopes join the deck to the 200 mm highway at the ends.
     let ramp = m
-        .arena
+        .court
         .terrain
         .iter()
         .find(|t| t.id == "central_red_end_slope")
@@ -246,10 +246,10 @@ fn polygon_surfaces_do_not_fill_their_empty_bounding_corners() {
     let run = (b[0] - a[0]).hypot(b[1] - a[1]);
     assert!((run * 10.5_f64.to_radians().tan() - 0.2).abs() < 1e-9);
     let (mx, my) = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
-    assert!((height_at(&m.arena, mx, my) - floor(my) - 0.3).abs() < 1e-9);
+    assert!((height_at(&m.court, mx, my) - floor(my) - 0.3).abs() < 1e-9);
     // The fortress-facing side is a 200 mm block in front of the 400 mm deck, not a ramp.
     for (x, h) in [(8.3, 0.0), (9.0, 0.2), (10.0, 0.2), (10.3, 0.4)] {
-        assert!((height_at(&m.arena, x, 7.5) - floor(7.5) - h).abs() < 1e-9, "x {x}");
+        assert!((height_at(&m.court, x, 7.5) - floor(7.5) - h).abs() < 1e-9, "x {x}");
     }
 }
 
@@ -260,14 +260,14 @@ fn tunnel_roofs_leave_a_ground_passage_and_pad_is_raised() {
     assert!(!m.blocked(9.39, 12.5, 0.28));
     assert!(m.blocked(9.39 - 0.375, 12.5, 0.28));
     let floor = |y: f64| y.min(15.0 - y) * 1.5_f64.to_radians().tan();
-    assert!((height_at(&m.arena, 9.39, 12.5) - floor(12.5) - 0.2).abs() < 1e-9, "tunnel A passage at road level");
-    assert!((height_at(&m.arena, 9.39, 12.0) - floor(12.0)).abs() < 1e-9, "floor north of tunnel A");
+    assert!((height_at(&m.court, 9.39, 12.5) - floor(12.5) - 0.2).abs() < 1e-9, "tunnel A passage at road level");
+    assert!((height_at(&m.court, 9.39, 12.0) - floor(12.0)).abs() < 1e-9, "floor north of tunnel A");
     assert!(!m.blocked(8.235, 13.3, 0.28), "the step's high card sits on open highway");
     let drone = m.robots.iter().find(|r| r.id == "red-6").unwrap();
-    assert!((drone.z - height_at(&m.arena, drone.x, drone.y)).abs() < 1e-9);
+    assert!((drone.z - height_at(&m.court, drone.x, drone.y)).abs() < 1e-9);
     assert!(drone.z > 0.9);
     let rotated = m
-        .arena
+        .court
         .obstacles
         .iter()
         .find(|w| w.id == "red_resource_side_0.075")
@@ -275,7 +275,7 @@ fn tunnel_roofs_leave_a_ground_passage_and_pad_is_raised() {
     assert!(segment_box(-1.0, 14.2, 2.0, 0.0, rotated).is_some());
     let floor = 0.6 * 1.5_f64.to_radians().tan();
     assert!(
-        (height_at(&m.arena, 14.02, 14.4) - floor).abs() < 1e-9,
+        (height_at(&m.court, 14.02, 14.4) - floor).abs() < 1e-9,
         "the 650 mm fly gap must stay open floor"
     );
 }
@@ -287,11 +287,11 @@ fn highway_access_follows_figure_4_35() {
     // 11 degree ramp leads down to tunnel B, a beam 250 mm above the floor.
     let floor = |y: f64| y.min(15.0 - y) * 1.5_f64.to_radians().tan();
     let mut m = Engine::new(42, 30.0, "rmuc2026").unwrap();
-    let h = |m: &Engine, x: f64, y: f64| height_at(&m.arena, x, y) - floor(y);
+    let h = |m: &Engine, x: f64, y: f64| height_at(&m.court, x, y) - floor(y);
     assert!(h(&m, 8.235, 12.85).abs() < 1e-9 && (h(&m, 8.235, 12.97) - 0.2).abs() < 1e-9);
     assert!((h(&m, 5.8, 12.0) - 0.2).abs() < 1e-9 && h(&m, 7.3, 12.0).abs() < 1e-9);
     assert!((h(&m, 13.1, 13.37) - 0.2).abs() < 1e-9 && h(&m, 14.3, 13.37).abs() < 1e-9);
-    let beam = m.arena.obstacles.iter().find(|w| w.id == "red_tunnel_b_roof").unwrap();
+    let beam = m.court.obstacles.iter().find(|w| w.id == "red_tunnel_b_roof").unwrap();
     assert!((beam.bottom - floor(13.37) - 0.25).abs() < 1e-3);
     // An ordinary mecanum infantry is stopped by the step but drives up the slope.
     let drive = |m: &mut Engine, x: f64, y: f64, heading: f64, mv: [f64; 2]| {
@@ -335,17 +335,17 @@ fn fly_slope_continues_the_highway_without_a_kerb() {
     // Figures 4-35/4-36: the highway runs straight onto the ramp's 203 mm low end, the
     // 17 degree slope climbs toward the centre line, and the landing sits across the gap.
     let mut m = Engine::new(42, 30.0, "rmuc2026").unwrap();
-    let ramp = m.arena.terrain.iter().find(|t| t.id == "red_fly_slope").unwrap();
+    let ramp = m.court.terrain.iter().find(|t| t.id == "red_fly_slope").unwrap();
     let (lip, crest) = (ramp.ramp_start.unwrap(), ramp.ramp_end.unwrap());
     assert!(crest[0] > lip[0] && lip[0] < 14.0, "red flies toward the blue half");
-    let step = height_at(&m.arena, lip[0] + 0.005, lip[1]) - height_at(&m.arena, lip[0] - 0.005, lip[1]);
+    let step = height_at(&m.court, lip[0] + 0.005, lip[1]) - height_at(&m.court, lip[0] - 0.005, lip[1]);
     assert!(step.abs() < 0.01, "kerb of {step} m in front of the fly slope");
     let floor = 0.6 * 1.5_f64.to_radians().tan();
-    assert!((height_at(&m.arena, crest[0] + 0.325, 14.4) - floor).abs() < 1e-9);
-    assert!((height_at(&m.arena, crest[0] + 0.7, 14.4) - floor - 0.2).abs() < 1e-9);
+    assert!((height_at(&m.court, crest[0] + 0.325, 14.4) - floor).abs() < 1e-9);
+    assert!((height_at(&m.court, crest[0] + 0.7, 14.4) - floor - 0.2).abs() < 1e-9);
     // Figure 4-36: 151 mm rails flank the 860 mm lane.
     let tilt = 0.5 * 1.5_f64.to_radians().tan();
-    let rail = height_at(&m.arena, 13.0, 13.9) - height_at(&m.arena, 13.0, 14.4) - tilt;
+    let rail = height_at(&m.court, 13.0, 13.9) - height_at(&m.court, 13.0, 14.4) - tilt;
     assert!((rail - 0.151 / 17_f64.to_radians().cos()).abs() < 1e-9);
     // An ordinary mecanum infantry rolls slowly from the highway up onto the slope.
     place(&mut m, 3, 11.5, 14.4, 0.0);
@@ -403,7 +403,7 @@ fn inertia_and_brakes_replace_instant_velocity_commands() {
     let i = 2;
     m.robots[i].x = 6.8;
     m.robots[i].y = 9.8;
-    m.robots[i].z = height_at(&m.arena, 6.8, 9.8);
+    m.robots[i].z = height_at(&m.court, 6.8, 9.8);
     let start = m.robots[i].x;
     m.step(&json!({"red":{"3":{"move":[1,0]}}}));
     assert!(m.robots[i].vx > 0.0 && m.robots[i].vx < 1.0);
@@ -497,7 +497,7 @@ fn aerial_world_control_is_symmetric_with_opposite_initial_yaw() {
 fn docked_robots_recharge_chassis_energy_inside_the_supply_area() {
     let mut m = Engine::new(42, 6.0, "rmuc2026").unwrap();
     for (index, team) in [(2, "red"), (8, "blue")] {
-        let dock = m.arena.charging_docks[team].clone();
+        let dock = m.court.charging_docks[team].clone();
         let (tx, ty, nx) = (
             dock["transmitter"][0].as_f64().unwrap(),
             dock["transmitter"][1].as_f64().unwrap(),
@@ -514,7 +514,7 @@ fn docked_robots_recharge_chassis_energy_inside_the_supply_area() {
             [0.0, 0.0, 0.0, 1.0]
         };
         let (x, y) = (r.x, r.y);
-        m.robots[index].z = height_at(&m.arena, x, y);
+        m.robots[index].z = height_at(&m.court, x, y);
     }
     let before = [m.robots[2].energy, m.robots[8].energy];
     for _ in 0..40 {
@@ -539,7 +539,7 @@ fn a_deployed_hero_holds_its_position_on_the_sloped_floor() {
     let (x, y) = (10.4, 3.6);
     m.robots[0].x = x;
     m.robots[0].y = y;
-    m.robots[0].z = height_at(&m.arena, x, y);
+    m.robots[0].z = height_at(&m.court, x, y);
     for _ in 0..20 {
         m.step(&json!({}));
     }
@@ -572,12 +572,12 @@ fn rescue_robot(
     let e = &mut m.robots[1];
     e.x = x - gap;
     e.y = y;
-    e.z = height_at(&m.arena, x - gap, y);
+    e.z = height_at(&m.court, x - gap, y);
     let slot = m.robots[index].slot;
     let t = &mut m.robots[index];
     t.x = x;
     t.y = y;
-    t.z = height_at(&m.arena, x, y) + 0.45;
+    t.z = height_at(&m.court, x, y) + 0.45;
     t.quaternion = orientation;
     for _ in 0..30 {
         m.step(&json!({}));
@@ -673,7 +673,7 @@ fn rescue_needs_reach_and_a_friendly_tipped_robot() {
 #[test]
 fn engineer_cannot_grip_a_teammate_through_a_wall() {
     let mut m = Engine::new(42, 20.0, "rmuc2026").unwrap();
-    let mut wall = m.arena.obstacles[0].clone();
+    let mut wall = m.court.obstacles[0].clone();
     wall.id = "rescue_test_wall".into();
     wall.x = 6.42;
     wall.y = 9.0;
@@ -682,9 +682,9 @@ fn engineer_cannot_grip_a_teammate_through_a_wall() {
     wall.height = 1.2;
     wall.bottom = 0.0;
     wall.rotation = 0.0;
-    m.arena.obstacles.push(wall);
+    m.court.obstacles.push(wall);
     m.physics = Some(physics::PhysicsWorld::new(
-        &m.arena,
+        &m.court,
         &m.robots,
         &config().robot_designs,
     ));
@@ -709,7 +709,7 @@ fn engineer_cannot_grip_a_teammate_through_a_wall() {
 fn rune_faces_are_coaxial_on_both_sides_of_the_gantry() {
     let m = Engine::new(42, 10.0, "rmuc2026").unwrap();
     let runes = m.rune_snapshots();
-    let rune = &m.arena.rune;
+    let rune = &m.court.rune;
     let (cx, cy, yaw) = (
         rune["x"].as_f64().unwrap(),
         rune["y"].as_f64().unwrap(),
@@ -734,10 +734,10 @@ fn rune_faces_are_coaxial_on_both_sides_of_the_gantry() {
     }
     // The pedestal and gantry posts are solid and split the plinth.
     for id in ["rune_pedestal", "rune_post"] {
-        assert!(m.arena.obstacles.iter().any(|w| w.id == id));
+        assert!(m.court.obstacles.iter().any(|w| w.id == id));
     }
     assert!(
-        m.arena.assembly_frames["red"]["x_axis"][0]
+        m.court.assembly_frames["red"]["x_axis"][0]
             .as_f64()
             .unwrap()
             < 0.0
@@ -748,7 +748,7 @@ fn place(m: &mut Engine, i: usize, x: f64, y: f64, heading: f64) {
     let r = &mut m.robots[i];
     r.x = x;
     r.y = y;
-    r.z = height_at(&m.arena, x, y);
+    r.z = height_at(&m.court, x, y);
     r.heading = heading;
     r.quaternion = [0.0, 0.0, (heading / 2.0).sin(), (heading / 2.0).cos()];
 }
@@ -799,8 +799,8 @@ fn wheel_legged_infantry_jumps_a_step_and_lands_upright() {
     let mut m = Engine::new(42, 30.0, "rmuc2026").unwrap();
     // Isolate the 400 mm step capability. The real deck now has a 150 mm
     // protective kerb here; jumping that 550 mm obstacle is a different test.
-    m.arena.obstacles.retain(|w| w.id != "central_kerb_5");
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+    m.court.obstacles.retain(|w| w.id != "central_kerb_5");
+    m.physics = Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
     // Central highland west face: a 400 mm vertical step at x = 10.15 beside the ramp.
     place(&mut m, 2, 8.6, 10.5, 0.0);
     for _ in 0..30 {
@@ -853,7 +853,7 @@ fn a_step_climbing_infantry_walks_up_the_high_point_stairs() {
         climbed |= m.events.iter().any(|e| e["type"] == "step_climb");
         jumped |= m.events.iter().any(|e| e["type"] == "jump");
         let r = &m.robots[1];
-        clearance = clearance.max(r.z - height_at(&m.arena, r.x, r.y));
+        clearance = clearance.max(r.z - height_at(&m.court, r.x, r.y));
         if r.x < 2.4 {
             break;
         }
@@ -1140,7 +1140,7 @@ fn fly_slope_run(
         14.4,
         if dir < 0.0 { std::f64::consts::PI } else { 0.0 },
     );
-    m.robots[idx].z = height_at(&m.arena, start_x, 14.4);
+    m.robots[idx].z = height_at(&m.court, start_x, 14.4);
     // A run starting in the no-go area behind the slope has flown in (R58).
     m.robots[idx].fly_pass = 2;
     for _ in 0..20 {
@@ -1288,13 +1288,13 @@ fn qa_scenario_replay() {
         frames.push(m.step(&commands));
     }
     let mut stat = serde_json::Map::new();
-    for key in ["arena", "rulebook_rules", "simulation_assumptions"] {
+    for key in ["court", "rulebook_rules", "simulation_assumptions"] {
         stat.insert(key.into(), frames[0][key].clone());
     }
     let frames: Vec<Value> = frames
         .into_iter()
         .map(|mut f| {
-            for key in ["arena", "rulebook_rules", "simulation_assumptions"] {
+            for key in ["court", "rulebook_rules", "simulation_assumptions"] {
                 f.as_object_mut().unwrap().remove(key);
             }
             f

@@ -1,18 +1,22 @@
 import {useEffect,useRef,useState} from 'react';
 import type {Robot,Season,Prematch} from '../types';
 import type {DriverConnection,PerformanceProfile} from './transport';
+import {touch} from '../mobile/device';
 import {CHECKS} from '../inspection';
-export function EntryControls({robot,stage,check,paused,connection,report}:{
+import {GimbalSensitivity,type GimbalSetting} from '../GimbalSensitivity';
+export function EntryControls({robot,stage,check,paused,connection,report,sensitivity}:{
+  sensitivity:GimbalSetting;
   robot:Robot;season:Season;check:Prematch;stage:'self_check'|'countdown';paused:boolean;connection:DriverConnection;report:(e:Error)=>void;
 }){
   if(stage==='countdown')return <div className={'drive-countdown-rule'+(check.outside&&robot.role!=='aerial'?' penalty':'')} role="status">
-    {robot.role==='aerial'?'指挥席就绪 · M 切换地图，J 指挥哨兵，L 选靶，再按 L 确认开舱':check.outside?<strong style={{color:'#ff7373'}}>{robot.slot} 号超出己方基地 5 米范围，开赛红牌生效</strong>:
+    {robot.role==='aerial'?(touch?'指挥席就绪 · 开赛后点「指挥」下达任务':'指挥席就绪 · M 切换地图，J 指挥哨兵，L 选靶，再按 L 确认开舱'):check.outside?<strong style={{color:'#ff7373'}}>{robot.slot} 号超出己方基地 5 米范围，开赛红牌生效</strong>:
       '可自由驾驶 · 距己方基地超过 5 米判红牌'}
   </div>;
-  return <SelfCheck robot={robot} check={check} connection={connection} paused={paused} report={report}/>;
+  return <SelfCheck robot={robot} check={check} connection={connection} paused={paused} report={report} sensitivity={sensitivity}/>;
 }
 
-function SelfCheck({robot,check,connection,paused,report}:{
+function SelfCheck({robot,check,connection,paused,report,sensitivity}:{
+  sensitivity:GimbalSetting;
   robot:Robot;check:Prematch;connection:DriverConnection;paused:boolean;report:(e:Error)=>void;
 }){
   const [panel,setPanel]=useState(true);
@@ -77,6 +81,7 @@ function SelfCheck({robot,check,connection,paused,report}:{
       {group('发射机构类型',['cooling','burst'],'infantry_weapon',weapon,k=>choose(chassis,k as 'cooling'|'burst'))}
     </>}
     {isHero&&group('英雄类型',['melee','ranged'],'hero',hero,k=>choose(chassis,weapon,k as 'melee'|'ranged'))}
+    <GimbalSensitivity {...sensitivity}/>
     <footer><span>{check.confirmed?'已确认，等待其他玩家':ready?(needs?'配置已确认':'本机无需选型'):saving?'正在确认…':'请选择类型，超时使用默认配置'}</span>
       <button disabled={!ready} onClick={finish}>{check.confirmed!==undefined?'确认准备':'进入倒计时'}　<kbd>Enter</kbd></button></footer>
   </section>}</div>;

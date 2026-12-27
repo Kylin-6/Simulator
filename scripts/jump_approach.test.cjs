@@ -15,10 +15,10 @@ const {isJumpView,jumpLanes,jumpPaint,jumpHighlight,jumpDriver}=load('jumpApproa
 const {terrainHeight,pointInPolygon}=load('terrain.ts');
 const {FPV_EYE_LIFT}=load('world.ts');
 const classic=config.maps.rmuc2027;
-const arena={...classic,...require('../config/player_terrain_2027.json'),field_geometry:{player_terrain:true}};
+const court={...classic,...require('../config/player_terrain_2027.json'),field_geometry:{player_terrain:true}};
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
 const robot={id:'red-4',model_slot:305,alive:true,grounded:true,powered:true};
-const frame={arena,time:10,status:'running',robots:[robot,{...robot,id:'red-3',model_slot:2733}]};
+const frame={court,time:10,status:'running',robots:[robot,{...robot,id:'red-3',model_slot:2733}]};
 
 test('only the active balance pilot has the 2027 jump markings',()=>{
   assert.ok(isJumpView(frame,'fpv',robot.id,robot.id));
@@ -26,8 +26,14 @@ test('only the active balance pilot has the 2027 jump markings',()=>{
   for(const [selected,pilot] of [[robot.id,null],[robot.id,undefined],['red-3',robot.id],['red-3','red-3']]){
     assert.equal(isJumpView(frame,'fpv',selected,pilot),false);
   }
-  assert.equal(isJumpView({...frame,arena:config.maps.rmuc2026},'fpv',robot.id,robot.id),false);
+  assert.equal(isJumpView({...frame,court:config.maps.rmuc2026},'fpv',robot.id,robot.id),false);
   assert.equal(jumpDriver({frame},robot.id),robot);
+  const origin={...robot,model_slot:2735,transform_progress:0};
+  const drive={...frame,robots:[origin]};
+  assert.ok(isJumpView(drive,'fpv',origin.id,origin.id));
+  assert.equal(jumpDriver({frame:drive},origin.id),origin);
+  origin.transform_progress=1;
+  assert.equal(jumpDriver({frame:drive},origin.id),null);
   for(const props of [{paused:true},{replay:true},{prematch:{stage:'countdown'}},{frame:null},{frame:{...frame,status:'finished'}}]){
     assert.equal(jumpDriver({frame,...props},robot.id),null);
   }
@@ -37,7 +43,7 @@ test('only the active balance pilot has the 2027 jump markings',()=>{
 });
 
 test('the two fixed stripes on each half follow both floor slopes and end on supported ground',()=>{
-  for(const field of [arena,classic]){
+  for(const field of [court,classic]){
     const lanes=jumpLanes(field);
     assert.deepEqual(lanes.map(l=>l.id),['central_red_band','central_red_rim','central_blue_band','central_blue_rim']);
     for(const [i,lane] of lanes.entries()){
@@ -83,18 +89,18 @@ test('the upper lip is in the normal 64 degree lens at the actual Space and Z pr
     [0,8.7100517,7.3529251,.1298083],[1,9.5375237,7.3502796,.3298461],
     [1,9.5715,6.8831,.32],
   ];
-  const lanes=jumpLanes(arena);
+  const lanes=jumpLanes(court);
   for(const [i,x,y,z] of presses)for(const sign of [1,-1]){
     const lane=lanes[i+(sign===1?0:2)];
-    const r={...robot,x:sign===1?x:arena.width-x,y:sign===1?y:arena.height-y};
+    const r={...robot,x:sign===1?x:court.width-x,y:sign===1?y:court.height-y};
     assert.equal(jumpHighlight(lane,r),1);
     for(const change of [{x:r.x-sign},{y:lane.low-.1},{grounded:false},{powered:false},{tipped:true},{self_righting:true}]){
       assert.equal(jumpHighlight(lane,{...r,...change}),0);
     }
-    const {arrows}=jumpPaint(arena,lane);
+    const {arrows}=jumpPaint(court,lane);
     for(const aspect of [16/9,4/3]){
       const camera=new PerspectiveCamera(64,aspect,.1,160);
-      camera.position.set(r.x-arena.width/2,z+FPV_EYE_LIFT*config.robot_designs['305'].muzzle_z_m,r.y-arena.height/2);
+      camera.position.set(r.x-court.width/2,z+FPV_EYE_LIFT*config.robot_designs['305'].muzzle_z_m,r.y-court.height/2);
       camera.lookAt(camera.position.clone().add(new Vector3(sign,Math.tan(-.26),0)));
       camera.updateMatrixWorld();
       const points=[];
@@ -105,30 +111,30 @@ test('the upper lip is in the normal 64 degree lens at the actual Space and Z pr
 });
 
 test('STEP profile interpolation and lower 2027 second riser agree on both sides',()=>{
-  const floor=y=>Math.min(y,arena.height-y)*Math.tan(arena.floor_slope_deg*Math.PI/180);
-  close(terrainHeight(arena,14,7.5),.346394);
-  close(terrainHeight(arena,12.65,7.25),.596394);
-  const profiles=arena.terrain.filter(t=>t.profile_m);
+  const floor=y=>Math.min(y,court.height-y)*Math.tan(court.floor_slope_deg*Math.PI/180);
+  close(terrainHeight(court,14,7.5),.346394);
+  close(terrainHeight(court,12.65,7.25),.596394);
+  const profiles=court.terrain.filter(t=>t.profile_m);
   assert.equal(profiles.length,2);
   for(const t of profiles){
     const y=t.y+t.h/2;
     assert.equal(t.profile_m.length,205);
     for(let i=1;i<t.profile_m.length;i++){
       const [ax,az]=t.profile_m[i-1],[bx,bz]=t.profile_m[i];
-      close(terrainHeight(arena,(ax+bx)/2,y),floor(y)+(az+bz)/2);
+      close(terrainHeight(court,(ax+bx)/2,y),floor(y)+(az+bz)/2);
     }
   }
-  for(const [i,{edge,sign}] of jumpLanes(arena).entries()){
-    const y=arena.height/2;
-    close(terrainHeight(arena,edge+sign*1e-6,y)-terrainHeight(arena,edge-sign*1e-6,y),i%2?.15005:.19996);
+  for(const [i,{edge,sign}] of jumpLanes(court).entries()){
+    const y=court.height/2;
+    close(terrainHeight(court,edge+sign*1e-6,y)-terrainHeight(court,edge-sign*1e-6,y),i%2?.15005:.19996);
   }
 });
 
 test('305 quick cue matches 45, 60 and 80 W run-ups, leaving the rim and old field fixed',()=>{
-  const lanes=jumpLanes(arena);
+  const lanes=jumpLanes(court);
   for(const i of [0,2]){
     const band=lanes[i],rim=lanes[i+1],sign=band.sign;
-    const at=(x,vx)=>({...robot,x:sign===1?x:arena.width-x,y:arena.height/2,vx:sign*vx});
+    const at=(x,vx)=>({...robot,x:sign===1?x:court.width-x,y:court.height/2,vx:sign*vx});
     for(const [x,vx] of [[8.5484675,1.9631059],[8.5722456,1.8054636],[8.5082343,2.1075684]]){
       assert.equal(jumpHighlight(band,at(x,vx)),1);
       assert.ok(jumpHighlight(band,at(x,-vx))<1);

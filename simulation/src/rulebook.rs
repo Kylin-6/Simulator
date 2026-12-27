@@ -280,7 +280,7 @@ impl Engine {
         if r.role != "engineer" || r.weak {
             return false;
         }
-        self.arena.zones.iter().any(|z| {
+        self.court.zones.iter().any(|z| {
             z.owner.as_deref() == Some(r.team.as_str())
                 && (z.kind == "resource"
                     || z.kind == "assembly" && r.assembly_invulnerable_spent + 1e-8 < 180.0)
@@ -292,7 +292,7 @@ impl Engine {
             return self.raw_zone_2027(i, kind, owner);
         }
         let r = &self.robots[i];
-        self.arena.zones.iter().any(|z| {
+        self.court.zones.iter().any(|z| {
             z.kind == kind
                 && owner.map(|o| z.owner.as_deref() == Some(o)).unwrap_or(true)
                 && (if z.polygon.is_empty() {
@@ -304,7 +304,7 @@ impl Engine {
     }
     fn contacted_zone(&self, i: usize, kind: &str, owner: Option<&str>) -> bool {
         let r = &self.robots[i];
-        self.arena.zones.iter().any(|z| {
+        self.court.zones.iter().any(|z| {
             z.kind == kind
                 && owner.map(|o| z.owner.as_deref() == Some(o)).unwrap_or(true)
                 && r.zone_contacts
@@ -798,7 +798,7 @@ impl Engine {
         if self.blocked(x, y, r.radius) {
             return true;
         }
-        self.arena
+        self.court
             .forbidden
             .iter()
             .any(|z| forbidden_for(z, &r.team, r.fly_pass) && in_zone_rect(z, x, y, r.radius))
@@ -813,7 +813,7 @@ impl Engine {
                 continue;
             }
             let raw: Vec<String> = self
-                .arena
+                .court
                 .zones
                 .iter()
                 .filter(|z| {
@@ -825,7 +825,7 @@ impl Engine {
                 })
                 .map(|z| z.id.clone())
                 .collect();
-            for zone in self.arena.zones.clone() {
+            for zone in self.court.zones.clone() {
                 if raw.contains(&zone.id) {
                     self.robots[i].zone_contacts.insert(zone.id.clone(), now);
                     if !r.weak && !r.last_raw_zones.contains(&zone.id) {
@@ -849,7 +849,7 @@ impl Engine {
             }
         }
         // Central areas are exclusive; all other points use their stated ownership.
-        for z in self.arena.zones.clone() {
+        for z in self.court.zones.clone() {
             let candidates: Vec<usize> = self
                 .robots
                 .iter()
@@ -956,7 +956,7 @@ impl Engine {
                 cooling = cooling.max(2.0);
             }
             if r.alive && !r.weak && r.role != "aerial" {
-                for zone in self.arena.zones.clone() {
+                for zone in self.court.zones.clone() {
                     if !self.zones[&zone.id].occupants.contains(&r.id) {
                         continue;
                     }
@@ -1121,7 +1121,7 @@ impl Engine {
                 continue;
             }
             if r.role == "aerial" {
-                let pad = self.arena.pads[&r.team];
+                let pad = self.court.pads[&r.team];
                 if !r.support_active || dist(r.x, r.y, pad[0], pad[1]) < 0.6 && r.z < 1.5 {
                     continue;
                 }
@@ -1423,7 +1423,7 @@ impl Engine {
     }
     /// World position of the core entry centre E and its unit normal e (5.3.3).
     pub(super) fn core_entry(&self, team: &str) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
-        let frame = &self.arena.assembly_frames[team];
+        let frame = &self.court.assembly_frames[team];
         let v = |key: &str, k: usize| frame[key][k].as_f64();
         let (ox, oy, xx, xy, yx, yy) = (
             v("origin", 0)?,
@@ -1434,7 +1434,7 @@ impl Engine {
             v("y_axis", 1)?,
         );
         let [x, y, z, theta, phi, _] = self.assemblies[team].current_pose;
-        let floor = oy.min(self.arena.height - oy) * self.arena.floor_slope_deg.to_radians().tan();
+        let floor = oy.min(self.court.height - oy) * self.court.floor_slope_deg.to_radians().tan();
         let (theta, phi) = (theta.to_radians(), phi.to_radians());
         let (ex, ey, ez) = (phi.sin() * theta.cos(), phi.sin() * theta.sin(), phi.cos());
         let normal = [ex * xx + ey * yx, ex * xy + ey * yy, ez];
@@ -2355,14 +2355,14 @@ impl Engine {
         self.rune_points_at(team, self.rune_angle)
     }
     pub(super) fn rune_points_at(&self, team: &str, angle: f64) -> [[f64; 3]; 5] {
-        let center_x = n(&self.arena.rune, "x");
-        let center_y = n(&self.arena.rune, "y");
-        let center_z = n(&self.arena.rune, "z");
-        let yaw = n(&self.arena.rune, "axis_yaw");
+        let center_x = n(&self.court.rune, "x");
+        let center_y = n(&self.court.rune, "y");
+        let center_z = n(&self.court.rune, "z");
+        let yaw = n(&self.court.rune, "axis_yaw");
         let (nx, ny) = (yaw.cos(), yaw.sin());
         // Coaxial faces (5.5.2): red lamps face -axis, blue +axis, each face_offset from the hub.
-        let offset = self.arena.rune["face_offset_m"].as_f64().unwrap_or(0.025);
-        let radius = self.arena.rune["arm_radius_m"].as_f64().unwrap_or(0.7);
+        let offset = self.court.rune["face_offset_m"].as_f64().unwrap_or(0.025);
+        let radius = self.court.rune["arm_radius_m"].as_f64().unwrap_or(0.7);
         let sign = if team == "red" { 1.0 } else { -1.0 };
         std::array::from_fn(|arm| {
             let angle = angle + arm as f64 * std::f64::consts::TAU / 5.0;
@@ -2396,7 +2396,7 @@ impl Engine {
         let all = self.rune_snapshots();
         let mut own = all[team].clone();
         let visible = observers.iter().any(|r| {
-            dist(r.x, r.y, n(&self.arena.rune, "x"), n(&self.arena.rune, "y"))
+            dist(r.x, r.y, n(&self.court.rune, "x"), n(&self.court.rune, "y"))
                 <= self.effective_vision(r)
         });
         if !visible {
@@ -2423,7 +2423,7 @@ impl Engine {
         shaft_start: f64,
         turn: f64,
     ) -> Option<(f64, usize, f64)> {
-        let yaw = n(&self.arena.rune, "axis_yaw");
+        let yaw = n(&self.court.rune, "axis_yaw");
         let (nx, ny) = (yaw.cos(), yaw.sin());
         let normal_speed = dx * nx + dy * ny;
         if normal_speed.abs() < 1e-9 {
@@ -2435,9 +2435,9 @@ impl Engine {
         }
         // The five targets are coplanar. Cross the plane once, then sample the
         // same rotating shaft as the physics rotor at this fraction of the sweep.
-        let offset = self.arena.rune["face_offset_m"].as_f64().unwrap_or(0.025);
-        let t = ((n(&self.arena.rune, "x") - p.x) * nx
-            + (n(&self.arena.rune, "y") - p.y) * ny - sign * offset) / normal_speed;
+        let offset = self.court.rune["face_offset_m"].as_f64().unwrap_or(0.025);
+        let t = ((n(&self.court.rune, "x") - p.x) * nx
+            + (n(&self.court.rune, "y") - p.y) * ny - sign * offset) / normal_speed;
         if !(0.0..=1.0).contains(&t) {
             return None;
         }
@@ -2453,7 +2453,7 @@ impl Engine {
         distance: f64, [vx,vy,_]: [f64; 3],
     ) {
         let now = self.time();
-        let yaw = n(&self.arena.rune, "axis_yaw");
+        let yaw = n(&self.court.rune, "axis_yaw");
         let state = &self.runes[&p.team];
         let min_ring = if self.season == 2027 && state.mode == "large" && state.status == "activating" {
             self.rune_min_ring_2027(&p.team)
@@ -2721,7 +2721,7 @@ impl Engine {
         if self.season == 2027 {
             return self.public_rule_summary_2027();
         }
-        json!({"source":self.rules["source"],"construction_source":self.rules["construction"]["source"],"physical_design_revision":"construction-2026-v1","physics_hz":120,"adaptations":self.rules["adaptations"],"match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],"full_rules_available":"sdk.RULES, sdk.DESIGNS and protected arena.json"})
+        json!({"source":self.rules["source"],"construction_source":self.rules["construction"]["source"],"physical_design_revision":"construction-2026-v1","physics_hz":120,"adaptations":self.rules["adaptations"],"match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],"full_rules_available":"sdk.RULES, sdk.DESIGNS and protected court.json"})
     }
 }
 

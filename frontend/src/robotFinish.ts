@@ -5,25 +5,25 @@ import type {TeamId} from './types';
 
 // Material grain follows the exported parts. Do not project fake vents,
 // bolt heads, seams or cable routes across unrelated robot assemblies.
-const enum Surface { Plain, Carbon, Alloy, Rubber, Plate }
+const enum Surface { Plain, Carbon, Alloy, Rubber, Plate, Laminate }
 type Finish=readonly [color:string,roughness:number,metalness:number,surface:Surface];
 const stock:Record<string,Finish>={
-  CarbonPlate:['#303136',.49,.23,Surface.Carbon],
-  RobotMatteGraphite:['#28282b',.65,.11,Surface.Plain],
-  RobotMatteAluminum:['#454549',.44,.48,Surface.Alloy],
-  MachinedAlloy:['#bfbeb8',.33,.65,Surface.Alloy],
-  MotorHousing:['#363638',.36,.45,Surface.Alloy],
-  MotorCapSilver:['#d5d3ca',.31,.66,Surface.Alloy],
+  CarbonPlate:['#222328',.61,.04,Surface.Carbon],
+  RobotMatteGraphite:['#202023',.73,.02,Surface.Laminate],
+  RobotMatteAluminum:['#35353b',.55,.36,Surface.Alloy],
+  MachinedAlloy:['#9a9a97',.44,.69,Surface.Alloy],
+  MotorHousing:['#2b2b2e',.48,.38,Surface.Alloy],
+  MotorCapSilver:['#b6b6b1',.4,.71,Surface.Alloy],
   PolyurethaneRoller:['#373535',.84,.015,Surface.Rubber],
   TireRubber:['#262526',.9,.01,Surface.Rubber],
   RefereeModuleGray:['#383738',.66,.08,Surface.Plain],
   SpringSteelOrange:['#41444a',.53,.44,Surface.Alloy],
 };
 const dualSurfaces:Record<string,Finish>={
-  Carbon:['#30323a',.43,.28,Surface.Carbon],
-  Anodized:['#1d2028',.4,.37,Surface.Alloy],
-  Gunmetal:['#545b66',.38,.57,Surface.Alloy],
-  Steel:['#a5adb7',.32,.69,Surface.Alloy],
+  Carbon:['#212329',.61,.04,Surface.Carbon],
+  Anodized:['#171920',.52,.31,Surface.Alloy],
+  Gunmetal:['#3c404a',.51,.46,Surface.Alloy],
+  Steel:['#878f99',.41,.71,Surface.Alloy],
   Rubber:['#17191e',.84,.02,Surface.Rubber],
   Windings:['#bc7346',.41,.52,Surface.Alloy],
   Optics:['#165579',.16,.33,Surface.Plain],
@@ -31,23 +31,10 @@ const dualSurfaces:Record<string,Finish>={
 const sticker:Finish=['#19191a',.76,.035,Surface.Plate];
 const surround:Finish=['#131315',.64,.09,Surface.Plain];
 const numeral:Finish=['#faf9f2',.77,.01,Surface.Plain];
-const silver:Finish=['#c8c6bc',.32,.63,Surface.Alloy];
-const purple:Finish=['#916bc8',.42,.36,Surface.Alloy];
-const lime:Finish=['#d8e944',.67,.04,Surface.Rubber];
+const silver:Finish=['#a2a199',.43,.67,Surface.Alloy];
+const purple:Finish=['#745397',.51,.33,Surface.Alloy];
 const ivory:Finish=['#e3d6af',.69,.03,Surface.Rubber];
-const heroAssets=new Set([
-  '/assets/robot-1-spec2026v4.glb','/assets/robot-101-spec2026v4.glb',
-  '/assets/robot-102-spec2026v4.glb','/assets/robot-103-spec2026v4.glb',
-]);
-
-// Only these four exports use Chassis_TeamGlow for the cosmetic LiveryGlow
-// pair in season2027.py. On heavy robots the same name is a real light bar.
-const deckLivery=new Set([
-  '/assets/robot-2731-spec2027.glb','/assets/robot-2732-spec2027.glb',
-  '/assets/robot-2771-spec2027.glb','/assets/robot-2772-spec2027.glb',
-]);
-
-function surfaceFor(mesh:THREE.Mesh,material:string,hero:boolean,serial:boolean):Finish|undefined {
+function surfaceFor(mesh:THREE.Mesh,material:string,serial:boolean):Finish|undefined {
   const group=mesh.parent!;
   // Static cards show the exported identifier. The live rig replaces it
   // with the actual roster number when a model is assigned to a slot.
@@ -57,9 +44,9 @@ function surfaceFor(mesh:THREE.Mesh,material:string,hero:boolean,serial:boolean)
     if(material==='RobotMatteGraphite')return surround;
     if(material==='RobotMatteAluminum')return silver;
   }
-  if(mesh.name==='GunPitch_RobotMatteAluminum')return hero||serial?purple:stock.RobotMatteAluminum;
-  if(mesh.name==='GunPitch_PolyurethaneRoller')return hero?lime:ivory;
-  if(mesh.name==='GunPitch_MachinedAlloy')return ['#545355',.36,.54,Surface.Alloy];
+  if(mesh.name==='GunPitch_RobotMatteAluminum')return serial?purple:stock.RobotMatteAluminum;
+  if(mesh.name==='GunPitch_PolyurethaneRoller')return ivory;
+  if(mesh.name==='GunPitch_MachinedAlloy')return ['#424144',.5,.46,Surface.Alloy];
   return stock[material];
 }
 
@@ -98,7 +85,7 @@ export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.
   let construction=dual;
   source.traverse(o=>{if(o instanceof THREE.Mesh&&o.material.name==='RobotMatteGraphite')construction=true;});
   if(!construction)return batch(source);
-  const scene=source.clone(true),hero=heroAssets.has(url);
+  const scene=source.clone(true);
   if(dual)scene.userData.whiteArmorDigits=true;
   const serial=url===SERIAL_INFANTRY;
   if(serial)dressSerialInfantry(scene);
@@ -108,7 +95,7 @@ export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.
     if(!(o instanceof THREE.Mesh)||!(o.material instanceof THREE.MeshStandardMaterial))return;
     let m=o.material;
     if(dual&&m.vertexColors&&o.geometry.getAttribute('color')?.itemSize===4)return;
-    if(deckLivery.has(url)&&o.name==='Chassis_TeamGlow'&&m.name==='TeamGlow'){
+    if(url==='/assets/robot-2771-spec2027.glb'&&o.name==='Chassis_TeamGlow'&&m.name==='TeamGlow'){
       m=m.clone();
       m.name='RobotMatteGraphite';
       m.emissive.set(0);
@@ -124,7 +111,7 @@ export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.
       o.material=lens;
       return;
     }
-    const finish=(dual?dualSurfaces[m.name]:undefined)??surfaceFor(o,m.name,hero,serial);
+    const finish=(dual?dualSurfaces[m.name]:undefined)??surfaceFor(o,m.name,serial);
     if(finish===sticker)scene.userData.whiteArmorDigits=true;
     if(finish){
       let variants=materials.get(m);
@@ -171,13 +158,25 @@ function applyFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team?:T
     const varying='varying vec4 vFinish;\n'+(batch?'varying vec2 vSurface;\n':'');
     shader.vertexShader=varying+'attribute vec4 aFinish;\n'+(batch?'attribute vec2 aSurface;\n':'')+
       shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFinish = vec4(aFinish.xyz * 0.1, aFinish.w);\n'+(batch?'vSurface = aSurface;':''));
-    shader.fragmentShader=varying+shader.fragmentShader.replace('#include <metalnessmap_fragment>',
-      '#include <metalnessmap_fragment>\n'+(batch?'roughnessFactor=vSurface.x; metalnessFactor=vSurface.y;\n':'')+detail);
+    shader.fragmentShader=varying+finishShader(shader.fragmentShader,
+      batch?'roughnessFactor=vSurface.x; metalnessFactor=vSurface.y;\n':'');
   };
+}
+
+// Soften the broad reflection of a resin or dyed finish while retaining the
+// grazing highlight. This runs before both direct lights and environment lighting.
+function finishShader(fragment:string,surface:string){
+  return fragment.replace('#include <metalnessmap_fragment>',
+    '#include <metalnessmap_fragment>\n'+surface+detail)
+    .replace('#include <lights_physical_fragment>',`
+      #include <lights_physical_fragment>
+      material.specularColor*=finishReflectance;
+    `);
 }
 // All distances in millimetres. Fade subpixel tooling out at broadcast range.
 // vFinish is constant in the moving part's frame, including a spinning wheel.
 const detail=/* glsl */`
+float finishReflectance=1.;
 {
   vec3 p=vFinish.xyz;
   int kind=int(vFinish.w+0.5);
@@ -190,19 +189,26 @@ const detail=/* glsl */`
   float shade=1.0+.085*grain;
   float polish=.06*grain;
   if(kind==${Surface.Carbon}){
+    finishReflectance=.48;
     vec2 t=vec2(q.x+q.y,q.x-q.y)*.24;
     float twill=sin(3.14159*t.x)*sin(3.14159*t.y)*(1.-smoothstep(.48,1.9,px));
-    shade+=.19*twill;
-    polish+=.06*twill;
+    shade+=.13*twill;
+    polish+=.036*twill;
+  }else if(kind==${Surface.Laminate}){
+    finishReflectance=.42;
+    shade+=.065*grain;
   }else if(kind==${Surface.Alloy}){
+    finishReflectance=mix(.56,.84,smoothstep(.32,.74,metalnessFactor));
     float tool=sin((q.y+.025*q.x)*4.4+grain*.55)*(1.-smoothstep(.35,1.1,px));
     shade+=.055*tool;
     polish+=.055*tool;
   }else if(kind==${Surface.Rubber}||kind==${Surface.Plate}){
     shade+=.13*grain;
   }
-  diffuseColor.rgb*=shade;
-  roughnessFactor=clamp(roughnessFactor+polish,.09,.98);
+  if(kind!=${Surface.Plain}){
+    diffuseColor.rgb*=shade;
+    roughnessFactor=clamp(roughnessFactor+polish,.09,.98);
+  }
 }
 `;
 
@@ -213,6 +219,23 @@ export function finishCadRobot(scene:THREE.Object3D){
   robotFinishes.set(scene,applyCadFinish);
   return scene;
 }
+
+// The folding chassis and A234 retain separate named materials on some links.
+// Preserve their original hue and the different grades of silver hardware.
+const namedCad=new Map<string,readonly [Surface,number,number,number]>([
+  // surface, linear albedo scale, minimum roughness, metalness
+  ['Carbon',[Surface.Carbon,.72,.61,.04]],
+  ['Casing',[Surface.Laminate,.86,.7,.02]],
+  ['Black',[Surface.Laminate,.73,.64,.04]],
+  ['Anodized',[Surface.Alloy,.74,.5,.3]],
+  ['Purple',[Surface.Alloy,.65,.5,.36]],
+  ['Gunmetal',[Surface.Alloy,.67,.49,.46]],
+  ['Steel',[Surface.Alloy,.79,.4,.69]],
+  ['Alloy',[Surface.Alloy,.69,.43,.7]],
+  ['MachinedAlloy',[Surface.Alloy,.69,.43,.7]],
+  ['Copper',[Surface.Alloy,.74,.44,.63]],
+]);
+const partVarying='varying vec4 vFinish;\n';
 
 function applyCadFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team?:TeamId){
   if(m.name==='TeamGlow'){
@@ -225,6 +248,20 @@ function applyCadFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team
   }
   const colors=g.getAttribute('color');
   const packed=colors?.itemSize===4&&colors.normalized&&colors.array.BYTES_PER_ELEMENT===2;
+  const named=namedCad.get(m.name);
+  if(!packed&&named){
+    const [kind,scale,roughness,metalness]=named;
+    m.color.multiplyScalar(scale);
+    m.roughness=Math.max(m.roughness,roughness);
+    m.metalness=metalness;
+    m.customProgramCacheKey=()=>'rm27-part-'+kind;
+    m.onBeforeCompile=shader=>{
+      shader.vertexShader=partVarying+shader.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>\nvFinish=vec4(position*1000.,${kind}.);`);
+      shader.fragmentShader=partVarying+finishShader(shader.fragmentShader,'');
+    };
+    return;
+  }
   if(m.name==='MachinedAlloy'){
     m.roughness=.39;
     if(!packed)return;
@@ -232,21 +269,43 @@ function applyCadFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team
   if(!m.vertexColors||(!packed&&(colors?.itemSize!==3||colors.normalized)))return;
   m.customProgramCacheKey=()=>'rm27-cad-finish';
   m.onBeforeCompile=shader=>{
-    shader.vertexShader='varying vec2 vCadSurface;\n'+shader.vertexShader.replace(
-      '#include <color_vertex>', '#include <color_vertex>\n'+(packed?bakedSurface:cadSurface));
-    shader.fragmentShader='varying vec2 vCadSurface;\n'+shader.fragmentShader.replace(
-      '#include <metalnessmap_fragment>',
-      '#include <metalnessmap_fragment>\nroughnessFactor=vCadSurface.x; metalnessFactor=vCadSurface.y;');
+    const varying=partVarying+'varying vec2 vCadSurface;\n';
+    shader.vertexShader=varying+shader.vertexShader.replace('#include <color_vertex>',
+      '#include <color_vertex>\nvFinish=vec4(position*1000.,0.);\n'+(packed?bakedSurface:cadSurface));
+    shader.fragmentShader=varying+finishShader(shader.fragmentShader,
+      'roughnessFactor=vCadSurface.x; metalnessFactor=vCadSurface.y;\n');
   };
 }
 
-// ground_finish.mjs writes opaque RGBA16. Decode the two UNORM8 values
-// before interpolation. No surface lookup, texture sampling or extra draws.
+// ground_finish.mjs packs two UNORM8 values into alpha. Match the original
+// pairs before interpolation so the baked cavity shade in RGB stays intact.
+function packedCode(r:number,m:number){
+  return (Math.round(r*255)*256+Math.round(m*255)).toFixed(1);
+}
 const bakedSurface=/* glsl */`
 {
   float code=floor(color.a*65535.+.5);
   vCadSurface=vec2(floor(code/256.),mod(code,256.))/255.;
   vColor.a=1.;
+  if(code==${packedCode(.40,.31)}){
+    vFinish.w=${Surface.Carbon}.;
+    vColor.rgb*=.65;
+    vCadSurface=vec2(.59,.045);
+  }else if(code==${packedCode(.59,.10)}){
+    vFinish.w=${Surface.Laminate}.;
+    vColor.rgb*=.81;
+    vCadSurface=vec2(.71,.025);
+  }else if(code==${packedCode(.36,.52)}||code==${packedCode(.32,.54)}){
+    // Black and dyed rails share a satin finish.
+    vFinish.w=${Surface.Alloy}.;
+    vColor.rgb*=.57;
+    vCadSurface=vec2(.49,.36);
+  }else if(code==${packedCode(.32,.74)}||code==${packedCode(.34,.69)}||
+           code==${packedCode(.32,.66)}||code==${packedCode(.36,.64)}){
+    vFinish.w=${Surface.Alloy}.;
+    vColor.rgb*=.74;
+    vCadSurface.x+=.095;
+  }
 }
 `;
 
@@ -270,11 +329,13 @@ const cadSurface=/* glsl */`
     vCadSurface=vec2(.89,.015);
     vColor.rgb=mix(vColor.rgb,vec3(vColor.g),.72);
   } else if(${paint(0x20232d)} || ${paint(0x404653)}) {
-    // Carbon plates and painted rails
-    vCadSurface=vec2(.59,.17);
-    vColor.rgb=mix(vColor.rgb,vec3(vColor.g),.68)*.82;
+    vFinish.w=${Surface.Carbon}.;
+    vCadSurface=vec2(.62,.045);
+    vColor.rgb=mix(vColor.rgb,vec3(vColor.g),.68)*.61;
   } else if(${paint(0x947acb)} || ${paint(0x5f508b)}) {
-    vCadSurface=vec2(.46,.39);
+    vFinish.w=${Surface.Alloy}.;
+    vColor.rgb*=.64;
+    vCadSurface=vec2(.51,.35);
   } else if(${paint(0x204564)}) {
     vCadSurface=vec2(.2,.045);
   }

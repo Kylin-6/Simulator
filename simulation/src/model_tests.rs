@@ -4,7 +4,7 @@ fn selected(slot:u32,model:u32)->Engine{
         ("blue".into(),SLOT_IDS.iter().map(|s|Deployment{slot:*s,model:if *s==slot{model}else{*s}}).collect())].into());
     Engine::new_with_lineups(42,30.0,"rmuc2026",lineups).unwrap()
 }
-fn place(m:&mut Engine,i:usize,x:f64,y:f64,yaw:f64){let r=&mut m.robots[i];r.x=x;r.y=y;r.z=height_at(&m.arena,x,y);r.heading=yaw;r.quaternion=[0.0,0.0,(yaw/2.0).sin(),(yaw/2.0).cos()];}
+fn place(m:&mut Engine,i:usize,x:f64,y:f64,yaw:f64){let r=&mut m.robots[i];r.x=x;r.y=y;r.z=height_at(&m.court,x,y);r.heading=yaw;r.quaternion=[0.0,0.0,(yaw/2.0).sin(),(yaw/2.0).cos()];}
 
 #[test]
 fn serial_infantry_hits_outboard_plates_only_on_the_sides() {
@@ -46,7 +46,7 @@ fn catalog_models_preserve_role_and_mirrored_fixed_spawn_points(){
         let blue=m.robots.iter().find(|r|r.team=="blue"&&r.slot==slot).unwrap();
         assert_eq!(red.role,d["role"]);assert_eq!(red.model_asset,d["asset"]);assert_eq!(red.design_slot(),model);
         assert_eq!(red.x+blue.x,28.0);assert_eq!(red.y+blue.y,15.0);
-        assert_eq!([red.x,red.y],m.arena.spawn_points["red"][&slot.to_string()]);
+        assert_eq!([red.x,red.y],m.court.spawn_points["red"][&slot.to_string()]);
     }
 }
 
@@ -98,7 +98,7 @@ fn swerve_wheels_turn_at_a_finite_rate_then_drive_sideways(){
 
 #[test]
 fn twin_arms_move_independently_and_secondary_gripper_can_pick_up(){
-    let mut m=selected(2,201);let station=m.arena.field_geometry["fixtures"].as_array().unwrap().iter().find(|f|f["kind"]=="resource"&&f["team"]=="red").unwrap();
+    let mut m=selected(2,201);let station=m.court.field_geometry["fixtures"].as_array().unwrap().iter().find(|f|f["kind"]=="resource"&&f["team"]=="red").unwrap();
     let p=[station["pick_point"][0].as_f64().unwrap(),station["pick_point"][1].as_f64().unwrap()];
     place(&mut m,1,p[0],p[1]-0.48,std::f64::consts::FRAC_PI_2);
     let command=json!({"red":{"2":{"heading":std::f64::consts::FRAC_PI_2,"arm":{"tip":[0.25,-0.08,0.48],"dir":[1,0,0],"frame":"robot"},"pick_unit":true,"pickup_arm":1}}});
@@ -114,7 +114,7 @@ fn twin_arms_move_independently_and_secondary_gripper_can_pick_up(){
 fn transforming_infantry_crosses_both_side_tunnels_and_cannot_unfold_through_the_roof(){
     for team in ["red","blue"] {
         let mut m=selected(3,301);let i=if team=="red" {2}else{8};
-        let wall=m.arena.obstacles.iter().find(|w|w.id==format!("{team}_tunnel_a_roof")).unwrap().clone();
+        let wall=m.court.obstacles.iter().find(|w|w.id==format!("{team}_tunnel_a_roof")).unwrap().clone();
         // Tunnel A runs from the road (road level) to the floor beside the notch: enter from the road.
         let x=wall.x+wall.w/2.0;let y=wall.y+wall.h/2.0;let north=if team=="red" {-1.0}else{1.0};
         place(&mut m,i,x,y-north*0.75,if team=="red" {-std::f64::consts::FRAC_PI_2}else{std::f64::consts::FRAC_PI_2});
@@ -164,7 +164,7 @@ fn bumps_showcase_replay(){
         m.step(&json!({"red":red}));frames.push(m.snapshot());
     }
     for (i,_,_) in lanes {assert!(m.robots[i].x>8.0,"robot {i} stopped at {}",m.robots[i].x);}
-    let keys=["arena","rulebook_rules","simulation_assumptions","robot_models"];
+    let keys=["court","rulebook_rules","simulation_assumptions","robot_models"];
     let stat:serde_json::Map<String,Value>=keys.iter().map(|k|(k.to_string(),frames[0][*k].clone())).collect();
     for frame in &mut frames {for k in keys {frame.as_object_mut().unwrap().remove(k);}}
     let replay=json!({"format":"rmuc-replay-v4","static":stat,"frames":frames,"actions":[],"diagnostics":[],"metadata":{"seed":42,"duration":12,"map":"rmuc2026","dt":DT,"test_match":true,"teams":{"red":{"name":"起伏路段","version":"bumps-v1","mode":"team"},"blue":{"name":"起伏路段","version":"bumps-v1","mode":"team"}}},"result":{"winner":null,"reason":"timeout","time":12,"digest":"visual-fixture","policy_errors":0}});
@@ -180,11 +180,11 @@ fn model_showcase_replay(){
     let lineups=Some(["red","blue"].into_iter().map(|t|(t.into(),lineup.iter().map(|(slot,model)|Deployment{slot:*slot,model:*model}).collect())).collect());
     let mut m=Engine::new_with_lineups(42,20.0,"rmuc2026",lineups).unwrap();
     place(&mut m,0,10.0,14.4,0.0);
-    let wall=m.arena.obstacles.iter().find(|w|w.id=="red_tunnel_a_roof").unwrap().clone();
+    let wall=m.court.obstacles.iter().find(|w|w.id=="red_tunnel_a_roof").unwrap().clone();
     let center=[wall.x+wall.w/2.0,wall.y+wall.h/2.0];
     // Tunnel A leads from the road north to the floor beside the notch.
     place(&mut m,2,center[0],center[1]+0.75,-std::f64::consts::FRAC_PI_2);
-    let station=m.arena.field_geometry["fixtures"].as_array().unwrap().iter().find(|f|f["kind"]=="resource"&&f["team"]=="red").unwrap().clone();
+    let station=m.court.field_geometry["fixtures"].as_array().unwrap().iter().find(|f|f["kind"]=="resource"&&f["team"]=="red").unwrap().clone();
     place(&mut m,1,station["pick_point"][0].as_f64().unwrap(),station["pick_point"][1].as_f64().unwrap()-0.48,std::f64::consts::FRAC_PI_2);
     let mut frames=vec![m.snapshot()];let mut landed=false;
     for tick in 0..400 {
@@ -197,7 +197,7 @@ fn model_showcase_replay(){
         frames.push(m.snapshot());
     }
     assert!(landed);assert!(m.robots[1].carried_units>0);assert!(m.robots[2].y<center[1]-0.5);assert!(m.robots[2].transform_progress<0.01);
-    let keys=["arena","rulebook_rules","simulation_assumptions","robot_models"];
+    let keys=["court","rulebook_rules","simulation_assumptions","robot_models"];
     let stat:serde_json::Map<String,Value>=keys.iter().map(|k|(k.to_string(),frames[0][*k].clone())).collect();
     for frame in &mut frames {for k in keys {frame.as_object_mut().unwrap().remove(k);}}
     let replay=json!({"format":"rmuc-replay-v4","static":stat,"frames":frames,"actions":[],"diagnostics":[],"metadata":{"seed":42,"duration":20,"map":"rmuc2026","dt":DT,"test_match":true,"teams":{"red":{"name":"型号机构展示","version":"model-v1","mode":"team"},"blue":{"name":"同型号蓝方","version":"model-v1","mode":"team"}}},"result":{"winner":null,"reason":"timeout","time":20,"digest":"visual-fixture","policy_errors":0}});
@@ -301,7 +301,7 @@ fn serial_leg_showcase_replay(){
     }
     let (r3,r4,w3)=(&m.robots[index(&m,"red-3")],&m.robots[index(&m,"red-4")],&m.robots[index(&m,"red-7")]);
     assert!(r3.upright>0.95&&r4.upright>0.95&&w3.tipped,"{} {} {}",r3.upright,r4.upright,w3.upright);
-    let keys=["arena","rulebook_rules","simulation_assumptions","robot_models"];
+    let keys=["court","rulebook_rules","simulation_assumptions","robot_models"];
     let stat:serde_json::Map<String,Value>=keys.iter().map(|k|(k.to_string(),frames[0][*k].clone())).collect();
     for frame in &mut frames {for k in keys {frame.as_object_mut().unwrap().remove(k);}}
     let replay=json!({"format":"rmuc-replay-v4","static":stat,"frames":frames,"actions":[],"diagnostics":[],"metadata":{"seed":42,"duration":20,"map":"rmuc2026","dt":DT,"test_match":true,"lineups":{"red":red.iter().map(|(s,m)|json!({"slot":s,"model":m})).collect::<Vec<_>>(),"blue":blue.iter().map(|(s,m)|json!({"slot":s,"model":m})).collect::<Vec<_>>()},"teams":{"red":{"name":"串联腿自翻身","version":"serial-v1","mode":"team"},"blue":{"name":"串联腿阵容","version":"serial-v1","mode":"team"}}},"result":{"winner":null,"reason":"timeout","time":20,"digest":"visual-fixture","policy_errors":0}});

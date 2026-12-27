@@ -50,15 +50,15 @@ type ObservationLine = (Value, Vec<u8>);
 fn observation_batch(
     engine: &Engine,
     requests: &[Value],
-    arena: Option<&[u8]>,
+    court: Option<&[u8]>,
     workers: usize,
 ) -> Result<Vec<ObservationLine>, String> {
     let encode = |items: &[Value]| -> Result<Vec<ObservationLine>, String> {
         items.iter().map(|item| {
             let (team, slots) = viewer(item)?;
-            let observation = engine.observation_without_arena(team, slots.as_deref());
-            let line = match arena {
-                Some(data) => encode_with(&observation, &[("arena", data)])?,
+            let observation = engine.observation_without_court(team, slots.as_deref());
+            let line = match court {
+                Some(data) => encode_with(&observation, &[("court", data)])?,
                 None => encode_with(&observation, &[])?,
             };
             Ok((observation["controlled_ids"].clone(), line))
@@ -87,10 +87,56 @@ fn observation_batch(
     })
 }
 
+mod navigation;
+mod replay;
+
+fn initialize(request: &Value) -> Result<Engine, String> {
+    let mut next = Engine::new_with_terrain(
+        request["seed"].as_i64().ok_or("seed must be i64")?,
+        request["duration"].as_f64().ok_or("duration required")?,
+        request["map"].as_str().ok_or("map required")?,
+        request
+            .get("lineups")
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|e| e.to_string())?,
+        request.get("battle_settings").cloned(),
+        request["player_terrain"] == true,
+    )?;
+    next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
+    if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
+        next.apply_training_scenario(scenario)?;
+    }
+    Ok(next)
+}
+
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next();
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--navigation-graph")) {
+        if let Err(error) = navigation::run() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--verify-replay")) {
+        let result = args.next().ok_or_else(|| "Missing replay path".to_string())
+            .and_then(|path| replay::verify(std::path::Path::new(&path)));
+        match result {
+            Ok(value) => println!("{value}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let mut engine: Option<Engine> = None;
-    // The arena never changes during a match; observations reuse its encoding.
-    let mut arena_json: Vec<u8> = Vec::new();
+    // The court never changes during a match; observations reuse its encoding.
+    let mut scheduler = navigation::Scheduler::default();
+    let mut court_json: Vec<u8> = Vec::new();
     let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout());
@@ -100,6 +146,7 @@ fn main() {
         };
         // Raw observation lines that follow the response, for the batched "observations" op.
         let mut extra: Vec<Vec<u8>> = Vec::new();
+        let mut realtime = false;
         let response = (|| -> Result<Value, String> {
             let request: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
             let op = request["op"].as_str().ok_or("missing op")?;
@@ -110,31 +157,25 @@ fn main() {
                 );
             }
             if op == "init" {
-                let mut next = Engine::new_with_terrain(
-                    request["seed"].as_i64().ok_or("seed must be i64")?,
-                    request["duration"].as_f64().ok_or("duration required")?,
-                    request["map"].as_str().ok_or("map required")?,
-                    request
-                        .get("lineups")
-                        .filter(|v| !v.is_null())
-                        .map(|v| serde_json::from_value(v.clone()))
-                        .transpose()
-                        .map_err(|e| e.to_string())?,
-                    request.get("battle_settings").cloned(),
-                    request["player_terrain"] == true,
-                )?;
-                next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
-                if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
-                    next.apply_training_scenario(scenario)?;
-                }
+                let next = initialize(&request)?;
                 engine = Some(next);
+                scheduler = navigation::Scheduler::default();
                 // Through `Value`, like the observation itself, so keys come out sorted.
-                arena_json = serde_json::to_vec(&json!(engine.as_ref().unwrap().arena))
+                court_json = serde_json::to_vec(&json!(engine.as_ref().unwrap().court))
                     .map_err(|e| e.to_string())?;
                 return Ok(engine.as_ref().unwrap().snapshot());
             }
             let e = engine.as_mut().ok_or("engine not initialized")?;
             match op {
+                "builtin_setup" => scheduler.setup(e, &request),
+                "builtin_step" => {
+                    let (frame, commands) = scheduler.step(e, workers, &request)?;
+                    extra.push(serde_json::to_vec(&commands).map_err(|err| err.to_string())?);
+                    realtime = request["speed"].is_number() && e.status != "finished";
+                    Ok(frame)
+                }
+                "builtin_plan" => scheduler.plan(e, workers),
+                "builtin_route" => scheduler.route(e, &request),
                 // "static":false omits the match-constant fields; the client keeps them from init.
                 "step" if request["static"] == false => {
                     e.advance(&request["commands"]);
@@ -155,12 +196,12 @@ fn main() {
                 "observations" => {
                     // One round trip for every policy: a header with each observation's
                     // controlled ids, then one raw observation line per request.
-                    // `"static":false` leaves the arena out of the lines so a transport that
+                    // `"static":false` leaves the court out of the lines so a transport that
                     // already handed the map over once does not resend 66 KB per decision.
-                    let with_arena = request.get("static").map(|v| v != &Value::Bool(false)).unwrap_or(true);
+                    let with_court = request.get("static").map(|v| v != &Value::Bool(false)).unwrap_or(true);
                     let requests = request["requests"].as_array().ok_or("requests required")?;
                     let lines = observation_batch(
-                        e, requests, with_arena.then_some(arena_json.as_slice()),
+                        e, requests, with_court.then_some(court_json.as_slice()),
                         if request["parallel"] == true { workers } else { 1 },
                     )?;
                     let (controlled, encoded): (Vec<_>, Vec<_>) = lines.into_iter().unzip();
@@ -199,6 +240,17 @@ fn main() {
         }
         if stdout.flush().is_err() {
             break;
+        }
+        // Wake the input adapter only when a fresh pilot sample is due.
+        // No next frame is simulated without an explicit input boundary.
+        if realtime {
+            if let Err(err) = scheduler.wait(engine.as_ref().unwrap(), workers) {
+                eprintln!("Real-time scheduler failed: {err}");
+                break;
+            }
+            if stdout.write_all(b"tick-ready\n").and_then(|_| stdout.flush()).is_err() {
+                break;
+            }
         }
     }
 }

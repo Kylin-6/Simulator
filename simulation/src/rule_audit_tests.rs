@@ -4,7 +4,7 @@ fn match_() -> Engine {
     Engine::new(42, 420.0, "rmuc2026").unwrap()
 }
 fn zone(m: &mut Engine, i: usize, id: &str) {
-    let z = m.arena.zones.iter().find(|z| z.id == id).unwrap();
+    let z = m.court.zones.iter().find(|z| z.id == id).unwrap();
     m.robots[i].x = z.x;
     m.robots[i].y = z.y;
 }
@@ -423,7 +423,7 @@ fn yellow_camera_blackout_is_individual_and_teammate_times_stack() {
 fn both_helipads_are_forbidden_to_ground_robots_but_not_aircraft() {
     let m = match_();
     for team in ["red", "blue"] {
-        let pad = m.arena.pads[team];
+        let pad = m.court.pads[team];
         for r in &m.robots {
             assert_eq!(m.blocked_for(r, pad[0], pad[1]), r.role != "aerial");
         }

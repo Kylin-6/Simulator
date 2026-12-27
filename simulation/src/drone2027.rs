@@ -20,10 +20,10 @@ pub(crate) struct Homeward {
 }
 
 impl Drone {
-    fn recall(&mut self, now: f64, arena: &Arena, team: &str, cfg: &Value) {
-        let h = &arena.hangars[team];
+    fn recall(&mut self, now: f64, court: &Court, team: &str, cfg: &Value) {
+        let h = &court.hangars[team];
         let (x, y) = (n(h, "x"), n(h, "y"));
-        let (dx, dy) = (x - n(&arena.rune, "x"), y - n(&arena.rune, "y"));
+        let (dx, dy) = (x - n(&court.rune, "x"), y - n(&court.rune, "y"));
         let side = if (self.y - y) * dx - (self.x - x) * dy < 0.0 { -1.0 } else { 1.0 };
         let offset = 0.6 * side / dx.hypot(dy).max(1e-9);
         let align = now + n(cfg, "return_s");
@@ -289,7 +289,7 @@ impl Engine {
             }
             d.run = None;
             if mode=="dock" && d.state=="flying" && d.approach.is_none() {
-                d.recall(now, &self.arena, &r.team, &self.sim["drone_flight"]);
+                d.recall(now, &self.court, &r.team, &self.sim["drone_flight"]);
             }
         }
         if !accepted {return Err("没有可用的指定机位".into());}
@@ -404,7 +404,7 @@ impl Engine {
                 continue;
             }
             if d.state == "flying" && d.land_at > 0.0 && !active_until(d.land_at - home_s, now) {
-                self.robots[i].drones[k].recall(now, &self.arena, &team, flight);
+                self.robots[i].drones[k].recall(now, &self.court, &team, flight);
                 rpc["drones"][key] = Value::Null;
                 continue;
             }
@@ -491,7 +491,7 @@ impl Engine {
                     } else {
                         let outgoing = order.take();
                         if outgoing["dock"] == true {
-                            d.recall(now, &self.arena, &team, flight);
+                            d.recall(now, &self.court, &team, flight);
                             rpc["drones"][key] = Value::Null;
                             continue;
                         }
@@ -608,7 +608,7 @@ mod tests {
         for (team, side) in [("blue", 1.), ("red", -1.)] {
             let mut m = Engine::new(42, 420., "rmuc2027").unwrap();
             let i = m.robots.iter().position(|r| r.id == "red-6").unwrap();
-            let yaw = n(&m.arena.rune, "axis_yaw");
+            let yaw = n(&m.court.rune, "axis_yaw");
             let outward = Vector3::new(yaw.cos(), yaw.sin(), 0.) * side;
             let plate = Vector3::from(m.rune_target_points(team)[4]);
             let origin = plate + outward * 0.19;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type {Arena,TeamId} from './types';
+import type {Court,TeamId} from './types';
 
 type Corner=[number,number,number];
 const sides=[-1,1];
@@ -102,16 +102,16 @@ function instrument(){
   return merged;
 }
 
-export function radarScene(arena:Arena){
+export function radarScene(court:Court){
   const group=new THREE.Group();
   const model=instrument(),finish=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.47,metalness:.31});
-  const ground=arena.height/2*Math.tan(arena.floor_slope_deg!*Math.PI/180);
+  const ground=court.height/2*Math.tan(court.floor_slope_deg!*Math.PI/180);
   for(const team of ['red','blue'] as TeamId[]){
     const sign=team==='red'?1:-1;
     const sensor=new THREE.Mesh(model,finish);
     sensor.name=team+'-9';
     sensor.rotation.y=sign*Math.PI/2;
-    sensor.position.set(-sign*(arena.width/2+.06+.425+.55),ground+2.4,0);
+    sensor.position.set(-sign*(court.width/2+.06+.425+.55),ground+2.4,0);
     sensor.castShadow=sensor.receiveShadow=true;
     group.add(sensor);
   }

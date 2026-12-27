@@ -5,7 +5,7 @@ import type {TeamId} from './types';
 // `rulebook_rules.logistics`; the fallback only covers an older snapshot without it.
 export const LOGISTICS_DIVISOR_HP=20000;
 
-interface LogisticsFrame{season?:string;arena?:{name:string};bases?:Record<string,{hp:number;max_hp:number}>;rulebook_rules?:{logistics?:{base_loss_divisor_hp?:number}}}
+interface LogisticsFrame{season?:string;court?:{name:string};bases?:Record<string,{hp:number;max_hp:number}>;rulebook_rules?:{logistics?:{base_loss_divisor_hp?:number}}}
 
 /** The team's logistics coefficient λ, or 1 outside 2027 or before the base has any damage. */
 export function logisticsOf(frame:LogisticsFrame|null|undefined,team:TeamId){

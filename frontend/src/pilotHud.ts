@@ -1,5 +1,14 @@
 import type {Frame,MatchEvent,Robot,TeamId} from './types';
 
+// On touch the switch only arms the assist. Desktop right-click tracks independently.
+export function assistTracking(keys:ReadonlySet<string>,touch:boolean){
+  return keys.has('MouseRight')&&(!touch||keys.has('MouseLeft'));
+}
+
+export const balanceInfantry=(model:number|undefined)=>model===305||model===2735;
+export const inBalanceStance=(robot:Robot,wanted:boolean|null=null)=>
+  robot.model_slot!==2735||(robot.transform_progress===0&&wanted!==true);
+
 export const directFold=(robot:Robot)=>(robot.model_slot===2733||robot.model_slot===2734||robot.model_slot===2735||robot.model_slot===2773||robot.model_slot===2774)&&robot.transform_allowed===true;
 
 // The key changes a held target. Wait for the physical endpoint, including

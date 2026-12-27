@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const path=require('node:path'),fs=require('node:fs'),ts=require('typescript'),vm=require('node:vm');
 const THREE=require('three');
-const {maps:{rmuc2027:arena}}=require('../config/rules.json');
+const {maps:{rmuc2027:court}}=require('../config/rules.json');
 const modules={three:THREE};
 for(const name of ['teamMaterials','terrain','techCoreGeometry','techCore']){
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src/'+name+'.ts'),'utf8');
@@ -13,9 +13,9 @@ for(const name of ['teamMaterials','terrain','techCoreGeometry','techCore']){
 const {createTechCore}=modules['./techCore'];
 const v=(x,y,z)=>new THREE.Vector3(x,y,z);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
-const pose=[-.04,.19,.63,25,45,-44],home=arena.assembly_frames.red.initial_pose;
+const pose=[-.04,.19,.63,25,45,-44],home=court.assembly_frames.red.initial_pose;
 const rest={attempt:0,difficulty:0,stage:'idle',current_pose:home,pose:home,core_units:0,inserted:0,rotation:0,target_rotation:0,repeat_cooldown_s:0};
-const state=(red,time=30,blue=rest)=>({arena,time,assemblies:{red:{...rest,...red},blue}});
+const state=(red,time=30,blue=rest)=>({court,time,assemblies:{red:{...rest,...red},blue}});
 const ready={stage:'inserting',attempt:1,difficulty:3,pose,current_pose:pose,target_rotation:-70};
 const local=(rig,obj,x=0)=>rig.head.worldToLocal(obj.localToWorld(v(x,0,0)));
 const full={...ready,inserted:.1,lifted:.1,flipped:90,core_units:1};
@@ -23,11 +23,11 @@ test('Initial pin E matches both assembly frames and the MARK spans 80 mm',()=>{
   for(const team of ['red','blue']){
     const rig=createTechCore(team);
     rig.update(state(rest),null,1);
-    const {origin:[ox,oy],x_axis:[xx,xy],y_axis:[yx,yy],z0_m}=arena.assembly_frames[team];
+    const {origin:[ox,oy],x_axis:[xx,xy],y_axis:[yx,yy],z0_m}=court.assembly_frames[team];
     const E=rig.unit.getWorldPosition(v());
-    near(E.x,ox-.2*xx+.2*yx-arena.width/2);
-    near(E.z,oy-.2*xy+.2*yy-arena.height/2);
-    near(E.y,Math.min(oy,arena.height-oy)*Math.tan(arena.floor_slope_deg*Math.PI/180)+z0_m+.8);
+    near(E.x,ox-.2*xx+.2*yx-court.width/2);
+    near(E.z,oy-.2*xy+.2*yy-court.height/2);
+    near(E.y,Math.min(oy,court.height-oy)*Math.tan(court.floor_slope_deg*Math.PI/180)+z0_m+.8);
     const b=rig.mark.geometry;b.computeBoundingBox();
     near(b.boundingBox.getSize(v()).y,.08);near(b.boundingBox.getSize(v()).z,.08);
     assert.equal(rig.unit.visible,false);assert.equal(rig.lamps.ends.length,37);
@@ -68,10 +68,10 @@ test('Both sides honor 400 mm player spacing and fall back to 350 mm for older r
   const entry=r=>r.head.localToWorld(v(.169,-.208,0));
   for(const owner of ['red','blue']){
     const other=owner==='red'?'blue':'red';
-    const [x,y]=arena.assembly_frames[owner].y_axis;
+    const [x,y]=court.assembly_frames[owner].y_axis;
     for(const spacing of [.4,undefined,.4]){
       const a={...ready,difficulty:4,core_spacing_m:spacing,second:{inserted:0,rotation:0}};
-      const frame={arena,time:30,assemblies:{[owner]:a,[other]:rest}};
+      const frame={court,time:30,assemblies:{[owner]:a,[other]:rest}};
       for(const rig of rigs)rig.update(frame,null,1);
       const [home,away]=owner==='red'?rigs:[rigs[1],rigs[0]];
       const d=spacing??.35;
@@ -87,7 +87,7 @@ test('Level four moves the two physical heads to E and E minus 350 mm, with inde
   const apply=frame=>rigs.forEach(r=>r.update(frame,null,1));
   apply(state(red));
   const [a,b]=rigs;
-  const [x,y]=arena.assembly_frames.red.y_axis;
+  const [x,y]=court.assembly_frames.red.y_axis;
   // Different outward directions move the shell centres. The reference
   // distance is between the free pin ends E before lift and insertion.
   const entry=r=>r.head.localToWorld(v(.169,-.208,0));

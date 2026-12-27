@@ -12,7 +12,7 @@ const vec=([x,y,z]:number[])=>new THREE.Vector3(x,z,y);
 export function stationUnitPose(unit:ResourceUnit,frame:Frame){
   const axis=vec(unit.axis).normalize(),feed=vec(unit.feed).normalize();
   const up=feed.clone().cross(axis).normalize();
-  return {bore:vec(unit.bore).sub(new THREE.Vector3(frame.arena.width/2,0,frame.arena.height/2)),
+  return {bore:vec(unit.bore).sub(new THREE.Vector3(frame.court.width/2,0,frame.court.height/2)),
     orientation:new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis,up,feed))};
 }
 
@@ -34,7 +34,7 @@ export function ResourceStation({frame,feed,team}:{frame:Frame;feed:MutableRefOb
     object.visible=unit.available;
     object.name='ResourceUnit-'+unit.instance;
     return {id:unit.instance,object};
-  }),[key,frame.arena.width,frame.arena.height]);
+  }),[key,frame.court.width,frame.court.height]);
   useLayoutEffect(()=>{if(root.current)return batchStationUnits(root.current);},[objects]);
   useFrame(()=>{
     const {frame:f,previous}=feed.current,units=f?.teams[team].resource_units;

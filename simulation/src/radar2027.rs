@@ -162,7 +162,7 @@ impl Engine {
 
     pub(crate) fn advance_radar(&mut self) {
         let now = self.time();
-        let ground = self.arena.height / 2.0 * self.arena.floor_slope_deg.to_radians().tan();
+        let ground = self.court.height / 2.0 * self.court.floor_slope_deg.to_radians().tan();
         for team in ["red", "blue"] {
             let enemy = opponent(team);
             let blocked = self.radar[team].level < self.radar[enemy].level;
@@ -170,9 +170,9 @@ impl Engine {
                 if team == "red" {
                     -1.035
                 } else {
-                    self.arena.width + 1.035
+                    self.court.width + 1.035
                 },
-                self.arena.height / 2.0,
+                self.court.height / 2.0,
                 ground + 2.4 + 1.46,
             ];
             let s = self.radar.get_mut(team).unwrap();

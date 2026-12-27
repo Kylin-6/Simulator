@@ -33,7 +33,7 @@ impl Engine {
         let velocity = Vector3::new(r.vx, r.vy, r.vz);
         let pivot = Vector3::from(origin) - Vector3::from(axis) * r.muzzle_reach_m
             + velocity * physics::PHYSICS_DT;
-        let normal = self.arena.rune["axis_yaw"].as_f64().unwrap();
+        let normal = self.court.rune["axis_yaw"].as_f64().unwrap();
         let sign = if r.team == "red" { 1.0 } else { -1.0 };
         let facing = Vector3::new(normal.cos() * sign, normal.sin() * sign, 0.0);
         let now = self.time();

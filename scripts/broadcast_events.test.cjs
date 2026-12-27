@@ -44,7 +44,7 @@ test('the director presents speech-synchronized highlights, freezes them on paus
 test('an enemy stepping onto the fortress announces the capture once, like a lost outpost',()=>{
  const zone='blue_fortress',attacker='red-4';
  const snapshot=(hold,armor=false)=>{const time=200+hold;return {status:'running',tick:4000+Math.round(hold*20),time,dt:.05,season:'2027',remaining:420,
-  arena:{name:'rmuc2027',zones:[{id:zone,x:21.4,y:7.5,radius:.56}]},
+  court:{name:'rmuc2027',zones:[{id:zone,x:21.4,y:7.5,radius:.56}]},
   bases:{red:{hp:10000,armor_open:false},blue:{hp:8000,armor_open:armor}},
   outposts:{red:{hp:1000,ever_destroyed:false},blue:{hp:0,ever_destroyed:true}},
   zones:{[zone]:{occupants:[attacker],contested:false}},teams:{red:{},blue:{}},

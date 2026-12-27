@@ -1,0 +1,1328 @@
+//! Standalone player. A single simulation thread owns the engine and the
+//! scheduler. Socket writers only retain the most recent published state.
+#[path = "player/cloud.rs"]
+mod cloud;
+#[path = "player/history.rs"]
+mod history;
+#[path = "player/intel.rs"]
+mod intel;
+mod navigation;
+use sha2::{Digest, Sha256};
+#[path = "player/net.rs"]
+mod net;
+#[path = "player/panel.rs"]
+mod panel;
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, State,
+    },
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use rmuc_sim::Engine;
+use serde_json::{json, Value as V};
+use std::{
+    fs,
+    io::Write,
+    sync::{Arc, LazyLock, Mutex},
+    time::{Duration, Instant},
+};
+use tokio::sync::watch;
+use uuid::Uuid;
+static DATA: LazyLock<V> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../player/catalog.json")).unwrap());
+const SIDES: [&str; 2] = ["red", "blue"];
+fn rules() -> &'static V {
+    &DATA["health"]["seasons"]["2027"]
+}
+fn uid() -> String {
+    Uuid::new_v4().simple().to_string()
+}
+fn legal(team: &str, slot: &str, model: &V) -> bool {
+    SIDES.contains(&team)
+        && model.is_u64()
+        && rules()["legal_models"].as_array().unwrap().contains(model)
+        && rules()["roles"][slot].is_string()
+        && DATA["drive/models"]["models"][model.to_string()]["role"] == rules()["roles"][slot]
+}
+struct Seat {
+    session: String,
+    token: String,
+    public: V,
+    ready: bool,
+    loaded: bool,
+    skip: bool,
+    confirmed: bool,
+    paused: bool,
+    sequence: u64,
+    profile: V,
+    input: navigation::pilot::Pilot,
+    seen: Instant,
+}
+impl Seat {
+    fn new(public: V) -> Self {
+        Self {
+            session: String::new(),
+            token: uid(),
+            public,
+            ready: false,
+            loaded: false,
+            skip: false,
+            confirmed: false,
+            paused: false,
+            sequence: 0,
+            profile: V::Null,
+            input: Default::default(),
+            seen: Instant::now(),
+        }
+    }
+    fn team(&self) -> &str {
+        self.public["team"].as_str().unwrap()
+    }
+    fn slot(&self) -> String {
+        self.public["slot"].to_string()
+    }
+}
+#[derive(Default)]
+struct Room {
+    cloud: cloud::Lobby,
+    dedicated: bool,
+    log: Vec<V>,
+    grant: Option<String>,
+    sequence: u64,
+    lan: bool,
+    players: Vec<Seat>,
+    id: String,
+    busy: bool,
+    stop: bool,
+    stage: u8,
+    tick: u64,
+    sample: u64,
+    rev: u64,
+    players_at_start: V,
+    orders: Vec<V>,
+}
+struct App {
+    url: String,
+    instance: u64,
+    watchers: Arc<tokio::sync::Semaphore>,
+    room: Mutex<Room>,
+    tx: watch::Sender<Option<Arc<Packet>>>,
+    preview: V,
+    lan: bool,
+}
+struct Packet {
+    id: String,
+    base: Arc<String>,
+    live: String,
+    player_views: [Option<String>; 2],
+    receiving: Vec<(String, usize)>,
+    watch: Option<String>,
+}
+type Shared = Arc<App>;
+fn reply(r: Result<V, String>) -> Response {
+    match r {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::CONFLICT, Json(json!({"detail":e}))).into_response(),
+    }
+}
+fn profile_ok(slot: &str, v: &V) -> bool {
+    rules()["roles"][slot] == "infantry"
+        && ["power", "hp"].iter().any(|s| v["chassis"] == *s)
+        && ["burst", "cooling"].iter().any(|s| v["weapon"] == *s)
+}
+impl Room {
+    fn find(&self, q: &V) -> Result<usize, String> {
+        self.players
+            .iter()
+            .position(|p| q["player_id"] == p.token)
+            .ok_or_else(|| "当前玩家没有该机位的控制权".into())
+    }
+    fn command(&mut self, q: &V, kind: &str) -> Result<V, String> {
+        if !self.busy || self.stop || q["match_id"] != self.id {
+            return Err("本次驾驶已结束，请返回备战".into());
+        }
+        let i = self.find(q)?;
+        let p = &mut self.players[i];
+        let seq = q["sequence"].as_u64().ok_or("驾驶指令格式错误")?;
+        if seq <= p.sequence {
+            return Err("驾驶指令已过期".into());
+        }
+        if kind == "control" {
+            match q["command"].as_str().unwrap_or("") {
+                "ready" => {
+                    p.loaded = true;
+                    p.paused = false
+                }
+                "skip_prematch" if self.stage == 0 => p.skip = true,
+                "profile" if self.stage == 1 && profile_ok(&p.slot(), &q["profile"]) => {
+                    p.profile = q["profile"].clone()
+                }
+                "confirm_profile"
+                    if self.stage == 1
+                        && (rules()["roles"][p.slot()] != "infantry" || !p.profile.is_null()) =>
+                {
+                    p.confirmed = true
+                }
+                "pause" => {
+                    p.paused = true;
+                    p.input = Default::default()
+                }
+                "resume" => p.paused = false,
+                "stop" => {
+                    if self.lan && self.players.len() > 1 {
+                        self.players.remove(i);
+                    } else {
+                        self.stop = true;
+                    }
+                    return Ok(json!({"ok":true}));
+                }
+                _ => return Err("驾驶指令格式错误".into()),
+            }
+        } else {
+            if p.paused || !p.loaded || self.stage < 2 || !q["action"].is_object() {
+                return Err("比赛尚未开始或已暂停".into());
+            }
+            if q["team"] != p.public["team"] || q["slot"] != p.public["slot"] {
+                return Err("驾驶机位不符".into());
+            }
+            let tick = q["tick"].as_u64().ok_or("驾驶画面已过期")?;
+            if !(tick..=tick.saturating_add(7)).contains(&self.tick)
+                || (self.stage == 2) != q["countdown"].is_number()
+                || self.stage == 2
+                    && q["countdown"]
+                        .as_u64()
+                        .is_none_or(|v| v > self.sample || self.sample - v > 7)
+                || !q["action"]["aim_point"].is_null()
+                    && q["action"]["aim_point"].as_array().is_none_or(|a| {
+                        a.len() != 3
+                            || a.iter().any(|v| {
+                                v.as_f64()
+                                    .is_none_or(|x| !(-2147483648.0..2147483648.0).contains(&x))
+                            })
+                    })
+            {
+                return Err("驾驶画面已过期".into());
+            }
+            p.input.send(q, &p.public["model"]);
+        }
+        p.sequence = seq;
+        p.seen = Instant::now();
+        Ok(json!({"ok":true}))
+    }
+    fn lobby(&self, i: Option<usize>) -> V {
+        let mut result = json!({"busy":self.busy,"dedicated":self.dedicated,"you":i.map(|k|&self.players[k].public),"players":self.players.iter().enumerate().map(|(j,p)|{let mut v=p.public.clone();v["ready"]=json!(p.ready);v["host"]=json!(j==0);v}).collect::<Vec<_>>()});
+        if i.is_none() && self.busy {
+            result["watch_match"] = json!(self.id);
+            result["watch_free"] = json!(4)
+        }
+        if let Some(index) = i {
+            if self.busy {
+                result["match"] = json!({"match_id":self.id,"sequence":self.players[index].sequence,"players":self.players_at_start})
+            }
+        }
+        result
+    }
+    fn begin(&mut self, app: &Shared, q: &V) -> Result<V, String> {
+        if self.busy {
+            return Err("本局已开始，请等下一局".into());
+        }
+        let mut lineups = json!({});
+        let mut modes = json!({});
+        let mut skins = json!({"red":{},"blue":{}});
+        let mut deployments = json!({});
+        let mut teams = json!({});
+        let user = &self.players[0];
+        let mut seats = vec![];
+        let mut orders = json!({"red":{},"blue":{}});
+        for side in SIDES {
+            let mut lineup = if self.lan {
+                rules()["default_lineup"].clone()
+            } else if side == user.team() {
+                q["lineup"].clone()
+            } else if q["opponent_lineup"].is_null() {
+                rules()["default_lineup"].clone()
+            } else {
+                q["opponent_lineup"].clone()
+            };
+            if !lineup.is_object() {
+                return Err("无效机位或型号".into());
+            }
+            for p in &self.players {
+                if side == p.team() {
+                    lineup[p.slot()] = p.public["model"].clone()
+                }
+            }
+            if lineup.as_object().map(|x| x.len())
+                != Some(rules()["roles"].as_object().unwrap().len())
+            {
+                return Err("无效机位或型号".into());
+            }
+            let mut list = vec![];
+            let mut cards = vec![];
+            for s in rules()["slots"].as_array().unwrap() {
+                let slot = s.to_string();
+                let m = &lineup[&slot];
+                if !legal(side, &slot, m) {
+                    return Err("机体与机位不符".into());
+                }
+                let role = &rules()["roles"][&slot];
+                let human = self
+                    .players
+                    .iter()
+                    .find(|p| side == p.team() && slot == p.slot());
+                let mode = if human.is_some() {
+                    "player"
+                } else {
+                    q["modes"][side][&slot].as_str().unwrap_or("ai")
+                };
+                modes[side][&slot] = json!(mode);
+                if mode == "off" {
+                    continue;
+                }
+                list.push(json!({"slot":s,"model":m}));
+                let model = &DATA["drive/models"]["models"][m.to_string()];
+                cards.push(json!({"model":m,"name":human.map(|p|&p.public["name"]).unwrap_or(&model["name"]),"version":""}));
+                let skin = match m.as_u64().unwrap() {
+                    2711 => "heavy-concept",
+                    2712 => "heavy-dual",
+                    2771 => "dogleg",
+                    305 if self.lan || side != user.team() && q["opponent_lineup"].is_null() => {
+                        "balance"
+                    }
+                    _ => q[format!("{side}_skins")][m.to_string()]
+                        .as_str()
+                        .unwrap_or(""),
+                };
+                if let Some(entry) = DATA["drive/models"]["builtin_skins"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|v| v["id"] == skin && v["base_model"] == *m)
+                {
+                    skins[side][m.to_string()] = entry.clone()
+                }
+                if mode == "idle" {
+                    orders[side][&slot] = json!({"move":[0.,0.],"fire":false,"brake":true})
+                } else if role != "aerial" && mode == "ai" {
+                    seats.push(json!({"team":side,"slot":s,"kind":if role=="heavy"{"heavy"}else{"ground"}}))
+                } else if !matches!(mode, "player" | "ai") {
+                    return Err("控制设置包含无效机位".into());
+                }
+            }
+            teams[side] = json!({"name":if side=="red"{"红方卡组"}else{"蓝方卡组"},"mode":"adaptive","controller":"independent","version":format!("{:x}",Sha256::digest(serde_json::to_vec(&cards).unwrap()))[..16].to_owned(),"display_name":if side=="red"{"ARTINX"}else{"BRTINX"},"cards":cards});
+            deployments[side] = json!(list);
+            lineups[side] = lineup;
+        }
+        let mut e = Engine::new_with_terrain(
+            42,
+            420.,
+            "rmuc2027",
+            Some(serde_json::from_value(deployments.clone()).map_err(|_| "无效机位或型号")?),
+            None,
+            true,
+        )?;
+        let mut sentry = json!({});
+        for p in &self.players {
+            if rules()["roles"][p.slot()] == "aerial" {
+                sentry[p.team()] = json!(q["sentry_mode"].as_str().unwrap_or("automatic"))
+            }
+        }
+        e.configure_sentries_2027(Some(&sentry), None)?;
+        for r in &e.robots {
+            if r.role == "aerial" && modes[&r.team][r.slot.to_string()] != "idle" {
+                let mut drones = json!({});
+                if modes[&r.team][r.slot.to_string()] == "ai" {
+                    for d in &r.drones {
+                        drones[d.index.to_string()] = json!({"attack":true})
+                    }
+                }
+                orders[&r.team][r.slot.to_string()] = json!({"drones":drones});
+            }
+        }
+        let mut sched = navigation::Scheduler::default();
+        sched.setup(&e, &json!({"interval":2,"orders":orders,"seats":seats}))?;
+        self.id = uid();
+        self.players_at_start = json!(self.players.iter().map(|p| &p.public).collect::<Vec<_>>());
+        let driver = json!({"team":user.team(),"slot":user.public["slot"],"season":"2027","lineup":lineups[user.team()],"lineups":lineups,"modes":modes,"players":self.players_at_start});
+        let init = e.dynamic_snapshot();
+        let meta = json!({"season":"2027","map":"rmuc2027","match_id":self.id,"dt":0.05,"seed":42,"duration":420,"api_version":3,"engine":"rust","rules":rules()["rules_profile"],"teams":teams,"player_terrain":true,"lineups":deployments,"skins":skins,"driver":driver,"engine_hash":init["engine_hash"],"rules_hash":init["rules_hash"],"sentry_modes":sentry});
+        let credentials = json!({"ok":true,"match_id":self.id,"player_id":user.token});
+        self.log.clear();
+        self.orders.clear();
+        self.sequence = 0;
+        self.busy = true;
+        self.stage = 0;
+        self.tick = 0;
+        self.stop = false;
+        self.sample = 0;
+        for p in &mut self.players {
+            p.loaded = false;
+            p.skip = false;
+            p.confirmed = false;
+            p.paused = false;
+            p.input = Default::default();
+            p.profile = V::Null;
+            p.seen = Instant::now()
+        }
+        let a = app.clone();
+        std::thread::spawn(move || play(a, e, sched, meta));
+        Ok(credentials)
+    }
+}
+
+fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: V) {
+    let base = json!(e
+        .static_snapshot()
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>());
+    let fixed = Arc::new(
+        json!({"type":"static","state":{"frame":base,"match_id":meta["match_id"]}}).to_string(),
+    );
+    let mut frame = e.dynamic_snapshot();
+    let mut sight = navigation::pilot::Sight::new(&base["court"]);
+    let mut log = Recording::new(&meta, &base, &frame)
+        .map_err(|e| eprintln!("Replay: {e}"))
+        .ok();
+    let mut actions = vec![];
+    let mut destinations = std::collections::BTreeMap::<String, (V, bool, Option<u64>)>::new();
+    let mut countdown = vec![];
+    let mut outside = std::collections::BTreeSet::new();
+    let mut elapsed = 0u64;
+    let mut error = None;
+    let mut cache = [V::Null, V::Null];
+    let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
+    loop {
+        let now = Instant::now();
+        let mut room = app.room.lock().unwrap();
+        if room.lan {
+            if room
+                .players
+                .iter()
+                .all(|p| p.seen.elapsed().as_secs() >= 45)
+            {
+                room.stop = true
+            } else {
+                room.players.retain(|p| p.seen.elapsed().as_secs() < 45)
+            }
+        } else if app.tx.receiver_count() == 0 && room.players[0].seen.elapsed().as_secs() > 90 {
+            room.stop = true
+        }
+        let mut paused = !room.lan && room.players[0].paused;
+        let loaded = room.players.iter().all(|p| p.loaded);
+        let duration = match room.stage {
+            0 => 286 + 48 * e.robots.len() as u64,
+            1 => 300,
+            _ => 100,
+        };
+        if room.stage < 3 && loaded && !paused {
+            if elapsed >= duration
+                || room.stage == 0 && room.players.iter().all(|p| p.skip)
+                || room.stage == 1 && room.players.iter().all(|p| p.confirmed)
+            {
+                room.stage += 1;
+                elapsed = 0;
+                if room.stage == 3 {
+                    for p in &mut room.players {
+                        p.input = Default::default()
+                    }
+                }
+            }
+        }
+        let stage = room.stage;
+        let mut prematch = match stage {
+            0 => json!({"stage":"self_check","lineup":true,"profiles":DATA["profiles"]}),
+            1 => {
+                json!({"stage":"self_check","lineup":false,"profiles":DATA["profiles"],"selection":room.players[0].profile})
+            }
+            2 => json!({"stage":"countdown","sample":elapsed,"outside":!outside.is_empty()}),
+            _ => V::Null,
+        };
+        if stage < 3 {
+            let ticks = match stage {
+                0 => 286 + 48 * e.robots.len() as u64,
+                1 => 300,
+                _ => 100,
+            };
+            prematch["remaining"] = json!(ticks.saturating_sub(elapsed) as f64 / 20.);
+            prematch["duration"] = json!(ticks as f64 / 20.);
+        }
+        let done = room.stop || e.status == "finished" || error.is_some();
+        if done && e.status != "finished" {
+            e.finish(None, "stopped");
+            frame = e.dynamic_snapshot();
+            paused = false;
+        }
+        if done {
+            if let Some(rec) = log.take() {
+                if let Err(err) = rec.finish(&e, &frame, &actions, &meta) {
+                    error = Some(err.to_string());
+                }
+            }
+        }
+        room.tick = e.tick;
+        room.rev += 1;
+        room.sample = elapsed;
+        let state = json!({"frame":frame,"revision":room.rev,"paused":paused,"speed":1,"error":error,"metadata":meta,"sandbox":"trusted-local","match_id":room.id,"events":frame["events"],"player":null,"busy":!done,"prematch":prematch,"strategy_version":0});
+        let receiving: Vec<_> = room
+            .players
+            .iter()
+            .filter(|p| {
+                frame["robots"].as_array().unwrap().iter().any(|r| {
+                    r["team"] == p.public["team"]
+                        && r["slot"] == p.public["slot"]
+                        && r["red_card"] != true
+                })
+            })
+            .map(|p| (p.token.clone(), usize::from(p.team() == "blue")))
+            .collect();
+        let render = |s: V| json!({"type":"snapshot","state":s}).to_string();
+        let player_views = std::array::from_fn(|i| {
+            if !receiving.iter().any(|(_, side)| *side == i) {
+                return None;
+            }
+            let mut v = state.clone();
+            intel::project(&mut v, Some(SIDES[i]), &mut cache[i], &base["court"]);
+            Some(render(v))
+        });
+        let watch = if app.watchers.available_permits() < 4
+            || receiving.len() != room.players.len()
+            || done
+        {
+            let mut v = state.clone();
+            intel::project(&mut v, None, &mut V::Null, &base["court"]);
+            v["radar_side"] = json!("watch");
+            if let Some(m) = v["metadata"].as_object_mut() {
+                m.retain(|k, _| {
+                    matches!(
+                        k.as_str(),
+                        "skins" | "season" | "map" | "match_id" | "duration" | "dt"
+                    )
+                });
+            }
+            if let Some(m) = v["prematch"].as_object_mut() {
+                m.retain(|k, _| {
+                    matches!(
+                        k.as_str(),
+                        "stage" | "remaining" | "duration" | "lineup" | "sample"
+                    )
+                });
+            }
+            Some(render(v))
+        } else {
+            None
+        };
+        app.tx.send_replace(Some(Arc::new(Packet {
+            id: room.id.clone(),
+            base: fixed.clone(),
+            player_views,
+            receiving,
+            watch,
+            live: if room.dedicated {
+                render(state)
+            } else {
+                String::new()
+            },
+        })));
+        if done {
+            room.busy = false;
+            room.players.clear();
+            room.cloud.finish();
+            drop(room);
+            return;
+        }
+        if paused || !loaded || stage < 2 {
+            if loaded && !paused {
+                elapsed += 1
+            }
+            drop(room);
+            std::thread::sleep(Duration::from_millis(50).saturating_sub(now.elapsed()));
+            continue;
+        }
+        let mut cmd = json!({"red":{},"blue":{}});
+        let mut manual = cmd.clone();
+        let mut pilots = vec![];
+        let mut has_input = false;
+        for p in &mut room.players {
+            let team = p.team().to_owned();
+            let slot = p.slot();
+            if rules()["roles"][&slot] == "aerial" {
+                continue;
+            }
+            let Some(robot) = frame["robots"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["team"] == team && r["slot"] == p.public["slot"])
+            else {
+                continue;
+            };
+            let (mut action, active) = p.input.sample(
+                &frame,
+                robot,
+                &base["court"],
+                &mut sight,
+                &e.robot_models[&robot["model_slot"].to_string()],
+            );
+            has_input |= active;
+            if e.tick == 0 && !p.profile.is_null() {
+                action["profile"] = p.profile.clone()
+            }
+            if p.public["model"] == 305 {
+                pilots.push(format!("{team}-{slot}"))
+            }
+            cmd[&team][&slot] = action;
+            manual[&team][&slot] = V::Null;
+        }
+        if e.tick == 0 {
+            if pilots.len() == 1 {
+                cmd["jump_pilot"] = json!(pilots[0])
+            } else if pilots.len() > 1 {
+                cmd["jump_pilots"] = json!(pilots)
+            }
+        }
+        if stage == 2 {
+            if has_input || !countdown.is_empty() {
+                for (id, distance) in e.countdown_distances(&cmd) {
+                    if distance > 5.0
+                        && room
+                            .players
+                            .iter()
+                            .any(|p| format!("{}-{}", p.team(), p.slot()) == id)
+                    {
+                        outside.insert(id);
+                    }
+                }
+                countdown.push(cmd);
+                frame = e.dynamic_snapshot()
+            }
+            elapsed += 1;
+            drop(room);
+            std::thread::sleep(Duration::from_millis(50).saturating_sub(now.elapsed()));
+            continue;
+        }
+        if e.tick == 0 {
+            cmd["player_drive"] = json!(true);
+            if !outside.is_empty() {
+                cmd["referee"] = json!(outside
+                    .iter()
+                    .map(|id| json!({"kind":"red","robot":id,"reason":"倒计时距己方基地超过 5 米"}))
+                    .collect::<Vec<_>>())
+            }
+            cmd["player_field"] = json!(true);
+            cmd["player_pickup_lift"] = json!(true);
+            cmd["step_base_armor"] = json!(true);
+            if !room.lan {
+                cmd["player_armor"] = json!(meta["driver"]["team"])
+            }
+            if !countdown.is_empty() {
+                cmd["countdown_actions"] = json!(std::mem::take(&mut countdown))
+            }
+        }
+        if let Some(v) = room.log.last().filter(|v| v["tick"].is_null()) {
+            cmd["referee"] = json!([v["command"]])
+        }
+        if !room.orders.is_empty() {
+            cmd["commander"] = json!(std::mem::take(&mut room.orders))
+        }
+        drop(room);
+        let mut patrols = vec![];
+        if !destinations.is_empty() {
+            if let Ok(plan) = scheduler.plan(&e, workers) {
+                destinations.retain(|id,(goal,fresh,until)|{
+                    let Some(robot)=e.robots.iter().find(|r|&r.id==id) else{return false};
+                    if robot.red_card||until.is_some_and(|t|e.tick>=t||!robot.alive){return false}
+                    if !robot.alive{*fresh=true;return true}
+                    if *fresh{
+                        if let Ok(snap)=scheduler.route(&e,&json!({"id":id,"goal":goal,"commander":true,"snap":true,"reset":true})){
+                            if snap["goal"].is_array(){*goal=snap["goal"].clone();}
+                        }
+                    }
+                    let Ok(next)=scheduler.route(&e,&json!({"id":id,"goal":goal,"commander":true,"reset":fresh,"reachable":true}))else{return false};
+                    *fresh=false;if next["patrol"]==true{until.get_or_insert(e.tick+300);patrols.push(id.clone());}
+                    let slot=robot.slot.to_string();let mut a=plan["actions"][&robot.team][&slot].clone();
+                    let Some(fields)=a.as_object_mut()else{return false};
+                    for key in ["heading","yaw_rate","yaw_boost","climb","power","jump","transform","crouch","leg_height","lean"]{fields.remove(key);}
+                    fields.insert("brake".into(),json!(false));
+                    if let Some(m)=next["motion"].as_object(){fields.extend(m.clone())}
+                    cmd[&robot.team][&slot]=a;true
+                });
+            }
+        }
+        match scheduler.step(
+            &mut e,
+            workers,
+            &json!({"commands":cmd,"manual":manual,"patrols":patrols,"speed":1}),
+        ) {
+            Ok((f, applied)) => {
+                if applied["referee"].is_array() {
+                    if let Some(v) = app.room.lock().unwrap().log.last_mut() {
+                        v["events"] = f["events"].clone();
+                        v["tick"] = json!(e.tick);
+                    }
+                }
+                if let Some(orders) = applied["commander"].as_array() {
+                    for event in f["events"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|v| v["type"] == "commander_applied")
+                    {
+                        if let (Some(id), Some(order)) = (
+                            event["robot"].as_str(),
+                            orders.iter().find(|o| {
+                                o["request_id"] == event["request_id"]
+                                    && o["action"]["marker"].is_array()
+                            }),
+                        ) {
+                            destinations
+                                .insert(id.into(), (order["action"]["marker"].clone(), true, None));
+                        }
+                    }
+                }
+                frame = f;
+                actions.push(applied);
+                if let Some(rec) = &mut log {
+                    if let Err(err) = rec.frame(&frame) {
+                        eprintln!("Replay: {err}");
+                        log = None
+                    }
+                }
+                if let Err(err) = scheduler.wait(&e, workers) {
+                    error = Some(err)
+                }
+            }
+            Err(err) => error = Some(err),
+        }
+    }
+}
+static ARCHIVE: LazyLock<String> = LazyLock::new(|| {
+    std::env::var("RMUC_USER_DATA")
+        .map(|p| format!("{p}/native"))
+        .unwrap_or_else(|_| ".soul_data/native".into())
+});
+struct Recording {
+    out: std::io::BufWriter<fs::File>,
+    path: String,
+    last: u64,
+    offsets: Vec<u64>,
+    base: V,
+}
+impl Recording {
+    fn new(meta: &V, base: &V, frame: &V) -> std::io::Result<Self> {
+        fs::create_dir_all(&*ARCHIVE)?;
+        let path = format!("{}/{}", *ARCHIVE, meta["match_id"].as_str().unwrap());
+        let mut out = std::io::BufWriter::new(fs::File::create(format!("{path}.part"))?);
+        write!(
+            out,
+            "{{\"format\":\"rmuc-replay-v4\",\"metadata\":{meta},\"static\":{base},\"frames\":["
+        )?;
+        let mut r = Self {
+            out,
+            path,
+            last: 0,
+            offsets: vec![],
+            base: base.clone(),
+        };
+        r.frame(frame)?;
+        Ok(r)
+    }
+    fn frame(&mut self, v: &V) -> std::io::Result<()> {
+        use std::io::Seek;
+        if self.last != 0 {
+            write!(self.out, ",")?
+        }
+        self.last = self.out.stream_position()?;
+        self.offsets.push(self.last);
+        serde_json::to_writer(&mut self.out, v)?;
+        Ok(())
+    }
+    fn finish(mut self, e: &Engine, frame: &V, actions: &[V], meta: &V) -> std::io::Result<()> {
+        use std::io::Seek;
+        self.out.seek(std::io::SeekFrom::Start(self.last))?;
+        let result = json!({"time":frame["time"],"teams":frame["teams"],"digest":e.digest(),"winner":frame["winner"],"reason":frame["reason"],"ticks":e.tick,"policy_errors":0});
+        write!(self.out, "{frame}],\"actions\":")?;
+        serde_json::to_writer(&mut self.out, actions)?;
+        write!(self.out, ",\"diagnostics\":[],\"result\":{result}}}")?;
+        self.out.flush()?;
+        let end = self.out.stream_position()?;
+        self.out.get_ref().set_len(end)?;
+        drop(self.out);
+        fs::rename(format!("{}.part", self.path), format!("{}.json", self.path))?;
+        fs::write(
+            format!("{}.index", self.path),
+            json!({"static":self.base,"offsets":self.offsets}).to_string(),
+        )?;
+        let record = json!({"created_at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64,"replay_bytes":end,"id":meta["match_id"],"status":"finished","metadata":meta,"result":result,"has_replay":true,"has_video":false,"created":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()});
+        fs::write(format!("{}.record", self.path), record.to_string())
+    }
+}
+
+fn clips(id: &str, q: &V) -> Result<V, String> {
+    use std::io::{BufReader, Seek, SeekFrom};
+    let at = q["at"]
+        .as_array()
+        .filter(|a| (1..=12).contains(&a.len()))
+        .ok_or("这场比赛没有留下可用的逐帧数据")?;
+    let before = q["before"].as_f64().unwrap_or(1.5);
+    let seconds = q["seconds"].as_f64().unwrap_or(5.);
+    if !(0.0..=10.).contains(&before)
+        || seconds <= 0.
+        || seconds > 30.
+        || !safe(id)
+        || q["match_id"] != id
+    {
+        return Err("这场比赛已不在内存中，无法回放高光片段".into());
+    }
+    let path = format!("{}/{}", *ARCHIVE, id);
+    let load = |ext: &str| -> Result<V, String> {
+        serde_json::from_slice(&fs::read(format!("{path}.{ext}")).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())
+    };
+    let index = load("index")?;
+    let offsets = index["offsets"]
+        .as_array()
+        .filter(|o| o.len() > 1)
+        .ok_or("这场比赛没有留下可用的逐帧数据")?;
+    let mut stream =
+        BufReader::new(fs::File::open(format!("{path}.json")).map_err(|e| e.to_string())?);
+    let mut frames = vec![];
+    let mut windows = vec![];
+    for point in at {
+        let time = point.as_f64().ok_or("无效时间")?;
+        let start = (((time - before) / 0.05).round_ties_even() as usize).min(offsets.len() - 1);
+        let count = ((seconds / 0.05).round_ties_even() as usize).clamp(1, offsets.len() - start);
+        windows
+            .push(json!({"start":frames.len(),"count":count,"time":time,"from":start as f64/20.}));
+        for offset in &offsets[start..start + count] {
+            stream
+                .seek(SeekFrom::Start(offset.as_u64().ok_or("无效时间")?))
+                .map_err(|e| e.to_string())?;
+            frames.push(
+                serde_json::Deserializer::from_reader(&mut stream)
+                    .into_iter::<V>()
+                    .next()
+                    .ok_or("无效时间")?
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+    }
+    Ok(
+        json!({"format":"rmuc-replay-v4","metadata":load("record")?["metadata"],"static":index["static"],"frames":frames,"windows":windows}),
+    )
+}
+fn process(app: &Shared, path: &str, q: &V) -> Result<V, String> {
+    let mut room = app.room.lock().unwrap();
+    if path == "highlights" && !room.busy && q["match_id"] == room.id {
+        let id = room.id.clone();
+        drop(room);
+        return clips(&id, q);
+    }
+    if path == "drive/start" && !room.lan {
+        if room.busy {
+            return Err("本局已开始，请等下一局".into());
+        }
+        if q["season"] != "2027"
+            || !q["lineup"].is_object()
+            || !q["slot"].is_u64()
+            || !SIDES.contains(&q["team"].as_str().unwrap_or(""))
+            || !rules()["roles"][q["slot"].to_string()].is_string()
+        {
+            return Err("无效机位或型号".into());
+        }
+        room.players = vec![Seat::new(
+            json!({"team":q["team"],"slot":q["slot"],"model":q["lineup"][q["slot"].to_string()],"name":"本地玩家"}),
+        )];
+        return room.begin(app, q);
+    }
+    if path == "drive/control" || path == "drive/input" {
+        return room.command(
+            q,
+            if path == "drive/control" {
+                "control"
+            } else {
+                "input"
+            },
+        );
+    }
+    if path == "commander" {
+        let idx = room.find(q)?;
+        let p = &room.players[idx];
+        let seq = q["sequence"].as_u64().unwrap_or_default();
+        if !room.busy
+            || room.id != q["match_id"]
+            || room.stage != 3
+            || p.paused
+            || p.team() != q["team"]
+            || rules()["roles"][p.slot()] != "aerial"
+            || p.sequence >= seq
+            || !q["action"].is_object()
+            || !q["action"]["radar_wave"].is_null()
+            || !q["request_id"].is_string()
+            || room.players.iter().any(|x| {
+                x.team() == p.team() && x.public["slot"] == q["slot"] && x.slot() != p.slot()
+            })
+        {
+            return Err("仅指挥手可向己方下达指令".into());
+        }
+        if room
+            .orders
+            .iter()
+            .any(|o| o["team"] == q["team"] && o["slot"] == q["slot"])
+        {
+            return Err("上一条指挥指令尚未结算".into());
+        }
+        room.players[idx].sequence = seq;
+        room.orders.push(json!({"team":q["team"],"slot":q["slot"],"request_id":q["request_id"],"action":q["action"]}));
+        return Ok(json!({"ok":true,"request_id":q["request_id"],"queued":true,"receipt":null}));
+    }
+    lan_action(app, &mut room, path, q, false)
+}
+fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> Result<V, String> {
+    if !room.lan {
+        return Err("无效机位或型号".into());
+    }
+    if !room.busy {
+        room.players.retain(|p| p.seen.elapsed().as_secs() < 45)
+    }
+    let mut i = if q["player_id"].is_null() {
+        None
+    } else {
+        Some(room.find(q)?)
+    };
+    if let Some(k) = i {
+        room.players[k].seen = Instant::now()
+    }
+    if path == "lan/state" {
+        return Ok(room.lobby(i));
+    }
+    if room.busy {
+        return Err("本局已开始，请等下一局".into());
+    }
+    match path {
+        "lan/join" => {
+            let name = q["name"].as_str().unwrap_or("").trim();
+            if name.is_empty()
+                || name.chars().count() > 16
+                || name.chars().any(char::is_control)
+                || !legal(
+                    q["team"].as_str().unwrap_or(""),
+                    &q["slot"].to_string(),
+                    &q["model"],
+                )
+            {
+                return Err("无效机位或型号".into());
+            }
+            if room.players.iter().enumerate().any(|(j, p)| {
+                Some(j) != i && p.public["team"] == q["team"] && p.public["slot"] == q["slot"]
+            }) {
+                return Err("机位已被占用".into());
+            }
+            let v = json!({"team":q["team"],"slot":q["slot"],"model":q["model"],"name":name});
+            let k = match i {
+                Some(k) => {
+                    room.players[k].public = v;
+                    room.players[k].ready = false;
+                    k
+                }
+                None => {
+                    room.players.push(Seat::new(v));
+                    room.players.len() - 1
+                }
+            };
+            let mut result = room.lobby(Some(k));
+            result["player_id"] = json!(room.players[k].token);
+            return Ok(result);
+        }
+        "lan/ready" => {
+            room.players[i.ok_or("机位已释放")?].ready =
+                q["ready"].as_bool().ok_or("驾驶指令格式错误")?
+        }
+        "lan/leave" => {
+            room.players.remove(i.ok_or("机位已释放")?);
+            i = None
+        }
+        "lan/start" if (!room.dedicated || cloud) && i == Some(0) => {
+            if room.players.iter().any(|p| !p.ready) {
+                return Err("请等待所有玩家准备".into());
+            }
+            room.begin(app, &V::Null)?;
+        }
+        _ => return Err("仅房主可以开始比赛".into()),
+    }
+    Ok(room.lobby(i))
+}
+async fn api(State(app): State<Shared>, Path(path): Path<String>, Json(q): Json<V>) -> Response {
+    reply(
+        tokio::task::spawn_blocking(move || process(&app, &path, &q))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string())),
+    )
+}
+async fn info(State(app): State<Shared>, Path(path): Path<String>) -> Response {
+    match path.as_str() {
+        "health" => {
+            let mut h = DATA["health"].clone();
+            h["lan"] = json!(app.lan);
+            h["local_discovery"] = json!(!app.lan);
+            h["local_hosting"] = json!(!app.lan);
+            Json(h).into_response()
+        }
+        "lan/room" if app.lan => Json(net::presence(&app)).into_response(),
+        "lan/client" if app.lan => Json(net::client()).into_response(),
+        "drive/models" | "custom-models" => Json(DATA[&path].clone()).into_response(),
+        "court-preview" => Json(app.preview.clone()).into_response(),
+        "matches" | "replays" if !app.lan => history::list(path == "replays").await,
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+fn safe(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+async fn replay(
+    State(a): State<Shared>,
+    Path(id): Path<String>,
+    req: axum::extract::Request,
+) -> Response {
+    if !a.lan && !safe(&id) {
+        return history::media(id, false, req).await;
+    }
+    if !a.lan && safe(&id) {
+        if let Ok(file) = tokio::fs::File::open(format!("{}/{id}.json", *ARCHIVE)).await {
+            return (
+                [("content-type", "application/json")],
+                axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+            )
+                .into_response();
+        }
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+async fn remove(State(a): State<Shared>, Path(id): Path<String>) -> Response {
+    if !a.lan && safe(&id) && fs::remove_file(format!("{}/{id}.record", *ARCHIVE)).is_ok() {
+        let _ = fs::remove_file(format!("{}/{id}.json", *ARCHIVE));
+        let _ = fs::remove_file(format!("{}/{id}.index", *ARCHIVE));
+        return Json(json!({"deleted":id})).into_response();
+    }
+    StatusCode::NOT_FOUND.into_response()
+}
+async fn input(mut ws: WebSocket, app: Shared, session: Option<String>) {
+    while let Some(Ok(msg)) = ws.recv().await {
+        let Message::Text(data) = msg else { continue };
+        let Ok(q) = serde_json::from_str::<V>(&data) else {
+            break;
+        };
+        if session.as_ref().is_some_and(|id| {
+            !app.room
+                .lock()
+                .unwrap()
+                .players
+                .iter()
+                .any(|p| &p.session == id && q["player_id"] == p.token)
+        }) {
+            return;
+        }
+        let resp = match process(&app, "drive/input", &q) {
+            Ok(_) => json!({"sequence":q["sequence"],"status":200}),
+            Err(e) => json!({"sequence":q["sequence"],"status":409,"detail":e}),
+        };
+        if ws
+            .send(Message::Text(resp.to_string().into()))
+            .await
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+async fn stream(ws: WebSocket, app: Shared, mode: u8) {
+    stream_user(ws, app, mode, None).await
+}
+async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<String>) {
+    let _watch = if mode == 2 {
+        let Ok(guard) = app.watchers.clone().try_acquire_owned() else {
+            return;
+        };
+        Some(guard)
+    } else {
+        None
+    };
+    let mut rx = app.tx.subscribe();
+    let mut current = String::new();
+    let auth = if app.lan && mode != 1 {
+        let Ok(Some(Ok(Message::Text(raw)))) =
+            tokio::time::timeout(Duration::from_secs(5), ws.recv()).await
+        else {
+            return;
+        };
+        let Ok(q) = serde_json::from_str::<V>(&raw) else {
+            return;
+        };
+        let room = app.room.lock().unwrap();
+        if mode == 0
+            && session.as_ref().is_some_and(|id| {
+                !room
+                    .players
+                    .iter()
+                    .any(|p| &p.session == id && q["player_id"] == p.token)
+            })
+        {
+            return;
+        }
+        if !room.busy || mode == 0 && room.find(&q).is_err() || q["match_id"] != room.id {
+            return;
+        }
+        Some(q)
+    } else {
+        None
+    };
+    loop {
+        let packet = rx.borrow_and_update().clone();
+        if let Some(p) = packet {
+            if auth.as_ref().is_some_and(|q| q["match_id"] != p.id) {
+                return;
+            }
+            if p.id != current {
+                current = p.id.clone();
+                if ws
+                    .send(Message::Text((*p.base).clone().into()))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let view = match mode {
+                1 => Some(&p.live),
+                2 => p.watch.as_ref(),
+                _ => p
+                    .receiving
+                    .iter()
+                    .find(|(token, _)| auth.as_ref().is_none_or(|q| q["player_id"] == *token))
+                    .and_then(|(_, i)| p.player_views[*i].as_ref())
+                    .or(p.watch.as_ref()),
+            };
+            let Some(mut live) = view.cloned() else {
+                if rx.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            };
+            if let Some(q) = auth.as_ref().filter(|_| mode == 0) {
+                let mut room = app.room.lock().unwrap();
+                if room.busy {
+                    let Ok(i) = room.find(q) else { return };
+                    room.players[i].seen = Instant::now();
+                    let seat = &room.players[i];
+                    if room.stage < 3 {
+                        let mut v: V = serde_json::from_str(&live).unwrap();
+                        let state = &mut v["state"];
+                        if state["prematch"].is_null() {
+                            return;
+                        }
+                        state["prematch"]["selection"] = seat.profile.clone();
+                        state["prematch"]["skipped"] = json!(seat.skip);
+                        state["prematch"]["confirmed"] = json!(seat.confirmed);
+                        let count = room.players.iter().filter(|p| p.loaded).count();
+                        if count < room.players.len() {
+                            state["loading"] = json!({"loaded":count,"total":room.players.len()})
+                        }
+                        live = v.to_string()
+                    }
+                }
+            }
+            if !matches!(
+                tokio::time::timeout(Duration::from_secs(2), ws.send(Message::Text(live.into())))
+                    .await,
+                Ok(Ok(()))
+            ) {
+                return;
+            }
+        }
+        tokio::select! {res=rx.changed()=>if res.is_err(){return},msg=ws.recv()=>if !matches!(msg,Some(Ok(Message::Ping(_)|Message::Pong(_)|Message::Text(_)))){return}}
+    }
+}
+fn announce(role: &str, port: u16) {
+    if std::env::args().any(|a| a == "--desktop") {
+        println!("ARTINX {}", json!([role, port]));
+    }
+}
+fn open_url(url: &str) -> std::io::Result<()> {
+    let cmd = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(cmd).arg(url).spawn().map(|_| ())
+}
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let args = std::env::args().collect::<Vec<_>>();
+    let opt = |s: &str| args.windows(2).find(|p| p[0] == s).map(|p| p[1].as_str());
+    let open_cloud = args.iter().any(|a| a == "--cloud");
+    if args.iter().any(|a| a == "--desktop") {
+        std::thread::spawn(|| {
+            use std::io::Read;
+            let _ = std::io::stdin().read_to_end(&mut Vec::new());
+            std::process::exit(0)
+        });
+    }
+    let secure = args.iter().any(|a| a == "--room");
+    let dedicated = secure || args.iter().any(|a| a == "--dedicated");
+    let lan = dedicated || args.iter().any(|s| s == "--lan");
+    let host: std::net::Ipv4Addr = if secure {
+        std::env::var("ARTINX_ROOM_IP")?.parse()?
+    } else if let Some(ip) = opt("--host") {
+        ip.parse()?
+    } else if dedicated {
+        let addrs = net::addresses();
+        if addrs.len() != 1 {
+            return Err(format!("Select --host from {addrs:?}").into());
+        }
+        addrs[0]
+    } else {
+        "127.0.0.1".parse()?
+    };
+    if secure && (host.is_loopback() || host.is_unspecified() || host.is_multicast())
+        || !secure && !host.is_loopback() && (!lan || !host.is_private())
+    {
+        return Err("LAN requires a private IPv4 address".into());
+    }
+    let root = opt("--dist").unwrap_or("frontend/dist");
+    if !std::path::Path::new(root).join("index.html").is_file() {
+        return Err("Missing frontend/dist/index.html".into());
+    }
+    let port = opt("--port")
+        .unwrap_or(if dedicated { "62717" } else { "62716" })
+        .parse::<u16>()?;
+    let listener = match tokio::net::TcpListener::bind((host, port)).await {
+        Ok(l) => l,
+        Err(_) if !lan && opt("--port").is_none() => {
+            tokio::net::TcpListener::bind((host, 0)).await?
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let addr = listener.local_addr()?;
+    let url = format!("{}://{addr}/", if secure { "https" } else { "http" });
+    let app = Arc::new(App {
+        url: url.clone(),
+        instance: Uuid::new_v4().as_u128() as u64,
+        watchers: Arc::new(tokio::sync::Semaphore::new(4)),
+        room: Mutex::new(Room {
+            lan,
+            dedicated,
+            ..Room::default()
+        }),
+        tx: watch::channel(None).0,
+        preview: json!({"frame":Engine::new_with_terrain(42,420.,"rmuc2027",None,None,true)?.snapshot()}),
+        lan,
+    });
+    let open = if dedicated {
+        panel::start(app.clone(), root, addr).await?
+    } else {
+        url.clone()
+    };
+    let mut router = Router::new();
+    if !lan {
+        net::discover();
+        router = router.route("/api/local/{*path}", get(net::status).post(net::local))
+    } else if !secure {
+        net::advertise(app.clone(), host, addr.port())
+    }
+    let router = if secure {
+        router.route(
+            "/api/host/watch",
+            get(
+                |State(a): State<Shared>,
+                 axum::Extension(login): axum::Extension<cloud::Login>,
+                 ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(move |s| cloud::guarded(Some(login), stream(s, a, 1)))
+                },
+            ),
+        )
+    } else {
+        router
+    };
+    let router = router
+        .route(
+            "/api/lan/watch",
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.on_upgrade(move |socket| {
+                        cloud::guarded(login, stream_user(socket, a, 2, id))
+                    })
+                },
+            ),
+        )
+        .route(
+            "/api/drive/ws",
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.max_message_size(600000).on_upgrade(move |socket| {
+                        cloud::guarded(login, stream_user(socket, a, 0, id))
+                    })
+                },
+            ),
+        )
+        .route(
+            "/api/drive/input",
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.max_message_size(600000)
+                        .on_upgrade(move |socket| cloud::guarded(login, input(socket, a, id)))
+                },
+            )
+            .post(|State(a): State<Shared>, Json(q): Json<V>| async move {
+                reply(process(&a, "drive/input", &q))
+            }),
+        )
+        .route("/api/replays/{id}", get(replay))
+        .route("/api/matches/{id}", get(history::detail).delete(remove))
+        .route("/api/matches/{id}/video", get(history::video))
+        .route("/api/{*path}", get(info).post(api))
+        .fallback_service(tower_http::services::ServeDir::new(root))
+        .layer(axum::middleware::from_fn(
+            move |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                if !secure && !net::valid(&req, addr, false) {
+                    return StatusCode::FORBIDDEN.into_response();
+                }
+                next.run(req).await
+            },
+        ))
+        .with_state(app.clone());
+    if secure {
+        return cloud::serve(listener, app, router).await;
+    }
+    if dedicated {
+        println!("Host {open}");
+    }
+    println!("ARTINX-Soul (A-SOUL)  {url}");
+    announce("menu", addr.port());
+    if (open_cloud || args.iter().any(|a| a == "--open")) && !args.iter().any(|a| a == "--no-open")
+    {
+        open_url(&if open_cloud {
+            format!("{open}#multiplayer")
+        } else {
+            open
+        })?;
+    }
+    axum::serve(listener, router).await?;
+    Ok(())
+}

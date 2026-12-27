@@ -1,23 +1,20 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title ARTINX-Soul Cloud Room
-if not exist "runtime\python.exe" (
-    echo Extract the complete Windows cloud game ZIP before starting Play-Cloud.cmd.
-    pause
-    exit /b 1
-)
-echo Keep this window open while playing. Press Ctrl+C to disconnect.
-if "%~1"=="" (
-    "runtime\python.exe" -I -B -X utf8 scripts\play_cloud.py
-) else if "%~1"=="--no-open" (
-    "runtime\python.exe" -I -B -X utf8 scripts\play_cloud.py --no-open
-) else if "%~2"=="--no-open" (
-    "runtime\python.exe" -I -B -X utf8 scripts\play_cloud.py "%~f1" --no-open
-) else (
-    "runtime\python.exe" -I -B -X utf8 scripts\play_cloud.py "%~f1"
-)
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
+title ARTINX-Soul (A-SOUL)
+set "PLAYER=artinx-player.exe"
+if exist "%PLAYER%" goto launch
+if not exist "package.json" goto failed
+set "PLAYER=player\target\release\artinx-player.exe"
+if not exist "%PLAYER%" goto setup
+if exist "frontend\dist\build.txt" goto launch
+:setup
+call bun run setup
+if errorlevel 1 goto failed
+:launch
+echo Keep this window open while playing. Press Ctrl+C to stop.
+"%PLAYER%" --cloud %*
+if not errorlevel 1 exit /b 0
+:failed
+pause
+exit /b 1

@@ -227,7 +227,7 @@ test('balance contacts use the posed CAD vertices before and after batching',asy
   const meshes=[];
   asset.traverse(o=>{if(o.isMesh)meshes.push(o)});
   const {support,hull}=bindSupports(asset,wheels);
-  const arena={width:28,height:15,floor_slope_deg:1.5,terrain:[
+  const court={width:28,height:15,floor_slope_deg:1.5,terrain:[
     {x:13.65,y:7.1,w:.45,h:.74,elevation:.2,kind:'ramp',axis:'y',direction:1},
     {x:14.1,y:7.4,w:1,h:.42,elevation:.16,plane_m:[.06,.03,-.80]},
   ]};
@@ -237,13 +237,13 @@ test('balance contacts use the posed CAD vertices before and after batching',asy
     asset.getObjectByName('GunPitch').rotation.z=-.25;
     asset.rotation.z=tilt;group.rotation.y=tilt+.45;
     group.position.set(tilt*.4,.2,0);
-    const actual=support(arena),point=new T.Vector3();
+    const actual=support(court),point=new T.Vector3();
     let expected=-Infinity;
     for(const o of meshes){
       const p=o.geometry.attributes.position;
       for(let i=0;i<p.count;i++){
         point.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);
-        expected=Math.max(expected,terrainHeight(arena,point.x+14,point.z+7.5)-point.y);
+        expected=Math.max(expected,terrainHeight(court,point.x+14,point.z+7.5)-point.y);
       }
     }
     assert.ok(Math.abs(actual-expected)<1e-7);

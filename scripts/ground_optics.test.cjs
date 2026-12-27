@@ -7,8 +7,6 @@ const {bindBalancePitch}=require('../frontend/src/balancePitch.ts');
 const {bindBalanceFall}=require('../frontend/src/balanceFall.ts');
 const {legRig,poseLegs}=require('../frontend/src/robotRig.ts');
 const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
-const {batchRigidMeshes}=require('../frontend/src/rigidMeshes.ts');
-const {finishRobot}=require('../frontend/src/robotFinish.ts');
 const {tdtOptics,tdtEye}=require('../frontend/src/tdt.ts');
 const {bindHeavyConcept,heavyUnit,poseHeavyFrame}=require('../frontend/src/heavyConcept.ts');
 const {robot_designs:designs}=require('../config/rules.json');
@@ -39,7 +37,7 @@ test('305 CAD neck and camera stay on the same rigid body across a fall, rise an
   const fall=bindBalanceFall(url,asset,legs,wheels);
   assert.ok(fall);assert.equal(get('BalanceNeck').parent,get('Turret'));
   assert.equal(get('Turret_CAD').parent,get('GunPitch'));
-  const frame={time:0,arena:{width:28,height:15,terrain:[],floor_slope_deg:0}};
+  const frame={time:0,court:{width:28,height:15,terrain:[],floor_slope_deg:0}};
   let old;
   for(const [i,angles] of attitudes.entries()){
     const r={alive:true,powered:i===0||i>2,self_righting:i===3,quaternion:[0,0,0,1]};
@@ -152,7 +150,7 @@ test('H01 quick connector carries the lens before and after fitting; 2712 mast m
     const r={role:'heavy',alive:true,team:'red',model_slot:2711,x:0,y:0,z:0,arm_mode:'stow',
       launcher:i<2?'locked':'fitted',ammo:1,carried_units:0,muzzle_height_m:.64,muzzle_reach_m:.3};
     const yaw=.3*i,pitch=.15*i;
-    poseHeavyFrame(rig,{time:0,arena:{width:28,height:15,terrain:[]}},null,r,r,1,yaw,pitch,false);
+    poseHeavyFrame(rig,{time:0,court:{width:28,height:15,terrain:[]}},null,r,r,1,yaw,pitch,false);
     check(quick.sample(r,yaw,pitch),asset.getObjectByName('HCEndPitch'),v(.113,.063,0));
     const arm=mast.getObjectByName('LeftJ1'),waist=mast.getObjectByName('Waist');
     arm.rotation.x=i;waist.rotation.y=-i;
@@ -166,25 +164,5 @@ test('H01 quick connector carries the lens before and after fitting; 2712 mast m
     close(pos,b.position);close(forward,b.forward);
     assert.equal(mast.getObjectByName('MastYaw').rotation.y,yaw);
     assert.equal(mast.getObjectByName('MastPitch').rotation.z,pitch);
-  }
-});
-test('Legacy hero elevator and engineer arm lenses survive production mesh batching',async()=>{
-  for(const id of [101,201]){
-    const url='/assets/robot-'+id+'-spec2026v4.glb',source=await load(url);
-    const glass=source.getObjectByName(id===101?'VisionGlass':'VtmLens').position.clone();
-    const asset=finishRobot(source,url,batchRigidMeshes),optic=bindGroundOptics(asset);
-    for(const [i,angles] of attitudes.entries()){
-      asset.rotation.set(...angles);
-      if(id===101){
-        asset.getObjectByName('GunElevator').position.y=-.265*i/4;
-        asset.getObjectByName('Turret').rotation.y=i*.22;
-        const pitch=asset.getObjectByName('GunPitch');pitch.rotation.z=i*.1;
-        check(optic.sample({role:'hero'},0,0),pitch,glass.clone());
-      }else{
-        const arm=i%2,prefix=arm?'Aux_':'';
-        asset.getObjectByName(prefix+'ArmSlew').rotation.y=i*.44;
-        check(optic.sample({role:'engineer',unit_pickup:{arm}},0,0),asset.getObjectByName(prefix+'ArmCamera'),glass.clone());
-      }
-    }
   }
 });

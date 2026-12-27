@@ -48,8 +48,8 @@ impl PhysicsWorld {
     // Local +X follows the shaft, +Y is arm zero at zero angle. One kinematic
     // compound gives the contact solver both the face velocity and the gaps
     // between arms. Dimensions in metres from RuneArm_0 in rune-rmuc2027.glb.
-    pub(super) fn add_rune_rotor(&mut self, arena: &Arena) {
-        let rune = &arena.rune;
+    pub(super) fn add_rune_rotor(&mut self, court: &Court) {
+        let rune = &court.rune;
         let arm = n(rune, "arm_radius_m");
         let face = n(rune, "face_offset_m");
         if arm <= 0. || face <= 0. {
@@ -91,12 +91,12 @@ impl PhysicsWorld {
         self.rune_rotor = Some((rotor, collider));
     }
 
-    pub(crate) fn turn_rune(&mut self, arena: &Arena, angle: f64) {
+    pub(crate) fn turn_rune(&mut self, court: &Court, angle: f64) {
         if let Some((handle, _)) = self.rune_rotor {
             self.bodies[handle].set_next_kinematic_rotation(UnitQuaternion::from_euler_angles(
                 angle,
                 0.,
-                n(&arena.rune, "axis_yaw"),
+                n(&court.rune, "axis_yaw"),
             ));
         }
     }
@@ -182,7 +182,7 @@ impl PhysicsWorld {
     pub(super) fn drive_drones(
         &mut self,
         i: usize,
-        arena: &Arena,
+        court: &Court,
         r: &mut Robot,
         action: &Action,
         now: f64,
@@ -233,7 +233,7 @@ impl PhysicsWorld {
                     dr.motor_thrust = mass * G;
                     dr.commanded_accel = [0.; 3];
                     dr.departure = if (Vector::from(dr.dock) - p).norm() < radius {
-                        let axis = vector![r.x - n(&arena.rune, "x"), r.y - n(&arena.rune, "y"), 0.];
+                        let axis = vector![r.x - n(&court.rune, "x"), r.y - n(&court.rune, "y"), 0.];
                         let side = vector![-axis.y, axis.x, 0.].normalize();
                         let dock = Vector::from(dr.dock);
                         let toward = goal.unwrap_or(dock) - vector![r.x, r.y, r.z];
@@ -264,7 +264,7 @@ impl PhysicsWorld {
                 dr.power_w = 0.;
                 continue;
             }
-            let ground = field_height(arena, p.x, p.y, true);
+            let ground = field_height(court, p.x, p.y, true);
             let remaining = dr.recover_until - now;
             let recovering = remaining > 0.;
             let elapsed = n(&sim["drone_impact"], "recovery_s") - remaining;
@@ -316,7 +316,7 @@ impl PhysicsWorld {
                 vector![0., 0., -0.6]
             } else if let Some(mut target) = goal {
                 // Stay above platforms until clear of the central gantry.
-                if arena
+                if court
                     .hangars
                     .as_object()
                     .unwrap()

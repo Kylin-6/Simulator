@@ -1,6 +1,6 @@
 //! Player 2771 and 2711 support sequence. Distances in metres, Z up.
 //! See scripts/cad_rm27/dogleg/README.md for the closed linkage branch.
-//! The arena has 200 mm risers. This is not a rated mechanical limit.
+//! The court has 200 mm risers. This is not a rated mechanical limit.
 use super::*;
 
 pub(super) const RISER: f64 = 0.2;
@@ -46,14 +46,14 @@ pub(super) struct Step {
     retracting: bool,
 }
 
-pub(super) fn braced(arena:&Arena,body:&RigidBody,g:Geometry)->bool {
+pub(super) fn braced(court:&Court,body:&RigidBody,g:Geometry)->bool {
     let p=*body.translation();
     let dir=body.rotation()*Vector::x();
     let rear=p-dir*g.rear;
     let front=p+dir*g.front;
-    let floor=height_at(arena,p.x,p.y);
-    (p.z-floor).abs()<g.radius && (height_at(arena,front.x,front.y)-floor).abs()<g.radius
-        && floor-height_at(arena,rear.x,rear.y)>g.radius
+    let floor=height_at(court,p.x,p.y);
+    (p.z-floor).abs()<g.radius && (height_at(court,front.x,front.y)-floor).abs()<g.radius
+        && floor-height_at(court,rear.x,rear.y)>g.radius
 }
 pub(super) fn level(body:&mut RigidBody,mass:f64){
     let up=body.rotation()*Vector::z();
@@ -65,7 +65,7 @@ pub(super) fn level(body:&mut RigidBody,mass:f64){
 impl Step {
     // Both front tracks need the same hard lip. Probe in the actual body
     // direction, not the turret direction. A slope has no such discontinuity.
-    pub fn probe(arena: &Arena, body: &RigidBody, g:Geometry, contact_gap:f64) -> Option<Self> {
+    pub fn probe(court: &Court, body: &RigidBody, g:Geometry, contact_gap:f64) -> Option<Self> {
         let forward=body.rotation()*Vector::x();
         let dir=vector![forward.x,forward.y,0.0].try_normalize(f64::EPSILON)?;
         let origin=*body.translation();
@@ -73,8 +73,8 @@ impl Step {
         let trace=|offset:f64| {
             let sample=|s:f64| {
                 let p=origin+dir*s+side*offset;
-                let floor=p.y.min(arena.height-p.y).max(0.0)*arena.floor_slope_deg.to_radians().tan();
-                height_at(arena,p.x,p.y)-floor
+                let floor=p.y.min(court.height-p.y).max(0.0)*court.floor_slope_deg.to_radians().tan();
+                height_at(court,p.x,p.y)-floor
             };
             // The hull can already be stopped by a predictive contact while
             // the belt is still just outside the edge. Use the solver's gap.
@@ -88,7 +88,7 @@ impl Step {
             let rise=sample(hi)-sample(lo);
             // Player terrain planes are offset along the deck normal.
             // On the sloped field a 200 mm step has a slightly larger vertical rise.
-            let normal_rise=rise*arena.floor_slope_deg.to_radians().cos();
+            let normal_rise=rise*court.floor_slope_deg.to_radians().cos();
             if rise<=0.04 || normal_rise>RISER+PLANE_EPS_M || hi<g.front {return None;}
             Some((hi,rise))
         };
@@ -131,19 +131,19 @@ fn measured_lip_needs_both_tracks_within_contact_distance() {
     let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",None,None,true).unwrap();
     let g=geometry(Some(2771)).unwrap();
     let gap=IntegrationParameters::default().prediction_distance();
-    let reaches=|arena:&Arena, y:f64, yaw:f64| {
+    let reaches=|court:&Court, y:f64, yaw:f64| {
         let body=RigidBodyBuilder::dynamic()
-            .translation(vector![8.316,y,height_at(arena,8.316,y)])
+            .translation(vector![8.316,y,height_at(court,8.316,y)])
             .rotation(vector![0.,0.,yaw]).build();
-        Step::probe(arena,&body,g,gap).is_some()
+        Step::probe(court,&body,g,gap).is_some()
     };
     let yaw=std::f64::consts::FRAC_PI_2;
     // At this recorded position, the gap from belt to lip is 0.97 mm.
-    assert!(reaches(&m.arena,12.6133,yaw));
-    assert!(!reaches(&m.arena,12.6133-gap,yaw));
-    assert!(!reaches(&m.arena,12.6133,yaw+0.05));
-    assert!(!reaches(&m.arena,12.6133,-yaw));
-    let road=m.arena.terrain.iter_mut().find(|t|t.id=="red_road").unwrap();
+    assert!(reaches(&m.court,12.6133,yaw));
+    assert!(!reaches(&m.court,12.6133-gap,yaw));
+    assert!(!reaches(&m.court,12.6133,yaw+0.05));
+    assert!(!reaches(&m.court,12.6133,-yaw));
+    let road=m.court.terrain.iter_mut().find(|t|t.id=="red_road").unwrap();
     road.plane_m.as_mut().unwrap()[2]+=0.001;
-    assert!(!reaches(&m.arena,12.6133,yaw));
+    assert!(!reaches(&m.court,12.6133,yaw));
 }

@@ -32,14 +32,14 @@ async function makeRig(team='red'){
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const close=(a,b)=>assert.ok(a.distanceTo(b)<1e-5,JSON.stringify({actual:a,expected:b}));
 const visibleUnits=rig=>[...rig.cargo,rig.held].filter(x=>x.visible).length;
-const arena={width:28,height:15,terrain:[],field_geometry:{fixtures:[
+const court={width:28,height:15,terrain:[],field_geometry:{fixtures:[
   {kind:'workbench',team:'red',point:[.425,12.825],yaw:0,size_m:[.75,.45],top_m:.4},
   {kind:'workbench',team:'blue',point:[27.575,2.175],yaw:Math.PI,size_m:[.75,.45],top_m:.4}
 ]}};
 function pose(rig,overrides={},core={},time=0){
   const r={model_slot:2711,team:'red',alive:true,x:0,y:0,z:0,heading:0,aim:0,pitch:0,ammo:2,
     launcher:'locked',carried_units:0,arm_mode:'stow',muzzle_height_m:.64,muzzle_reach_m:.3,...overrides};
-  const frame={time,arena,assemblies:{[r.team]:core}};
+  const frame={time,court,assemblies:{[r.team]:core}};
   poseHeavyFrame(rig,frame,null,r,r,1,r.heading-r.aim,r.pitch,false);
 }
 
@@ -260,7 +260,7 @@ function assembly(pose,overrides={}){
 }
 function sample(core,r=armRobot){
   const idle=field.assembly_frames.blue.initial_pose;
-  return {arena:field,time:0,robots:[r],teams:{red:{}},assemblies:{red:core,blue:assembly(idle,{stage:'idle',core_units:0,inserted:0})}};
+  return {court:field,time:0,robots:[r],teams:{red:{}},assemblies:{red:core,blue:assembly(idle,{stage:'idle',core_units:0,inserted:0})}};
 }
 test('before insertion the pads and held unit show the measured gap to the pin',async()=>{
   const rig=await makeRig(),head=modules['./techCore'].createTechCore('red');

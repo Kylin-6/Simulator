@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import {coreGeometry} from './techCoreGeometry';
 import {terrainHeight} from './terrain';
 import {LED_COLORS} from './teamMaterials';
-import type {Arena,Frame,TeamId} from './types';
+import type {Court,Frame,TeamId} from './types';
 
-type Datum = NonNullable<Arena['assembly_frames']>[TeamId];
-type CoreFrame = Pick<Frame,'arena'|'assemblies'|'time'>;
+type Datum = NonNullable<Court['assembly_frames']>[TeamId];
+type CoreFrame = Pick<Frame,'court'|'assemblies'|'time'>;
 interface Progress {
   inserted:number; lifted?:number; flipped?:number; rotation:number;
   target_rotation:number; confirmed?:boolean; step_times?:(number|null)[];
@@ -176,10 +176,10 @@ export function createTechCore(owner:TeamId) {
   const poseMount=mount(rig),lamps=lightControl(rig);
   let recovered:Progress|undefined, recoveryStart=0, recoveryAttempt=0;
 
-  function entry(arena:Arena,datum:Datum,values:number[],deltaY:number,point:THREE.Vector3,rotation:THREE.Quaternion,paired=false) {
+  function entry(court:Court,datum:Datum,values:number[],deltaY:number,point:THREE.Vector3,rotation:THREE.Quaternion,paired=false) {
     const [x,y,z,theta,phi,alpha]=values,[ox,oy]=datum.origin,[xx,xy]=datum.x_axis,[yx,yy]=datum.y_axis;
-    const floor=Math.min(oy,arena.height-oy)*Math.tan(arena.floor_slope_deg!*rad);
-    point.set(ox+xx*x+yx*(y+deltaY)-arena.width/2,floor+datum.z0_m+z,oy+xy*x+yy*(y+deltaY)-arena.height/2);
+    const floor=Math.min(oy,court.height-oy)*Math.tan(court.floor_slope_deg!*rad);
+    point.set(ox+xx*x+yx*(y+deltaY)-court.width/2,floor+datum.z0_m+z,oy+xy*x+yy*(y+deltaY)-court.height/2);
     // Looking from +X toward E, screen right is -Y in either alliance frame.
     // Only the paired mounting changes. P, Q and both requested Q angles
     // remain local to their own right-handed heads. Do not reflect the mesh.
@@ -190,8 +190,8 @@ export function createTechCore(owner:TeamId) {
   }
 
   function update(f:CoreFrame,previous:CoreFrame|null,alpha:number) {
-    const {arena,assemblies}=f,frames=arena.assembly_frames;
-    if(!frames||arena.floor_slope_deg==null||!assemblies?.[owner]){root.visible=false;return;}
+    const {court,assemblies}=f,frames=court.assembly_frames;
+    if(!frames||court.floor_slope_deg==null||!assemblies?.[owner]){root.visible=false;return;}
     root.visible=true;
     const other:Assembly=assemblies[opposite],own:Assembly=assemblies[owner];
     // Level 4 always renders both physical heads. The accepted assembly_core
@@ -221,11 +221,11 @@ export function createTechCore(owner:TeamId) {
     // the robot's .85 s release. Completion has already credited the team.
     const elapsed=success?5-lerp(old.stage==='complete'?old.repeat_cooldown_s:5,a.repeat_cooldown_s,t):0;
     if(borrowed){
-      entry(arena,frames[owner],frames[owner].initial_pose,0,rest,home);
-      entry(arena,datum,a.pose,-(a.core_spacing_m??.35),head.position,head.quaternion,true);
+      entry(court,frames[owner],frames[owner].initial_pose,0,rest,home);
+      entry(court,datum,a.pose,-(a.core_spacing_m??.35),head.position,head.quaternion,true);
       head.position.lerp(rest,1-travel);
       head.quaternion.slerp(home,1-travel);
-    }else entry(arena,datum,pose,0,head.position,head.quaternion,a.difficulty===4);
+    }else entry(court,datum,pose,0,head.position,head.quaternion,a.difficulty===4);
     // The frame gives E at the free end of the pin, not the shell centre.
     head.position.sub(offset.set(.169,-.208,0).applyQuaternion(head.quaternion));
     // The recovery event clears second and the inventory in one packet. Keep
@@ -258,7 +258,7 @@ export function createTechCore(owner:TeamId) {
       head.quaternion.slerp(eject,tip);
       if(elapsed>=2.7&&elapsed<3.15){
         const origin=offset.set(.169-depth,-.208,0).applyQuaternion(head.quaternion).add(head.position);
-        const floor=terrainHeight(arena,origin.x+arena.width/2,origin.z+arena.height/2);
+        const floor=terrainHeight(court,origin.x+court.width/2,origin.z+court.height/2);
         const travel=Math.max(0,origin.y-floor-.15);
         fall=.5*9.81*(elapsed-2.7)**2;
         falling=fall<=travel;
