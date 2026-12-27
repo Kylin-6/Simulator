@@ -4,7 +4,7 @@ import {Signature,Wordmark,Orbit} from '../frontend/src/player/Identity';
 import {ArrowDownToLine,ChevronRight,ChevronLeft,ArrowUpRight,ArrowUp,Monitor,Smartphone,Play,Users,Maximize2,X,Keyboard,Gamepad2} from 'lucide-react';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
-import {newer,verify} from '../scripts/online/update.cjs';
+import {verify} from '../scripts/online/update.cjs';
 import {Header,HomeGuide,Library,Handbook} from './handbook';
 import {createHash} from 'node:crypto';
 import localMobile from '../scripts/android-release.json';
@@ -80,30 +80,9 @@ const packages = [
 ];
 const assets=packages.map(([,,,name])=>assetInfo(name));
 const archive='ARTINX-Soul-Web.tar.gz';
-// Manual web previews never change the public installer or update manifests.
-const previewId=process.env.PLAY_ASSET, requested=process.env.PLAY_VERSION;
-assert.equal(!!previewId,!!requested,'Supply both the web asset ID and version');
-const preview=!!previewId&&!!requested&&newer(requested,desktop.version);
-const playVersion=preview?requested:desktop.version;
-if(process.env.GITHUB_OUTPUT){
-  const output=(key:string,value:string)=>fs.appendFileSync(process.env.GITHUB_OUTPUT!,key+'='+value+'\n');
-  output('play_version',playVersion);
-  if(preview){
-    assert.match(previewId,/^[0-9]+$/);
-    const url='https://api.github.com/repos/SnowStain/Simulator/releases/assets/'+previewId;
-    const response=await fetch(url,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+process.env.GITHUB_TOKEN}});
-    assert.ok(response.ok,'Web release asset HTTP '+response.status);
-    const asset=await response.json();
-    assert.equal(asset.name,archive);
-    assert.equal(asset.state,'uploaded');
-    assert.match(asset.digest,/^sha256:[0-9a-f]{64}$/);
-    output('web_url',url);
-    output('web_hash',asset.digest.slice(7));
-  }else if(release.some(a=>a.name===archive)){
-    const {href,hash}=assetInfo(archive);
-    output('web_url',href);
-    output('web_hash',hash);
-  }
+if(process.env.GITHUB_OUTPUT&&release.some(a=>a.name===archive)){
+  const {href,hash}=assetInfo(archive);
+  fs.appendFileSync(process.env.GITHUB_OUTPUT,'web_url='+href+'\nweb_hash='+hash+'\n');
 }
 const description='ARTINX-Soul 是面向 RMUC 2027 的 5v5 机器人对抗模拟器。在浏览器里选车、驾驶、与 AI 对战，或加入云房间和队友联机。';
 function Page(){return <html lang="zh-CN"><head>
@@ -125,7 +104,7 @@ function Page(){return <html lang="zh-CN"><head>
           <a className="primary" href={play}><Play size={20} fill="currentColor"/>开始游戏</a>
           <a className="secondary" href="#download"><ArrowDownToLine size={19}/>下载客户端</a>
         </div>
-        <div className="support"><Keyboard size={17}/>键鼠<Smartphone size={15}/>触控<span/>网页试玩 v{playVersion}</div>
+        <div className="support"><Keyboard size={17}/>键鼠<Smartphone size={15}/>触控<span/>网页试玩 v{desktop.version}</div>
         <a className="roomlink" href="#online"><Users size={17}/>创建或加入线上房间<ChevronRight size={16}/></a>
       </div>
       <div className="bay" role="region" aria-label="机体展示">
@@ -156,12 +135,11 @@ function Page(){return <html lang="zh-CN"><head>
         </figure>)}</div>
       <dialog className="viewer" aria-label="游戏实录"><form method="dialog"><button aria-label="关闭大图"><X/></button></form><img alt=""/></dialog>
     </section>
-    {playVersion==='0.8.3'&&<p className="wrap">当前公开试玩为 0.8.3。指南与演示使用 0.8.4 的同屏选车界面，旧版在「编辑阵容与外观」中换车。</p>}
+    {tag==='v0.8.3'&&<p className="wrap">当前公开试玩为 0.8.3。指南与演示使用 0.8.4 的同屏选车界面，旧版在「编辑阵容与外观」中换车。</p>}
     <Library/>
     <section id="download"><div className="wrap">
       <div className="eyebrow"><i/>DOWNLOAD</div>
       <div className="title-row"><h2>下载游戏</h2><a href={repo+'/releases'}>版本记录<ArrowUpRight size={16}/></a></div>
-      {preview&&<p>当前网页试玩为 v{playVersion}，以下可下载的正式版为 v{desktop.version}。</p>}
       <p>Windows 完整版内含游戏资源。解压整个 ZIP，双击 <strong>Play-ARTINX-Soul.cmd</strong> 开始游戏。</p><div className="downloads">{packages.map(([name,os,note,file,version,type],i)=>{
         const {size,hash,href}=assets[i];
         return <article key={file}>
