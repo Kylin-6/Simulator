@@ -12,6 +12,6 @@ node website/render.cjs
 bun website/build.tsx "build/relaunch/online/ARTINX-Soul-mobile.8.apk" "build/relaunch/online"
 ```
 
-发布目录为云房服务的 frontend/website，仅部署 scripts/cloud_web.py 中明确列出的页面、脚本、样式、图片、授权说明和 files.json。上传前逐项核对 files.json 的 SHA-256。文件本体放在 /opt/artinx/downloads 下，文件名由摘要前 14 位、短横线和原文件名组成。服务启动时读取清单，换版时保留前一发布目录和旧文件，待切换完成后检查网站、三个下载链接的 HTTP Range 响应及云房登录。
+发布目录为云房服务的 frontend/website，仅部署 simulation/src/player/cloud.rs 中明确列出的页面、脚本、样式、图片、授权说明和 files.json。上传前逐项核对 files.json 的 SHA-256。文件本体放在 /opt/artinx/downloads 下，文件名由摘要前 14 位、短横线和原文件名组成。服务启动时读取清单，换版时保留前一发布目录和旧文件，待切换完成后检查网站、三个下载链接的 HTTP Range 响应及云房登录。
 
 安卓 App 从云房入口访问 /api/room/android/release.json，按 AndroidManifest.xml 中 package、versionCode、versionName 发布版本信息。桌面和 Android 的「是」按钮仍只显示提示，未绑定下载或安装。

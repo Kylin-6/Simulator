@@ -5,7 +5,22 @@ const exe=path.resolve(dir||'player/target/release','artinx-player'+ext);
 const dist=path.resolve(dir||'.','frontend/dist');
 const verify=path.resolve('simulation/target/release/rmuc-sim'+ext);
 fs.mkdirSync('build',{recursive:true});
-async function test(lan){
+// Use real published lineups so the smoke test cannot depend on retired designs.
+const catalog=require('../player/catalog.json');
+const season=catalog.health.seasons['2027'];
+const ids=season.legal_models;
+const roster=Array.from({length:3},(_,round)=>{
+  const used={};
+  return Object.fromEntries(Object.entries(season.roles).map(([slot,role])=>{
+    const models=ids.filter(id=>catalog['drive/models'].models[id].role===role);
+    const count=Object.values(season.roles).filter(r=>r===role).length;
+    const offset=used[role]||0;
+    used[role]=offset+1;
+    return [slot,models[(round*count+offset)%models.length]];
+  }));
+});
+assert.deepEqual(new Set(roster.flatMap(lineup=>Object.values(lineup))),new Set(ids));
+async function test(lan,lineup){
 const cwd=fs.mkdtempSync(path.resolve('build/test-player-'));
 const child=spawn(exe,['--dist',dist,'--port','0',...(lan?['--lan']:[])],{cwd,windowsHide:true,stdio:['ignore','pipe','inherit']});
 try{
@@ -14,7 +29,7 @@ console.log(url,lan);
 const api=async(route,body,status=200)=>{const res=await fetch(url+'api/'+route,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const value=await res.json();assert.equal(res.status,status,JSON.stringify(value).slice(0,230));return value};
 assert.equal((await fetch(url)).status,200);
 const h=await api('health');assert.equal(h.lan,lan);
-const lineup=h.seasons['2027'].default_lineup;
+assert.deepEqual(h.seasons['2027'].legal_models,ids);
 const auth=[];
 if(lan){
 const catalog=await api('drive/models');
@@ -58,9 +73,14 @@ for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
 assert.equal(replay.static.court.asset,'/assets/map-rmuc2027-terrain.glb');
 assert.equal(replay.static.court.field_geometry.player_terrain,true);
-if(!lan)assert.equal((await api('matches')).length,1);
+if(!lan){
+  assert.equal((await api('matches')).length,1);
+  const actual=Object.fromEntries(replay.frames[0].robots.filter(r=>r.team==='blue').map(r=>[r.slot,r.model_slot]));
+  assert.deepEqual(actual,lineup);
+  console.log('Verified roster',actual);
+}
 const clips=await api('highlights',{match_id:auth[0].match_id,at:[0],seconds:0.1});
 assert.deepEqual(clips.frames,replay.frames.slice(0,2));
 console.log(require('node:child_process').execFileSync(verify,['--verify-replay',file],{encoding:'utf8',windowsHide:true}));
 }finally{child.kill()}}
-(async()=>{await test(false);await test(true)})().catch(e=>{console.error(e);process.exitCode=1})
+(async()=>{for(const lineup of roster)await test(false,lineup);await test(true)})().catch(e=>{console.error(e);process.exitCode=1})
