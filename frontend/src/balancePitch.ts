@@ -14,7 +14,7 @@ export function bindBalancePitch(root:THREE.Object3D){
   if(!(matte instanceof THREE.Mesh))return;
   const key=lodKey(matte.geometry);
   // The original rig included a rectangular mock cover before the second upright.
-  const second=key===2402386939?2316:key===1137899753?3072:undefined;
+  const second=key===308576379?2316:key===1137899753?3072:undefined;
   if(second===undefined)return;
   const source:THREE.BufferGeometry=matte.geometry;
   const index=source.index!;

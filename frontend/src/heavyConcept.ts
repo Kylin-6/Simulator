@@ -16,10 +16,10 @@ const assetRevisions=new Map([
   ['/assets/rm27/TDT.glb','a4c87e327de9'],
   ['/assets/rm27/ORIGIN.glb','e76a7d040b04'],
   [HEAVY_CONCEPT,'caf2b208578d'],
-  ['/assets/rm27/balance.glb','a9f6fd603a66'],
+  ['/assets/rm27/balance.glb','81abc6602a0e'],
   ['/assets/robot-2733-spec2027.glb','e2c180f7ae1c'],
-  ['/assets/rm27/robot-2771-spec2027.glb','94a72d27933c'],
-  ['/assets/rm27/robot-2771-three.glb','7b03f4582ee3'],
+  ['/assets/rm27/robot-2771-spec2027.glb','e81ea36802f0'],
+  ['/assets/rm27/robot-2771-three.glb','cefbd6429423'],
 ]);
 export function robotAssetUrl(url:string){
   const revision=assetRevisions.get(url);

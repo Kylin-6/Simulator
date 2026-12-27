@@ -63,7 +63,29 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     module.visible=true;module.position.copy(state.origin).sub(hub());module.quaternion.identity();
     arms.forEach((a,i)=>a.set(state.arms[i].q,state.arms[i].gap));
   }
+  // Use the match wrist solver and the two independent storage positions.
+  function transfer(progress:number,unload:boolean){
+    const t=unload?progress:1-progress;
+    const raise=ease(t,.2,.37),reach=ease(t,.39,.75);
+    const held=t>=.2&&t<.8;
+    module.visible=false;posture(0);
+    light(t,true,0);
+    for(const arm of arms){
+      const {s}=arm;
+      const goal={s,point:V(seat+.32*reach,.431+.12*raise+.07*reach,s*(bay+.09*reach)),
+        orientation:new T.Quaternion().setFromAxisAngle(UP,s*Math.PI/2).slerp(arm.grip,reach)};
+      const wrist=gripOrientation(goal,0);
+      const q=solve(s,goal.point,wrist,0,true);
+      const weight=ease(t,0,.14)-ease(t,.86,1);
+      arm.set(mix(openPose(s),q,weight),lerp(.043,closed,ease(t,.14,.2)-ease(t,.8,.86)));
+      arm.parked.visible=!held;
+      arm.parked.position.set(t<.2?seat:seat+.32,t<.2?.431:.621,s*(t<.2?bay:bay+.09));
+      arm.unit.visible=held;
+      arm.unit.quaternion.copy(wrist).invert().multiply(goal.orientation);
+    }
+  }
   function preview(seconds:number){
+    for(const arm of arms)arm.unit.visible=arm.parked.visible=false;
     // Keep the same rig at both ends of the loop. No physics clock in the garage.
     const t=seconds%16;
     light(t,true,t<13.25?clamp((t-5.8)/6,0,1):0);
@@ -201,5 +223,5 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       if(!cargo&&active){a.parked.visible=!a.unit.visible&&stock>0;if(a.parked.visible)stock--;}
     });
   }
-  return {live,preview,waist,arms,module};
+  return {live,preview,transfer,waist,arms,module};
 }

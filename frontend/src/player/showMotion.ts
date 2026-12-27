@@ -7,14 +7,14 @@ export function clipsFor(m:RobotHardware){
   function add(label:string,duration:number,at=0){clips.push({label,at,duration});}
   if(m.drone_count){
     for(let i=0;i<m.drone_count;i++)add('机位 '+(i+1)+' 起降',8,8*i);
+    add('机库云台',5);
     return clips;
   }
   if(m.asset===HEAVY_CONCEPT){
     DEMO_STAGES.forEach(({label,at},i)=>add(label,(DEMO_STAGES[i+1]?.at??24)-at,at));
   }else if(m.asset===HEAVY_DUAL){
-    add('展臂',2.75);add('双臂前伸',3.05,2.75);add('安装模块',6,5.8);
-    add('模块俯仰',1.45,11.8);add('收臂',2.75,13.25);
-    add('发射',3,12);
+    add('展臂',2.75);add('双臂前伸',3.05,2.75);add('双臂取矿',5);add('协同兑矿',5);add('安装模块',6,5.8);
+    add('模块俯仰',1.45,11.8);add('发射',3,12);add('收臂',2.75,13.25);
   }else{
     add('云台瞄准',5);
     add('发射',3);
@@ -29,7 +29,7 @@ export function clipsFor(m:RobotHardware){
 export type ShowClock={
   clips:Clip[];selected:number;playing:boolean;speed:number;elapsed:number;
   current:number;action:string;phase:number;duration:number;
-  invalidate?:()=>void;
+  zoom:number;invalidate?:()=>void;
   report:(clock:ShowClock)=>void;
 };
 export function advance(c:ShowClock,dt:number){

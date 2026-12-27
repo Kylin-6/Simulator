@@ -94,3 +94,32 @@ for(const [file,faces,vertices] of budgets){
     }
   });
 }
+
+test('Balance and both dogleg heads have carbon cheeks without the old double wall',async()=>{
+  const {bindBalancePitch}=require('../frontend/src/balancePitch.ts');
+  const carbon=Math.round(.40*255)*256+Math.round(.31*255);
+  for(const file of ['balance','robot-2771-spec2027','robot-2771-three']){
+    const b=fs.readFileSync(path.join(__dirname,'../frontend/public/assets/rm27',file+'.glb'));
+    const root=(await new GLTFLoader().parseAsync(Uint8Array.from(b).buffer,'')).scene;
+    if(file==='balance')bindBalancePitch(root);
+    const pitch=root.getObjectByName('GunPitch'),head=pitch.getObjectByName('GunPitch_CAD');
+    assert.equal(head.userData.friction_wheels===3,file==='robot-2771-three');
+    const cheek=head.children.find(m=>m.material.name==='MachinedAlloy').geometry;
+    const {position:p,color}=cheek.attributes;
+    for(const side of [-1,1]){
+      let count=0;
+      for(let i=0;i<p.count;i++){
+        if(Math.abs(p.getZ(i)-side*.034)<1e-6&&p.getY(i)>.075&&color.array[4*i+3]===carbon)count++;
+      }
+      assert.ok(count>12,file+' carbon plate '+side);
+    }
+    for(const angle of [-.25,0,.48]){
+      pitch.rotation.z=angle;
+      root.updateMatrixWorld(true);
+      const origin=pitch.localToWorld(new T.Vector3(-.05,.003,.039));
+      const dir=new T.Vector3(0,0,-1).transformDirection(pitch.matrixWorld);
+      const hits=new T.Raycaster(origin,dir,0,.014).intersectObject(pitch,true);
+      assert.ok(hits.every(h=>h.distance>=.00499),file+' old outer housing');
+    }
+  }
+});

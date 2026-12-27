@@ -16,6 +16,7 @@ opt.useExperimentalFeatures=true;
 // Albedo, roughness, metallic. Values matched visually to the competition
 // photographs. Preserve the separation between dark anodising and rubber.
 const finishes=new Map([
+  [0x36383f,[0x36383f,.40,.31]], // woven carbon on the pitch side plates
   [0x20232d,[0x24252a,.40,.31]], [0x404653,[0x414249,.36,.52]],
   [0x0c0f16,[0x17171a,.59,.10]], [0x11151d,[0x131315,.72,.04]],
   [0x11151b,[0x272629,.86,.015]],[0x0c1013,[0x17171a,.74,.04]],

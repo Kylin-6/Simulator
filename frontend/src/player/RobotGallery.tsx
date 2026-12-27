@@ -27,7 +27,7 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   const reduced=useReducedMotion(),scrub=useRef<HTMLInputElement>(null),status=useRef<HTMLSpanElement>(null);
   const selected=useRef<HTMLButtonElement>(null);
   const clock=useMemo<ShowClock>(()=>({
-    clips:clipsFor(model),selected:-1,playing:!reduced,speed:1,elapsed:0,current:0,phase:0,duration:0,action:'',
+    zoom:1,clips:clipsFor(model),selected:-1,playing:!reduced,speed:1,elapsed:0,current:0,phase:0,duration:0,action:'',
     report(c){
       if(scrub.current)scrub.current.value=String(c.elapsed/c.duration*1000);
       const text=c.action+'　'+c.elapsed.toFixed(1)+' / '+c.duration.toFixed(1)+' s';
@@ -43,7 +43,11 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   function move(step:number){
     const next=ids[(index+step+ids.length)%ids.length];sound(next);setId(next);
   }
-  useEffect(()=>{selected.current?.scrollIntoView({block:'nearest',inline:'nearest'});},[id]);
+  useEffect(()=>{
+    const reveal=()=>selected.current?.scrollIntoView({block:'nearest',inline:'nearest'});
+    reveal();window.addEventListener('resize',reveal);
+    return()=>window.removeEventListener('resize',reveal);
+  },[id]);
   useEffect(()=>{
     const handler=(e:KeyboardEvent)=>{
       if(e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey||e.target instanceof HTMLInputElement)return;
@@ -63,7 +67,7 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
       return <div key={n}>
         {(!i||catalog.models[ids[i-1]].role!==m.role)&&<h3>{roleTitle(m)}</h3>}
         <button ref={id===n?selected:undefined} aria-pressed={id===n} data-sound-model={n} onClick={()=>setId(n)}>
-          <small>{n}</small>{m.name}</button>
+          <small>{n}</small>{m.drone_count?robotNotes[n][0]:m.name}</button>
       </div>;
     })}</nav>
     <main>
@@ -71,13 +75,18 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
         <Hangar wide clock={clock} team={team} model={model} slot={slot} onInspect={()=>sound(id)}/>
         <button aria-label="上一台机体" onClick={()=>move(-1)}><ChevronLeft/></button>
         <button aria-label="下一台机体" onClick={()=>move(1)}><ChevronRight/></button>
+        <div className="atlas-zoom">
+          <button aria-label="缩小" onClick={()=>change({zoom:Math.max(.7,clock.zoom-.2)})}>−</button>
+          <button aria-label="还原大小" onClick={()=>change({zoom:1})}>{Math.round(clock.zoom*100)}%</button>
+          <button aria-label="放大" onClick={()=>change({zoom:Math.min(2,clock.zoom+.2)})}>＋</button>
+        </div>
         <small>拖动旋转　·　← → 切换机体</small>
       </section>
       <section className="atlas-play">
         <div><h3>动作演示</h3><span ref={status}/></div>
         <div><button aria-label={clock.playing?'暂停':'播放'} onClick={()=>change({playing:!clock.playing})}>{clock.playing?<Pause/>:<Play/>}</button>
           <button aria-label="从头播放" onClick={()=>change({elapsed:0,playing:true})}><RotateCcw/></button>
-          <input aria-label="动作进度" type="range" min="0" max="1000" defaultValue="0" onChange={e=>change({elapsed:Number(e.target.value)*clock.duration/1000,playing:false})}/>
+          <input ref={scrub} aria-label="动作进度" type="range" min="0" max="1000" defaultValue="0" onInput={e=>change({elapsed:Number(e.currentTarget.value)*clock.duration/1000,playing:false})}/>
           <button onClick={()=>change({speed:clock.speed===1?.5:1})}>{clock.speed}×</button>
         </div>
         <div>{['全部连播',...clock.clips.map(c=>c.label)].map((label,i)=>

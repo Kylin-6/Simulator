@@ -331,7 +331,7 @@ function tdt(root,b){
  // Cross sections are in X,Z; the lower storey straddles the bearing tunnel.
  const skin=group(back,'Hull')
  const roof=group(skin,'Roof')
- const outline=[[-225,-166],[-187,-208],[77,-208],[111,-172],[111,172],[77,208],[-187,208],[-225,166]]
+ const outline=[[-225,-166],[-187,-208],[53,-208],[71,-190],[71,190],[53,208],[-187,208],[-225,166]]
  const layer=(g,m,y,t,points)=>plate(g,m,0,y,0,points.map(([x,z])=>[x,-z]),t).rotation.x=-PI/2
  layer(roof,anodized,103,6,outline)
  // Twin vent banks and captive screws on the moving cover (F885).
@@ -343,7 +343,7 @@ function tdt(root,b){
    box(roof,rubber,u,108,k*148,7,1,40).rotation.y=.39*k
    box(roof,anodized,u+4,108.4,k*148,2,1.5,41).rotation.y=.39*k
   }
-  for(const [u,w] of [[-204,151],[-176,194],[-50,194],[71,194],[99,158],[99,68]]){
+  for(const [u,w] of [[-204,151],[-176,194],[-50,194],[43,194],[59,158],[59,68]]){
    disc(roof,black,u,106.4,w*k,4,1,'y',12)
    disc(roof,satin,u,107,w*k,2.7,1,'y',12)
    disc(roof,rubber,u,107.6,w*k,1.4,.45,'y',6)
@@ -351,19 +351,19 @@ function tdt(root,b){
  }
  layer(skin,carbon,94,12,outline)
  // Open the left front corner under the roof for the transverse roll motor.
- layer(skin,black,74,29,[[-225,-166],[-187,-208],[77,-208],[111,-172],[111,-126],[58,-126],[58,-50],[-73,-50],[-73,50],[111,50],[111,172],[77,208],[-187,208],[-225,166]])
+ layer(skin,black,74,29,[[-225,-166],[-187,-208],[53,-208],[71,-190],[71,-128],[18,-126],[18,-50],[-113,-50],[-113,50],[71,50],[71,190],[53,208],[-187,208],[-225,166]])
  const belly=group(back,'ElectricalBay')
- deck(belly,black,-125,35,0,102,53,214,24)
- deck(belly,edge,-125,10,0,101,5,215,24)
+ deck(belly,black,-145,35,0,62,53,214,24)
+ deck(belly,edge,-145,10,0,61,5,215,24)
  for(const k of sides){
-  const relief=k<0?52:0
+  const relief=k<0?92:40
   deck(belly,carbon,-20-relief/2,40,89*k,254-relief,43,73,15)
   deck(belly,black,-20-relief/2,22,89*k,254-relief,6,75,14)
   deck(belly,edge,-19-relief/2,58,89*k,259-relief,5,74,16)
-  const face=group(skin,'',-54,82,k*207)
-  const width=253
+  const face=group(skin,'',-66,82,k*207)
+  const width=237
   panel(face,anodized,0,0,0,width,40,7,5)
-  for(let j=0;j<15;j++){
+  for(let j=0;j<14;j++){
    const cx=-(width/2)+17+j*15
    box(face,rubber,cx,0,k*4,9,28,3,1).rotation.z=-.62
    box(face,edge,cx+3,0,k*5,1.7,26,2).rotation.z=-.62
@@ -371,8 +371,8 @@ function tdt(root,b){
   for(const q of sides)disc(face,silver,(width/2-6)*q,0,k*5,2.1,2,'z',9)
   heatsink(belly,-107,43,k*124,94,26,12)
   box(skin,black,-221,80,k*52.5,24,37,18,3)
-  for(const a of [-189,-144,-86,-41,18,78])disc(skin,silver,a,107,k*104,2,2,'y',8)
-  const board=group(belly,'',8,41,k*132)
+  for(const a of [-189,-144,-86,-41,18,58])disc(skin,silver,a,107,k*104,2,2,'y',8)
+  const board=group(belly,'',-32,41,k*132)
   panel(board,anodized,0,0,0,121,43,9,5)
   for(const dx of [-54,54])for(const dy of [-15,15])bolt(board,dx,dy,k*6,2)
   ring(board,satin,22,0,k*12,11,.9,1,'z',24)
@@ -419,7 +419,7 @@ function tdt(root,b){
   box(back,edge,-227,60,32*k,42,5,7,1)
  }
  // Position reconstructed from the marked folded overhead view, independent of the roll shaft.
- const x=0
+ const x=-40
  const dome=group(big,'Dome',189,73,104)
  deck(dome,black,0,-15,0,76,7,76,12)
  for(const k of sides){
@@ -474,7 +474,7 @@ function tdt(root,b){
  for(const a of [77,105])ring(roll,steel,a,0,0,22,6,6,'x')
  // F254/F885: motor and shaft are parallel to X. In this plane local +u
  // points towards -Z, +v up. Pulley proportions are a visual fit only.
- const transmission=group(big,'TdtRollTransmission',119,52,0)
+ const transmission=group(big,'TdtRollTransmission',x+119,52,0)
  const spacing=90,small=14,large=28
  const rollMotor=group(transmission,'TdtRoll4310',-55,0,-spacing)
  rollMotor.rotation.y=PI/2
@@ -489,7 +489,7 @@ function tdt(root,b){
  }
  wire(transmission,rubber,[[-46,0,-60],[-49,-11,-54],[-51,-28,-60],[-62,-30,-72]],2)
  const input=group(transmission,'TdtRollInput',0,0,-spacing)
- const output=group(roll,'TdtRollOutput',transmission.position.x,0,0)
+ const output=group(roll,'TdtRollOutput',transmission.position.x-x,0,0)
  input.userData.rollRatio=large/small
  disc(input,steel,-2.5,0,0,8,20,'x')
  disc(input,satin,8,0,0,6,1.5,'x')
@@ -678,8 +678,8 @@ function tdt(root,b){
   wire(neck,black,[[-17+q*12,3,19],[-39,16,22+q*10],[-41,44,23+q*10],[-43,81,31+q*9],[-32,119,37+q*7],[-5,127,23]],3.5)
   box(cheek,green,13,59+q*17,51,8,3,2)
  }
- wire(neck,black,[[-19,4,26],[-42,16,43],[-42,64,48],[-44,103,47],[-18,113,30]],3.5)
- wire(neck,steel,[[-19,1,39],[-38,54,45],[-26,87,44]],2)
+ wire(neck,black,[[-19,4,26],[-42,16,43],[-40,64,42],[-38,103,40],[-18,113,30]],3.5)
+ wire(neck,steel,[[-19,1,39],[-38,54,40],[-26,87,40]],2)
  wire(neck,black,[[-14,0,-13],[-36,45,-27],[-26,98,-28]],4)
  const pitch=group(yaw,'Pitch',0,100,0)
  plate(pitch,black,0,0,0,[[-50,12],[-41,40],[-5,40],[4,31],[4,-32],[-14,-32],[-26,-23],[-43,-9]],62)
@@ -719,7 +719,7 @@ function tdt(root,b){
   for(const j of [-1,1])bolt(pitch,-21+j*18,21,s*33)
   box(pitch,edge,-21,15,32*s,44,19,3,1)
   for(let i=0;i<4;i++)box(pitch,black,-34+i*9,15,34*s,4,14,1).rotation.z=-.42
-  if(s>0)wire(pitch,black,[[-3,-22,s*34],[-29,-31,s*44],[-59,2,s*40],[-48,26,s*34]],3)
+  if(s>0)wire(pitch,black,[[-3,-22,s*34],[-29,-31,s*44],[-52,2,s*40],[-48,26,s*34]],3)
  }
  camera(pitch,101,-29,0,11)
  box(pitch,steel,121,-29,0,8,32,37,3)
@@ -745,8 +745,8 @@ function tdt(root,b){
   const progress=phase[j]+(phase[j+1]-phase[j])*(q-j)
   const split=.28-.20*smooth(-e/(12*deg))
   big.rotation.y=(a*(1-split)+.76*scan)*track
-  yaw.rotation.y=(a*split+.29*sin(t*turn/1.8))*track-deg*3*smooth((f-.22)/.78)
-  pitch.rotation.z=-deg*10+Math.max(0,Math.min(45*deg,e+.29*scan))*track+deg*smooth((f-.65)/.35)
+  yaw.rotation.y=(a*split+.29*sin(t*turn/1.8))*track-deg*13*smooth((f-.22)/.68)
+  pitch.rotation.z=-deg*10+Math.max(0,Math.min(45*deg,e+.29*scan))*track
   lower.rotation.z=upper.rotation.z=pitch.rotation.z
   link.rotation.z=-pitch.rotation.z
   roll.rotation.x=-(PI/2)*smooth(progress)+.18*sin(t*turn/1.8)*track

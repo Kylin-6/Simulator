@@ -171,18 +171,21 @@ export function dress(id,node,material,doc,three=false){
   if(omni&&material===alloy)box(115.15255,17.95,-1,60,1.5,60,0x89909c);
   if(head){
     cadParts(shell,material,added);
+    if(material===alloy){
+      // The two 6 mm carbon plates share the packed batch with the aluminium deck.
+      const [deck,right,left]=plates();
+      if(!three)added.push({g:deck,color:0x89909c});
+      for(const g of [right,left])added.push({g,color:0x36383f});
+    }
     // ORIN enclosure, inside the perforated left bay.
     if(material===graphite)box(-63.53,2.1,-58.5,90,73,37,0x404653);
     if(three){
       cadParts(threeHead,material,added);
-      if(material===alloy)for(const g of plates().slice(1))added.push({g,color:0x89909c});
       if(material===graphite)box(1.37,80.6,0,35,10,64,0x404653);
       return added;
     }
   }
   if(head&&material===alloy){
-    // 云台纵向铝板-11月v2-4. The narrow tail fits between the two 6 mm cheeks.
-    for(const g of plates())added.push({g,color:0x89909c});
     for(const sign of sides){
       // 3508 rotor shoulders and the exposed centre through the motor bore.
       const z=sign*36.75;

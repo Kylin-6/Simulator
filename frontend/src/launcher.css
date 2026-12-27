@@ -150,7 +150,7 @@
 }
 .bay-console .bay-caption:first-child{color:var(--glow);letter-spacing:.1em}
 .bay-console .bay-caption i{background:var(--side);width:18px;height:4px}
-.bay-console h2{font:italic 900 clamp(25px,2.32vw,46px)/1.2 var(--display)}
+.bay-console h2{font:italic 900 clamp(24px,2.2vw,46px)/1.2 var(--display);text-wrap:balance}
 .bay-console p,.bay-skin,.bay-specs{color:var(--soft);font-size:clamp(13px,1vw,18px);line-height:1.6}
 .bay-guide .bay-caption,.bay-options .bay-caption{font:700 clamp(13px,1vw,18px) var(--display);letter-spacing:.07em;justify-content:space-between;border-top:1px solid var(--edge);padding-top:1.45vh}
 .bay-guide>div:not(:first-child){display:flex;align-items:center;gap:.85vw;font-size:clamp(13px,1vw,18px);color:var(--glow);margin-top:1.13vh}

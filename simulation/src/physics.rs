@@ -2647,8 +2647,8 @@ impl PhysicsWorld {
                 if folding_infantry::sampled(r.design_slot()) {
                     r.pitch=r.pitch.clamp(d["pitch_limits_rad"][0].as_f64().unwrap(),d["pitch_limits_rad"][1].as_f64().unwrap());
                 } else if r.design_slot() == 2774 {
-                    // During the roll the mechanical sight follows the folding head.
-                    if r.transform_progress >= 0.33 { r.pitch = 0.; }
+                    // Hold the gun at the lower stop while the head rolls over.
+                    if r.transform_progress >= 0.33 { r.pitch = d["pitch_limits_rad"][0].as_f64().unwrap(); }
                 } else if r.design_slot() == 2773 {
                     let upright = 1.0 - (r.transform_progress * 5.0).min(1.0);
                     r.pitch = r.pitch.clamp(-0.261799 * upright, 0.785398 * upright);
@@ -3286,11 +3286,11 @@ fn tdt_muzzle(r:&Robot) -> ([f64;3],[f64;3]) {
     let track = 1.-tdt_smooth(p/0.33);
     let (major, fine) = tdt_yaw(r, track);
     let roll = UnitQuaternion::from_axis_angle(&Vector::x_axis(),tdt_roll(p));
-    let trim = UnitQuaternion::from_axis_angle(&Vector::z_axis(),fine*track+3.*d*tdt_smooth((p-0.22)/0.78));
-    let elevation = -10.*d+(r.pitch.clamp(-10.*d,35.*d)+10.*d)*track+d*tdt_smooth((p-0.65)/0.35);
+    let trim = UnitQuaternion::from_axis_angle(&Vector::z_axis(),fine*track+13.*d*tdt_smooth((p-0.22)/0.68));
+    let elevation = -10.*d+(r.pitch.clamp(-10.*d,35.*d)+10.*d)*track;
     let head = q(r)*major*roll*trim*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-elevation);
     let pivot = vector![r.x,r.y,r.z] + q(r)*vector![0.,0.,0.186]
-        + q(r)*major*roll*vector![0.176,0.,0.176];
+        + q(r)*major*roll*vector![0.136,0.,0.176];
     ((pivot+head*vector![r.muzzle_reach_m,0.,0.010]).into(),(head*Vector::x()).into())
 }
 

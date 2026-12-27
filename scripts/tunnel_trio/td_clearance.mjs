@@ -65,9 +65,14 @@ for(let i=1;i<2;i++){
  let count=0
  function check(p){
   pose(p);count++
+  // CourtScene raises the wheel centre by rest length minus loaded suspension length.
+  const compression=p.compressionMm??rules.robot_designs['2774'].suspension_static_compression_m*1000
+  for(let w=0;w<4;w++)node('Omni'+w).position.y=compression
+  root.updateMatrixWorld(true)
+  if(p.fold>=.33)assert(Math.abs(node('Pitch').rotation.z+Math.PI/18)<1e-9)
   node('TdtGimbalFeed').children[0].geometry.boundsTree?.refit()
   const roll=node('Roll'),ref=node('MainYaw'),dome=node('Dome')
-  assert.equal(roll.position.x,0)
+  assert.equal(roll.position.x+node('TrimYaw').position.x,136)
   assert.equal(dome.position.x,189)
   assert.equal(dome.position.z,104)
   assert.equal(dome.parent,ref)
@@ -109,6 +114,9 @@ for(let i=1;i<2;i++){
  for(let j=0;j<=200;j++)check({fold:j/200})
  for(let j=200;j>=0;j--)check({fold:j/200,spin:Array(4).fill(j*Math.PI/100)})
  for(let j=0;j<=28;j++)check({fold:1,spin:Array(4).fill(j*Math.PI/196)})
+ // Reserve another 6 mm of wheel travel during the final approach and at rest.
+ for(let j=0;j<=70;j++)check({fold:.65+.35*j/70,compressionMm:24,spin:Array(4).fill(j*Math.PI/56)})
+ for(let j=0;j<=28;j++)check({fold:1,compressionMm:24,spin:Array(4).fill(j*Math.PI/196)})
  for(let j=-12;j<=12;j++)check({yaw:j*Math.PI/12})
  if(i===2)for(let j=0;j<=16;j++)check({sight:j/16})
  // The trial's neutral head is 10 degrees down. Check the absolute game stops.
