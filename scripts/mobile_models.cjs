@@ -4,6 +4,16 @@ const assert=require('node:assert/strict');
 const [base,executablePath,model='2734']=process.argv.slice(2);
 const fs=require('node:fs');
 assert.equal(new URL(base).hostname,'127.0.0.1');
+// Seat and touch labels are independent. The two new sentries also use
+// different controls, so checking only the seat can miss a wrong mechanism.
+const cases={
+  2733:[3,'折展','折展'],2734:[3,'降姿','复位'],2735:[4,'降姿','复位'],
+  2736:[3,'折叠','展开'],2737:[4,'折叠','展开'],2738:[4,'降姿','复位'],
+  2773:[7,'折展','折展'],2774:[7,'折展','折展'],
+  2775:[7,'折叠','展开'],2776:[7,'降台','升台'],
+};
+assert.ok(Object.hasOwn(cases,model),'No mobile folding test for '+model);
+const [slot,foldLabel,restoreLabel]=cases[model];
 const out='build/mobile-models';
 fs.mkdirSync(out,{recursive:true});
 (async()=>{
@@ -44,7 +54,9 @@ fs.mkdirSync(out,{recursive:true});
     await page.locator('.bay-modes').waitFor();
     await page.locator('.soul-arrival').waitFor({state:'hidden'});
     await page.locator('.bay-loading').waitFor({state:'hidden'});
-    const slot=model==='2774'?7:model==='2734'?3:4;
+    const {models,seasons}=await page.evaluate(async()=>(await fetch('/api/drive/models')).json());
+    assert.ok(seasons['2027'].legal_models.includes(+model));
+    assert.equal(models[model].role,seasons['2027'].roles[slot]);
     await tap('单人训练');
     await page.locator('[data-slot="'+slot+'"]').tap();
     await tap('编辑阵容与外观');
@@ -67,6 +79,7 @@ fs.mkdirSync(out,{recursive:true});
     await page.waitForFunction(()=>window.lastFrame?.tick>5);
     const robot=()=>page.evaluate(slot=>window.lastFrame.robots.find(r=>r.team==='red'&&r.slot===slot),slot);
     assert.equal((await robot()).model_slot,+model);
+    assert.equal((await robot()).model_asset,models[model].asset);
     await snap(model+'-drive');
     console.log(await page.locator('#viewport canvas').first().evaluate(c=>[c.width,c.height,c.clientWidth,c.clientHeight]));
     for(const selector of ['.touch-assist','.touch-boost']){
@@ -85,7 +98,7 @@ fs.mkdirSync(out,{recursive:true});
     }
     const stick=await centre('.touch-stick',1),fire=await centre('.touch-shoot',2);
     const move={...stick,y:stick.y-40},turn={...fire,x:fire.x-38};
-    const fold=await centre('[aria-label="'+(slot===7?'折展':'降姿')+'"]',3);
+    const fold=await centre('.touch-tools [aria-label="'+foldLabel+'"]',3);
     const boost=await centre('.touch-motion [aria-label="加速"]',4);
     const arm=page.locator('.touch-assist');
     await arm.tap();
@@ -130,8 +143,9 @@ fs.mkdirSync(out,{recursive:true});
     console.log(model,'folded',after.transform_progress,'moving',held.move,'fire',held.fire,'aim change',held.aim-before.aim);
     assert.ok(Math.hypot(after.x-before.x,after.y-before.y)>.05);
     await snap(model+'-fold');
-    await tap(slot===7?'折展':'复位');
+    await page.locator('.touch-tools [aria-label="'+restoreLabel+'"]').tap();
     await page.waitForFunction(slot=>window.lastFrame.robots.find(r=>r.team==='red'&&r.slot===slot).transform_progress<.01,slot,{timeout:15000});
+    await page.locator('.touch-tools [aria-label="'+foldLabel+'"]').waitFor();
     await send('touchStart',[move,fire,boost,fold]);
     await send('touchCancel',[]);
     await page.waitForFunction(slot=>!window.lastStep.red[slot].fire&&Math.hypot(...window.lastStep.red[slot].move)===0,slot,{timeout:5000});

@@ -1,3 +1,4 @@
+import {options} from './player/options';
 import {useLayoutEffect,useMemo,type MutableRefObject} from 'react';
 import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import {touch} from './mobile/device';
 import {terrainHeight} from './terrain';
 import {fieldOcclusion,type FieldRelief} from './fieldOcclusion';
 import type {FieldSurface} from './fieldSurfaces';
-import {reader,readerPower,signalGeometry,type SignalMount} from './robotSignals';
+import {frontOnZ,reader,readerPower,signalGeometry} from './robotSignals';
 
 // The capture is only used by standard materials. Nothing is added above the
 // play area where it would obstruct the broadcast and top-down cameras.
@@ -55,9 +56,16 @@ export function fieldLighting(capacity:number){
   const axles=new Map<string,THREE.Object3D[]>();
   const tyres=Array.from({length:span*2},()=>new THREE.Vector4());
   const sources=Array.from({length:span*4},()=>new THREE.Vector4());
-  const rigs=new Map<string,SignalMount>();
+  const rigs=new Map<string,THREE.Object3D>();
   const readers=Array.from({length:span},()=>new THREE.Vector4());
+  // One bit per square metre. The shader tests a 1.1 m radius, so include
+  // every tile touched by its bounding square, with a margin for float rounding.
+  // Clamp both sides to the same edge cells for surfaces outside the grid.
+  const rows=new Int32Array(16);
+  const column=(x:number)=>Math.max(0,Math.min(31,Math.floor(x+16)));
+  const row=(z:number)=>Math.max(0,Math.min(15,Math.floor(z+8)));
   function update(feed:RenderFeed){
+    rows.fill(0);
     active.value=0;
     const f=feed.frame;
     if(!f)return;
@@ -67,6 +75,9 @@ export function fieldLighting(capacity:number){
       robotWorld(feed,r,alpha,point);
       const h=terrainHeight(a,point.x+a.width/2,point.z+a.height/2);
       if(Math.abs(h-point.y)>.16)continue;
+      const mask=(-1<<column(point.x-1.11))&(-1>>>(31-column(point.x+1.11)));
+      const last=row(point.z+1.11);
+      for(let z=row(point.z-1.11);z<=last;z++)rows[z]|=mask;
       const wheels=axles.get(r.id);
       for(let pair=0;pair<2;pair++){
         const t=tyres[2*active.value+pair].set(99,99,99,99);
@@ -81,8 +92,8 @@ export function fieldLighting(capacity:number){
       }
       const rig=rigs.get(r.id),fi=readers[active.value];
       fi.set(1,0,reader.y,0);
-      if(rig){
-        const matrix=rig.root.matrixWorld;
+      if(rig?.visible){
+        const matrix=rig.matrixWorld;
         centre.set(0,reader.y,0).applyMatrix4(matrix);
         const e=matrix.elements;
         fi.set(e[0],e[2],centre.y-h,readerPower(r,f.time));
@@ -123,13 +134,14 @@ export function fieldLighting(capacity:number){
       shader.uniforms.uWheelPair={value:tyres};
       shader.uniforms.uReader={value:readers};
       shader.uniforms.uPlate={value:sources};
+      shader.uniforms.uGroundTiles={value:rows};
       shader.uniforms.uGroundCount=active;
       shader.uniforms.uGroundCentre={value:centres};
       const varying='varying vec3 vFieldPoint;\n';
       shader.fragmentShader='uniform vec4 uReader['+span+'];\n'+shader.fragmentShader;
       shader.vertexShader=varying+shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvFieldPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
-      shader.fragmentShader=varying+'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n'+
+      shader.fragmentShader=varying+'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\nuniform int uGroundTiles[16];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n'+
         shader.fragmentShader.replace('#include <opaque_fragment>',bounce+'\n#include <opaque_fragment>');
     };
   }
@@ -172,7 +184,9 @@ const bounce=/* glsl */`
   float tread=0.0;
   vec3 surfaceNormal=inverseTransformDirection(normal,viewMatrix);
   outgoingLight*=floorShade(vFieldPoint,surfaceNormal);
-  for(int i=0;i<uGroundCount;i++){
+  ivec2 tile=ivec2(clamp(floor(vFieldPoint.xz+vec2(16.,8.)),vec2(0.),vec2(31.,15.)));
+  int count=(uGroundTiles[tile.y] & (1 << tile.x))!=0 ? uGroundCount : 0;
+  for(int i=0;i<count;i++){
     vec4 lamp=uGroundCentre[i];
     vec3 d=vFieldPoint-lamp.xyz;
     float rr=dot(d.xz,d.xz);
@@ -197,9 +211,9 @@ const bounce=/* glsl */`
       vec2 gap=q-vec2(${reader.x},${reader.z});
       vec2 off=max(q.yx-.022,vec2(0.));
       vec2 dist2=gap*gap+off*off;
-      vec2 beam=smoothstep(vec2(-.055),vec2(.04),gap);
+      vec2 beam=.16+.84*smoothstep(vec2(-.055),vec2(.04),gap);
       vec3 ray=vec3(-d.x,fi.z-d.y,-d.z);
-      float incidence=max(0.,dot(surfaceNormal,normalize(ray)));
+      float incidence=max(0.,dot(surfaceNormal,ray)/max(length(ray),.0001));
       float height=fi.z-.062;
       float falloff=exp2(-82.*height*height)*smoothstep(.0,.034,ray.y);
       float power=dot(beam,exp2(-dist2*39.))*fi.w*falloff*(.32+incidence);
@@ -248,7 +262,7 @@ export function CourtLighting({season}:{season:Season}){
   // A rear key throws the gantry shadow towards the broadcast camera.
   // The slight diagonal needs extra vertical coverage at the far corners.
   // Keep the same shadow texture on camera changes.
-  const width=touch?1024:season==='2027'?2048:1536;
+  const width=touch||options.quality==='performance'?1024:season==='2027'&&options.quality==='high'?2048:1536;
   return <>
     <hemisphereLight args={['#e8edff','#af9e97',.35]}/>
     <directionalLight key={width} color="#fff9f5" position={[4.5,23,-12]} intensity={3.55}
@@ -266,7 +280,7 @@ export function CourtLighting({season}:{season:Season}){
 export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLighting>;feed:MutableRefObject<RenderFeed>}){
   const {scene,camera}=useThree();
   const data=useMemo(()=>{
-    const geo=new THREE.BufferGeometry(),n=lighting.capacity*(4*2*3+6);
+    const geo=new THREE.BufferGeometry(),n=lighting.capacity*(4*2*3+4*3);
     const positions=new THREE.BufferAttribute(new Float32Array(n*3),3).setUsage(THREE.DynamicDrawUsage);
     const colors=new THREE.BufferAttribute(new Float32Array(n*3),3).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position',positions);geo.setAttribute('color',colors);
@@ -293,12 +307,20 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
       function glow(source:THREE.Vector3,c:THREE.Color,k:number){
         if(n===positions.count||source.distanceToSquared(camera.position)>144)return;
         positions.setXYZ(n,source.x,source.y,source.z);
-        colors.setXYZ(n++,c.r*k,c.g*k,c.b*k);
+        const energy=Math.min(1.75,k*.72);
+        colors.setXYZ(n++,c.r*c.r*energy,c.g*c.g*energy,c.b*c.b*energy);
       }
       const frame=feed.current.frame;
       if(frame)for(const r of frame.robots){
         const rig=lighting.rigs.get(r.id);
-        if(rig)data.signals.draw(rig,r,frame.time,glow);
+        if(!rig)continue;
+        let lamp:THREE.MeshStandardMaterial|undefined;
+        const plates=lighting.plates.get(r.id);
+        if(plates)for(const plate of plates){
+          lamp=livePlate(plate);
+          if(lamp)break;
+        }
+        data.signals.draw(rig,r,frame.time,lamp,glow);
       }
       data.signals.end();
       for(const plates of lighting.plates.values())for(const plate of plates){
@@ -306,21 +328,21 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
         if(!m)continue;
         p.setFromMatrixPosition(plate.matrixWorld);
         v.subVectors(camera.position,p);
-        if(v.lengthSq()>144||v.dot(p.setFromMatrixColumn(plate.matrixWorld,0))<=0)continue;
+        const zFront=frontOnZ(plate);
+        if(v.lengthSq()>144||v.dot(p.setFromMatrixColumn(plate.matrixWorld,zFront?2:0))<=0)continue;
         const box=plate.geometry.boundingBox!;
-        const intensity=Math.min(1.75,m.emissiveIntensity*.72);
         for(const sign of [-1,1])for(let k=-1;k<=1;k++){
-          if(n===positions.count)break;
-          p.set(box.max.x+.002,k*box.max.y*.63,sign*box.max.z*.94).applyMatrix4(plate.matrixWorld);
-          positions.setXYZ(n,p.x,p.y,p.z);
-          colors.setXYZ(n++,m.emissive.r**2*intensity,m.emissive.g**2*intensity,m.emissive.b**2*intensity);
+          if(zFront)p.set(sign*box.max.x*.94,k*box.max.y*.63,box.max.z+.002);
+          else p.set(box.max.x+.002,k*box.max.y*.63,sign*box.max.z*.94);
+          p.applyMatrix4(plate.matrixWorld);
+          glow(p,m.emissive,m.emissiveIntensity);
         }
       }
       geo.setDrawRange(0,n);
       if(n)positions.needsUpdate=colors.needsUpdate=true;
     }
   },[scene,camera,lighting,feed,data]);
-  return <><mesh name="FI02 and 17mm illuminators" geometry={data.signals.geometry} frustumCulled={false} raycast={()=>{}}>
+  return <><mesh name="FI02" geometry={data.signals.geometry} frustumCulled={false} raycast={()=>{}}>
     <meshBasicMaterial side={THREE.DoubleSide} vertexColors toneMapped={false}/>
   </mesh><points geometry={data.geo} frustumCulled={false} raycast={()=>{}}>
     <pointsMaterial vertexColors transparent depthWrite={false} blending={THREE.AdditiveBlending}

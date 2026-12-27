@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
 import {Crosshair,Focus,Pause,ShoppingCart,MoreHorizontal} from 'lucide-react';
 import type {Robot} from '../types';
-import {balanceInfantry,directFold} from '../pilotHud';
+import {balanceInfantry,lowersChassis,directFold,nextFold} from '../pilotHud';
 import {runeOperator} from '../pilotRune';
 
 type Drag={x:number;y:number;id:number};
@@ -121,6 +121,16 @@ export function Stick({move}:{move:TouchPilot['move']}){
   }} onPointerMove={change} onPointerUp={reset} onPointerCancel={reset} onLostPointerCapture={reset}><span ref={nub}/></div>;
 }
 
+function foldLabel(robot:Robot){
+  const slot=robot.model_slot;
+  const lower=nextFold(robot,null);
+  if(lower===null)return '调整中';
+  if(slot===2776)return lower?'降台':'升台';
+  if(lowersChassis(slot))return lower?'降姿':'复位';
+  if(slot===2736||slot===2737||slot===2775)return lower?'折叠':'展开';
+  return '折展';
+}
+
 export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,preparing}:{boostOn:boolean;assistOn:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean}){
   const [extra,setExtra]=useState(false);
   const balance=balanceInfantry(robot.model_slot);
@@ -152,7 +162,7 @@ export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,prep
           <Hold label="自旋" code="ShiftLeft"/>
           {sentry&&<Hold label="姿态" code="KeyY"/>}
           {heavy&&<Hold label="取矿" code="KeyI"/>}
-          {directFold(robot)&&<Hold label={robot.model_slot===2734||robot.model_slot===2735?(robot.transform_progress?'复位':'降姿'):'折展'} code="KeyE"/>}
+          {directFold(robot)&&<Hold label={foldLabel(robot)} code="KeyE"/>}
         </div>
         <div className="touch-supply">
           <Hold label="购弹" code="KeyO"><ShoppingCart size={15}/>购弹</Hold>

@@ -9,7 +9,16 @@ export const balanceInfantry=(model:number|undefined)=>model===305||model===2735
 export const inBalanceStance=(robot:Robot,wanted:boolean|null=null)=>
   robot.model_slot!==2735||(robot.transform_progress===0&&wanted!==true);
 
-export const directFold=(robot:Robot)=>(robot.model_slot===2733||robot.model_slot===2734||robot.model_slot===2735||robot.model_slot===2773||robot.model_slot===2774)&&robot.transform_allowed===true;
+export const lowersChassis=(slot:number|undefined)=>slot===2734||slot===2735||slot===2738||slot===2776;
+export const foldsHead=(slot:number|undefined)=>slot!==undefined&&[2733,2736,2737,2773,2774,2775].includes(slot);
+export const directFold=(robot:Robot)=>robot.transform_allowed===true&&(lowersChassis(robot.model_slot)||foldsHead(robot.model_slot));
+
+// Shared by the garage, countdown and driving menu. The BIT sentry lowers its turret.
+export function foldGuide(slot:number|undefined):[string,string,string,string]{
+  if(slot===2776)return ['降下 / 升起云台','降下 / 升起雲台','Lower / Raise turret','砲塔下降 / 上昇'];
+  if(lowersChassis(slot))return ['降姿过洞 / 复位','降姿過洞 / 復位','Lower / Reset','低姿勢 / 復帰'];
+  return ['折叠 / 展开云台','摺疊 / 展開雲台','Fold / Unfold','格納 / 展開'];
+}
 
 // The key changes a held target. Wait for the physical endpoint, including
 // the round trip before motion starts and a blocked upward stroke.

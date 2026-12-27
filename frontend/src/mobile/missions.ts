@@ -1,7 +1,7 @@
 import type {Frame,Robot,TeamId} from '../types';
 import {unitsOnBoard} from '../types';
 import {Patrol} from './patrol';
-import {Navigator,dist,xy,local,zone,other,type Point} from './routes';
+import {Navigator,dist,xy,local,zone,other,tunnelFit,rm26,type Point} from './routes';
 
 type Station={team:TeamId;kind:'resource';units:number;pick_point:number[];pick_dir:number[]}
   |{team:TeamId;kind:'workbench';dock_point:Point};
@@ -11,6 +11,17 @@ const away:Point[]=[[17.2,5.65],[17.2,8.75]];
 const support:Point[]=[[15.35,10.1],[13.85,4.8],[16.1,4.65]];
 const siege:Point[]=[[19.85,5.45],[20.05,9.4],[22.25,6.1]];
 const stay:Point=[0,0];
+
+function pointInfantry(f:Frame,friends:Robot[]){
+  const infantry=friends.filter(m=>m.role==='infantry').map(robot=>({robot,fit:tunnelFit(f,robot)}));
+  // Existing lineups keep their original slot order. When a new folding
+  // chassis joins, choose the quicker fold, then the larger roof clearance.
+  const compareFit=infantry.some(({robot})=>rm26(robot));
+  infantry.sort((a,b)=>Number(!!b.fit)-Number(!!a.fit)||
+    (compareFit&&a.fit&&b.fit?a.fit.seconds-b.fit.seconds||b.fit.clearance-a.fit.clearance:0)||
+    a.robot.slot-b.robot.slot);
+  return infantry[0]?.robot;
+}
 
 // State belongs to one seat in one match. Keep the approach stable through
 // fire, short contests and folds. Dwell starts on arrival, never on dispatch.
@@ -46,11 +57,13 @@ export class Mission{
       if(action)return action;
     }
     const friends=f.robots.filter(m=>m.team===team&&m.alive&&!m.weak&&m.role!=='aerial');
-    const lead=friends.filter(m=>m.role==='infantry').sort((x,y)=>Number(y.transform_allowed)-Number(x.transform_allowed)||x.slot-y.slot)[0];
+    const lead=pointInfantry(f,friends);
     const guard=r.role==='sentry',defend=f.positions![team+'_outpost'],attack=f.positions![enemy+'_outpost'];
     const captured=attack.controller===team;
     const covered=friends.some(m=>m.id!==r.id&&defend.zones.some(id=>m.last_raw_zones?.includes(id)));
     const contest=defend.controller!==team||defend.control!=='full'||defend.active.includes(enemy);
+    const base=f.positions![team+'_base'];
+    const tunnel=tunnelFit(f,r);
     const choose=(job:string,points:Point[])=>{
       if(this.nav.crossing&&this.goal)return this.goal;
       if(job!==this.job||!this.goal){
@@ -65,19 +78,21 @@ export class Mission{
     };
     let goal:Point;
     if(r.weak)goal=choose('recover',[[1.65,13.45]]);
-    else if((guard||r!==lead)&&f.positions![team+'_base'].active.includes(enemy))goal=choose('base',[[6.571,7.5],[4.15,6],[4.15,9]]);
+    else if((guard||r!==lead)&&(base.controller!==team||base.active.includes(enemy)))goal=choose('base',[[6.571,7.5],[4.15,6],[4.15,9]]);
+    else if(guard&&rm26(r)&&tunnel&&!contest&&covered&&attack.active.includes(team))
+      goal=captured&&f.bases[enemy].armor_open?choose('siege',siege):choose('support',support);
     else if(guard)goal=choose('defend',home);
     else if(contest&&r!==lead&&!covered)goal=choose('relieve',home);
     else if(captured&&f.bases[enemy].armor_open&&r!==lead)goal=choose('siege',siege);
     else if(r===lead)goal=choose(captured?'hold':'capture',away);
-    else if(r.transform_allowed){
+    else if(tunnel){
       const deck=a.terrain.find(t=>t.id===enemy+'_trapezoid')!;
       goal=choose('flank',[local(a,team,[deck.x+deck.w/2,deck.y+deck.h/2]),...support]);
     }else goal=choose('support',support);
     // The heavy crosses the 4-seat's spawn lane on its way to the resource rack.
     if(r.role==='infantry'&&(now<1.2||r.slot===4&&now<3&&friends.some(m=>m.role==='heavy'&&
       dist(xy(r),xy(m))<1.6&&local(a,team,xy(m))[1]<9.55)))return {move:stay};
-    return this.nav.drive(a,r,goal,now,f.robots);
+    return this.nav.drive(f,r,goal);
   }
 
   private transport(f:Frame,r:Robot){
@@ -89,7 +104,7 @@ export class Mission{
     if(rack?.kind!=='resource'||bench?.kind!=='workbench')return;
     const active=['unloading','moving','inserting'].includes(core.stage);
     const level=active?core.difficulty:[1,2,3].find(i=>!done.includes(i));
-    const travel=(goal:Point,tolerance:number)=>this.nav.drive(a,r,goal,now,f.robots,tolerance);
+    const travel=(goal:Point,tolerance:number)=>this.nav.drive(f,r,goal,tolerance);
     const stop={move:stay,brake:true};
     if(!active){
       if(r.launcher==='installing'||r.launcher==='unlocked'){

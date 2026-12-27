@@ -1,5 +1,8 @@
 // Offline only. All coordinates in mm, in the exported joint's local axes.
 import * as T from 'three';
+import {mergeVertices,toCreasedNormals} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import shell from './balance_shell.json' with {type:'json'};
+import threeHead from './dogleg_three.json' with {type:'json'};
 import profiles from './balance_profiles.json' with {type:'json'};
 const graphite='RobotMatteGraphite',alloy='MachinedAlloy';
 const sides=[-1,1];
@@ -137,7 +140,22 @@ export function vt03Profiles(omni,error=0){
   return parts;
 }
 
-export function dress(id,node,material,doc){
+// SolidWorks exports, in 0.01 mm units relative to the pitch joint.
+// Separate the left computer enclosure from the two asymmetric cover panels.
+// M2006 triangles include only visible motor bodies, without the hidden gearbox.
+function cadParts(parts,material,added){
+  for(const part of parts){
+    if(material!==(part.material===0?graphite:alloy))continue;
+    const mesh=new T.BufferGeometry();
+    mesh.setAttribute('position',new T.Float32BufferAttribute(part.points.map(x=>x/100),3));
+    mesh.setIndex(part.indices);
+    if(part.internal)mesh.computeVertexNormals();
+    const g=part.internal?mesh:mergeVertices(toCreasedNormals(mesh,.67),.0001);
+    added.push({g,color:part.color});
+  }
+}
+
+export function dress(id,node,material,doc,three=false){
   const added=[];
   const add=(g,color,x,y,z)=>added.push({g:g.translate(x,y,z),color});
   const box=(x,y,z,w,h,d,col)=>add(new T.BoxGeometry(w,h,d),col,x,y,z);
@@ -151,6 +169,17 @@ export function dress(id,node,material,doc){
   const omni=id===2733&&node==='GunPitch_CAD';
   if((head||omni)&&material===graphite)vt03(add,omni);
   if(omni&&material===alloy)box(115.15255,17.95,-1,60,1.5,60,0x89909c);
+  if(head){
+    cadParts(shell,material,added);
+    // ORIN enclosure, inside the perforated left bay.
+    if(material===graphite)box(-63.53,2.1,-58.5,90,73,37,0x404653);
+    if(three){
+      cadParts(threeHead,material,added);
+      if(material===alloy)for(const g of plates().slice(1))added.push({g,color:0x89909c});
+      if(material===graphite)box(1.37,80.6,0,35,10,64,0x404653);
+      return added;
+    }
+  }
   if(head&&material===alloy){
     // 云台纵向铝板-11月v2-4. The narrow tail fits between the two 6 mm cheeks.
     for(const g of plates())added.push({g,color:0x89909c});

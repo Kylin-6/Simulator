@@ -1,5 +1,6 @@
 import {legRig,poseLegs} from '../../frontend/src/robotRig.ts'
-import {vt03Body,vt03Length,vt03Lens} from '../ground_parts.mjs'
+import {populateVT03} from './vt03.mjs'
+import {vt03Length} from '../ground_parts.mjs'
 import spec from './serial-drive.json' with {type:'json'}
 import {ObjectLoader} from 'three'
 import serial from './legs.json' with {type:'json'}
@@ -332,14 +333,7 @@ function ecust(root,b){
  box(tilt,black,-16,0,0,109,52,109,6)
  // Centre the foot on the barrel roof, flush with the front of the shroud.
  const transmitter=group(tilt,'VT03',tube.front-vt03Length,tube.top,tube.z)
- const finish=new T.MeshStandardMaterial({name:'VT03',vertexColors:true,metalness:black.metalness,roughness:black.roughness})
- vt03Body((g,color,x,y,z)=>{
-  const tint=new T.Color(color),colors=new T.BufferAttribute(new Float32Array(g.attributes.position.count*3),3)
-  for(let i=0;i<colors.count;i++)colors.setXYZ(i,tint.r,tint.g,tint.b)
-  g.setAttribute('color',colors)
-  geo(transmitter,finish,g,x,y,z)
- })
- group(transmitter,'OpticalCenter',...vt03Lens)
+ populateVT03(transmitter)
  deck(tilt,edge,-6,26,0,93,4,102)
  for(const s of sides)wire(tilt,black,[[-75,-8,s*43],[-51,30,s*44],[0,34,s*44],[50,17,s*39]],2.8)
  return ({f,a,e,t,wheels})=>{

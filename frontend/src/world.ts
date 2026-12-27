@@ -167,6 +167,15 @@ const hermite=(p0:number,p1:number,m0:number,m1:number,t:number)=>{
   return (2*t3-3*t2+1)*p0+(t3-2*t2+t)*m0+(-2*t3+3*t2)*p1+(t3-t2)*m1;
 };
 
+// Chassis-fixed attachments use the same engine-to-scene axes and interpolation
+// as the hull. A late frame can take slerp beyond 1, so renormalise its result.
+export function chassisOrientation(a:number[],old:number[]|undefined,alpha:number,out:THREE.Quaternion,target:THREE.Quaternion){
+  const b=old??a;
+  target.set(-a[0],-a[2],-a[1],a[3]).normalize();
+  out.set(-b[0],-b[2],-b[1],b[3]).normalize();
+  return out.slerp(target,alpha).normalize();
+}
+
 export function robotWorld(feed:RenderFeed,r:Robot,alpha:number,out:THREE.Vector3){
   const f=feed.frame!;
   const old=feed.previous?.robots.find(o=>o.id===r.id)||r;

@@ -26,6 +26,16 @@ for(let i=1;i<2;i++){
  pair(lamp,base,'lamp/chassis')
  pair(lamp,meshes('Pitch'),'lamp/pitch')
  if(i===1){
+  pair(meshes('VT03'),base,'vt03/chassis')
+  pair(meshes('VT03'),meshes('Roll'),'vt03/roll')
+  pair(meshes('VT03'),meshes('Dome'),'vt03/dome')
+  pair(meshes('Tdt4310Housing'),meshes('Pitch'),'4310/pitch')
+  pair(meshes('TdtPitchLink'),meshes('TdtNeckOuter'),'link/cheek')
+  const transmission=meshes('TdtRollTransmission')
+  pair(transmission,base,'roll-drive/chassis')
+  for(const part of ['RearBay','Dome','TrimYaw','OutputYoke','RollStand','VT03']){
+   pair(transmission,meshes(part),'roll-drive/'+part)
+  }
   pair(meshes('Roll'),meshes('RearBay'),'roll/shell')
   pair(meshes('Dome'),meshes('RearBay'),'dome/shell')
   pair(meshes('Dome'),base,'dome/chassis')
@@ -55,6 +65,7 @@ for(let i=1;i<2;i++){
  let count=0
  function check(p){
   pose(p);count++
+  node('TdtGimbalFeed').children[0].geometry.boundsTree?.refit()
   const roll=node('Roll'),ref=node('MainYaw'),dome=node('Dome')
   assert.equal(roll.position.x,0)
   assert.equal(dome.position.x,189)
@@ -100,9 +111,9 @@ for(let i=1;i<2;i++){
  for(let j=0;j<=28;j++)check({fold:1,spin:Array(4).fill(j*Math.PI/196)})
  for(let j=-12;j<=12;j++)check({yaw:j*Math.PI/12})
  if(i===2)for(let j=0;j<=16;j++)check({sight:j/16})
- // The trial's neutral head is 19 degrees down. Check the absolute game stops.
+ // The trial's neutral head is 10 degrees down. Check the absolute game stops.
  for(const angle of rules.robot_designs['2774'].pitch_limits_rad){
-   const pitch=angle+19*Math.PI/180
+   const pitch=angle+10*Math.PI/180
    for(let j=-6;j<=6;j++)check({yaw:j*Math.PI/6,pitch})
    for(const yaw of [-Math.PI,0,Math.PI])for(let j=1;j<=16;j++)check({yaw,fold:j/48,pitch})
  }

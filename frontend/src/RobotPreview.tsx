@@ -1,3 +1,4 @@
+import {legMotion,type ShowClock} from './player/showMotion';
 import {bindDogleg} from './dogleg';
 import {bindFoldingOmni} from './foldingOmni';
 import {Component,Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
@@ -28,14 +29,14 @@ export class PreviewBoundary extends Component<{children:ReactNode;onRetry:()=>v
   render(){return this.state.failed?<div className="hangar-preview-failure"><ScanLine size={32}/><p>3D 模型暂时无法加载</p><button onClick={this.props.onRetry}>重新加载</button></div>:this.props.children;}
 }
 
-export function PreviewModel({model,slot,team,demo}:{model:RobotHardware;slot:number;team:TeamId;demo:boolean}){
+export function PreviewModel({model,slot,team,demo,clock}:{clock?:ShowClock;model:RobotHardware;slot:number;team:TeamId;demo:boolean}){
   if(model.role==='aerial'&&model.drone_count&&model.drone&&!isCustomAsset(model.asset)){
-    return <DeckPreview model={model} team={team} demo={demo}/>;
+    return <DeckPreview model={model} team={team} clock={clock} demo={demo}/>;
   }
-  return <VehiclePreview model={model} slot={slot} team={team} demo={demo}/>;
+  return <VehiclePreview model={model} slot={slot} team={team} clock={clock} demo={demo}/>;
 }
 
-function VehiclePreview({model,slot,team,demo}:{model:RobotHardware;slot:number;team:TeamId;demo:boolean}){
+function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:RobotHardware;slot:number;team:TeamId;demo:boolean}){
   const scene=useRobotScene(model.asset),body=useRef<THREE.Group>(null);
   const asset=useMemo(()=>cloneForTeam(scene,team),[scene,team]);
   const dual=useMemo(()=>model.asset===HEAVY_DUAL?bindDualHeavy(asset,true):null,[asset,model.asset]);
@@ -66,15 +67,36 @@ function VehiclePreview({model,slot,team,demo}:{model:RobotHardware;slot:number;
   },[asset]);
   useEffect(()=>applyArmorNumber(asset,String(slot)),[asset,slot]);
   useEffect(()=>()=>{asset.traverse(node=>{if(node instanceof THREE.Mesh)(Array.isArray(node.material)?node.material:[node.material]).forEach(m=>m.dispose());});},[asset]);
+  const shot=useRef<THREE.Mesh>(null);
+  const muzzle=useMemo(()=>asset.getObjectByName('Bore'),[asset]);
   const elapsed=useRef(0);
   useFrame((_,dt)=>{
-    elapsed.current=demo?elapsed.current+Math.min(dt,.05):0;const t=elapsed.current;
-    dual?.preview(t);
-    if(rig.turret)rig.turret.rotation.y=demo?Math.sin(t*.65)*.5:0;
-    if(rig.pitch)rig.pitch.rotation.z=model.slot===2774?-19*Math.PI/180:demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
-    const folded=model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
-    foldOmni(folded);
-    dogleg?.demo(demo?(1-Math.cos(t*.9))/2:0);
+    elapsed.current=demo?elapsed.current+Math.min(dt,.05):0;const t=clock?.current??elapsed.current;
+    const p=clock?.phase??0,action=clock?.action,drive=action==='底盘行驶';
+    const wave=Math.sin(p*Math.PI*2),cycle=(1-Math.cos(p*Math.PI*2))/2;
+    dual?.preview(drive?0:action==='发射'?12.5:t);
+    if(clock){
+      for(const wheel of rig.wheels)wheel.rotation.z=drive?-8*Math.PI*p:0;
+      const gun=rig.pitch??dual?.module;
+      if(shot.current&&gun){
+        const age=(p*4)%1;
+        shot.current.visible=action==='发射'&&age<.65;
+        if(shot.current.visible){
+          const v=shot.current.position;
+          gun.updateWorldMatrix(true,false);
+          if(muzzle)muzzle.getWorldPosition(v);
+          else v.set(model.muzzle_reach_m!,0,0).applyMatrix4(gun.matrixWorld);
+          v.addScaledVector(shot.current.up.set(1,0,0).transformDirection(gun.matrixWorld),age*1.4);
+          body.current!.worldToLocal(v);
+        }
+      }
+    }
+    if(rig.turret)rig.turret.rotation.y=clock?(action==='云台瞄准'?wave*.9:0):demo?Math.sin(t*.65)*.5:0;
+    if(rig.pitch)rig.pitch.rotation.z=clock?(action==='云台瞄准'?cycle*.36:0):model.slot===2774?-19*Math.PI/180:demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
+    const folded=clock?(action==='过洞收展'?cycle:0):model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
+    const motion=clock&&model.leg_type?legMotion(model,clock):null;
+    foldOmni(folded,motion?[motion.length,motion.length]:undefined,motion?.hip,action==='云台瞄准'?wave*.16:0);
+    dogleg?.demo(clock?(action==='登阶'?cycle:0):demo?(1-Math.cos(t*.9))/2:0);
     if(rig.lift)rig.lift.position.y=-(model.muzzle_z_m-(model.folded_muzzle_z_m??model.muzzle_z_m))*folded;
     for(const mast of rig.masts){const rest=mast.userData.rest_height_m,height=rest+(mast.userData.folded_height_m-rest)*folded;mast.scale.y=height/rest;mast.position.y=mast.userData.base_z_m+height/2;}
     rig.arms.forEach((arm,i)=>{
@@ -85,9 +107,13 @@ function VehiclePreview({model,slot,team,demo}:{model:RobotHardware;slot:number;
       if(stockMast(model.asset))stockClosure(arm.jaws,q[6],d.jaw_travel_m);
       else arm.jaws.forEach((jaw,k)=>{if(jaw)jaw.position.z=-(k?1:-1)*(.018+q[6]*d.jaw_travel_m);});
     });
-    rig.steering.forEach(node=>{if(node)node.rotation.y=demo?Math.sin(t*.9)*.65:0;});
+    rig.steering.forEach(node=>{if(node)node.rotation.y=clock?(drive?wave*.65:0):demo?Math.sin(t*.9)*.65:0;});
     const nominal=model.leg_nominal_m??.2;let length=demo&&rig.legs?nominal+(model.leg_max_m!-nominal)*(1-Math.cos(t*1.2))*.5:nominal,hip=0,lift=length-nominal;
-    if(demo&&rig.legs?.kind==='serial'){
+    if(motion){
+      ({length,hip,lift}=motion);
+      asset.rotation.z=motion.tilt;
+    }else if(clock)lift=0;
+    else if(demo&&rig.legs?.kind==='serial'){
       // Serial legs, 8 s cycle: the legs pump for 5 s, then tuck while the hips make one full turn.
       const cycle=t%8;length=cycle<5?nominal+(model.leg_max_m!-nominal)*(1-Math.cos(cycle*Math.PI*.8))*.5:nominal;lift=length-nominal;
       if(cycle>=5){const s=(cycle-5)/3,tuck=Math.min(1,s/.15,(1-s)/.15);length=nominal+((model.leg_min_m??.12)-nominal)*tuck;
@@ -95,9 +121,9 @@ function VehiclePreview({model,slot,team,demo}:{model:RobotHardware;slot:number;
     }
     if(rig.legs)poseLegs(rig.legs,[length,length],rig.wheels,hip);
     for(const rotor of rig.rotors)if(demo)rotor.rotation.y+=dt*24;
-    if(body.current){const scale=THREE.MathUtils.damp(body.current.scale.x,sizing.scale,5,dt);body.current.scale.setScalar(scale);body.current.position.set(-sizing.center.x*scale,(-sizing.floor+(rig.legs?lift:0))*scale+(model.role==='aerial'&&demo?.08+.035*Math.sin(t):0),-sizing.center.z*scale);}
+    if(body.current){const scale=THREE.MathUtils.damp(body.current.scale.x,sizing.scale,5,dt);body.current.scale.setScalar(scale);body.current.position.set(-sizing.center.x*scale,(-sizing.floor+(rig.legs||motion?lift:0))*scale+(model.role==='aerial'&&demo?.08+.035*Math.sin(t):0),-sizing.center.z*scale);}
   });
-  return <group ref={body} scale={initialScale.current} position={[-sizing.center.x*sizing.scale,-sizing.floor*sizing.scale,-sizing.center.z*sizing.scale]}><primitive object={asset}/></group>;
+  return <group ref={body} scale={initialScale.current} position={[-sizing.center.x*sizing.scale,-sizing.floor*sizing.scale,-sizing.center.z*sizing.scale]}><primitive object={asset}/>{clock&&<mesh ref={shot} visible={false}><sphereGeometry args={[dual?.021:.0085,12,8]}/><meshBasicMaterial color="#ffcc79"/></mesh>}</group>;
 }
 
 function CameraRig({rotate,reset,framing=1,side=false}:{rotate:boolean;reset:number;framing?:number;side?:boolean}){

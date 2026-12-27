@@ -10,6 +10,9 @@ export function bindFoldingInfantry(asset:Object3D){
     return o;
   };
   const deck=joint('Chassis'),yaw=joint('Turret'),head=joint('GunPitch');
+  const minor=asset.getObjectByName('SmallYaw');
+  const pitchCrank=asset.getObjectByName('TaurusPitchCrank');
+  const pitchRod=pitchCrank?joint('TaurusPitchRod'):undefined;
   const tracks=(deck.userData.foldTracks as [string,number[]][]).map(([name,keys])=>({node:joint(name),keys}));
   const count=tracks[0].keys.length/7-1,delta=new Quaternion();
   const path=deck.userData.legPath as number[]|undefined;
@@ -23,11 +26,22 @@ export function bindFoldingInfantry(asset:Object3D){
     const k=i*7;
     for(const {node,keys} of tracks){
       node.position.set(keys[k]+(keys[k+7]-keys[k])*f,keys[k+1]+(keys[k+8]-keys[k+1])*f,keys[k+2]+(keys[k+9]-keys[k+2])*f);
-      node.quaternion.fromArray(keys,k+3).slerp(delta.fromArray(keys,k+10),f);
+      if(!node.name.startsWith('Wheel_'))node.quaternion.fromArray(keys,k+3).slerp(delta.fromArray(keys,k+10),f);
     }
     const a=yaw.rotation.y;
-    yaw.rotation.y=Math.atan2(Math.sin(a),Math.cos(a))*(1-t);
-    head.rotation.z*=1-t;
+    const travel=Math.max(0,1-t/(deck.userData.foldAlignment??1));
+    yaw.rotation.y=Math.atan2(Math.sin(a),Math.cos(a))*travel;
+    head.rotation.z*=travel;
+    // Upper parallelogram follows live aim. The lower four-bar uses foldTracks.
+    if(pitchCrank&&pitchRod){
+      pitchCrank.rotation.z=head.rotation.z;
+      pitchRod.rotation.z=-head.rotation.z;
+    }
+    // The forward stage turns around its own, offset pivot. The two angles sum to aim.
+    if(minor){
+      minor.rotation.y=Math.sin(yaw.rotation.y)*Math.PI/18;
+      yaw.rotation.y-=minor.rotation.y;
+    }
     if(path&&cad&&rig?.kind==='serial'){
       const j=i*2,span=path[j]+(path[j+2]-path[j])*f,swing=path[j+1]+(path[j+3]-path[j+1])*f;
       const rest=path[0]*cad.scale.x;

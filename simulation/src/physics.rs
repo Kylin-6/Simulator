@@ -747,7 +747,7 @@ impl PhysicsWorld {
         ColliderBuilder::compound(shapes)
     }
     fn hull_with_arms(d: &Value,crouched:bool,arm_q:Option<[f64;7]>,arm2_q:Option<[f64;7]>,tool:bool,legs:Option<[f64;2]>) -> ColliderBuilder {
-        if d["slot"]==2734 || d["slot"]==2735 {
+        if folding_infantry::sampled(n(d,"slot") as u32) {
             return folding_infantry::hull(n(d,"slot") as u32,n(d,"fold_progress"),None,0.);
         }
         if let Some(legs) = legs {
@@ -1723,7 +1723,7 @@ impl PhysicsWorld {
                 && tracked.is_some_and(|g|dogleg::braced(court,&self.bodies[h],g));
             if braced {dogleg::level(&mut self.bodies[h],r.mass_kg);}
             let dog_step=self.dog_steps[i];
-            let stance=matches!(r.design_slot(),2734|2735)
+            let stance=folding_infantry::sampled(r.design_slot())
                 .then(||folding_infantry::pose(r.design_slot(),r.transform_progress));
             // Once on the rollers, derive the front load share from the two
             // lever arms about the standing drive axle. Use independent contacts
@@ -1759,7 +1759,7 @@ impl PhysicsWorld {
                 let roller=front_share>0. && wheel>=2;
                 let local = point![
                     if let Some(s)=stance {if wheel<2 {s[4]} else {s[5]}} else if let Some(g)=tracked {if wheel<2 {-g.rear} else {g.front}} else {x * n(d, "wheelbase_m") / 2.0},
-                    if roller {y*0.103} else if r.design_slot()==2734 {y*stance.unwrap()[6]} else if let Some(g)=tracked {y*if wheel<2 {g.half_rear} else {g.half_front}} else {y * n(d, "track_m") / 2.0},
+                    if roller {y*0.103} else if let Some(s)=stance.filter(|_|r.design_slot()!=2735) {y*s[6]} else if let Some(g)=tracked {y*if wheel<2 {g.half_rear} else {g.half_front}} else {y * n(d, "track_m") / 2.0},
                     hip
                 ];
                 let anchor = pose * local;
@@ -2610,7 +2610,7 @@ impl PhysicsWorld {
                     let step = PHYSICS_DT / n(d, "transform_time_s").max(0.1);
                     let progress = approach(r.transform_progress, target, step);
                     let height = n(d, "muzzle_z_m");
-                    let infantry=matches!(r.design_slot(),2734|2735);
+                    let infantry=folding_infantry::sampled(r.design_slot());
                     let muzzle = if infantry {
                         folding_infantry::pose(r.design_slot(),progress)[3]
                     } else if r.design_slot() == 2733 {
@@ -2619,7 +2619,7 @@ impl PhysicsWorld {
                     } else if r.design_slot() == 2773 {
                         0.1762 + 0.113 * a234_fold(progress).cos()
                     } else if r.design_slot() == 2774 {
-                        0.186 + 0.146 * tdt_roll(progress).cos()
+                        0.186 + 0.176 * tdt_roll(progress).cos()
                     } else { height + (n(d, "folded_muzzle_z_m") - height) * progress };
                     let mut folded = d.clone();
                     folded["muzzle_z_m"] = json!(muzzle);
@@ -2644,7 +2644,7 @@ impl PhysicsWorld {
                     // Same crank/coupler tangency as bindFoldingOmni, not a new mechanical stop.
                     (1.4665368589792107 - 94_f64.to_radians()*r.transform_progress).min(0.785398)
                 } else {0.785398+(0.139626-0.785398)*r.transform_progress};
-                if matches!(r.design_slot(),2734|2735) {
+                if folding_infantry::sampled(r.design_slot()) {
                     r.pitch=r.pitch.clamp(d["pitch_limits_rad"][0].as_f64().unwrap(),d["pitch_limits_rad"][1].as_f64().unwrap());
                 } else if r.design_slot() == 2774 {
                     // During the roll the mechanical sight follows the folding head.
@@ -3273,11 +3273,11 @@ fn tdt_yaw(r:&Robot, track:f64) -> (UnitQuaternion<f64>, f64) {
     (major, fine)
 }
 pub(super) fn tdt_eye(r:&Robot) -> [f64;3] {
-    // Match frontend/src/tdt.ts in field axes. The lens sits 10 mm above
+    // Match frontend/src/tdt.ts in field axes. The lens sits 20 mm above
     // the neutral reference and moves with major yaw, before roll and pitch.
     let (major, _) = tdt_yaw(r, 1.-tdt_smooth(r.transform_progress/0.33));
     let (s,c) = 15_f64.to_radians().sin_cos();
-    let offset = vector![0.0635-0.007, -0.251+0.0625*s-0.006*c, 0.123+0.0625*c+0.006*s+0.010];
+    let offset = vector![0.0635-0.007, -0.251+0.0625*s-0.006*c, 0.123+0.0625*c+0.006*s+0.020];
     (vector![r.x,r.y,r.z] + q(r)*major*offset).into()
 }
 fn tdt_muzzle(r:&Robot) -> ([f64;3],[f64;3]) {
@@ -3287,10 +3287,10 @@ fn tdt_muzzle(r:&Robot) -> ([f64;3],[f64;3]) {
     let (major, fine) = tdt_yaw(r, track);
     let roll = UnitQuaternion::from_axis_angle(&Vector::x_axis(),tdt_roll(p));
     let trim = UnitQuaternion::from_axis_angle(&Vector::z_axis(),fine*track+3.*d*tdt_smooth((p-0.22)/0.78));
-    let elevation = -19.*d+(r.pitch+19.*d)*track+10.*d*tdt_smooth((p-0.65)/0.35);
+    let elevation = -10.*d+(r.pitch.clamp(-10.*d,35.*d)+10.*d)*track+d*tdt_smooth((p-0.65)/0.35);
     let head = q(r)*major*roll*trim*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-elevation);
     let pivot = vector![r.x,r.y,r.z] + q(r)*vector![0.,0.,0.186]
-        + q(r)*major*roll*vector![0.176,0.,0.146];
+        + q(r)*major*roll*vector![0.176,0.,0.176];
     ((pivot+head*vector![r.muzzle_reach_m,0.,0.010]).into(),(head*Vector::x()).into())
 }
 
@@ -3301,7 +3301,7 @@ fn a234_fold(progress: f64) -> f64 {
 }
 
 pub(super) fn sight_direction(r: &Robot) -> [f64; 3] {
-    if matches!(r.design_slot(),2734|2735) {return folding_infantry::muzzle(r).1;}
+    if folding_infantry::sampled(r.design_slot()) {return folding_infantry::muzzle(r).1;}
     let yaw = r.aim - r.heading;
     if r.design_slot()==2774 {
         return (q(r)*vector![yaw.cos(), yaw.sin(), 0.]).into();
@@ -3315,7 +3315,7 @@ pub(super) fn sight_direction(r: &Robot) -> [f64; 3] {
 }
 
 pub fn muzzle(r: &Robot) -> ([f64; 3], [f64; 3]) {
-    if matches!(r.design_slot(),2734|2735) {return folding_infantry::muzzle(r);}
+    if folding_infantry::sampled(r.design_slot()) {return folding_infantry::muzzle(r);}
     if r.design_slot() == 2774 { return tdt_muzzle(r); }
     if let Some(mount) = &r.dual_launcher {
         return mount.muzzle(r);

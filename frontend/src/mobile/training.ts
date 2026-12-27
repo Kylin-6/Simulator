@@ -1,4 +1,5 @@
 import {Mission} from './missions';
+import {rm26} from './routes';
 import {robotPlate,sightBlocked,rotateVector} from '../aiming';
 import {SEASON_MAPS,type Frame,type Robot,type TeamId,type Metadata} from '../types';
 import type {Catalog} from '../player/formation';
@@ -19,7 +20,7 @@ export function trainingSetup(plan:Formation,catalog:Catalog){
   const metadata:Metadata={seed,map,duration,season,lineups,sentry_modes,driver:{season,team,slot,lineup},
     skins:{red:skins(plan.red_skins),blue:skins(plan.blue_skins)},
     teams:{red:{name:'ARTINX',mode:'robot',version:catalog.version},blue:{name:'BRTINX',mode:'robot',version:catalog.version}}};
-  return {metadata,init:{op:'init',map,seed,duration,lineups,sentry_modes}};
+  return {metadata,init:{op:'init',map,seed,duration,lineups,sentry_modes,skins:metadata.skins}};
 }
 
 // Same opposing hangar policy as the desktop command seat (runner._opposing_darts).
@@ -61,7 +62,7 @@ export function trainingAim(frame:Frame,r:Robot,point:number[]){
   return {aim,pitch:(lo+hi)/2};
 }
 
-// A small local sparring policy. Desktop Python strategy processes stay on the host.
+// Local training runs in the Android client, with one mission per AI seat.
 export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   if(!r.alive||r.red_card){
     if(r.role==='sentry'&&!r.red_card)memory.get(r.id)?.patrol.interrupt();
@@ -72,6 +73,13 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   if(!memory.has(r.id))memory.set(r.id,new Mission());
   const motion=memory.get(r.id)!.decide(frame,r);
   if(r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')return motion;
+  // A command is held for two physics frames. Explicitly clear the trigger
+  // even without a target, including the first fold and final unfolding tick.
+  if(rm26(r)&&('transform' in motion||(r.transform_progress??0)>0)){
+    const aim='heading' in motion?motion.heading??r.heading:r.heading;
+    const moving=r.role==='sentry'&&frame.time>=(r.posture_ready_at??0);
+    return {transform:false,...motion,aim,pitch:0,fire:false,...(moving?{posture:'move',posture_enhanced:false}:{})};
+  }
   const eye:[number,number,number]=[r.x,r.y,r.z+(r.muzzle_height_m??.55)];
   const enemies=frame.robots.filter(t=>t.team!==r.team&&t.alive&&t.role!=='aerial');
   const distance=(t:Robot)=>Math.hypot(t.x-r.x,t.y-r.y);

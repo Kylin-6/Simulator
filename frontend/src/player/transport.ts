@@ -3,7 +3,7 @@ import {subscribeSnapshots} from '../liveSnapshot';
 import {networkStats} from './network';
 
 export type ControlMode='ai'|'idle'|'off';
-export type LanPlayer={team:TeamId;slot:number;model:number;name:string};
+export type LanPlayer={friction_wheels?:number;team:TeamId;slot:number;model:number;name:string};
 export type Formation={
   players?:LanPlayer[];
   season:'2027';

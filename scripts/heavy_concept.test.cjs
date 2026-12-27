@@ -2,8 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const T=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
-const modules={three:T,'./speedModule.json':{default:require('../frontend/src/speedModule.json')}};
-for(const name of ['terrain','teamMaterials','rigidMeshes','techCoreGeometry','techCore','heavyConcept','stockGripper','heavySpeedModule']){
+const modules={three:T,'./rm26Assets.json':{default:require('../frontend/src/rm26Assets.json')},'./speedModule.json':{default:require('../frontend/src/speedModule.json')}};
+for(const name of ['terrain','teamMaterials','rigidMeshes','techCoreGeometry','techCore','heavyConcept','stockGripper','sm11','heavySpeedModule']){
   const context={exports:{},require:id=>modules[id]??require(id)};
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',name+'.ts'),'utf8');
   vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);

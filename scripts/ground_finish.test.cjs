@@ -15,6 +15,7 @@ const budgets=[
 for(const [file,x,y,z] of [
   ['rm27/balance.glb',50.06,33.6,0],
   ['rm27/robot-2771-spec2027.glb',50.06,33.6,0],
+  ['rm27/robot-2771-three.glb',50.06,33.6,0],
   ['robot-2733-spec2027.glb',75.9225,18.7,-.99934],
 ]){
   test('VT03 mounting plane, envelope and lens on pitch: '+file,async()=>{

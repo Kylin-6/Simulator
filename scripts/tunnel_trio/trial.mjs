@@ -47,9 +47,10 @@ export function measure(root,angle=0){
   }
   // The batch may combine a high cover and a low muzzle. Only triangles reaching
   // above the roof plane can hit the lintel. Keep every edge of those triangles.
-  const ids=o.geometry.index.array,limit=course.ceiling-m[13]
-  for(let j=0;j<ids.length;j+=3){
-   const a=ids[j]*3,b=ids[j+1]*3,c=ids[j+2]*3
+  const ids=o.geometry.index?.array,limit=course.ceiling-m[13]
+  const count=ids?ids.length:v.length/3
+  for(let j=0;j<count;j+=3){
+   const a=(ids?ids[j]:j)*3,b=(ids?ids[j+1]:j+1)*3,c=(ids?ids[j+2]:j+2)*3
    if(v[a]*m[1]+v[a+1]*m[5]+v[a+2]*m[9]<=limit&&
       v[b]*m[1]+v[b+1]*m[5]+v[b+2]*m[9]<=limit&&
       v[c]*m[1]+v[c+1]*m[5]+v[c+2]*m[9]<=limit)continue

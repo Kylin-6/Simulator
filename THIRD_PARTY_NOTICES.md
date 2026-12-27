@@ -23,7 +23,7 @@ Electron 桌面包随附上游的 LICENSE 和 LICENSES.chromium.html。源代码
 ## 赛事、视觉与模型
 
 - 模拟规则和场地尺寸参考 RoboMaster 机甲大师超级对抗赛（RMUC）2027 赛季资料。规则实现见 docs/RULES_2027_IMPLEMENTATION.md。模拟器的判定仅用于训练。
-- 界面设计参考南方科技大学 ARTINX 战队公开的《ARTINX-2025 赛季运营（宣传）资料开源》。项目中的字标与图形由 SVG 绘制，设计来源见 docs/ARTINX_VIS.md。
+- 界面设计参考南方科技大学 ARTINX 战队公开的《ARTINX-2025 赛季运营（宣传）资料开源》。项目使用战队提供的实验室字标、队徽的 SVG 绘图和吉祥物海报的 WebP 副本，原作品权利归各自权利人所有，设计来源见 docs/ARTINX_VIS.md。
 - 场地采用 STEP 实测模型。机器人与场地机构的模型说明见 assets/README.md。游戏中标注的学校、战队与机型名称用于说明设计来源，相关标识归各自权利人所有。提及这些名称不表示相关机构为本项目背书。
 
 ## 音乐、播报与音效

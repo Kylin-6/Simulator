@@ -28,8 +28,8 @@ function call(input:unknown):Frame{
 }
 
 // Exercise settled orders and the return to autonomous duty in both halves.
-{
-  const lineup=init.lineups.red.filter(r=>r.slot===7);
+for(const model of [2773,2775,2776]){
+  const lineup=init.lineups.red.filter(r=>r.slot===7).map(r=>({...r,model}));
   const frame=call({...init,lineups:{red:lineup,blue:lineup},sentry_modes:{red:'semi_automatic',blue:'semi_automatic'}});
   const jobs={red:new Mission(),blue:new Mission()};
   const target=(r:Robot)=>local(frame.court,r.team,[5.2,9.9]);
@@ -47,11 +47,11 @@ function call(input:unknown):Frame{
     Object.assign(frame,call({op:'step',commands}));
     if(done.size===2)break;
   }
-  console.log('patrol',frame.time,seen,arrived,done);
+  console.log('patrol',model,frame.time,seen,arrived,done);
   assert.equal(done.size,2);
 }
 
-for(const [slot,model] of [[3,2733],[7,2773],[3,2734],[3,2735],[7,2774]]){
+for(const [slot,model] of [[3,2733],[7,2773],[3,2734],[3,2735],[7,2774],[3,2736],[3,2737],[3,2738],[7,2775],[7,2776]]){
   const lineup=init.lineups.red.filter(r=>r.slot===slot||r.slot===4).map(r=>r.slot===slot?{...r,model}:r);
   console.log('Testing',model);
   const frame=call({...init,lineups:{red:lineup,blue:lineup}});
@@ -63,7 +63,7 @@ for(const [slot,model] of [[3,2733],[7,2773],[3,2734],[3,2735],[7,2774]]){
   for(const r of frame.robots){
     nav.set(r.id,new Navigator());
     if(r.slot===4)continue;
-    const path=course(a,r).plan(r,goal(r),[]);
+    const path=course(frame,r).plan(r,goal(r),[]);
     const i=path.findIndex(p=>p.link==='tunnel');
     assert.ok(i>0);
     const entry=path[i-1].to;
@@ -76,7 +76,7 @@ for(const [slot,model] of [[3,2733],[7,2773],[3,2734],[3,2735],[7,2774]]){
   for(let tick=0;tick<40/frame.dt;tick++){
     if(tick%2===0)for(const r of frame.robots){
       const entry=start.get(r.team)!;
-      const drive=(target:Point,tolerance=.23)=>nav.get(r.id)!.drive(a,r,target,frame.time,frame.robots,tolerance);
+      const drive=(target:Point,tolerance=.23)=>nav.get(r.id)!.drive(frame,r,target,tolerance);
       if(r.slot===4){
         if(clearLane||dist(xy(r),entry)<.14)parked.add(r.team);
         commands[r.team][r.slot]=parked.has(r.team)?brake:drive(entry,.1);

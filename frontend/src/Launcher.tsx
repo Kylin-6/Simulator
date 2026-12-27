@@ -1,20 +1,22 @@
-import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
+import {options,readMusic,tr} from './player/options';
+import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Gamepad2,History,Network,RotateCw,ScanLine,Settings2,Volume2,VolumeX} from 'lucide-react';
 import {SEASON_MAPS,type Frame,type RobotSkin,type TeamId} from './types';
 import {SoulAudio} from './media';
 import {useInterfaceFeedback} from './interfaceFeedback';
 import {modelSound} from './interactionSound';
+import {RobotGallery} from './player/RobotGallery';
 import {Hangar} from './player/Hangar';
 import {useReducedMotion} from './RobotPreview';
 import {Assembly} from './player/Assembly';
-import {formation,PLAN_KEY,savedPlan,playerHardware,roleTitle,shortName,type Catalog,type Hardware,type Plan} from './player/formation';
+import {formation,PLAN_KEY,savedPlan,playerHardware,roleTitle,type Catalog,type Hardware,type Plan} from './player/formation';
 import {Multiplayer} from './player/Multiplayer';
 import {MenuDialog,type MenuKind} from './player/MenuDialog';
 import {deploy,request,type DriverConnection,type Formation} from './player/transport';
-import {Backdrop,Loading,Mark,Signature,Wordmark} from './player/Identity';
+import {Backdrop,Loading,Mascot,TeamCover,TeamLogo,Wordmark} from './player/Identity';
 import './launcher.css';
 import './player/identity.css';
-import {offline,touch} from './mobile/device';
+import {offline,playerWindow,touch} from './mobile/device';
 import './mobile/phone.css';
 
 const LanLobby=lazy(()=>import('./player/LanLobby'));
@@ -23,6 +25,7 @@ const PlayerMatch=lazy(()=>import('./player/PlayerMatch'));
 type Route='home'|'drive'|'seat'|'history';
 type Session={connection:DriverConnection;config:Formation};
 type Health=Pick<Catalog,'engine'|'version'|'duration'|'simulation_hz'>&{lan?:boolean;local_hosting?:boolean;local_discovery?:boolean;cloud?:boolean;cloud_client?:boolean};
+const {location,history}=playerWindow();
 const entry=():Route=>location.hash==='#drive'?'seat':location.hash==='#history'?'history':'home';
 
 export function Launcher(){
@@ -42,6 +45,11 @@ export function Launcher(){
   const [hud,setHud]=useState(()=>{
     try{const v=Number(localStorage.getItem('soul.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
   });
+  useLayoutEffect(()=>{
+    const style=document.documentElement.style;
+    style.setProperty('--menu-scale',String(hud));
+    return()=>{style.removeProperty('--menu-scale');};
+  },[hud]);
   const [audio]=useState(()=>new SoulAudio());
   const [effects,setEffects]=useState(()=>{
     try{
@@ -56,12 +64,36 @@ export function Launcher(){
     try{localStorage.setItem('soul.player.effects.v1',String(effects));}catch{/* Session only. */}
   },[audio,effects]);
   useEffect(()=>{
-    if(route==='history')return;
-    try{
-      const volume=Number(localStorage.getItem('rmuc-bgm-volume-v1')??'0.6');
-      audio.setBgmVolume(Number.isFinite(volume)?Math.max(0,Math.min(1,volume)):.6);
-    }catch{audio.setBgmVolume(.6);}
+    if(route!=='history')audio.setBgmVolume(readMusic());
   },[audio,route]);
+  const atHome=!!catalog&&!!plan&&!lan&&!session&&route==='home';
+  useEffect(()=>{
+    if(!atHome||!sound)return;
+    const sync=()=>document.hidden?audio.pauseHomeMusic():audio.playHomeMusic();
+    const unlock=(event:Event)=>{if(event.isTrusted&&!document.hidden)audio.playHomeMusic();};
+    const hide=()=>audio.pauseHomeMusic();
+    const events=['pointerdown','pointerup','keydown','click'];
+    for(const event of events)window.addEventListener(event,unlock,true);
+    document.addEventListener('visibilitychange',sync);
+    window.addEventListener('pagehide',hide);
+    window.addEventListener('pageshow',sync);
+    sync();
+    return()=>{
+      for(const event of events)window.removeEventListener(event,unlock,true);
+      document.removeEventListener('visibilitychange',sync);
+      window.removeEventListener('pagehide',hide);
+      window.removeEventListener('pageshow',sync);
+      audio.stopHomeMusic();
+    };
+  },[audio,atHome,sound]);
+  const [language,setLanguage]=useState(options.language);
+  useEffect(()=>{document.documentElement.lang=language;},[language]);
+  function adjustMusic(volume:number){
+    audio.setBgmVolume(volume);
+    if(atHome&&sound&&!document.hidden)audio.playHomeMusic();
+    try{localStorage.setItem('rmuc-bgm-volume-v1',String(volume));}catch{/* Session only. */}
+  }
+
   const locked=useRef(false),away=useRef(false);
   const inHistory=route==='history';
   const navigate=useCallback((to:Route)=>{
@@ -141,6 +173,7 @@ export function Launcher(){
         if(inspect)setInspect(false);
         else if(route!=='home')navigate(route==='drive'?'seat':'home');
       }
+      if(inspect)return;
       if(e.key==='Enter'&&!(e.target instanceof HTMLButtonElement)){
         if(e.isTrusted)audio.ui('confirm');
         if(route==='seat')void launch(formation(plan,catalog));
@@ -165,13 +198,8 @@ export function Launcher(){
       pending={pending} error={error} onHome={home} onEdit={()=>navigate('seat')} onRetry={()=>void launch(session.config)}/>
   </Suspense>;
   if(!plan||!catalog)return <Loading message={error?'连接失败':'连接模拟器'}>
-    {error&&<><span role="alert">{error}</span><button onClick={()=>{setError('');setReload(n=>n+1);}}>重新连接</button></>}
+    {error&&<><span role="alert">{error}</span><button onClick={()=>{setError('');setReload(n=>n+1);}}>{tr('重新连接','重新連線','Reconnect','再接続')}</button></>}
   </Loading>;
-
-    if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
-    <LanLobby cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} onHome={home} onHistory={()=>navigate('history')}
-      play={next=>{if(sound)void audio.enable().catch(e=>setError(e.message));setSession(next);}}/>
-  </Suspense>;
 
   const {season}=plan,team=editing??plan.team,squad=plan.squads[season][team],rules=catalog.seasons[season],wide=route==='home';
   const showcase=[squad.seat,...rules.slots.filter(slot=>slot!==squad.seat)];
@@ -180,74 +208,72 @@ export function Launcher(){
   const focus=wide?showcase[index]:route==='seat'?squad.seat:squad.focus;
   const model=catalog.models[squad.lineup[focus]];
   const pilot=plan.squads[season][plan.team];
-  const skin=catalog.skins.find(item=>item.base_model===model.slot&&item.id===squad.skins[model.slot]);
-  const prepare=()=>{
-    if(inspect&&squad.modes[focus]!=='off'){
-      setPlan({...plan,squads:{...plan.squads,[season]:{...plan.squads[season],[team]:{...squad,seat:focus}}}});
-      setShowIndex(0);
-    }
-    navigate('seat');
-  };
+  const settingsTitle=tr('游戏设置','遊戲設定','Settings','設定');
+  const soundTitle=sound?tr('关闭游戏声音','關閉遊戲聲音','Mute','ミュート'):tr('开启游戏声音','開啟遊戲聲音','Unmute','ミュート解除');
+  const settingsButton=<button title={settingsTitle} aria-label={settingsTitle} onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>{settingsTitle}</span></button>;
+  const menu=dialog&&<MenuDialog kind={dialog} model={route==='drive'?catalog.models[pilot.lineup[pilot.seat]]:model} close={()=>setDialog(undefined)}
+    sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud} onMusic={adjustMusic} onLanguage={setLanguage}/>;
+  if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
+    <LanLobby cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} settings={settingsButton} onHome={home} onHistory={()=>navigate('history')}
+      play={next=>{setDialog(undefined);if(sound)void audio.enable().catch(e=>setError(e.message));setSession(next);}}/>
+    {menu}
+  </Suspense>;
 
-  return <div className={'bay '+(wide?'bay-home':'bay-prepare')+' side-'+team+(inspect?' inspecting':'')}>
+  const skin=catalog.skins.find(item=>item.base_model===model.slot&&item.id===squad.skins[model.slot]);
+  if(wide&&inspect)return <RobotGallery catalog={catalog} squad={squad} initial={model.slot} team={team}
+    close={()=>setInspect(false)} sound={id=>audio.ui(modelSound(id))} choose={(seat,id,appearance)=>{
+      const updated={...squad,seat,focus:seat,lineup:{...squad.lineup,[seat]:id},skins:{...squad.skins,[id]:appearance}};
+      setPlan({...plan,squads:{...plan.squads,[season]:{...plan.squads[season],[team]:updated}}});
+      setShowIndex(0);navigate('seat');
+    }}/>;
+  const prepare=()=>navigate('seat');
+
+  return <div className={'bay '+(wide?'bay-home':'bay-prepare')+' side-'+team}>
     <Backdrop/>
+    {wide&&<Mascot/>}
     <Hangar model={skin?{...model,asset:skin.asset}:model} slot={focus} team={team} wide={wide}
       onInspect={()=>audio.ui(modelSound(model.slot))}/>
     <div className="bay-veil"/>
     <div className="bay-top">
-      {wide?<div className="bay-brand"><Mark/><div><Signature/><span>LABORATORY</span></div></div>:
-        <button className="bay-back" onClick={()=>navigate(route==='drive'?'seat':'home')}><ArrowLeft size={17}/>{route==='drive'?'返回备战':'返回首页'}</button>}
-      {!wide&&<nav className="bay-steps"><button onClick={()=>navigate('seat')} aria-current={route==='seat'?'page':undefined}><b>01</b>单人备战</button>
-        <button onClick={()=>navigate('drive')} aria-current={route==='drive'?'page':undefined}><b>02</b>编辑阵容与外观</button></nav>}
+      {wide?<TeamLogo/>:
+        <button className="bay-back" onClick={()=>navigate(route==='drive'?'seat':'home')}><ArrowLeft size={17}/>{route==='drive'?tr('返回备战','返回備戰','Back to setup','準備に戻る'):tr('返回首页','返回首頁','Home','ホーム')}</button>}
+      {!wide&&<nav className="bay-steps"><button onClick={()=>navigate('seat')} aria-current={route==='seat'?'page':undefined}><b>01</b>{tr('单人备战','單人備戰','Setup','出撃準備')}</button>
+        <button onClick={()=>navigate('drive')} aria-current={route==='drive'?'page':undefined}><b>02</b>{tr('编辑阵容与外观','編輯陣容與外觀','Lineup & skins','編成と外観')}</button></nav>}
       <div className="bay-tools">
-        <button aria-label="操作说明" onClick={()=>setDialog('help')}><Gamepad2 size={19}/><span>操作说明</span></button>
-        <button title="游戏设置" aria-label="游戏设置" onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>游戏设置</span></button>
-        <button data-sound="none" title={sound?'关闭驾驶音效':'开启驾驶音效'} aria-label={sound?'关闭驾驶音效':'开启驾驶音效'} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
+        <button aria-label={tr('操作说明','操作說明','Controls','操作説明')} onClick={()=>setDialog('help')}><Gamepad2 size={19}/><span>{tr('操作说明','操作說明','Controls','操作説明')}</span></button>
+        {settingsButton}
+        <button data-sound="none" title={soundTitle} aria-label={soundTitle} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
       </div>
     </div>
-    {wide?<><main className="bay-title" key={inspect?'details':'menu'}>
-      {inspect?<div className="bay-dossier" key={focus}>
-        <button className="bay-back" onClick={()=>setInspect(false)}><ArrowLeft size={16}/>返回首页</button>
-        <div className="bay-overline"><i/>UNIT　/　{focus} 号{roleTitle(model)}</div>
-        <h2>{shortName(model)}</h2><p>{model.focus}</p>
-        <dl>
-          <div><dt>整机质量</dt><dd>{model.mass_kg} <small>kg</small></dd></div>
-          <div><dt>电池容量</dt><dd>{model.battery_wh} <small>Wh</small></dd></div>
-          <div><dt>参考速度</dt><dd>{model.speed_reference_mps} <small>m/s</small></dd></div>
-        </dl>
-      </div>:<>
+    {wide?<><main className="bay-title">
         <div className="bay-overline"><i/>ROBOMASTER <span>{rules.label}</span></div>
         <h1 aria-label="A-SOUL"><Wordmark/></h1>
-        <p>机器人对抗模拟器</p>
-      </>}
-      <nav className="bay-modes" aria-label="主菜单">
-        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{inspect&&squad.modes[focus]!=='off'?'选择此机位':offline?'单人训练':'单人游戏'}</strong><kbd>ENTER</kbd><ArrowRight/></button>
-        {!inspect&&<>
-          <button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>多人联机</strong><kbd>LAN</kbd><ArrowRight/></button>
-          {!offline&&<button onClick={()=>navigate('history')}><History/><strong>比赛回放</strong><ChevronRight/></button>}
-          <button onClick={()=>setInspect(true)}><ScanLine/><strong>机体档案</strong><ChevronRight/></button>
-        </>}
+        <p>{tr('机器人对抗模拟器','機器人對抗模擬器','Robot combat simulator','ロボット対戦シミュレーター')}</p>
+      <nav className="bay-modes" aria-label={tr('主菜单','主選單','Main menu','メインメニュー')}>
+        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{offline?tr('单人训练','單人訓練','Practice','練習'):tr('单人游戏','單人遊戲','Single player','シングルプレイ')}</strong><kbd>ENTER</kbd><ArrowRight/></button>
+          <button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>
+          {!offline&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}
+          <button onClick={()=>setInspect(true)}><ScanLine/><strong>{tr('机体档案','機體資料','Robots','機体情報')}</strong><ChevronRight/></button>
       </nav>
     </main>
     <div className="bay-rotator">
-      <button data-sound-model={adjacent(-1)} aria-label="上一台机体" onClick={()=>setShowIndex(i=>i-1)}><ChevronLeft/></button>
+      <button data-sound-model={adjacent(-1)} aria-label={tr('上一台机体','上一台機體','Previous robot','前の機体')} onClick={()=>setShowIndex(i=>i-1)}><ChevronLeft/></button>
       <div className="bay-unit" key={focus} aria-live="polite"><small>{focus} 号　/　{roleTitle(model)}</small>
         <strong>{model.name}</strong></div>
-      <button data-sound-model={adjacent(1)} aria-label="下一台机体" onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
+      <button data-sound-model={adjacent(1)} aria-label={tr('下一台机体','下一台機體','Next robot','次の機体')} onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
       <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
-    <div className="bay-bottom"><span><i/>{offline?'离线训练 · 简易 AI':localMode==='legacy'?'旧版单人服务':'本机单人模式'}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
-      <span><RotateCw size={15}/>拖动旋转</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>切换机体</span>}</div></>:
+    <div className="bay-bottom"><span><i/>{offline?tr('离线训练 · 简易 AI','離線訓練 · 簡易 AI','Offline practice','オフライン練習'):localMode==='legacy'?tr('旧版单人服务','舊版單人服務','Legacy server','旧サーバー'):tr('本机单人模式','本機單人模式','Local game','ローカル対戦')}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
+      <span><RotateCw size={15}/>{tr('拖动旋转','拖曳旋轉','Drag to rotate','ドラッグで回転')}</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>{tr('切换机体','切換機體','Switch robot','機体切替')}</span>}</div></>:
       <Assembly key={route} catalog={catalog} team={team} setEditing={setEditing} plan={plan} setPlan={setPlan} seatStep={route==='seat'} focus={focus}
         next={()=>route==='seat'?void launch(formation(plan,catalog)):navigate('seat')}/>}
     {error&&<button className="bay-error" role="alert" onClick={()=>setError('')}>{error}　×</button>}
-    {pending&&<Loading message="正在部署双方阵容" detail={rules.label+"　/　"+squad.seat+" 号"}/>}
-    {arrival&&!reduced&&<button className="soul-arrival" aria-label="跳过片头" onClick={()=>setArrival(false)}
+    {pending&&<Loading message={tr('正在部署双方阵容','正在部署雙方陣容','Deploying teams','両チームを配置中')} detail={rules.label+"　/　"+squad.seat+" 号"}/>}
+    {arrival&&!reduced&&<button className="soul-arrival" aria-label={tr('跳过片头','跳過片頭','Skip intro','スキップ')} onClick={()=>setArrival(false)}
       onAnimationEnd={event=>{if(event.target===event.currentTarget)setArrival(false);}}>
-      <Backdrop/><span className="soul-load-brand"><Mark/><Signature/></span>
+      <TeamCover/><span className="soul-skip">{tr('跳过片头','跳過片頭','Skip intro','スキップ')}<ChevronRight size={16}/></span>
     </button>}
     {wide&&multiplayer&&<Multiplayer mode={localMode} discovery={discovery} close={()=>{setMultiplayer(false);history.replaceState(null,'',location.pathname+location.search);}}/>}
-    {dialog&&<MenuDialog kind={dialog} model={route==='drive'?catalog.models[pilot.lineup[pilot.seat]]:model} close={()=>setDialog(undefined)}
-      sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud}/>}
+    {menu}
   </div>;
 }

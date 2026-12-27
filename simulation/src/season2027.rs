@@ -170,6 +170,16 @@ pub struct PositionState {
 }
 
 impl Engine {
+    // Only 2771 has interchangeable heads. Keep the shared design unchanged
+    // when opposite teams field the same chassis with different gimbals.
+    pub fn configure_dogleg_gimbals(&mut self, skins: &Value) {
+        for r in &mut self.robots {
+            if r.design_slot() != 2771 { continue; }
+            let head = &skins[&r.team]["2771"];
+            r.friction_wheels = (head["id"] == "dogleg-three" && head["friction_wheels"] == 3).then_some(3);
+        }
+    }
+
     pub(super) fn init_2027(&mut self) {
         let positions = self.court.positions.as_object().cloned().unwrap_or_default();
         for (id, p) in positions {
@@ -191,7 +201,7 @@ impl Engine {
         for team in ["red", "blue"] {
             let base = self.bases[team].max_hp;
             let t = self.teams.get_mut(team).unwrap();
-            t.control = Some(0.0);
+            t.control = Some(0);
             t.base_lowest_hp = Some(base);
             t.max_base_gap = Some(0.0);
             t.max_control_gap = Some(0.0);
@@ -456,18 +466,25 @@ impl Engine {
                 self.set_position(&id, &control, &controller);
             }
         }
-        // Control degree: both outpost positions +1/s, both base positions +3/s.
-        for team in ["red", "blue"] {
-            let other = opponent(team);
-            let mut rate = 0.0;
-            if self.controls(&format!("{team}_outpost"), team) && self.controls(&format!("{other}_outpost"), team) {
-                rate += n(&self.rules["control"], "outpost_pair_rate_per_s");
+    }
+
+    // Settle the elapsed interval before applying captures at its end (§5.6.2).
+    fn score_control_2027(&mut self) {
+        const SECOND: u32 = (1.0 / DT) as u32;
+        for (slot, (red, blue, rate)) in [
+            ("red_outpost", "blue_outpost", "outpost_pair_rate_per_s"),
+            ("red_base", "blue_base", "base_pair_rate_per_s"),
+        ].into_iter().enumerate() {
+            for team in ["red", "blue"] {
+                let held = self.controls(red, team) && self.controls(blue, team);
+                let t = self.teams.get_mut(team).unwrap();
+                let ticks = &mut t.control_ticks[slot];
+                *ticks = if held { *ticks + 1 } else { 0 };
+                if *ticks == SECOND {
+                    *ticks = 0;
+                    *t.control.get_or_insert(0) += self.rules["control"][rate].as_u64().expect("integer control rate");
+                }
             }
-            if self.controls(&format!("{team}_base"), team) && self.controls(&format!("{other}_base"), team) {
-                rate += n(&self.rules["control"], "base_pair_rate_per_s");
-            }
-            let t = self.teams.get_mut(team).unwrap();
-            t.control = Some(t.control.unwrap_or(0.0) + rate * DT);
         }
     }
     fn set_position(&mut self, id: &str, control: &str, controller: &str) {
@@ -868,9 +885,9 @@ impl Engine {
         // Use the moving chassis underside. The ECUST deck itself is
         // 116 mm up in balance but its 17 mm support rollers sit 63 mm
         // below its datum. Keep the receiver between their lower edges.
-        let mount = if matches!(r.design_slot(),2734|2735) {
+        let mount = if matches!(r.design_slot(),2734|2735|2738) {
             let pose=super::physics::folding_infantry::pose(r.design_slot(),r.transform_progress);
-            pose[1] - if r.design_slot()==2735 {(0.063+0.017)*pose[2].cos()} else {0.049}
+            pose[1] - match r.design_slot() {2735=>(0.063+0.017)*pose[2].cos(),2738=>0.045,_=>0.049}
         } else {n(design, "ground_clearance_m")};
         let [qx, qy, qz, qw] = r.quaternion;
         [
@@ -1105,7 +1122,7 @@ impl Engine {
         for team in ["red", "blue"] {
             let other = opponent(team);
             let gap = self.bases[other].hp - self.bases[team].hp;
-            let control_gap = self.teams[other].control.unwrap_or(0.0) - self.teams[team].control.unwrap_or(0.0);
+            let control_gap = self.teams[other].control.unwrap_or(0).saturating_sub(self.teams[team].control.unwrap_or(0)) as f64;
             let t = self.teams.get_mut(team).unwrap();
             let m = t.max_base_gap.unwrap_or(0.0).max(gap);
             let c = t.max_control_gap.unwrap_or(0.0).max(control_gap);
@@ -1287,6 +1304,9 @@ impl Engine {
             state.progress = if occupants.is_empty() { 0.0 } else { 1.0 };
             state.contested = contested;
             state.occupants = occupants;
+        }
+        if self.micro_time > 0.0 {
+            self.score_control_2027();
         }
         self.update_positions();
         self.settle_fortress_holds_2027(now);
@@ -1539,7 +1559,7 @@ impl Engine {
             let r = r.clone();
             let design = &self.robot_models[&r.design_slot().to_string()];
             let spec = self.specs[&r.role].clone();
-            let wheels = design["friction_wheels"].as_u64().unwrap_or(2);
+            let wheels = r.friction_wheels.or_else(|| design["friction_wheels"].as_u64()).unwrap_or(2);
             let speed = design["muzzle_speed_mps"].as_f64().unwrap_or(spec.projectile_speed);
             let caliber = if heavy { "42mm" } else { "17mm" };
             let limit = n(&self.rules["projectiles"][caliber], "muzzle_limit_mps");
@@ -2811,9 +2831,9 @@ impl Engine {
         }
         let metric = |team: &str| {
             (
-                (self.teams[team].control.unwrap_or(0.0) * 1000.0).round(),
+                self.teams[team].control.unwrap_or(0),
                 self.teams[team].attack_damage,
-                self.robots.iter().filter(|r| r.team == team && r.alive && r.role != "aerial").map(|r| r.hp).sum::<f64>(),
+                self.robots.iter().filter(|r| r.team == team && r.alive).map(|r| r.hp).sum::<f64>(),
             )
         };
         let winner = match metric("red").partial_cmp(&metric("blue")).unwrap() {
@@ -2827,6 +2847,10 @@ impl Engine {
         json!({"season":"2027","source":self.rules["source"],"construction_source":self.rules["construction"]["source"],
             "physical_design_revision":"construction-2027-v1","physics_hz":120,"adaptations":self.rules["adaptations"],
             "match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],
+            "terrain_geometry":{
+                "tunnel_passage_m":self.rules["terrain_geometry"]["tunnel_passage_m"],
+                "tunnel_clearance_m":self.rules["terrain_geometry"]["tunnel_clearance_m"]
+            },
             "logistics":self.rules["logistics"],"speed_limits":self.rules["speed_limits"],
             "sentry":self.rules["sentry"],
             "full_rules_available":"sdk.rules(observation) or sdk.RULES_2027, sdk.DESIGNS and protected court.json"})

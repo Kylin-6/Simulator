@@ -8,10 +8,12 @@ export function dualLights(root:T.Object3D,studio=false){
   const source=bar.children.find(o=>o instanceof T.Mesh&&o.material.name==='TeamGlow') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
   const light=source.material;
   const energy={value:1},colour={value:light.emissive.clone()},installed={value:0};
+  // The chest and the armour retain team colour during LI01 protection.
+  const team={value:light.emissive.clone()};
   const passes:T.ShaderMaterial[]=[];
   function glow(parent:T.Object3D,width:number,height:number,spacing:number,soft:number,x:number,y:number,z:number,rot:number,status=false){
     const mat=new T.ShaderMaterial({
-      uniforms:{energy,colour,installed,halfSize:{value:new T.Vector2(width/2,height/2)},spacing:{value:spacing},soft:{value:soft},status:{value:status?1:0}},
+      uniforms:{energy,colour:parent===bar?colour:team,installed,halfSize:{value:new T.Vector2(width/2,height/2)},spacing:{value:spacing},soft:{value:soft},status:{value:status?1:0}},
       vertexShader:`
         varying vec2 local;
         void main(){

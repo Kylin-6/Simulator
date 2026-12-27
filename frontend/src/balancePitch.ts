@@ -11,13 +11,17 @@ export function bindBalancePitch(root:THREE.Object3D){
   const upper=root.getObjectByName('Turret_CAD');
   if(!yaw||!pitch||!upper||upper.parent!==yaw||pitch.parent!==yaw)return;
   const matte=upper.getObjectByName('Turret_CAD_1');
-  if(!(matte instanceof THREE.Mesh)||lodKey(matte.geometry)!==1137899753)return;
+  if(!(matte instanceof THREE.Mesh))return;
+  const key=lodKey(matte.geometry);
+  // The original rig included a rectangular mock cover before the second upright.
+  const second=key===2402386939?2316:key===1137899753?3072:undefined;
+  if(second===undefined)return;
   const source:THREE.BufferGeometry=matte.geometry;
   const index=source.index!;
-  // Bearing [0,288), left and right uprights [288,600), [3072,3384).
+  // Bearing [0,288), first upright [288,600), then a second 312-index upright.
   const fixed:number[]=[],moving:number[]=[];
   for(let i=0;i<index.count;i++){
-    const neck=i<600||(i>=3072&&i<3384);
+    const neck=i<600||(i>=second&&i<second+312);
     (neck?fixed:moving).push(index.getX(i));
   }
   const part=(indices:number[])=>{

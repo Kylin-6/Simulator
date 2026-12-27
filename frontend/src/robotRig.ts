@@ -1,16 +1,43 @@
 import * as THREE from 'three';
 
+// Front view, mm from the plate centre (+Y up). Traced against the four
+// screws in the reference photo. Each pair is an outer edge and its cutout.
+// The TDT exporter uses the same contours for its fixed markings.
+export const sentryBadgeContours=[
+  [
+    [[-42.5,33],[-28.5,36.5],[-24.5,40],[9,44],[9.5,38],[19,35],[22.5,28],
+     [29,29],[30,30],[44.5,32],[46.5,12],[33,10.5],[32,11.5],[12.5,8],
+     [10.5,4.5],[8,1.5],[5.5,-.5],[7,-8],[11,-8],[11,-16.5],[-28,-16.5],
+     [-28,-8],[-24,-8],[-22,.5],[-25,3],[-40,4]],
+    [[-37,29],[-26,32],[-22,35.5],[4.5,38.5],[5,34],[15.5,31],[19.5,22.5],
+     [31,24],[32,25],[40,26],[41,17],[33,16],[32,16.5],[9,13],
+     [7.5,10],[5.5,7],[3,4.5],[0,2],[2,-11.5],[-19.5,-11.5],[-16.5,2.5],
+     [-20,5.5],[-22,8],[-35.5,8.5]],
+  ],
+  [
+    [[-30,-19],[13.5,-19],[30.5,-41],[-47,-41]],
+    [[-27.5,-24],[11,-24],[20.5,-36],[-37,-36]],
+  ],
+] as const;
+
 export function applyArmorNumber(asset:THREE.Object3D,slot:string){
-  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;
-  const white=asset.userData.whiteArmorDigits===true,model=asset.getObjectByName('Chassis')?.userData.rm27;
+  const chassis=asset.getObjectByName('Chassis')?.userData;
+  const model=chassis?.rm27;
+  const sentry=model==='dogleg'||model==='A234'||chassis?.sentryBadge===true||slot==='7';
+  const white=sentry||asset.userData.whiteArmorDigits===true;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=sentry?256:128;
   const cadDigit=white&&(model==='balance'||model==='omni');
   const size=cadDigit?.12:white?.104:.043;
   const ctx=canvas.getContext('2d')!;ctx.fillStyle=white?'#f6f4ec':'#15202a';
-  if(model==='dogleg'||model==='A234'){
-    // The roster uses 7. Trace the outlined sentry and its separate plinth
-    // from the team's side view, including the stepped roof and hollow bore.
-    ctx.lineWidth=6;ctx.strokeStyle=ctx.fillStyle;ctx.lineJoin='miter';
-    ctx.stroke(new Path2D('M17 28 H32 L39 20 H52 V15 H75 V20 H86 L97 33 H111 V49 H87 L69 66 V78 H77 V84 H43 V78 H51 V66 L36 54 V49 H17 Z M39 94 H81 L94 111 H26 Z'));
+  if(sentry){
+    const scale=canvas.width/(size*1000);
+    ctx.setTransform(scale,0,0,-scale,canvas.width/2,canvas.height/2);
+    for(const pair of sentryBadgeContours)for(const [[x0,y0],...rest] of pair){
+      ctx.moveTo(x0,y0);
+      for(const [x,y] of rest)ctx.lineTo(x,y);
+      ctx.closePath();
+    }
+    ctx.fill('evenodd');
   }else{
     ctx.font=cadDigit?'bold 140px Arial':white?'italic bold 120px Arial':'bold 104px Arial';
     ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(slot,64,68,118);

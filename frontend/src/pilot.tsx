@@ -1,3 +1,4 @@
+import {driveCode,keyLabel,movement,tr} from './player/options';
 import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Coins,Layers,Sword,ShieldCheck,Swords,Shield,Move} from 'lucide-react';
 import {unitsOnBoard,frameSeason,ROLE_NAMES,is42,type RenderFeed,type Court,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
@@ -369,7 +370,7 @@ function DriveStrip({robot,capNominal,boost,headingRef,disengage}:{
         <path d="M48 2L42 18H46V55H50V18H54Z" fill="#ff587c"/>
       </g>
     </svg>
-    {headingRef&&<>{!touch&&<kbd>H</kbd>}<span className="operator-supply">{disengage>0?`脱战还需 ${Math.ceil(disengage)} s，暂不可远程补给`:touch?'':'按 H 打开远程补给面板'}</span></>}
+    {headingRef&&<>{!touch&&<kbd>{keyLabel('KeyH')}</kbd>}<span className="operator-supply">{disengage>0?`脱战还需 ${Math.ceil(disengage)} s，暂不可远程补给`:touch?'':keyLabel('KeyH')+tr(' 打开远程补给面板',' 開啟遠端補給面板',' Open resupply',' 遠隔補給を開く')}</span></>}
     <div className="pilot-speed">
       <span>{robot.powered===false?'底盘断电':'底盘速度'}</span>
       <div><b>{Math.hypot(robot.vx,robot.vy).toFixed(1)}</b> m/s</div>
@@ -527,7 +528,11 @@ export function PlayerCockpit(props:CockpitProps){
 
 // Adapt only known cockpit hints. Unit labels, map markings and referee data stay intact.
 function pilotPrompt(text:string){
-  if(!touch)return text;
+  if(!touch)return text.replace(/按 O 购买弹药|按 O 买弹|H 是远程补给|H 远程补给|按 E 恢复双轮平衡/g,hint=>{
+    if(hint.startsWith('按 O'))return hint.replace('O',keyLabel('KeyO'));
+    if(hint.startsWith('按 E'))return hint.replace('E',keyLabel('KeyE'));
+    return hint.replace('H',keyLabel('KeyH'));
+  });
   return text.replace('按住右键','开启自瞄').replace('左键单发','点按开火单发')
     .replace('按 O 购买弹药','点「购弹」').replace('按 O 买弹','点「购弹」')
     .replace('H 是远程补给','更多操作里可远程补给').replace('按 H 远程补给','点「远程补给」').replace('H 远程补给','远程补给')
@@ -1303,29 +1308,30 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       nudgeNow(performance.now());
     };
     const onKeyDown=(event:KeyboardEvent)=>{
+      const code=driveCode(event);
       if(!isLive()||event.altKey||event.metaKey||event.ctrlKey||event.repeat||event.isComposing)return;
-      const serialJump=serialJumpKey(robotRef.current?.model_slot,event);
+      const serialJump=serialJumpKey(robotRef.current?.model_slot,{code,repeat:event.repeat,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey,isComposing:event.isComposing});
       if((event.target as HTMLElement|null)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
       if(openRef.current)return;
-      if(interactive(event.target)&&(event.code==='Space'||serialJump))return;
-      if(cardRef.current&&(frozenRef.current||event.code==='KeyY'||event.code==='KeyO'||event.code==='KeyH'||event.code==='KeyI'))return;
+      if(interactive(event.target)&&(code==='Space'||serialJump))return;
+      if(cardRef.current&&(frozenRef.current||code==='KeyY'||code==='KeyO'||code==='KeyH'||code==='KeyI'))return;
       if(deadRef.current){
-        if(event.code==='KeyY')pickFreeRevive();
-        if(frozenRef.current||!EXIT_KEYS.has(event.code))return;
+        if(code==='KeyY')pickFreeRevive();
+        if(frozenRef.current||!EXIT_KEYS.has(code))return;
       }
-      if(HELD_KEYS.includes(event.code))event.preventDefault();
-      if((serialJump||event.code==='KeyX')&&robotRef.current&&!inBalanceStance(robotRef.current,foldWanted.current)){
+      if(HELD_KEYS.includes(code))event.preventDefault();
+      if((serialJump||code==='KeyX')&&robotRef.current&&!inBalanceStance(robotRef.current,foldWanted.current)){
         event.preventDefault();
         setNotice(touch?'点「复位」恢复双轮平衡后可跳跃、登阶':'按 E 恢复双轮平衡后可跳跃、登阶');
         return;
       }
-      if(event.code==='KeyU'&&balanceInfantry(robotRef.current?.model_slot)){
+      if(code==='KeyU'&&balanceInfantry(robotRef.current?.model_slot)){
         if(cardRef.current||pilotMask(robotRef.current,frameRef.current.time))return;
         event.preventDefault();
         jumpMarks.current=!jumpMarks.current;
         return;
       }
-      if(event.code==='KeyQ'&&robotRef.current&&runeOperator(robotRef.current)&&!cardRef.current){
+      if(code==='KeyQ'&&robotRef.current&&runeOperator(robotRef.current)&&!cardRef.current){
         event.preventDefault();
         runeModeRef.current=!runeModeRef.current;
         setRuneMode(runeModeRef.current);
@@ -1336,7 +1342,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         nudgeNow(performance.now());
         return;
       }
-      if(event.code==='KeyF'){
+      if(code==='KeyF'){
         const live=feed.current.frame;
         const robot=live?.robots.find(r=>r.id===activeId);
         if(!live||!robot||cardRef.current||countdownClock.current!==undefined)return;
@@ -1346,7 +1352,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         nudgeNow(performance.now());
         return;
       }
-      if(event.code==='KeyE'){
+      if(code==='KeyE'){
         const live=feed.current.frame;
         const robot=live?.robots.find(r=>r.id===activeId);
         if(!live||!robot||!directFold(robot)||cardRef.current||pilotMask(robot,live.time))return;
@@ -1360,7 +1366,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       // I on a 2027 heavy robot is the arm work key: hold it at your own resource station to grab a
       // core, press it at the assembly plinth to choose the ore level. The 42 mm launcher is fitted
       // with J, and O is the ammunition purchase for every robot, heavy included.
-      if(event.code==='KeyI'&&!event.repeat&&robotRef.current){
+      if(code==='KeyI'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(robot.role==='heavy'){
           if(!robot.alive)return;
@@ -1407,7 +1413,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       }
       // J: a 2027 heavy fits its 42 mm launcher at the team workbench — hold it while the installer
       // runs. Once the module is on, J does nothing and H is the remote delivery for everyone.
-      if(event.code==='KeyJ'&&!event.repeat&&robotRef.current){
+      if(code==='KeyJ'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(robot.role!=='heavy'||!robot.alive)return;
         // The module can be bolted on at any point in the match; the rules' unlock only decides when it
@@ -1427,7 +1433,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         return;
       }
       // R controls the heavy's 2.5x mechanical sight.
-      if(event.code==='KeyR'&&!event.repeat&&robotRef.current){
+      if(code==='KeyR'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(!lobActive(robot)){
           setNotice(robot.role==='heavy'?'吊射模式需要先装好 42 mm 发射机构':'吊射模式只在重装机器人上可用');
@@ -1437,7 +1443,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         return;
       }
       // O: local purchase dialog, only on a supply pad, high point or fully controlled outpost.
-      if(event.code==='KeyO'&&!event.repeat&&robotRef.current){
+      if(code==='KeyO'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(!robot.alive)return;
         if(!canOrderAmmo(robot,frameRef.current)){setNotice('该型号不通过补给购买弹药');return;}
@@ -1451,7 +1457,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         return;
       }
       // H: remote store — ammunition or a health delivery, both six seconds after disengaging.
-      if(event.code==='KeyH'&&!event.repeat&&robotRef.current){
+      if(code==='KeyH'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(!robot.alive){setNotice('阵亡状态不能远程购买');return;}
         openBoard(event);
@@ -1460,7 +1466,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       }
       // Y: the 2027 sentry picks its stance from a small board, so the three options are readable
       // instead of a hidden hotkey pair the pilot has to memorise.
-      if(event.code==='KeyY'&&!event.repeat){
+      if(code==='KeyY'&&!event.repeat){
         const robot=robotRef.current;
         if(!robot||robot.role!=='sentry'||!robot.alive||frameSeason(frameRef.current)!=='2027')return;
         openBoard(event);
@@ -1468,7 +1474,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         return;
       }
       // Space is the jump of a wheel-legged chassis; everywhere else it stays the trigger.
-      if((event.code==='Space'||serialJump)&&legRangeFor(frameRef.current,robotRef.current)){
+      if((code==='Space'||serialJump)&&legRangeFor(frameRef.current,robotRef.current)){
         event.preventDefault();
         if(jump.current.stage==='idle'){
           jump.current=serialJump
@@ -1478,24 +1484,25 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         nudgeNow(performance.now());
         return;
       }
-      if(!HELD_KEYS.includes(event.code))return;
+      if(!HELD_KEYS.includes(code))return;
       // Integrate up to each transition using the *old* keys. A tap entirely
       // between two draws still turns for its actual held time.
-      if(turnKeys.has(event.code))steerAim(performance.now());
-      keys.current.add(event.code);
-      if(event.code==='Space')tapFire.current=true;
-      if(event.code==='KeyX')setClimbHeld(true);
+      if(turnKeys.has(code))steerAim(performance.now());
+      keys.current.add(code);
+      if(code==='Space')tapFire.current=true;
+      if(code==='KeyX')setClimbHeld(true);
       nudgeNow(performance.now());
     };
     const onKeyUp=(event:KeyboardEvent)=>{
-      if(!HELD_KEYS.includes(event.code))return;
-      if(turnKeys.has(event.code))steerAim(performance.now());
-      keys.current.delete(event.code);
-      if(event.code==='KeyF')runePress.current.release(performance.now());
-      if(event.code==='KeyX')setClimbHeld(false);
-      if(event.code==='KeyI')heavyHold.current.pick=false;
-      if(event.code==='KeyJ')heavyHold.current.install=false;
-      if(turnKeys.has(event.code))held.current=0;
+      const code=driveCode(event);
+      if(!HELD_KEYS.includes(code))return;
+      if(turnKeys.has(code))steerAim(performance.now());
+      keys.current.delete(code);
+      if(code==='KeyF')runePress.current.release(performance.now());
+      if(code==='KeyX')setClimbHeld(false);
+      if(code==='KeyI')heavyHold.current.pick=false;
+      if(code==='KeyJ')heavyHold.current.install=false;
+      if(turnKeys.has(code))held.current=0;
       // Release is pushed at once too: waiting for the next tick would keep the wheels pushing
       // (or the brake off) for another 50 ms, which is exactly what made stopping feel long.
       nudgeNow(performance.now());
@@ -1961,7 +1968,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           high={jump.current.mode==='high'} marks={!!jumpMarks?.current} units={unitsOnBoard(piloted)} canBuy={canBuy} assembly={!!assembling}/>}
         <AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
           {runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
-            {!touch&&<kbd>Q</kbd>}{runeMode?'能量机关自瞄':'装甲板自瞄'}
+            {!touch&&<kbd>{keyLabel('KeyQ')}</kbd>}{runeMode?tr('能量机关自瞄','能量機關自瞄','Rune aim','ルーン照準'):tr('装甲板自瞄','裝甲板自瞄','Armor aim','装甲照準')}
             {runeMode&&<em>{!spinKeys.has('MouseRight')?(touch?'开启自瞄 · 点按开火':'右键追踪 · 左键单发'):touch&&!triggerHeld?'自瞄待命 · 点按开火':runeLock.current?'预测追踪中':'等待亮靶'}</em>}
           </div>}
         </AimRing>
@@ -2001,7 +2008,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       </div>}
       {clearing&&<div className="pilot-evacuate" role="status">
         <strong>装配中战亡 · 脱离科技核心 {Math.ceil(exitLeft)} s</strong>
-        <span>{touch?'摇杆移动 · 滑动转向':'WASD 移动 · 鼠标转向'} · 发射机构已断电</span>
+        <span>{touch?'摇杆移动 · 滑动转向':movement()+' 移动 · 鼠标转向'} · 发射机构已断电</span>
         <span>{freePicked?'已选择免费复活':touch?'免费复活':'Y 免费复活'} {respawnLeft} s · {touch?'点暂停购买复活':'P 购买复活'}</span>
       </div>}
       {frozen&&!menu&&<RespawnPanel touch={touch} robot={piloted} respawnLeft={respawnLeft} respawnShare={respawnShare}

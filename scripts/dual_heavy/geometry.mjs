@@ -1,3 +1,6 @@
+import {smallArmor} from '../small_armor.mjs';
+import {populateVT03} from '../tunnel_trio/vt03.mjs';
+import {vt03Lens} from '../ground_parts.mjs';
 import {dualFace,li01Parts} from '../../frontend/src/li01Geometry.ts';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -13,7 +16,7 @@ const carbon=metal('Carbon',0x242933,.42,.38),black=metal('Anodized',0x10141c,.4
   edge=metal('Gunmetal',0x48505b,.66,.31),alu=metal('MachinedAlloy',0xc9cfd6,.77,.26),
   steel=metal('Steel',0x939da7,.8,.29),rubber=metal('Rubber',0x101319,.06,.72),
   copper=metal('Windings',0xbb7040,.6,.38),white=metal('Marking',0xf5f6f8,.08,.39),
-  glow=metal('TeamGlow',0x90faff,.12,.21,0x25b9ff),glass=metal('Optics',0x125978,.42,.14);
+  glow=metal('TeamGlow',0x90faff,.12,.21,0x25b9ff);
 glow.emissiveIntensity=1.9;
 const turn=2*PI;
 function group(parent,key,x=0,y=0,z=0){
@@ -106,15 +109,9 @@ function numberTwo(g){
 function armor(parent,i){
   const a=group(parent,'DualArmorYaw_'+i,0,.202,0);a.rotation.y=i*PI/2;
   const g=group(a,'DualArmorTilt_'+i,0,0,.286);g.rotation.x=-PI/12;
-  panel(g,black,oct(.09,.066,.009),.012,0,0,-.007);
-  panel(g,carbon,oct(.067,.062,.006),.014,0,0,.003);
-  const lamps=group(g,'DualPlate_'+i,0,0,.007);
+  const lamps=group(g,'DualPlate_'+i,0,0,.010);
   lamps.rotation.y=-PI/2;
-  for(const s of sides){
-    box(g,edge,s*.076,0,0,.013,.084,.011,.003);
-    box(lamps,glow,0,0,s*.075,.004,.064,.007,.002);
-    for(const h of [-.054,.054])bolt(g,s*.059,h,.011,.0027);
-  }
+  smallArmor(lamps,{body:black,panel:carbon,bolts:edge,lamp:glow},1);
   const label=group(g,'ArmorNumber_'+i,0,0,.011);
   label.rotation.x=PI/2;
   const ink=group(label,'',0,-.011,0);
@@ -185,10 +182,8 @@ function chassis(g){
       // Rear video head has its own yaw and pitch, independent of the waist.
       const pan=group(g,'MastYaw',x,h,z),tilt=group(pan,'MastPitch');
       pan.userData.motionBoundary=tilt.userData.motionBoundary=true;
-      box(tilt,black,0,0,0,.046,.046,.065,.005);
-      disc(tilt,edge,.024,0,0,.018,.014,'x');
-      disc(tilt,glass,.032,0,0,.013,.004,'x');
-      group(tilt,'OpticalCenter',.032);
+      const vt=group(tilt,'VT03',.032-vt03Lens[0]*.001,-vt03Lens[1]*.001,0);
+      populateVT03(vt,.001);
     }
   }
   hose(g,[[-.251,.346,-.054],[-.281,.496,-.049],[-.242,.604,.027],[-.252,.677,.055]]);

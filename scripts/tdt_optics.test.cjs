@@ -15,12 +15,75 @@ test('TDT annotated low lens, physical bore and self-occlusion before the pilot 
   lens.updateMatrixWorld(true);
   const marked=v().set(.0565,.123+.0625*Math.cos(Math.PI/12)+.006*Math.sin(Math.PI/12),
     -.251+.0625*Math.sin(Math.PI/12)-.006*Math.cos(Math.PI/12));
-  assert.ok(tdtEye.distanceTo(marked.clone().setY(marked.y+.010))<1e-9);
-  const at=marked.sub(center.setY(bounds.min.y)).multiplyScalar(1.09*1.8/Math.max(...size))
+  assert.ok(tdtEye.distanceTo(marked.clone().setY(marked.y+.020))<1e-9);
+  const at=marked.clone().sub(center.setY(bounds.min.y)).multiplyScalar(1.09*1.8/Math.max(...size))
     .applyAxisAngle(v().set(0,1,0),-2.31).add(v().set(0,.006,0)).project(lens);
   assert.ok(Math.hypot((1+at.x)*426-487,(1-at.y)*266-306)<5);
   const turret=scene.getObjectByName('Turret'),pitch=scene.getObjectByName('GunPitch');
+  const rollers=pitch.children.filter(o=>o.name.startsWith('TdtRollerMount'));
+  assert.equal(rollers.length,3);
+  const offsets=rollers.map((mount,i)=>{
+    const wheel=mount.getObjectByName('TdtFriction'+i);
+    assert.ok(wheel.children.some(o=>o.isMesh));
+    return wheel.position.clone().applyQuaternion(mount.quaternion);
+  });
+  for(const [i,r] of offsets.entries()){
+    assert.ok(Math.abs(r.angleTo(offsets[(i+1)%3])-2*Math.PI/3)<1e-6);
+  }
   const fold=bindFoldingOmni(scene);
+  const link=scene.getObjectByName('TdtPitchLink'),output=scene.getObjectByName('TdtPitchOutput');
+  const motor=scene.getObjectByName('Tdt4310'),camera=scene.getObjectByName('VT03');
+  assert.equal(link.parent.parent,motor);
+  const trim=scene.getObjectByName('TrimYaw');
+  assert.equal(scene.getObjectByName('Tdt6020Rotor').parent,trim);
+  assert.equal(scene.getObjectByName('Tdt6020Stator').parent,scene.getObjectByName('OutputYoke'));
+  const yoke=scene.getObjectByName('OutputYoke'),stator=scene.getObjectByName('Tdt6020Stator');
+  const tube=scene.getObjectByName('TdtRollTube'),loom=scene.getObjectByName('TdtRollLoom');
+  assert.equal(tube.parent,yoke);
+  assert.equal(loom.parent,yoke);
+  assert.ok(Math.abs(stator.position.y-.030)<1e-7);
+  assert.ok(Math.abs(trim.position.y-stator.position.y-.046)<1e-7);
+  assert.ok(Math.abs(trim.position.y+pitch.position.y+.186-d.muzzle_z_m)<1e-7);
+  assert.ok(trim.worldToLocal(link.getWorldPosition(v())).z<0);
+  const roll=scene.getObjectByName('Roll'),input=scene.getObjectByName('TdtRollInput');
+  const driveBody=scene.getObjectByName('TdtRoll4310');
+  assert.equal(scene.getObjectByName('TdtRollOutput').parent,roll);
+  assert.equal(driveBody.parent.parent,turret);
+  assert.equal(scene.getObjectByName('TdtRollBelt').parent,driveBody.parent);
+  const axis=v().set(0,0,1).applyQuaternion(driveBody.quaternion);
+  assert.ok(axis.distanceTo(v().set(1,0,0))<1e-7);
+  const feed=scene.getObjectByName('TdtGimbalFeed').children[0];
+  const positions=feed.geometry.getAttribute('position');
+  const rest=positions.clone();
+  for(const fine of [.4,-.6,0]){
+    turret.rotation.y=0;pitch.rotation.z=0;fold(0,undefined,undefined,fine);
+    let fixed=0,moving=0;
+    for(let i=0;i<rest.count;i++){
+      const p=v().fromBufferAttribute(rest,i);
+      if(p.y<.01)fixed++;
+      else if(p.y>.082){moving++;p.applyAxisAngle(v().set(0,1,0),fine);}
+      else continue;
+      assert.ok(p.distanceTo(v().fromBufferAttribute(positions,i))<1e-7);
+    }
+    assert.ok(fixed&&moving);
+  }
+  for(let i=0;i<=48;i++){
+    turret.rotation.y=0;pitch.rotation.z=0;fold(i/48);
+    assert.ok(Math.abs(input.rotation.x-2*roll.rotation.x)<1e-8);
+  }
+  fold(1);
+  scene.updateMatrixWorld(true);
+  assert.ok(link.getWorldPosition(v()).y<motor.getWorldPosition(v()).y);
+  assert.equal(camera.getObjectByName('OpticalCenter').parent,camera);
+  assert.ok(new T.Box3().setFromObject(camera,true).min.y>marked.y);
+  assert.ok(Math.abs(d.pitch_limits_rad[0]+10*Math.PI/180)<1e-12);
+  for(let i=-10;i<=35;i++){
+    turret.rotation.y=0;pitch.rotation.z=i*Math.PI/180;fold(0);
+    scene.updateMatrixWorld(true);
+    const end=link.localToWorld(v().set(.003,.066,0));
+    assert.ok(end.distanceTo(output.localToWorld(link.position.clone()))<1e-7);
+    assert.ok(Math.abs(output.rotation.z-pitch.rotation.z)<1e-8);
+  }
   assert.ok(Math.abs(d.pitch_limits_rad[1]-35*Math.PI/180)<1e-12);
   turret.rotation.y=0;pitch.rotation.z=d.pitch_limits_rad[1];fold(0);
   const height=new T.Box3().setFromObject(scene,true).max.y;

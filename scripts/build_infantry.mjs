@@ -5,7 +5,7 @@ import * as T from 'three'
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js'
 import {build} from './tunnel_trio/models.mjs'
 import {buildOrigin} from './tunnel_trio/origin.mjs'
-import {gamePlates,group} from './tunnel_trio/parts.mjs'
+import {gamePlates} from './tunnel_trio/parts.mjs'
 const write=(path,data)=>writeFileSync(new URL('../'+path,import.meta.url),data)
 globalThis.FileReader=class{async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}}
 const tables=[],round=x=>+x.toFixed(9),field=v=>[v.x,v.z,v.y],position=o=>o.getWorldPosition(new T.Vector3())
@@ -14,8 +14,6 @@ for(const origin of [false,true]){
   const {root,pose,body,info}=origin?buildOrigin():build(2)
   const model=root.name,get=n=>{const o=root.getObjectByName(n);assert(o,n);return o}
   const yaw=get('Yaw'),pitch=get('Pitch')
-  // ORIGIN's VT03 already carries its optical centre at the glass.
-  if(!origin)group(get('Sight'),'OpticalCenter',40.5)
   if(!origin)for(let i=0;i<4;i++)get('Omni'+i).name='Wheel_'+i
   const wheel=get('Wheel_0')
   const legs=[],frames=[],samples=[],moving=new Map(),scale=new Map()

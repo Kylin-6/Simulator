@@ -1,0 +1,59 @@
+export const languages={'zh-CN':'简体中文','zh-TW':'繁體中文',en:'English',ja:'日本語'};
+export type Language=keyof typeof languages;
+export const graphics=['performance','balanced','high'] as const;
+export type Quality=typeof graphics[number];
+export const actions=['KeyW','KeyS','KeyA','KeyD','KeyC','KeyX','Space','KeyZ','KeyF','KeyQ','KeyE','KeyU','KeyO','KeyH'] as const;
+export type Action=typeof actions[number];
+export type Keys=Record<Action,string>;
+export const choices:readonly string[]=[...actions,'KeyB','KeyG','KeyK','KeyT'];
+export const defaults=Object.fromEntries(actions.map(code=>[code,code])) as Keys;
+type Options={language:Language;quality:Quality;keys:Keys};
+const storage='soul.player.options.v1';
+export function decodeOptions(value:Partial<Options>|null):Options{
+  const language=value?.language,quality=value?.quality,keys=value?.keys;
+  return {
+    language:typeof language==='string'&&Object.hasOwn(languages,language)?language:'zh-CN',
+    quality:quality&&graphics.includes(quality)?quality:'balanced',
+    keys:keys&&actions.every(a=>choices.includes(keys[a]))&&new Set(actions.map(a=>keys[a])).size===actions.length?keys:defaults
+  };
+}
+function read(){
+  try{return decodeOptions(JSON.parse(localStorage.getItem(storage)??'null'));}
+  catch{return decodeOptions(null);}
+}
+export let options=read();
+export function saveOptions(next:Options){
+  options=next;
+  try{localStorage.setItem(storage,JSON.stringify(next));return true;}catch{return false;}
+}
+export function assign(keys:Keys,action:Action,code:string){
+  if(!choices.includes(code))return keys;
+  const other=actions.find(a=>keys[a]===code);
+  return {...keys,...(other?{[other]:keys[action]}:{}),[action]:code};
+}
+// Touch controls already emit logical commands. Only physical keys use the layout.
+export function driveCode(event:Pick<KeyboardEvent,'isTrusted'|'code'>){
+  if(!event.isTrusted||!choices.includes(event.code))return event.code;
+  return actions.find(a=>options.keys[a]===event.code)??'';
+}
+export function keyLabel(action:Action){
+  const code=options.keys[action];
+  return code==='Space'?tr('空格','空白鍵','Space','スペース'):code.slice(3);
+}
+export function movement(){
+  return (['KeyW','KeyA','KeyS','KeyD'] as const).map(keyLabel).join(' ');
+}
+export function tr(cn:string,tw:string,en:string,ja:string){
+  switch(options.language){
+    case 'zh-TW':return tw;
+    case 'en':return en;
+    case 'ja':return ja;
+    default:return cn;
+  }
+}
+export function readMusic(){
+  try{
+    const volume=Number(localStorage.getItem('rmuc-bgm-volume-v1')??'0.6');
+    return Number.isFinite(volume)?Math.max(0,Math.min(1,volume)):.6;
+  }catch{return .6;}
+}

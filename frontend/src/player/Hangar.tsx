@@ -1,3 +1,4 @@
+import {advance,type ShowClock} from './showMotion';
 import {Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Canvas,useFrame,useThree} from '@react-three/fiber';
 import {Html,useGLTF} from '@react-three/drei';
@@ -9,7 +10,7 @@ import {HEAVY_CONCEPT} from '../heavyConcept';
 import {HeavyPreview} from '../HeavyPreview';
 
 // Keep the same WebGL scene and interpolate its lens between layouts.
-function Lens({wide,reduced,model}:{wide:boolean;reduced:boolean;model:RobotHardware}){
+function Lens({wide,reduced,model,studio}:{studio?:boolean;wide:boolean;reduced:boolean;model:RobotHardware}){
   const {camera,size,invalidate}=useThree();
   const blend=useRef(wide?1:0),intro=useRef(reduced?1:0);
   useLayoutEffect(()=>{invalidate();},[wide,reduced,size,invalidate]);
@@ -20,7 +21,14 @@ function Lens({wide,reduced,model}:{wide:boolean;reduced:boolean;model:RobotHard
     intro.current=reduced?1:Math.min(1,intro.current+dt/1.15);
     const start=(1-intro.current)**3;
     const cam=camera as THREE.PerspectiveCamera;
-    const aspect=size.width/size.height,portrait=size.width<=810&&aspect<1.15;
+    const aspect=size.width/size.height;
+    if(studio){
+      cam.clearViewOffset();
+      cam.position.set(0,model.drone_count?3.55:1.65,Math.max(model.leg_type?5.5:4.5,5.2/aspect));
+      cam.lookAt(0,model.leg_type?1:.72,0);
+      return;
+    }
+    const portrait=size.width<=810&&aspect<1.15;
     // Position the optical centre over the machine, away from the controls.
     const tall=model.leg_type||model.role==='aerial';
     const home=Math.max(tall?4.96:4.25,(tall?6.9:6.35)/aspect);
@@ -93,10 +101,13 @@ function Studio({team}:{team:TeamId}){
   </>;
 }
 
-function Machine({model,team,slot,reduced,onInspect}:{model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void}){
+function Machine({model,team,slot,reduced,onInspect,clock}:{clock?:ShowClock;model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void}){
   const rig=useRef<THREE.Group>(null),playhead=useRef(0);
   const {gl,invalidate}=useThree();
   const angle=useRef(model.drone_count?-.43:-2.31),age=useRef(0),manual=useRef(false);
+  useFrame((_,dt)=>{
+    if(clock)advance(clock,dt);
+  },-1);
   const scale=model.role==='aerial' ? .78 : model.role==='sentry' ? 1.09 : 1;
   useFrame((_,delta)=>{
     if(!rig.current)return;
@@ -107,10 +118,11 @@ function Machine({model,team,slot,reduced,onInspect}:{model:RobotHardware;team:T
     rig.current.scale.setScalar(scale*(1-.12*ease));
   });
   useEffect(()=>{
-    if(reduced)return;
+    if(clock)clock.invalidate=invalidate;
+    invalidate();if(clock?!clock.playing:reduced)return;
     const timer=window.setInterval(()=>{if(!document.hidden)invalidate();},1000/30);
     return()=>clearInterval(timer);
-  },[invalidate,reduced]);
+  },[invalidate,reduced,clock,clock?.playing]);
   useEffect(()=>{
     const canvas=gl.domElement;
     let last:number|null=null;
@@ -133,21 +145,21 @@ function Machine({model,team,slot,reduced,onInspect}:{model:RobotHardware;team:T
     event.stopPropagation();
     if(event.nativeEvent.isTrusted&&event.button===0&&event.delta<=3)onInspect();
   }}>
-    {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo={!reduced} playhead={playhead} onStage={()=>{}}/>:
-      <PreviewModel model={model} team={team} slot={slot} demo={!reduced}/>}
+    {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo={!!clock||!reduced} playing={!clock} clock={clock} playhead={clock??playhead} onStage={()=>{}}/>:
+      <PreviewModel model={model} team={team} slot={slot} clock={clock} demo={!!clock||!reduced}/>}
   </group>;
 }
 
-export function Hangar({model,slot,team,wide,onInspect}:{model:RobotHardware;slot:number;team:TeamId;wide:boolean;onInspect:()=>void}){
+export function Hangar({model,slot,team,wide,onInspect,clock}:{clock?:ShowClock;model:RobotHardware;slot:number;team:TeamId;wide:boolean;onInspect:()=>void}){
   const reduced=useReducedMotion();
   const [attempt,setAttempt]=useState(0);
   return <div className="bay-stage" aria-label={model.name+' · 拖动旋转机体'}>
     <PreviewBoundary key={attempt} onRetry={()=>{useGLTF.clear(model.asset);setAttempt(a=>a+1);}}>
       <Canvas frameloop="demand" shadows dpr={[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:true,alpha:true}}>
-        <Lens wide={wide} reduced={reduced} model={model}/>
+        <Lens wide={wide} studio={!!clock} reduced={!!clock||reduced} model={model}/>
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>
-          <Machine reduced={reduced} key={model.asset+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
+          <Machine clock={clock} reduced={!!clock||reduced} key={model.asset+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
         </Suspense>
       </Canvas>
     </PreviewBoundary>

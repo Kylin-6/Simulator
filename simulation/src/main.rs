@@ -104,6 +104,7 @@ fn initialize(request: &Value) -> Result<Engine, String> {
         request.get("battle_settings").cloned(),
         request["player_terrain"] == true,
     )?;
+    next.configure_dogleg_gimbals(&request["skins"]);
     next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
     if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
         next.apply_training_scenario(scenario)?;

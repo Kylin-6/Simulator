@@ -116,17 +116,39 @@ function stands(){
       for(let i=0;i<4;i++)b.box(x,-.765+i*.19,s*(8.7-i*.27),1.75,.19,.28,0x363640);
     }
     for(const x of [-10.8,10.8]){
-      b.box(x,.22,s*12,5.7,2.16,.2,0x1a2632);
-      b.box(x,1.26,s*12,5.7,.035,.23,0x60c6db);
+      const strip=x<0?0xff4358:0x3578ff;
+      b.box(x,.22,s*12,5.7,2.16,.2,0x171928);
+      b.box(x,1.26,s*12,5.7,.035,.23,0x7c789a);
+      // Recessed, staggered entry frames and luminous returns face the field.
+      b.box(x,.47,s*11.83,3.9,2.66,.22,0x0a0913);
+      b.box(x,1.85,s*11.57,4.12,.32,.72,0x373348);
+      for(const side of [-1,1]){
+        for(let j=0;j<3;j++){
+          const u=x+side*(1.45+j*.26),z=s*(11.67-j*.19);
+          b.box(u,.42,z,.17,2.56,.23,0x2b273a);
+          const ll=(a:number,y:number):V=>[u+side*a,y,z-s*.119];
+          b.quad(ll(-.25,-.82),ll(-.17,-.82),ll(.11,1.62),ll(.03,1.62),strip,white,.63);
+        }
+        b.box(x+side*1.08,1.72,s*11.19,1.85,.042,.035,strip);
+        for(let k=0;k<5;k++)b.box(x+side*(2.2+k*.14),.26,s*11.81,.045,2,.18,0x353044);
+      }
       b.box(x,-.43,s*11.8,5.7,.1,.5,0x30313a);
     }
     for(const x of [-6,6]){
       const z=s*10.32;
-      b.box(x,-.03,z,4.25,.07,.85,0x625c61);
-      b.box(x,-.46,z,4.1,.8,.72,0x21212a);
+      // Three 1.2 m workstations with a cable trough, monitors and chairs.
+      b.box(x,-.08,z,3.6,.052,.75,0xb3afaa);
+      b.box(x,-.37,z+s*.27,3.5,.49,.08,0x252632);
+      for(const end of [-1,1])b.box(x+end*1.74,-.47,z,.055,.75,.71,0x77727e);
       for(let k=-1;k<=1;k++){
-        const m=x+k*1.22;
-        b.box(m,.17,z,.085,.34,.08,0x282937);
+        const m=x+k*1.2;
+        b.box(m,-.037,z-s*.24,.45,.026,.15,0x292933);
+        b.box(m+.34,-.026,z-s*.2,.068,.045,.103,0x292933);
+        b.box(m,-.425,z-s*.71,.43,.09,.4,0x322e40);
+        b.box(m,-.12,z-s*.89,.42,.58,.065,0x2f3040);
+        b.box(m,-.645,z-s*.71,.055,.37,.055,0x656572);
+        b.box(m,-.81,z-s*.71,.44,.045,.37,0x242332);
+        b.box(m,.12,z,.085,.34,.08,0x282937);
         b.box(m,.39,z,.85,.51,.085,0x13141c);
         b.quad([m-.4,.16,z-s*.046],[m+.4,.16,z-s*.046],[m+.4,.62,z-s*.046],[m-.4,.62,z-s*.046],0xa9ccdf,screen);
         b.box(m,.37,z+s*.05,.32,.018,.016,0x586272);
@@ -140,9 +162,27 @@ function stands(){
       for(const side of [-1,1])b.box(x+side*.35,-.44,z,.026,.75,.7,0x736f70);
       b.box(x,-.41,z+s*.348,.16,.07,.02,0x77727a);
     }
-    b.box(s*19.5,.22,0,.24,2.15,9.5,0x172533);
-    for(const z of [-4.72,4.72])b.box(s*19.37,.25,z,.04,2.09,.04,0x6cdbe9);
-    b.box(s*19.37,1.27,0,.04,.042,9.45,0x6cdbe9);
+    // Sideline cameras sit behind the net. Keep stair landings clear.
+    for(const x of [-8.6,-2.5,2.5,8.6]){
+      const z=s*8.36;
+      b.box(x,-.15,z,.06,1.38,.06,0x242531);
+      b.box(x,.53,z,.28,.17,.35,0x262533);
+      b.box(x,.55,z-s*.215,.15,.13,.15,0x0c0b13);
+      b.box(x+.1,.58,z-s*.178,.026,.02,.01,0xff5143);
+      for(const d of [-1,1]){
+        b.quad([x+d*.29,-.85,z],[x+d*.33,-.85,z],[x+d*.042,-.08,z],[x,-.08,z],0x444151);
+        b.quad([x,-.85,z+d*.29],[x,-.85,z+d*.33],[x,-.08,z+d*.042],[x,-.08,z],0x444151);
+      }
+    }
+    const light=s<0?0xff354e:0x3168ff;
+    for(const d of [-1,1]){
+      b.box(s*19.5,.42,d*3.44,.28,2.56,3.34,0x171624);
+      b.box(s*18.87,.62,d*1.77,1.54,2.96,.29,0x272337);
+      for(const t of [0,.25,.5])b.box(s*(18.05+t),.53,d*1.6,.083,2.64,.048,light);
+      b.box(s*18.04,1.86,d*1.62,.06,.038,2.95,light);
+    }
+    b.box(s*18.82,2.14,0,1.63,.47,6.3,0x323044);
+    b.box(s*21,.36,0,.23,2.46,3.54,0x090912);
   }
   return b.finish();
 }

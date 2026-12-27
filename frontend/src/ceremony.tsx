@@ -8,6 +8,7 @@ import {CLIP_SECONDS,clipClock,clipRole,clipStar,type HighlightClip} from './hig
 import {Stage,TeamCrest,teamName} from './broadcast';
 import {LineupIntro} from './LineupIntro';
 import type {IntroCut} from './intro';
+import {Sweep,SplitClock} from './MatchGraphics';
 
 const fmt=(n:number)=>Math.round(n).toLocaleString('en-US');
 // One beat of the highlight reel: five seconds is long enough for the overlay to land and the
@@ -20,14 +21,11 @@ export function Prematch({stage,remaining,duration,offset=0,frame,metadata,stand
   const n=Math.max(1,Math.ceil(remaining-1e-6));
   // The countdown is the last five seconds of the walk-on and it is never skipped: the match clock,
   // the starting BGM and the "比赛开始" flash are all cued off it.
-  if(stage==='countdown')return <Stage className="cer-countdown"><div className="cd-shade"/>
-    <svg key={'bolt'+n} className={`cd-bolt k${n%2}`} viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden><polyline points={bolt(n)}/><polyline className="core" points={bolt(n)}/></svg>
-    <div key={n} className="cd-number">{n}</div><div className="cd-caption">比赛即将开始 · 倒计时不可跳过</div></Stage>;
+  if(stage==='countdown')return <Stage className="cer-countdown">
+    <SplitClock count={n}/><div className="cd-caption">开赛倒计时　{n}</div>
+  </Stage>;
   return <LineupIntro frame={frame} metadata={metadata} standings={standings} images={images} models={models} duration={duration} remaining={remaining} offset={offset} free={free} paused={paused} replay={replay} onCut={onCut} onSkip={onSkip}/>;
 }
-function bolt(seed:number){let s=seed*9301+49297;const r=()=>{s=(s*9301+49297)%233280;return s/233280;};const pts:string[]=[];const vertical=seed%2===0;
-  for(let i=0;i<=22;i++){const t=i/22;pts.push(vertical?`${960+(r()-.5)*180+(t-.5)*260},${t*1080}`:`${t*1920},${540+(r()-.5)*150+(t-.5)*-220}`);}return pts.join(' ');}
-
 export function StartFlash(){return <Stage className="cer-start"><div className="start-flash"/><div className="start-text">比赛开始</div></Stage>;}
 
 // ---------------------------------------------------------------- victory
@@ -68,6 +66,7 @@ export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=
   useEffect(()=>{if(auto&&left===0)onNext();},[auto,left,onNext]);
   const dmg=(t:TeamId)=>(frame.teams[t] as {attack_damage?:number}).attack_damage??frame.teams[t].score,maxAssembly=(t:TeamId)=>{const a=stats.teams[t].assemblies.map((n,i)=>n?i+1:0);return Math.max(0,...a);};
   return <Stage className="cer-results" minHeight={920}>
+    <Sweep/>
     <div className="res-bg red"/><div className="res-bg blue"/>
     {TEAMS.map(t=>{const r=hero(t),img=r&&images[`${r.model_asset}|${t}|showcase`];return img?<img key={t} className={`res-robot ${t}`} src={img} alt=""/>:null;})}
     <div className="res-layout">
@@ -108,23 +107,26 @@ export function HighlightHud({clips,index,frame,side,onDone}:{clips:HighlightCli
     :clip.rivalTeam?`${TEAM_LABEL[clip.rivalTeam]} 建筑`:'';
   const team=star?.team??frame?.winner??'red';
   return <div className={`hl-hud ${team}`} aria-live="polite">
-    <div className="hl-hud-top">
-      <span className="hl-badge">HIGHLIGHT</span>
-      <b>{String(index+1).padStart(2,'0')}<small>/{String(clips.length).padStart(2,'0')}</small></b>
-      <span className={`hl-side ${side}`}>{side==='input'?'承受视角':'输出视角'}</span>
-      <span className="hl-clock">{clipClock(clip.time)}</span>
-    </div>
-    <div key={clip.key} className="hl-hud-card">
-      <div className="hl-hud-title"><span>{clip.title}</span><small>{clip.caption}</small></div>
-      <div className="hl-hud-meta">
-        {star&&<span className="hl-hud-star">输出 {TEAM_LABEL[star.team]} {star.slot} 号 · {clipRole(clip,frame!.robots)}</span>}
-        {receiving&&<span className="hl-hud-rival">承受 {receiving}</span>}
-        <span>{clip.kind==='siege'||clip.kind==='air'?'建筑伤害':clip.kind==='output'?'峰值伤害':'本段伤害'}<b>{Math.round(clip.damage)}</b></span>
-        <span>击毁<b>{victims.length}</b></span>
-        {victims.length>0&&<span className="hl-hud-down">被击毁 {victims.map(v=>`${v.slot} 号`).join(' / ')}</span>}
+    <Sweep key={clip.key}/>
+    <div className="hl-lower">
+      <div className="hl-hud-top">
+        <span className="hl-badge">HIGHLIGHTS</span>
+        <b>{String(index+1).padStart(2,'0')}<small>/{String(clips.length).padStart(2,'0')}</small></b>
+        <span className={`hl-side ${side}`}>{side==='input'?'承受视角':'输出视角'}</span>
+        <span className="hl-clock">{clipClock(clip.time)}</span>
       </div>
-      <div className="hl-hud-pips">{clips.map((c,i)=><i key={c.key} className={i<index?'done':i===index?'now':''}/>)}</div>
-      <div className="hl-hud-progress"><i style={{animationDuration:`${CLIP_SECONDS}s`}}/></div>
+      <div key={clip.key} className="hl-hud-card">
+        <div className="hl-hud-title"><span>{clip.title}</span><small>{clip.caption}</small></div>
+        <div className="hl-hud-meta">
+          {star&&<span className="hl-hud-star">输出 {TEAM_LABEL[star.team]} {star.slot} 号 · {clipRole(clip,frame!.robots)}</span>}
+          {receiving&&<span className="hl-hud-rival">承受 {receiving}</span>}
+          <span>{clip.kind==='siege'||clip.kind==='air'?'建筑伤害':clip.kind==='output'?'峰值伤害':'本段伤害'}<b>{Math.round(clip.damage)}</b></span>
+          <span>击毁<b>{victims.length}</b></span>
+          {victims.length>0&&<span className="hl-hud-down">被击毁 {victims.map(v=>`${v.slot} 号`).join(' / ')}</span>}
+        </div>
+        <div className="hl-hud-pips">{clips.map((c,i)=><i key={c.key} className={i<index?'done':i===index?'now':''}/>)}</div>
+        <div className="hl-hud-progress"><i style={{animationDuration:`${CLIP_SECONDS}s`}}/></div>
+      </div>
     </div>
     <button className="hl-hud-skip" onClick={onDone}>跳过高光</button>
   </div>;
@@ -154,7 +156,7 @@ export function Highlights({clips,frame,metadata,images,onDone}:{clips:Highlight
   if(!clip)return <Stage className="cer-highlight empty">
     <div className="hl-tint"/>
     <div className="hl-empty">
-      <span className="hl-badge">HIGHLIGHT</span>
+      <span className="hl-badge">HIGHLIGHTS</span>
       <h2>本局没有留下可用的高光素材</h2>
       <p>对局太短或没有发生交火：高光从裁判事件里剪，不会凭空补镜头。</p>
     </div>
@@ -171,7 +173,7 @@ export function Highlights({clips,frame,metadata,images,onDone}:{clips:Highlight
     <div key={clip.key} className="hl-cut">
       <div className="hl-flash"/><div className="hl-sweep"/>
       <div className="hl-head">
-        <span className="hl-badge">HIGHLIGHT</span>
+        <span className="hl-badge">HIGHLIGHTS</span>
         <b>{String(index+1).padStart(2,'0')}<small>/{String(total).padStart(2,'0')}</small></b>
         <span className="hl-clock">{clipClock(clip.time)}</span>
       </div>
@@ -198,17 +200,30 @@ export function Highlights({clips,frame,metadata,images,onDone}:{clips:Highlight
   </Stage>;
 }
 
-// ---------------------------------------------------------------- MVP
+// Temporary studio stand-ins. Keep the two roles independent of player
+// names or identity data, including in AI-only games and old replays.
+function AwardPortrait({role}:{role:string}){
+  return <figure className="award-portrait" aria-label={role+'肖像占位'}>
+    <svg viewBox="0 0 390 680" aria-hidden>
+      <path className="award-head" d="M146 202Q122 179 121 135L110 111Q105 90 117 94L114 69Q109 8 189 4Q274 4 268 73L265 94Q280 91 272 117L261 141Q253 185 234 202L239 234 203 285 141 230Z"/>
+      <path className="award-shirt" d="M137 221L74 249Q35 261 26 310L2 417 39 430 46 666H345L357 427 388 414 362 307Q354 263 316 248L242 221Q192 264 137 221Z"/>
+      <path className="award-piping" d="M19 365 40 291 112 240 55 305ZM367 365 340 294 267 237 323 302ZM252 309l16-28 16 28h-8l-8-15-8 15Z"/>
+    </svg>
+    <figcaption>{role}</figcaption>
+  </figure>;
+}
+
 export function MvpCard({mvp,metadata,image,onBack,onClose,closeLabel='回到战场'}:{mvp:Mvp;metadata:Metadata|null;image?:string;onBack:()=>void;onClose:()=>void;closeLabel?:string}){
   const r:Robot=mvp.robot,team=r.team,{code,name}=nickname(r);
   return <Stage className={`cer-mvp ${team}`} minHeight={1080}>
-    <div className="mvp-bg"/><div className="mvp-streak"/>
+    <Sweep/><div className="mvp-bg"/><div className="mvp-streak"/>
     <div className="mvp-content">
+      <div className="award-crew"><AwardPortrait role="操作手"/><AwardPortrait role="研发代表"/></div>
       <div className="mvp-word">MVP</div>
-      <div className="mvp-team"><TeamCrest metadata={metadata} team={team} size={260}/><h2>{teamName(metadata,team)}</h2><small>{metadata?`${MODE_LABELS[metadata.teams[team].mode]} · ${metadata.teams[team].version.slice(0,10)}`:''}</small></div>
+      <div className="mvp-team"><TeamCrest metadata={metadata} team={team} size={244}/><h2>{teamName(metadata,team)}</h2></div>
       <div className="mvp-robot">{image&&<img src={image} alt=""/>}</div>
       <div className="mvp-panel">
-        <div className="mvp-id"><em>{r.slot}</em><div><span>{name}</span><b>{robotName(r)}</b></div>{code&&<small>{code}</small>}</div>
+        <div className="mvp-id"><em>{r.slot}</em><div><span>{name}</span><b>{r.role==='aerial'?'指挥手':robotName(r)}</b></div>{code&&<small>{code}</small>}</div>
         {mvp.lines.map(l=><div key={l.label} className="mvp-line"><span>{l.label}</span><b>{l.value}{l.unit&&<small>{l.unit}</small>}</b></div>)}
         {mvp.note&&<p>{mvp.note}</p>}
       </div>

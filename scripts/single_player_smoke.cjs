@@ -72,6 +72,22 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await press('游戏设置');
     await page.waitForTimeout(450);
     await snap('settings');
+    const dialog=page.locator('.bay-dialog');
+    const setting=name=>dialog.getByRole('button',{name,exact:true}).click();
+    await setting('声音');
+    const music=dialog.getByRole('slider',{name:'音乐音量'});
+    await music.press('Home');
+    assert.equal(await page.evaluate(()=>window.soulDiagnostics().audio.bgmVolume),0);
+    for(let i=0;i<6;i++)await music.press('PageUp');
+    await setting('按键');
+    await dialog.getByLabel('前进').selectOption('KeyS');
+    assert.equal(await dialog.getByLabel('后退').inputValue(),'KeyW');
+    await setting('恢复默认键位');
+    await setting('语言');
+    for(const [name,title] of [['English','Settings'],['日本語','設定'],['繁體中文','遊戲設定'],['简体中文','游戏设置']]){
+      await setting(name);
+      assert.equal(await dialog.locator('h2').innerText(),title);
+    }
     await page.keyboard.press('Escape');
     await press('下一台机体');
     await page.waitForTimeout(1600);

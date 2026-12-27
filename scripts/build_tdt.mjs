@@ -3,13 +3,12 @@ import {writeFileSync} from 'node:fs'
 import * as T from 'three'
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js'
 import {build,deg,tdtWheel} from './tunnel_trio/models.mjs'
-import {tdtEye} from '../frontend/src/tdt.ts'
 import rules from '../config/rules.json' with {type:'json'}
 
 const {root,pose,body}=build(1),get=name=>root.getObjectByName(name)
-// The reviewed rig takes offsets from -19 degrees. Game limits are absolute.
+// The reviewed rig takes offsets from -10 degrees. Game limits are absolute.
 const [down,up]=rules.robot_designs['2774'].pitch_limits_rad
-const heights=[],angles=[down, -19*deg, 0, up].map(pitch=>pitch+19*deg)
+const heights=[],angles=[down,0,up].map(pitch=>pitch+10*deg)
 for(let i=0;i<=48;i++){
   let top=0
   for(const yaw of (i<16?[-Math.PI,0,Math.PI]:[0]))for(const pitch of (i<16?angles:[0])){
@@ -25,16 +24,6 @@ body.userData.rm27='TDT'
 const turret=get('MainYaw')
 turret.name='Turret'
 get('Pitch').name='GunPitch'
-// The annotation fixes the neutral lens position. Carry the offset on
-// the large yaw bearing, upstream of roll, fine yaw and gun pitch.
-const pan=new T.Group(),tilt=new T.Group(),eye=new T.Group()
-pan.name='TdtSightYaw'
-tilt.name='TdtSightPitch'
-eye.name='OpticalCenter'
-pan.position.copy(turret.worldToLocal(tdtEye.clone()))
-turret.add(pan)
-pan.add(tilt)
-tilt.add(eye)
 for(let i=0;i<4;i++){
   const wheel=get('Omni'+i),carrier=wheel.parent
   const hub=new T.Group()

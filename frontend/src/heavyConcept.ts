@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import rm26Assets from './rm26Assets.json';
 import type {Frame,Robot,TeamId} from './types';
 import {terrainHeight} from './terrain';
 import {createTechCore} from './techCore';
@@ -8,13 +9,17 @@ export const HEAVY_CONCEPT='/assets/robot-heavy-concept.glb';
 export const HEAVY_DUAL='/assets/robot-heavy-dual.glb';
 // Keep saved model IDs stable and invalidate the year-long asset cache on rebuild.
 const assetRevisions=new Map([
-  [HEAVY_DUAL,'565b13f72c56'],
-  ['/assets/rm27/TDT.glb','47d5759eb9db'],
-  ['/assets/rm27/ORIGIN.glb','09a69f238182'],
-  [HEAVY_CONCEPT,'eb7521960a0d'],
+  ...Object.entries(rm26Assets),
+  ['/assets/rm27/NJUST.glb','685828526a4c'],
+  [HEAVY_DUAL,'3ccaa89eaf58'],
+  ['/assets/rm27/A234.glb','d455b6512369'],
+  ['/assets/rm27/TDT.glb','a4c87e327de9'],
+  ['/assets/rm27/ORIGIN.glb','e76a7d040b04'],
+  [HEAVY_CONCEPT,'caf2b208578d'],
   ['/assets/rm27/balance.glb','a9f6fd603a66'],
   ['/assets/robot-2733-spec2027.glb','e2c180f7ae1c'],
   ['/assets/rm27/robot-2771-spec2027.glb','94a72d27933c'],
+  ['/assets/rm27/robot-2771-three.glb','7b03f4582ee3'],
 ]);
 export function robotAssetUrl(url:string){
   const revision=assetRevisions.get(url);

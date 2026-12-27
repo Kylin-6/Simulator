@@ -1,3 +1,4 @@
+import {tr} from './options';
 import {ROLE_NAMES,type Frame,type RobotHardware,type RobotSkin,type Role,type TeamId,type TeamLineup} from '../types';
 import playerModels from '../../../config/player_models_2027.json';
 import type {ControlMode,Formation} from './transport';
@@ -9,6 +10,8 @@ export type Squad={sentryMode?:'automatic'|'semi_automatic';lineup:TeamLineup;sk
 export type Plan={season:'2027';team:TeamId;squads:Record<'2027',Record<TeamId,Squad>>};
 
 export const DOGLEG='/assets/rm27/robot-2771-spec2027.glb';
+export const THREE_GIMBAL='dogleg-three';
+export const DOGLEG_THREE='/assets/rm27/robot-2771-three.glb';
 const identities:Record<string,{name:string;focus:string}>=playerModels;
 
 // Live games, highlights and old player replays use the same presentation
@@ -18,7 +21,11 @@ export function applyPlayerModels(frame:Frame){
   for(const r of frame.robots){
     const info=identities[r.model_slot??r.slot];
     if(info){r.design_name=info.name;r.design_focus=info.focus;}
-    if(r.model_slot===2771)r.model_asset=DOGLEG;
+    if(r.model_slot===2771){
+      const three=r.friction_wheels===3||r.model_asset===DOGLEG_THREE;
+      r.model_asset=three?DOGLEG_THREE:DOGLEG;
+      if(three)r.design_name=info.name+' · 三摩擦';
+    }
   }
 }
 // This is also applied to a server that is still finishing an older live game.
@@ -95,7 +102,7 @@ export function savedPlan(catalog:Catalog):Plan{
         if(squad.modes[squad.seat]==='off')squad.modes[squad.seat]='ai';
       }
       if(current||team===plan.team){
-        const skins=Object.fromEntries(catalog.skins.filter(skin=>skin.base_model!==2771&&rules.legal_models.includes(skin.base_model)&&source.skins[skin.base_model]===skin.id).map(skin=>[skin.base_model,skin.id]));
+        const skins=Object.fromEntries(catalog.skins.filter(skin=>(skin.base_model!==2771||skin.id===THREE_GIMBAL)&&rules.legal_models.includes(skin.base_model)&&source.skins[skin.base_model]===skin.id).map(skin=>[skin.base_model,skin.id]));
         if(!current&&!v2&&squad.skins[305]&&!skins[305])skins[305]=squad.skins[305];
         if(rules.legal_models.includes(2711))skins[2711]='heavy-concept';
         if(rules.legal_models.includes(2712))skins[2712]='heavy-dual';
@@ -117,7 +124,7 @@ export function formation(plan:Plan,catalog:Catalog):Formation{
       if(skin)selected[model]=skin.id;
       if(model===2711)selected[model]='heavy-concept';
       if(model===2712)selected[model]='heavy-dual';
-      if(model===2771)selected[model]='dogleg';
+      if(model===2771)selected[model]=skin?.id===THREE_GIMBAL?THREE_GIMBAL:'dogleg';
     }
     return selected;
   }
@@ -128,10 +135,18 @@ export function formation(plan:Plan,catalog:Catalog):Formation{
 }
 
 export function roleTitle(model:Pick<RobotHardware,'role'>){
-  if(model.role==='aerial')return '指挥手';
-  return ROLE_NAMES[model.role];
+  switch(model.role){
+    case 'aerial':return tr('指挥手','指揮手','Commander','指揮官');
+    case 'hero':return tr('英雄','英雄','Hero','ヒーロー');
+    case 'infantry':return tr('步兵','步兵','Infantry','歩兵');
+    case 'heavy':return tr('重装','重裝','Heavy','重装');
+    case 'sentry':return tr('哨兵','哨兵','Sentry','哨兵');
+    case 'engineer':return tr('工程','工程','Engineer','工兵');
+    case 'scout':return tr('侦察','偵察','Scout','偵察');
+    default:return ROLE_NAMES[model.role];
+  }
 }
 
-export const teamTitle=(team:TeamId)=>team==='red'?'红方':'蓝方';
-export const shortName=(model:RobotHardware)=>[2734,2735,2774].includes(model.slot)?model.name:model.asset==='/assets/rm27/A234.glb'?'A234 过洞哨兵':model.name.split(' ').slice(1).join(' ')||model.name;
+export const teamTitle=(team:TeamId)=>team==='red'?tr('红方','紅方','Red','赤'):tr('蓝方','藍方','Blue','青');
+export const shortName=(model:RobotHardware)=>[2734,2735,2736,2737,2738,2774,2775,2776].includes(model.slot)?model.name:model.asset==='/assets/rm27/A234.glb'?'A234 过洞哨兵':model.name.split(' ').slice(1).join(' ')||model.name;
 export const clock=(seconds:number)=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':');

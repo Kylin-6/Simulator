@@ -8,6 +8,7 @@ import {AgentBadge,AgentLogo} from './agentLogos';
 import {PROVIDERS,agentLabel,providerOf,robotAgent,teamAgents,type RobotAgent} from './agents';
 import {introAt,introSchedule,type IntroCut} from './intro';
 import './intro.css';
+import {LineupRadar,Sweep} from './MatchGraphics';
 
 const CHASSIS:Record<string,string>={mecanum:'麦克纳姆轮',swerve:'舵轮',omni:'全向轮',wheel_legged:'双轮足',quadrotor:'多旋翼',legged:'串联腿'};
 import {CHECKS} from './inspection';
@@ -144,6 +145,9 @@ export function LineupIntro({frame,metadata,standings,images,models:catalog,dura
     {(s.kind==='robot'||s.kind==='team')&&<><div className="li-bar top"/><div className="li-bar bottom"/></>}
     <div key={at.cut.key} className="li-cut" style={{'--len':`${at.length}s`} as CSSProperties}>
       {s.kind==='open'&&<Opening frame={frame} metadata={metadata} standings={standings} free={free}/>}
+      {s.kind==='open'&&at.length>=4&&at.progress<.52&&<div className="li-comparison"><LineupRadar robots={frame.robots}/><small>红方与蓝方上场阵容各项合计占比</small></div>}
+      {s.kind==='open'&&at.progress>=.52&&at.length>=4&&<Sweep cup/>}
+      {(s.kind==='team'||s.kind==='faceoff'||(s.kind==='robot'&&s.index===0))&&<Sweep/>}
       {s.kind==='team'&&<TeamCard frame={frame} metadata={metadata} team={s.team} images={images}/>}
       {s.kind==='robot'&&robot&&<RobotShot frame={frame} metadata={metadata} r={robot} index={s.index} count={s.count} length={at.length} ranges={ranges} models={models}/>}
       {s.kind==='faceoff'&&<Faceoff frame={frame} metadata={metadata} images={images} progress={at.progress}/>}

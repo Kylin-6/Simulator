@@ -4,7 +4,8 @@
 
 | 阶段 | 文件 | 来源 |
 | --- | --- | --- |
-| 首页/大厅 | soul-theme.mp3 | 原创合成（compose_score.py）：110 BPM，D 小调混合管弦：滤波琶音前奏、弦乐跳弓与圆号主歌、铜管主旋律副歌、钢琴与合唱桥段，尾声收回前奏无缝循环（87 秒） |
+| 主菜单 | [before-we-roll-out.mp3](../../frontend/public/assets/audio/before-we-roll-out.mp3) | 《上场之前》 · Before We Roll Out，使用 OpenAI Sound 创作的纯器乐。112 BPM，56 小节，循环 120 秒 |
+| 广播大厅 | soul-theme.mp3 | 由 `compose_score.py` 合成的 D 小调管弦主题，110 BPM，87 秒 |
 | 出战机库 | hangar.m4a | 原创合成（100 BPM，机械感琶音与圆润低音） |
 | 赛前过场 / 选边 | pick-bgm.mp3（备用 pick-theme.mp3） | 用户提供的曲目 |
 | 五秒倒计时 | countdown.m4a | 原创合成（独立五秒渐强，滚奏与低音鼓） |
@@ -14,7 +15,11 @@
 | MVP | mvp-theme.mp3 | 用户提供的曲目 |
 | 对局高光 | highlight-theme.mp3 | 用户提供的曲目 |
 
-首页/大厅主题由 `compose_score.py` 原创合成：弦乐、铜管与合唱为带限锯齿波失谐合奏（合唱经元音共振峰滤波），钢琴为加法合成，钟琴为 FM 合成，鼓与打击乐为物理近似模型，再经合成厅堂混响、母带均衡与限幅，统一到 −18 LUFS、−1.5 dBTP。音符、滤波与混响尾音越过结尾时回绕到开头，循环处无缝。同一母带另出 192 kbps MP3 孪生文件，供不解码 AAC 的浏览器使用。机库、倒计时与胜利仍由 `compose_broadcast.py` 合成（self-check 保留为生成源）。全部非比赛配乐均为原创，没有剪取正式比赛曲。生成源需要 NumPy 与 SciPy，以及 macOS 的 afconvert 或 ffmpeg 编码 AAC、ffmpeg（或项目环境中的 imageio-ffmpeg）编码 MP3，正常启动应用无需这些音频生成依赖。
+《上场之前》从实验室里调车的节奏写到全队登场。金属轻敲和合成器拨弦先给出短句，电吉他接过旋律，约 1 分 09 秒时弦乐和鼓一起展开。尾奏的低音延续到第一拍，母带为 48 kHz 双声道，综合响度 −18 LUFS。发行版直接使用已剪辑的 MP3，下面的合成脚本不会覆盖它。
+
+玩家首页只加载这首曲子。浏览器限制自动播放时，首次点按或按键后开始。切机、查看档案、打开设置和多人联机弹窗时保持进度，页面隐藏时暂停，离开首页时淡出。「游戏设置 → 声音 → 音乐音量」单独控制配乐，右上角的声音开关控制音乐和音效。
+
+广播大厅主题由 `compose_score.py` 合成。弦乐、铜管与合唱为带限锯齿波失谐合奏（合唱经元音共振峰滤波），钢琴为加法合成，钟琴为 FM 合成，鼓与打击乐为物理近似模型，再经合成厅堂混响、母带均衡与限幅，统一到 −18 LUFS、−1.5 dBTP。音符、滤波与混响尾音越过结尾时回绕到开头，循环处无缝。同一母带另出 192 kbps MP3 孪生文件，供不解码 AAC 的浏览器使用。机库、倒计时与胜利仍由 `compose_broadcast.py` 合成（self-check 保留为生成源）。生成源需要 NumPy 与 SciPy，以及 macOS 的 afconvert 或 ffmpeg 编码 AAC、ffmpeg（或项目环境中的 imageio-ffmpeg）编码 MP3，正常启动应用无需这些音频生成依赖。
 
 ```bash
 python3 assets/audio/compose_score.py

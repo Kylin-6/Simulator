@@ -5,7 +5,7 @@ import type {Frame,MatchEvent,Projectile,RenderFeed,TeamId} from './types';
 import {baseProtected,outpostHolder} from './types';
 import {terrainHeight} from './terrain';
 import {REBOUND_LIFE,Ricochets} from './ricochets';
-import {liveAlpha,robotWorld,toWorld} from './world';
+import {chassisOrientation,liveAlpha,robotWorld,toWorld} from './world';
 
 // Last trigger time per key (robot id, `base-red`, `outpost-blue`, `shot:red-3`) so models can flash armour lights and recoil.
 export const pulses=new Map<string,number>();
@@ -16,7 +16,10 @@ const rgb=(hex:string):RGB=>{const c=new THREE.Color(hex).convertLinearToSRGB();
 const HOT=rgb('#fff5dc'),FLAME=rgb('#ffb04a'),EMBER=rgb('#ff5420'),SMOKE=rgb('#3e3b38'),ASH=rgb('#7c7873'),DUST=rgb('#a39683'),STEAM=rgb('#e2ebee'),GOLD=rgb('#ffd27a'),HEAL=rgb('#7dffa8');
 const GLOW:Record<TeamId,RGB>={red:rgb('#ff6b4f'),blue:rgb('#4fb4ff')};
 // Rulebook table 4-1. The mesh scale is the physical radius, for live and spent balls.
-const BALL=rgb('#92ff30'),LUMINOUS=rgb('#e8fff6'),CALIBRE_SPLIT=(.0084+.02125)/2;
+// RMUC table 4-1: fluorescent yellow-green TPU. The thin motion smear
+// integrates a fraction of a video frame, independent of simulation ticks.
+const EXPOSURE_17=1/130;
+const BALL=rgb('#baff52'),FEED=rgb('#54ff48'),STREAK=rgb('#80ea33'),LUMINOUS=rgb('#e8fff6'),CALIBRE_SPLIT=(.0084+.02125)/2;
 const ballVertex=`varying vec3 vNormal;varying float vHeavy;
 void main(){
   vHeavy=step(${CALIBRE_SPLIT.toFixed(6)},length(instanceMatrix[0].xyz));
@@ -26,7 +29,7 @@ void main(){
 const ballFragment=`varying vec3 vNormal;varying float vHeavy;
 void main(){
   float facing=abs(normalize(vNormal).z);
-  vec3 small=mix(vec3(${BALL.join(',')})*.78,vec3(.8,1.,.4),facing*facing);
+  vec3 small=mix(vec3(${BALL.join(',')})*.78,vec3(.86,1.,.54),facing*facing);
   vec3 large=mix(vec3(${LUMINOUS.join(',')}),vec3(1.),1.-facing);
   gl_FragColor=vec4(mix(small,large,vHeavy),1.-.38*vHeavy*facing);
 }`;
@@ -173,6 +176,7 @@ class FxWorld{
   court:Frame['court']|null=null;time=0;private previous:Frame|null=null;private projectiles=new Map<number,Projectile>();
   private dummy=new THREE.Object3D();private v=new THREE.Vector3();private w=new THREE.Vector3();private robot=new THREE.Vector3();
 
+  private feedPose=new THREE.Quaternion();private feedTarget=new THREE.Quaternion();
   private rebounds=new Ricochets();
   private head=new THREE.Vector3();private tail=new THREE.Vector3();private ringTint=new THREE.Color();
   clear(){this.rebounds.clear();this.previous=null;this.projectiles.clear();pulses.clear();this.time=0;this.glow.items=[];this.smoke.items=[];this.sparks.items=[];this.debris=[];this.rings=[];this.flashes=[];this.later=[];this.emitters.clear();}
@@ -191,13 +195,11 @@ class FxWorld{
   }
 
   muzzle(p:THREE.Vector3,dir:THREE.Vector3,heavy:boolean){
-    // Friction wheels launch plastic balls: a brief green glint and a faint puff,
-    // rather than burning propellant or a second stream of orange "projectiles".
-    const color=heavy?LUMINOUS:BALL;
-    this.glow.add({p:p.clone(),v:dir.clone().multiplyScalar(.5),life:.04,s0:heavy?.10:.078,s1:.025,c0:color,c1:color,a:heavy?.5:.72});
-    // A shared flash slot replaces one permanently evaluated point light per robot.
-    if(this.flashes.length<LIGHTS)this.light(p,color,.15,.05,1);
-    if(heavy)this.smoke.add({p:p.clone(),v:dir.clone().multiplyScalar(.25),life:.22,s0:.035,s1:.12,c0:DUST,c1:DUST,a:.06,drag:3,fadeIn:.1});
+    // The small ball itself provides the light once it leaves the feed.
+    if(!heavy)return;
+    this.glow.add({p:p.clone(),v:dir.clone().multiplyScalar(.5),life:.04,s0:.10,s1:.025,c0:LUMINOUS,c1:LUMINOUS,a:.5});
+    if(this.flashes.length<LIGHTS)this.light(p,LUMINOUS,.15,.05,1);
+    this.smoke.add({p:p.clone(),v:dir.clone().multiplyScalar(.25),life:.22,s0:.035,s1:.12,c0:DUST,c1:DUST,a:.06,drag:3,fadeIn:.1});
   }
   ricochet(p:THREE.Vector3,e:MatchEvent){
     this.rebounds.add(e);
@@ -343,15 +345,30 @@ class FxWorld{
       if(this.previous)for(const p of this.previous.projectiles)this.projectiles.set(p.id,p);
     }
     const {head,tail}=this;let count=0;
+    // A concealed charger lights the central feed. A chassis-space point
+    // keeps this spill off the pitch assembly, even while the gun slews.
+    for(const r of f.robots){
+      if(!r.alive||r.ammo<=0||!r.muzzle_height_m||(r.role!=='sentry'&&r.role!=='infantry'))continue;
+      const old=feed.previous?.robots.find(o=>o.id===r.id);
+      const height=old?.alive&&old.muzzle_height_m!==undefined
+        ?THREE.MathUtils.lerp(old.muzzle_height_m,r.muzzle_height_m,alpha):r.muzzle_height_m;
+      if(old&&!old.alive)toWorld(f.court,r.x,r.y,r.z,head);
+      else robotWorld(feed,r,alpha,head);
+      this.v.set(0,height-.055,0);
+      if(r.quaternion)this.v.applyQuaternion(chassisOrientation(r.quaternion,old?.alive?old.quaternion:undefined,alpha,this.feedPose,this.feedTarget));
+      head.add(this.v);
+      this.glow.write(head,.095,FEED,FEED,0,.14);
+    }
     for(const p of f.projectiles){
       if(count>=320)break;
       const old=this.projectiles.get(p.id),heavy=p.role==='hero'||p.role==='heavy',back=old?0:(1-alpha)*f.dt;
       if(old)toWorld(f.court,old.x+(p.x-old.x)*alpha,old.y+(p.y-old.y)*alpha,old.z+(p.z-old.z)*alpha,head);
       else toWorld(f.court,p.x-p.vx*back,p.y-p.vy*back,p.z-p.vz*back,head);
       this.v.set(p.vx,p.vz,p.vy);const speed=this.v.length();if(speed<1e-3)continue;
-      tail.copy(head).addScaledVector(this.v,-Math.min(.035,.9/speed));
+      tail.copy(head).addScaledVector(this.v,heavy?-Math.min(.035,.9/speed):-EXPOSURE_17);
+      this.sparks.write(tail,head,heavy?.045:p.radius*2.25,heavy?LUMINOUS:STREAK,heavy?.95:.77);
       const color=heavy?LUMINOUS:BALL;
-      this.sparks.write(tail,head,heavy?.045:.022,color,.95);this.glow.write(head,heavy?.14:.092,color,color,0,heavy?.65:.84);
+      this.glow.write(head,heavy?.14:p.radius*6.2,color,color,0,heavy?.65:.21);
       if(balls){this.dummy.position.copy(head);this.dummy.rotation.set(0,0,0);this.dummy.scale.setScalar(p.radius);this.dummy.updateMatrix();balls.setMatrixAt(count++,this.dummy.matrix);}
     }
     // Live shots always have priority in the original 320-instance draw.
@@ -359,9 +376,10 @@ class FxWorld{
       const b=this.rebounds.slots[i],fade=Math.min(1,(REBOUND_LIFE-b.age)*5),color=b.radius>=CALIBRE_SPLIT?LUMINOUS:BALL;
       toWorld(f.court,b.x,b.y,b.z,head);
       this.v.set(b.vx,b.vz,b.vy);
-      tail.copy(head).addScaledVector(this.v,-Math.min(b.age,.022));
-      this.sparks.write(tail,head,b.radius*1.7,color,.65*fade);
-      this.glow.write(head,b.radius*6,color,color,0,.55*fade);
+      const heavy=b.radius>=CALIBRE_SPLIT;
+      tail.copy(head).addScaledVector(this.v,-Math.min(b.age,heavy?.022:EXPOSURE_17));
+      this.sparks.write(tail,head,b.radius*1.7,heavy?color:STREAK,(heavy?.65:.39)*fade);
+      this.glow.write(head,b.radius*6,color,color,0,(heavy?.55:.12)*fade);
       this.dummy.position.copy(head);this.dummy.scale.setScalar(b.radius);
       this.dummy.updateMatrix();balls.setMatrixAt(count++,this.dummy.matrix);
     }

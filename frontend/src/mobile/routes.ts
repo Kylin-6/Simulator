@@ -1,5 +1,5 @@
 import {terrainHeight} from '../terrain';
-import type {Court,Robot,TeamId} from '../types';
+import type {Court,Frame,Robot,RobotHardware,TeamId} from '../types';
 
 // Coordinates and crossing clearances for local navigation.
 // The player court is the full Engine snapshot, including its navigation graph.
@@ -26,6 +26,23 @@ const turns:Point[]=[
 ];
 const tunnels=[['road_tunnel',.93,.44],['near_tunnel',1.75,.66],['far_tunnel',1.65,1.55]] as const;
 const canClimb=(r:Robot)=>r.model_slot===305||r.model_slot===2771||(r.step_climb_m??0)>=.2;
+export const rm26=(r:Robot)=>[2736,2737,2738,2775,2776].includes(r.model_slot??r.slot);
+
+// The worker sends dimensions and field limits once, with the initial frame.
+// Compare height against the lowest roof and width with the chassis aligned.
+export function tunnelFit(f:Frame,r:Robot){
+  const model:(RobotHardware&{transform_time_s?:number})|undefined=f.robot_models?.[r.model_slot??r.slot];
+  const field=f.rulebook_rules?.terrain_geometry;
+  if(!r.transform_allowed||!model?.transform_allowed||model.capabilities?.tunnel!==true||
+    !Array.isArray(field?.tunnel_clearance_m)||!field.tunnel_clearance_m.length)return;
+  const height=model.folded_height_m,seconds=model.transform_time_s;
+  const [length,width]=model.extended_m??[],passage=field.tunnel_passage_m;
+  if(height===undefined||seconds===undefined||
+    ![height,seconds,width,length,passage,...field.tunnel_clearance_m].every(v=>Number.isFinite(v)&&v>0))return;
+  const clearance=Math.min(...field.tunnel_clearance_m)-height;
+  if(clearance<0||width>passage)return;
+  return {seconds,clearance,width,length,passage};
+}
 
 class Box{
   x:number;y:number;w:number;h:number;c:number;s:number;
@@ -72,7 +89,7 @@ export class Course{
   private readonly edges=new Map<Point,Edge[]>();
   private readonly links:Crossing[]=[];
   private readonly tiles=new Map<number,Court['terrain']>();
-  constructor(private readonly court:Court,r:Robot){
+  constructor(private readonly court:Court,r:Robot,canPass:boolean){
     const a=court as Field;
     this.margin=r.radius+.025;
     this.boxes=a.obstacles.filter((w:Wall&{id?:string})=>!w.id?.includes('roof')||w.id.includes('_tunnel_roof')).map(w=>new Box(w));
@@ -99,7 +116,7 @@ export class Course{
         // Only a jumper may enter there. A loaded carrier can take the end ramp.
         if(r.model_slot===305)add(point([8.25,11.82]),point([8.25,13.65]),'road');
       }
-      if(r.transform_allowed)for(const [name,before,after] of tunnels){
+      if(canPass)for(const [name,before,after] of tunnels){
         const start=zone(a,side+'_'+name+'_0'),end=zone(a,side+'_'+name+'_2');
         const length=dist(start,end),ux=(end[0]-start[0])/length,uy=(end[1]-start[1])/length;
         add([start[0]-ux*before,start[1]-uy*before],[end[0]+ux*after,end[1]+uy*after],'tunnel');
@@ -228,11 +245,12 @@ export class Course{
 }
 
 const courses=new WeakMap<Court,Map<string,Course>>();
-export function course(a:Court,r:Robot){
+export function course(f:Frame,r:Robot){
+  const a=f.court,canPass=!!tunnelFit(f,r);
   let cache=courses.get(a);
   if(!cache){cache=new Map();courses.set(a,cache);}
-  const key=[r.team,r.model_slot,r.radius,canClimb(r),r.transform_allowed].join('/');
-  if(!cache.has(key))cache.set(key,new Course(a,r));
+  const key=[r.team,r.model_slot,r.radius,canClimb(r),canPass].join('/');
+  if(!cache.has(key))cache.set(key,new Course(a,r,canPass));
   return cache.get(key)!;
 }
 
@@ -256,26 +274,52 @@ export class Navigator{
   private enter(c:Crossing,now:number){
     this.crossing=c;this.since=now;this.best=0;
   }
-  private cross(r:Robot,now:number):Motion|undefined{
+  private cross(f:Frame,r:Robot):Motion|undefined{
+    const {time:now,robots:near}=f;
     const c=this.crossing!,{a,b,kind}=c,d=dist(a,b),ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
     const x=r.x-a[0],y=r.y-a[1],along=x*ux+y*uy,drift=y*ux-x*uy;
+    const tunnel=kind==='tunnel',folding=tunnel&&rm26(r);
     if(along>=d-.08&&r.grounded){
       this.crossing=undefined;this.since=now;this.best=Infinity;
+      if(folding)return {move:[0,0],transform:false};
       return;
     }
     if(along>this.best+.08){this.since=now;this.best=along;}
     if(now-this.since>3.2||Math.abs(drift)>.55){
       c.reverse=true;this.avoid=b;this.retry=now+8;
     }
-    if(c.reverse&&(along<=.05||now-this.since>7)){this.path=[];this.crossing=undefined;return;}
+    if(c.reverse&&(along<=.05||!folding&&now-this.since>7)){
+      this.path=[];this.crossing=undefined;
+      if(folding)return {move:[0,0],transform:false};
+      return;
+    }
     // ORIGIN has two driven wheels. Steer its heading to correct drift
     // and brake before leaving the tunnel, as in terrain_routes._cross.
-    const balance=kind==='tunnel'&&r.model_slot===2735;
+    const balance=tunnel&&r.model_slot===2735;
     const heading=Math.atan2(uy,ux)-(balance?(c.reverse?-1:1)*Math.atan2(drift,Math.max(.5,d-along)):0);
     const angle=heading-r.heading,error=Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle)));
-    const tunnel=kind==='tunnel',motion:Motion={heading,power:200,move:[0,0]};
+    const motion:Motion={heading,power:200,move:[0,0]};
     if(tunnel)motion.transform=true;
     if((tunnel&&(r.transform_progress??0)<.999)||(!c.reverse&&kind!=='drop'&&(along<.25||!tunnel)&&error>.12&&r.grounded))return motion;
+    const correction=Math.max(-.22,Math.min(.22,-drift*1.5));
+    if(folding){
+      // A small yaw error still moves the front corner out toward the wall.
+      const fit=tunnelFit(f,r);
+      if(fit&&!c.reverse&&along<.25){
+        const width=fit.width*Math.abs(Math.cos(error))+fit.length*Math.abs(Math.sin(error));
+        if(width+2*Math.abs(drift)>fit.passage)return {...motion,move:[-uy*correction,ux*correction]};
+      }
+      // A second vehicle may enter after the approach was clear. Brake for
+      // the closing speed and let the retry back out without unfolding.
+      const sign=c.reverse?-1:1,v=Math.max(0,(r.vx*ux+r.vy*uy)*sign);
+      for(const m of near){
+        if(m.id===r.id||m.role==='aerial')continue;
+        const dx=m.x-r.x,dy=m.y-r.y,gap=(dx*ux+dy*uy)*sign,span=r.radius+m.radius;
+        if(gap<=0||gap>(c.reverse?along:d-along)+.35||Math.abs(dx*uy-dy*ux)>=span)continue;
+        const lead=Math.max(0,(m.vx*ux+m.vy*uy)*sign);
+        if(gap<span+Math.max(0,v*v-lead*lead)/6+.08)return {...motion,brake:true};
+      }
+    }
     if(!c.reverse&&(kind==='steps'||kind==='road')){
       const lead=(kind==='steps'?1.05:1.09)-along;
       if(r.model_slot===305&&lead>=.48&&lead<=.82&&r.vx*ux+r.vy*uy>1.35&&error<.12&&r.grounded&&!c.jumped){
@@ -288,18 +332,18 @@ export class Navigator{
       if(v>.45&&gap<v*v/6+.08)return motion;
       speed=Math.min(speed,Math.sqrt(4*Math.max(0,gap))/r.speed_reference_mps!);
     }
-    const correction=Math.max(-.22,Math.min(.22,-drift*1.5));
     motion.move=[ux*speed-uy*correction,uy*speed+ux*correction];
     return motion;
   }
-  drive(a:Court,r:Robot,goal:Point,now:number,near:Robot[],tolerance=.23):Motion{
+  drive(f:Frame,r:Robot,goal:Point,tolerance=.23):Motion{
+    const {time:now,robots:near}=f;
     if(this.crossing){
-      const result=this.cross(r,now);
+      const result=this.cross(f,r);
       if(result)return result;
     }
     const start=xy(r),stop:Motion={move:[0,0]};
     if(dist(start,goal)<=tolerance){this.path=[];this.blocked=undefined;return stop;}
-    const graph=course(a,r);
+    const graph=course(f,r);
     if(now<this.backUntil)return {move:this.back};
     // A new path isn't progress. When a revived chassis is stranded on the
     // lip, leave the upper band in the downhill direction before replanning.
@@ -329,7 +373,7 @@ export class Navigator{
         const c=graph.resume(start,goal);
         if(c&&!c.reverse&&!(this.retry>now&&this.avoid===c.b)){
           this.enter(c,now);this.path=[];
-          const result=this.cross(r,now);
+          const result=this.cross(f,r);
           if(result)return result;
         }
       }else this.recheck=now+2;
@@ -339,7 +383,7 @@ export class Navigator{
         // A collision can leave a wheel over a kerb. Return towards a
         // reachable surface instead of holding the last command against it.
         const c=graph.resume(start,goal);
-        if(c&&!(this.retry>now&&this.avoid===c.b)){this.enter(c,now);return this.cross(r,now)??stop;}
+        if(c&&!(this.retry>now&&this.avoid===c.b)){this.enter(c,now);return this.cross(f,r)??stop;}
         this.back=graph.rejoin(r,goal,near,this.exits++);this.backUntil=now+.5;
         return {move:this.back};
       }
@@ -357,7 +401,7 @@ export class Navigator{
         if(gap>.14||Math.hypot(r.vx,r.vy)>.52)break;
         this.path.shift();this.path[0]={to:b};
         this.enter({a,b,kind:link},now);
-        return this.cross(r,now)??stop;
+        return this.cross(f,r)??stop;
       }
       if(gap>.25&&!(gap<1.1&&graph.clear(start,b)))break;
       this.path.shift();this.since=now;this.best=Infinity;

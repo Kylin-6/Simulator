@@ -1,8 +1,9 @@
 /* Live walk-on. Camera cuts, time and the two teams all come from the match. */
 .walk-on,.soul-count,.soul-go{position:absolute;inset:0;z-index:7;overflow:hidden;color:white;pointer-events:none;font-family:var(--display)}
 .walk-on{background:var(--night);cursor:default;pointer-events:auto;isolation:isolate}
-.walk-on .soul-sky{opacity:.55;--cy:50%}
-.walk-on .soul-globe{width:min(130vh,95vw)}
+ .walk-backdrop{position:absolute;inset:0;background:
+  repeating-linear-gradient(116deg,transparent 0 95px,#ada7ef08 96px 97px),
+  linear-gradient(0deg,#070711,transparent 60%),linear-gradient(100deg,#580a1a,#110f1f 44%,#100f1b 56%,#043664)}
 .walk-on header,.walk-foot{position:absolute;left:4vw;right:4vw;display:flex;align-items:center;gap:16px;z-index:1}
 .walk-on header{top:0;height:10vh;font-size:clamp(13px,1.1vw,21px);font-weight:700;letter-spacing:.11em;border-bottom:1px solid var(--edge)}
 .walk-on header .bay-mark{width:clamp(26px,3.7vh,44px)}
@@ -16,13 +17,8 @@
 .walk-foot .cer-skip{position:static;border-radius:0;font-size:clamp(13px,1vw,20px);background:#24163ee8;border:1px solid #bd9dff80;padding:9px 16px;color:white}
 .walk-foot .cer-skip:hover{background:var(--violet)}
 .walk-cut{position:absolute;inset:10% 0;display:grid;place-items:center}
-.walk-cut:after{content:"";position:fixed;inset:0;pointer-events:none;background:linear-gradient(112deg,transparent 37%,#784cf6 37% 50%,#d8c5ff 50% 50.5%,transparent 50.5%);animation:walk-wipe .43s cubic-bezier(.25,.72,.24,1) both}
-@keyframes walk-wipe{from{transform:translateX(-100%)}to{transform:translateX(100%);opacity:0}}
 @keyframes walk-side{from{opacity:0;transform:translateX(var(--dx,-6vw))}}
 @keyframes walk-hit{from{opacity:0;scale:1.65;filter:blur(5px)}}
-.walk-title,.walk-cut>.soul-sign{position:absolute;animation:soul-reveal .68s both}
-.walk-title{top:8%;display:grid;justify-items:center;gap:1.5vh;font-size:clamp(13px,1.4vw,35px);letter-spacing:.63em;width:min(19vw,36vh)}
-.walk-cut>.soul-sign{bottom:9%;width:clamp(100px,12vw,255px)}
 .walk-versus,.walk-face,.walk-squad{display:flex;align-items:center;justify-content:center;width:100%;position:relative;gap:12vw}
 .walk-versus>div,.walk-team{width:36%;animation:walk-side .48s cubic-bezier(.16,.7,.24,1) both}
 .walk-versus>div{text-align:center;position:relative}
@@ -59,13 +55,31 @@
 .walk-spec dt{color:var(--soft);font-size:clamp(11px,.92vw,22px)}
 .walk-spec dd{margin:6px 0 0;font:700 clamp(13px,1.25vw,32px) var(--mono)}
 .walk-spec small{color:var(--glow);font:700 1.14vw var(--mono)}
+.walk-on .walk-cut{isolation:isolate}
+.walk-on .match-sweep{inset:-12.5% 0}
+.walk-versus.compare{gap:31vw}
+.walk-versus.compare>div{width:31%}
+.walk-versus.compare strong{font-size:min(5.9vw,12vh)}
+.walk-versus.compare small{position:absolute;top:calc(50% + min(16.5vw,30vh));letter-spacing:.12em;font-size:max(12px,1.05vw);color:#dad4ed}
+.walk-versus .squad-photo{height:30vh;margin-bottom:3vh;mask-image:linear-gradient(black 80%,transparent)}
+.walk-versus.compare .squad-photo{opacity:.43;height:20vh}
+.walk-versus.compare>div{translate:0 -7vh}
+.walk-versus.duel>b{font-size:9vw;color:#e9ddff;filter:drop-shadow(0 6px 20px #000)}
+.squad-photo{height:33vh;width:100%;position:relative;isolation:isolate}
+.squad-photo img{width:var(--width);position:absolute;height:92%;object-fit:contain;left:calc(100% * var(--place));bottom:calc(12% * var(--row));translate:-50% 0;z-index:calc(2 - var(--row));filter:drop-shadow(0 8px 9px #000b);animation:walk-side .4s calc(.08s * var(--order)) both}
+.walk-squad>strong{font-size:min(6.3vw,12vh)}
+.walk-squad .squad-photo{margin-bottom:2vh}
+.walk-units>div{background:linear-gradient(106deg,color-mix(in srgb,var(--side) 18%,#14131d),#0d0d1bd9);height:min(10vh,calc(64vh / var(--units,6)));border-bottom:1px solid #ffffff20}
+.walk-units .mine{background:linear-gradient(110deg,color-mix(in srgb,var(--side) 52%,#241636),#231a38);border-left-color:var(--signal)}
+.walk-robot .walk-spec{background:linear-gradient(112deg,#171624ed,#100e1b72);padding:1.8vh 1.6vw;border-top:3px solid var(--side);box-shadow:0 17px 38px #0607115c}
+.walk-spec>b{font-size:min(7.5vw,13vh)}
+.walk-spec h2{font-size:clamp(18px,min(2.55vw,5.1vh),60px)}
+.walk-spec>div{padding:.5em .6em;letter-spacing:0;color:white;background:linear-gradient(96deg,color-mix(in srgb,var(--side) 54%,#1a1932),transparent)}
+.walk-spec dl{display:grid;grid-template-columns:1fr;gap:.55vh;padding:1vh 0;margin:1.6vh 0}
+.walk-spec dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:.5em}
+.walk-spec dd{font-style:italic;font-size:clamp(13px,1.42vw,32px);margin:0}
 .walk-on.paused *{animation-play-state:paused}
 .soul-count,.soul-go{display:grid;justify-items:center;align-content:center;text-shadow:0 2px 12px #0b061d;z-index:15}
-.soul-count{background:radial-gradient(ellipse,transparent 36%,#1308298f)}
-.soul-count>div{position:relative;display:grid;place-items:center;width:min(24vh,32vw);aspect-ratio:1;background:radial-gradient(circle,#120927a6 30%,transparent 71%)}
-.soul-count svg{position:absolute;inset:0;width:100%}
-.soul-count b{font:italic 1000 min(15vh,19vw)/1 var(--display);padding-right:.07em;animation:walk-hit .32s ease-out both}
-.soul-count span{margin-top:1.3vh;letter-spacing:.35em;font-weight:700;font-size:clamp(14px,2.25vh,30px);text-shadow:0 1px 5px black,0 0 16px black}
 .soul-go{align-content:start;padding-top:23vh;animation:walk-start 1.35s both}
 .soul-go span{padding:.18em 2em .25em 2.28em;background:linear-gradient(105deg,transparent 5%,#5929d0dd 32% 68%,transparent 95%);font:italic 900 min(7vh,9vw) var(--display);letter-spacing:.28em;box-shadow:0 1px #dbcaff75}
 @keyframes walk-start{0%{opacity:0;transform:translateY(6%) scale(1.35)}18%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4%)}}
@@ -83,9 +97,14 @@
   .walk-spec dl{flex-wrap:wrap;gap:10px}
   .walk-spec small{font-size:12px}
   .walk-versus{gap:6vw}
-  .walk-title{width:47vw}
+  .walk-versus.compare{gap:7vw;translate:0 -12vh}
+  .walk-versus.compare .squad-photo{height:12vh}
+  .walk-versus.compare .lineup-radar{width:min(78vw,44vh);top:100%}
+  .walk-versus.compare small{display:none}
+  .walk-versus.duel .squad-photo{height:20vh}
+  .walk-squad .squad-photo{display:none}
 }
 @media(prefers-reduced-motion:reduce){
   .walk-on *,.soul-count *,.soul-go{animation:none!important}
-  .walk-cut:after{display:none}
+  .walk-on.paused *{animation:none!important}
 }

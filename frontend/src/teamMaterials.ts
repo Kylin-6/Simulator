@@ -1,5 +1,48 @@
 import * as THREE from 'three';
-import type {TeamId} from './types';
+import type {Robot,TeamId} from './types';
+
+// Same physical LEDs in both windows. Pitch and diameter are visual
+// measurements of the supplied SM01 photograph, in millimetres.
+const pitchX=4.2,pitchY=3,diameter=2.1;
+const heatDisplays=new WeakMap<THREE.Object3D,{value:number}>();
+function detectorDisplay(mesh:THREE.Mesh,material:THREE.MeshStandardMaterial,level:{value:number}){
+  const g=mesh.geometry;
+  if(!g.boundingBox)g.computeBoundingBox();
+  const {min,max}=g.boundingBox!;
+  // Use the common flat span inside the sloping front and rear bevels.
+  const heavy=(max.y-min.y)>.02;
+  const left=min.x*1000+(heavy?2.5:0),right=max.x*1000-(heavy?13.5:7.9);
+  const columns=1+Math.floor((right-left-diameter+.001)/pitchX);
+  const rows=Math.floor(((max.y-min.y)*1000-(heavy?8:2)+.001)/pitchY);
+  const grid=new THREE.Vector4((left+right)/2,(min.y+max.y)*500,columns,rows);
+  material.toneMapped=false;
+  material.customProgramCacheKey=()=> 'referee-detector-dots';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.detectorLevel=level;
+    shader.uniforms.detectorGrid={value:grid};
+    shader.vertexShader='varying vec2 vDetector;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\nvDetector=position.xy*1000.0;');
+    shader.fragmentShader='varying vec2 vDetector; uniform float detectorLevel; uniform vec4 detectorGrid;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec2 stepMM=vec2(${pitchX.toFixed(2)},${pitchY.toFixed(2)});
+        vec2 cell=(vDetector-detectorGrid.xy)/stepMM+detectorGrid.zw*0.5;
+        vec2 indexLED=floor(cell);
+        vec2 spacing=fwidth(cell);
+        float farMix=smoothstep(0.32,1.0,max(spacing.x,spacing.y));
+        float radius=length((fract(cell)-0.5)*stepMM);
+        float dotLED=1.0-smoothstep(0.72,${(diameter/2+.33).toFixed(2)},radius);
+        float haze=exp(-0.62*radius*radius);
+        float inside=step(0.0,min(indexLED.x,indexLED.y))*
+          step(indexLED.x+1.0,detectorGrid.z)*step(indexLED.y+1.0,detectorGrid.w);
+        float lit=step(indexLED.x+0.5,detectorLevel*detectorGrid.z);
+        float activeLED=inside*lit*step(0.001,max(emissive.r,emissive.b));
+        vec3 hue=detectorLevel>1.0?vec3(1.0,0.045,0.38):emissive/max(0.001,max(emissive.r,emissive.b));
+        vec3 diffuser=vec3(0.038,0.042,0.046)+vec3(inside*mix(0.115*dotLED,0.03,farMix));
+        float intensity=mix(0.075+1.22*dotLED+0.55*haze,0.86,farMix);
+        outgoingLight=diffuser*(1.0-activeLED*0.8)+activeLED*hue*intensity;
+        #include <opaque_fragment>`);
+  };
+}
 
 // Broadcast palette: saturated referee-light colours for LEDs and HUD fills; TEAM_COLORS stays the softer UI tint.
 export const LED_COLORS:Record<TeamId,string>={red:'#ff3b30',blue:'#2f8cff'};
@@ -90,14 +133,30 @@ export function chassisLighting(asset:THREE.Object3D){
   const parts=Array.from(materials,m=>({m,color:m.color.clone(),emissive:m.emissive.clone(),intensity:m.emissiveIntensity}));
   const bar=healthBar(asset);
   const lamps=parts.filter(p=>p.m!==bar?.m&&p.m.name.startsWith('TeamGlow'));
-  let disabled=false;
-  function power(alive:boolean,hp=1,maxHp=1){
+  const main=bar&&parts.find(p=>p.m===bar.m);
+  let disabled=false,protectedBar=false;
+  function power(alive:boolean,hp=1,maxHp=1,invulnerable=false){
     if(bar)bar.level.value=alive&&maxHp>0?THREE.MathUtils.clamp(hp/maxHp,0,1):0;
+    // LI01's main diffuser carries the state colour and the HP mask together.
+    // Team ID stays on the auxiliary lenses, armour and FI02.
+    const green=alive&&invulnerable;
+    if(main&&protectedBar!==green){
+      protectedBar=green;
+      if(green){
+        main.m.color.set('#056735');
+        main.m.emissive.set('#32ff76');
+      }else{
+        main.m.color.copy(main.color);
+        main.m.emissive.copy(main.emissive);
+      }
+    }
     if(disabled===!alive)return;
     disabled=!alive;
     for(const {m,color,emissive,intensity} of parts){
-      m.color.copy(color);
-      m.emissive.copy(emissive);
+      if(!protectedBar||m!==main?.m){
+        m.color.copy(color);
+        m.emissive.copy(emissive);
+      }
       if(disabled){
         // LI01 lenses have dedicated materials. Extinguish the team-coloured
         // base as well as emission on both auxiliary lenses.
@@ -107,11 +166,17 @@ export function chassisLighting(asset:THREE.Object3D){
       m.emissiveIntensity=disabled?0:intensity;
     }
   }
-  return {lamps,power};
+  const display=heatDisplays.get(asset);
+  function heat(r:Pick<Robot,'heat'|'max_heat'|'overheated'>){
+    if(display)display.value=r.overheated?2:r.max_heat>0?THREE.MathUtils.clamp(r.heat/r.max_heat,0,1):0;
+  }
+  return {lamps,power,heat};
 }
 
 export function cloneForTeam(scene:THREE.Object3D,team?:TeamId){
   const clone=scene.clone(true);
+  const level={value:0};
+  let detectorShell:THREE.MeshStandardMaterial|undefined;
   // The dogleg camera bridge now travels in the pitch batch. Preserve the
   // two original sub-threshold casters' policy after merging their bounds.
   const compactHead=clone.getObjectByName('Chassis')?.userData.rm27==='dogleg'
@@ -136,6 +201,25 @@ export function cloneForTeam(scene:THREE.Object3D,team?:TeamId){
     o.castShadow=o.parent!==compactHead&&(radius===0||radius>=SHADOW_CASTER_RADIUS);
     o.receiveShadow=true;
     const list=Array.isArray(o.material)?o.material as THREE.Material[]:[o.material as THREE.Material];
+    if(o.parent?.name==='MuzzleSpeedModule'&&o.material instanceof THREE.MeshStandardMaterial&&
+       o.material.name!=='TeamGlow'){
+      detectorShell??=new THREE.MeshStandardMaterial({name:'DetectorShell',color:0x191b20,roughness:.64,metalness:.19});
+      o.material=detectorShell;
+      tinted.set(detectorShell.uuid,detectorShell);
+      return;
+    }
+    // The GLB can share TeamGlow with armour and LI01. Give only the
+    // detector a separate program and one level uniform per vehicle.
+    if((o.name==='SM01Windows'||o.parent?.name==='MuzzleSpeedModule')&&
+       o.material instanceof THREE.MeshStandardMaterial&&o.material.name==='TeamGlow'){
+      const lamp=teamMaterial(o.material,team);
+      finish?.(lamp,o.geometry,team);
+      detectorDisplay(o,lamp,level);
+      heatDisplays.set(clone,level);
+      tinted.set(lamp.uuid,lamp);
+      o.material=lamp;
+      return;
+    }
     const shared=list.map(m=>tint(m,o.geometry));
     o.material=Array.isArray(o.material)?shared:shared[0];
   });
