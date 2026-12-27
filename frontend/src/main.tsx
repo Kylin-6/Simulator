@@ -2,10 +2,10 @@ import {createRoot} from 'react-dom/client';
 import './style.css';
 import {Launcher} from './Launcher';
 import {DefaultLoadingManager} from 'three';
-import {gameUrl,touch,webBuild} from './mobile/device';
+import {gameUrl,playerWindow,touch,webBuild} from './mobile/device';
 if(webBuild)DefaultLoadingManager.setURLModifier(gameUrl);
 if(touch){
-  (window as Window&{soulBack?:()=>boolean}).soulBack=()=>{
+  (playerWindow() as Window&{soulBack?:()=>boolean}).soulBack=()=>{
     const dialog=document.querySelector('dialog[open]');
     if(dialog){dialog.dispatchEvent(new Event('cancel',{cancelable:true}));return true;}
     if(document.querySelector('.bay-wait [role="alert"]'))return false;

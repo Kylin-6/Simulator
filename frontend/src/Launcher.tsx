@@ -14,7 +14,7 @@ import {deploy,request,type DriverConnection,type Formation} from './player/tran
 import {Backdrop,Loading,Mark,Signature,Wordmark} from './player/Identity';
 import './launcher.css';
 import './player/identity.css';
-import {gameUrl,offline,touch,webBuild} from './mobile/device';
+import {gameUrl,offline,playerWindow,touch,webBuild} from './mobile/device';
 import './mobile/phone.css';
 
 const LanLobby=lazy(()=>import('./player/LanLobby'));
@@ -23,6 +23,7 @@ const PlayerMatch=lazy(()=>import('./player/PlayerMatch'));
 type Route='home'|'drive'|'seat'|'history';
 type Session={connection:DriverConnection;config:Formation};
 type Health=Pick<Catalog,'engine'|'version'|'duration'|'simulation_hz'>&{lan?:boolean;local_hosting?:boolean;local_discovery?:boolean;cloud?:boolean;cloud_client?:boolean};
+const {location,history}=playerWindow();
 const entry=():Route=>location.hash==='#drive'?'seat':location.hash==='#history'?'history':'home';
 
 export function Launcher(){
@@ -226,6 +227,7 @@ export function Launcher(){
         <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{inspect&&squad.modes[focus]!=='off'?'选择此机位':offline?'单人训练':'单人游戏'}</strong><kbd>ENTER</kbd><ArrowRight/></button>
         {!inspect&&<>
           {!webBuild&&<button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>多人联机</strong><kbd>LAN</kbd><ArrowRight/></button>}
+          {webBuild&&<button className="bay-action bay-network" onClick={()=>location.assign('https://111.170.46.186:62719/')}><Network/><strong>线上房间</strong><ArrowRight/></button>}
           {!offline&&<button onClick={()=>navigate('history')}><History/><strong>比赛回放</strong><ChevronRight/></button>}
           <button onClick={()=>setInspect(true)}><ScanLine/><strong>机体档案</strong><ChevronRight/></button>
           {webBuild&&<button onClick={backToSite}><ArrowLeft/><strong>返回官网</strong></button>}
@@ -239,7 +241,7 @@ export function Launcher(){
       <button data-sound-model={adjacent(1)} aria-label="下一台机体" onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
       <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
-    <div className="bay-bottom"><span><i/>{webBuild?'网页版 · 单人训练':offline?'离线训练 · 简易 AI':localMode==='legacy'?'旧版单人服务':'本机单人模式'}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
+    <div className="bay-bottom"><span><i/>{webBuild?'网页版 · 单人训练与联机':offline?'离线训练 · 简易 AI':localMode==='legacy'?'旧版单人服务':'本机单人模式'}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
       <span><RotateCw size={15}/>拖动旋转</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>切换机体</span>}</div></>:
       <Assembly key={route} catalog={catalog} team={team} setEditing={setEditing} plan={plan} setPlan={setPlan} seatStep={route==='seat'} focus={focus}
         next={()=>route==='seat'?void launch(formation(plan,catalog)):navigate('seat')}/>}

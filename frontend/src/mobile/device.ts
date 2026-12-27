@@ -10,3 +10,7 @@ if(touch&&typeof document!=='undefined')document.documentElement.classList.add('
 export function gameUrl(path:string){
   return webBuild&&path.startsWith('/')&&!path.startsWith('//')?'.'+path:path;
 }
+
+export function playerWindow(){
+  return window.frameElement?.id==='soul-landscape'?window.parent:window;
+}
