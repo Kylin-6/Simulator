@@ -61,12 +61,13 @@ function Page(){return <html lang="zh-CN"><head>
  <div className="version">v{version}</div><p>{os}<br/>{note}</p>
  <a className="get" href={'download/'+file} download={file}><ArrowDownToLine size={18}/>下载 {['EXE','ZIP','APK'][i]}<small>{(content.length/1e6).toFixed(1)} MB</small></a>
  <details><summary>SHA-256 校验值</summary><code>{hash}</code></details></article>})}</div>
- <div className="notes">仅供非商业学习与训练使用。<a href="license.txt">使用许可</a> · <a href="notices.txt">第三方声明</a></div>
+ <div className="notes"><a href="notices.txt">第三方声明</a></div>
 </div></section>
 <footer className="wrap"><div><Signature/><strong>南方科技大学 ARTINX 战队</strong></div><Team/><a href="#top" aria-label="返回顶部"><ArrowUp size={19}/></a></footer></body></html>}
 fs.writeFileSync(out+'index.html','<!doctype html>'+renderToStaticMarkup(<Page/>));
 for(const f of ['site.js','site.css'])fs.copyFileSync('website/'+f,out+f);
 fs.copyFileSync('frontend/public/favicon.svg',out+'favicon.svg');
-fs.copyFileSync('LICENSE',out+'license.txt');fs.copyFileSync('THIRD_PARTY_NOTICES.md',out+'notices.txt');
+fs.rmSync(out+'license.txt',{force:true});
+fs.copyFileSync('THIRD_PARTY_NOTICES.md',out+'notices.txt');
 ['drive','offline','rooms'].forEach((n,i)=>fs.copyFileSync('build/phone/'+n+'.png',out+'game'+i+'.png'));
 fs.writeFileSync(out+'files.json',JSON.stringify(digests));

@@ -12,7 +12,7 @@
 
 从同一份 main 源码执行 `bun install --frozen-lockfile`、`bun run build` 和 `bun run build:phone`。服务器程序用 `cargo build --locked --release --manifest-path player/Cargo.toml` 在 Linux 上构建。网站见[介绍与下载](../website/README.md)。将以下内容放进新的发布目录。
 
-- 根目录放可执行文件 `artinx-player`、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`。
+- 根目录放可执行文件 `artinx-player` 和 `THIRD_PARTY_NOTICES.md`。
 - `frontend/dist` 放完整桌面构建，包括同一次生成的 build.txt 和 release.json。手机构建放在 `frontend/phone`。
 - 将网站构建输出放入 `frontend/website`。只发布下载页使用的文件。按 files.json 核对三个公开安装包，下载文件存放在 `/opt/artinx/downloads/`，文件名为 SHA-256 前 14 位、连字符和原文件名。队内包和邀请文件不得放入公开下载区。
 - `scripts` 放 cloud-start.js、cloud-cache.js、android-release.json 和签名后的 desktop-release.json。

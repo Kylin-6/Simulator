@@ -60,7 +60,7 @@ def assemble():
         for item in team.namelist():
             name = item.removeprefix("ARTINX-Soul/")
             if name.startswith("frontend/dist/") or name in ("scripts/cloud-address.txt", "scripts/server.crt",
-                    "room.artinx", "LICENSE", "THIRD_PARTY_NOTICES.md", "docs/CLOUD_CLIENT.md"):
+                    "room.artinx", "THIRD_PARTY_NOTICES.md", "docs/CLOUD_CLIENT.md"):
                 put(z, "game/"+name, team.read(item))
     print(dest, hashlib.sha256(dest.read_bytes()).hexdigest())
 

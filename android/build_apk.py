@@ -33,8 +33,9 @@ def prepare():
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert html.count("<head>") == 1
     (WEB / "training.html").write_text(html.replace("<head>", '<head><meta name="soul-training" content="1">'), encoding="utf-8")
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
-        shutil.copyfile(ROOT / name, WEB / name)
+    # A reused web build may still contain the previous project notice.
+    (WEB / "LICENSE").unlink(missing_ok=True)
+    shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", WEB / "THIRD_PARTY_NOTICES.md")
 
 
 def signing_key(java):
@@ -82,6 +83,8 @@ def package():
         run(tools / "apksigner.bat", "verify", "--verbose", "--print-certs", signed)
         with zipfile.ZipFile(signed) as apk:
             assert apk.testzip() is None
+            assert "assets/LICENSE" not in apk.namelist()
+            assert apk.read("assets/THIRD_PARTY_NOTICES.md") == (ROOT / "THIRD_PARTY_NOTICES.md").read_bytes()
             assert {"AndroidManifest.xml", "classes.dex", "resources.arsc", "assets/training.html",
                     "assets/soul_mobile.wasm", "assets/api/drive/models"} <= set(apk.namelist())
         signed.replace(final)

@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1]
 
 
 def files():
-    for item in ("LICENSE", "THIRD_PARTY_NOTICES.md", "docs/LAN.md",
+    for item in ("THIRD_PARTY_NOTICES.md", "docs/LAN.md",
                  "scripts/artinx-room.service.in", "scripts/serve_lan.sh", "player/Cargo.toml", "player/Cargo.lock",
                  "player/catalog.json", "simulation/Cargo.toml", "simulation/Cargo.lock"):
         yield root / item
@@ -47,7 +47,7 @@ def main():
             pending = Path(temp) / output.name
             if args.windows_exe.name != "artinx-player.exe":
                 parser.error("Pass the native artinx-player.exe")
-            entries = {k:v for k,v in entries.items() if k.startswith("frontend/dist/") or k in ("LICENSE","THIRD_PARTY_NOTICES.md")}
+            entries = {k:v for k,v in entries.items() if k.startswith("frontend/dist/") or k == "THIRD_PARTY_NOTICES.md"}
             for name in ("Play-ARTINX-Soul.cmd", "Host-ARTINX-Soul.cmd"):
                 entries[name] = root / name
             entries["artinx-player.exe"] = args.windows_exe

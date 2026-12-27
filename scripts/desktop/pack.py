@@ -26,7 +26,7 @@ def put(name,data,mode=0o100644):
     info.external_attr=mode<<16
     z.writestr(info,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=1)
 def resources(prefix,source,base):
-    put(prefix+'app/package.json',json.dumps(dict(name='artinx-soul',productName='ARTINX-Soul',version='0.8.2',main='main.cjs')))
+    put(prefix+'app/package.json',json.dumps(dict(name='artinx-soul',productName='ARTINX-Soul',version='0.8.3',main='main.cjs')))
     put(prefix+'app/icon.png',icon)
     for name in ['main.cjs','start.html']:
         put(prefix+'app/'+name,(src/name).read_bytes())
@@ -35,12 +35,12 @@ def resources(prefix,source,base):
         for i in inp.infolist():
             if not i.filename.startswith(base) or i.is_dir():continue
             name=i.filename[len(base):]
-            if name.startswith('frontend/dist/') or name in ['scripts/server.crt','scripts/cloud-address.txt','room.artinx','artinx-player.exe','artinx-player','LICENSE','THIRD_PARTY_NOTICES.md']:
+            if name.startswith('frontend/dist/') or name in ['scripts/server.crt','scripts/cloud-address.txt','room.artinx','artinx-player.exe','artinx-player','THIRD_PARTY_NOTICES.md']:
                 if name.endswith(('.py','.pyd','.pyc','.key')) or '..' in Path(name).parts:
                     raise ValueError(name)
                 mode=0o100755 if name=='artinx-player' else 0o100600 if name=='room.artinx' else 0o100644
                 put(game+name,inp.read(i),mode)
-    required=['room.artinx','frontend/dist/index.html','frontend/dist/build.txt','artinx-player' if source==mac else 'artinx-player.exe']
+    required=['THIRD_PARTY_NOTICES.md','room.artinx','frontend/dist/index.html','frontend/dist/build.txt','artinx-player' if source==mac else 'artinx-player.exe']
     assert all(game+n in z.NameToInfo for n in required)
     with zipfile.ZipFile(source) as inp:
         assert inp.read(base+'frontend/dist/build.txt')==(root/'frontend/dist/build.txt').read_bytes()
@@ -80,7 +80,7 @@ else:
             if name=='Info.plist':
                 p=plistlib.loads(b)
                 p.pop('ElectronAsarIntegrity',None)
-                p.update(CFBundleName='ARTINX-Soul',CFBundleDisplayName='ARTINX-Soul',CFBundleIdentifier='org.artinx.soul',CFBundleShortVersionString='0.8.2',CFBundleVersion='3',NSLocalNetworkUsageDescription='发现和加入本地 ARTINX-Soul 房间或主持对局。')
+                p.update(CFBundleName='ARTINX-Soul',CFBundleDisplayName='ARTINX-Soul',CFBundleIdentifier='org.artinx.soul',CFBundleShortVersionString='0.8.3',CFBundleVersion='4',NSLocalNetworkUsageDescription='发现和加入本地 ARTINX-Soul 房间或主持对局。')
                 b=plistlib.dumps(p)
             if name=='Resources/electron.icns':
                 Image.open(BytesIO(png(1024))).save(d/'app.icns')
