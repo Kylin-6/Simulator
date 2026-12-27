@@ -16,7 +16,7 @@ import {deploy,request,type DriverConnection,type Formation} from './player/tran
 import {Backdrop,Loading,Mascot,TeamCover,TeamLogo,Wordmark} from './player/Identity';
 import './launcher.css';
 import './player/identity.css';
-import {offline,playerWindow,touch} from './mobile/device';
+import {gameUrl,offline,playerWindow,touch,webBuild} from './mobile/device';
 import './mobile/phone.css';
 
 const LanLobby=lazy(()=>import('./player/LanLobby'));
@@ -34,7 +34,7 @@ export function Launcher(){
   const [cloud,setCloud]=useState<'browser'|'client'>();
   const [discovery,setDiscovery]=useState(false);
   const [localMode,setLocalMode]=useState<'legacy'|'local'|'host'>('local');
-  const [multiplayer,setMultiplayer]=useState(()=>location.hash==='#multiplayer');
+  const [multiplayer,setMultiplayer]=useState(()=>!webBuild&&location.hash==='#multiplayer');
   const [editing,setEditing]=useState<TeamId>();
   const [inspect,setInspect]=useState(false);
   const reduced=useReducedMotion();
@@ -120,9 +120,9 @@ export function Launcher(){
     const abort=new AbortController(),signal=abort.signal;
     const host=window as Window&{soulDiagnostics?:()=>unknown};
     Promise.all([
-      request<Hardware>('/api/drive/models',undefined,signal),
-      request<RobotSkin[]>('/api/custom-models',undefined,signal),
-      request<Health>('/api/health',undefined,signal),
+      request<Hardware>(gameUrl('/api/drive/models'),undefined,signal),
+      request<RobotSkin[]>(gameUrl('/api/custom-models'),undefined,signal),
+      request<Health>(gameUrl('/api/health'),undefined,signal),
     ]).then(async ([hardware,uploaded,health])=>{
       if(signal.aborted)return;
       const {duration,simulation_hz,engine,version}=health;
@@ -130,7 +130,7 @@ export function Launcher(){
       setDiscovery(health.local_discovery===true);
       setCloud(health.cloud?'browser':health.cloud_client?'client':undefined);
       setLocalMode(health.lan===undefined?'legacy':health.local_hosting?'host':'local');
-      setLan(health.lan===true);setCatalog(data);setPlan(previous=>previous??savedPlan(data));
+      setLan(!webBuild&&health.lan===true);setCatalog(data);setPlan(previous=>previous??savedPlan(data));
       if(offline){
         host.soulDiagnostics=()=>({page:entry(),mode:'training',engine});
         return;
@@ -197,8 +197,11 @@ export function Launcher(){
     <PlayerMatch key={session.connection.matchId} {...session} audio={audio} sound={sound} onSound={toggleSound} hud={hud}
       pending={pending} error={error} onHome={home} onEdit={()=>navigate('seat')} onRetry={()=>void launch(session.config)}/>
   </Suspense>;
-  if(!plan||!catalog)return <Loading message={error?'连接失败':'连接模拟器'}>
+  const backToSite=()=>location.assign('../');
+  const siteLabel=tr('返回官网','返回官網','Back to site','公式サイトへ');
+  if(!plan||!catalog)return <Loading message={webBuild?(error?'加载失败':'正在加载机库'):error?'连接失败':'连接模拟器'}>
     {error&&<><span role="alert">{error}</span><button onClick={()=>{setError('');setReload(n=>n+1);}}>{tr('重新连接','重新連線','Reconnect','再接続')}</button></>}
+    {webBuild&&error&&<button onClick={backToSite}>{siteLabel}</button>}
   </Loading>;
 
   const {season}=plan,team=editing??plan.team,squad=plan.squads[season][team],rules=catalog.seasons[season],wide=route==='home';
@@ -251,9 +254,10 @@ export function Launcher(){
         <p>{tr('机器人对抗模拟器','機器人對抗模擬器','Robot combat simulator','ロボット対戦シミュレーター')}</p>
       <nav className="bay-modes" aria-label={tr('主菜单','主選單','Main menu','メインメニュー')}>
         <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{offline?tr('单人训练','單人訓練','Practice','練習'):tr('单人游戏','單人遊戲','Single player','シングルプレイ')}</strong><kbd>ENTER</kbd><ArrowRight/></button>
-          <button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>
+          {!webBuild&&<button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>}
           {!offline&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}
           <button onClick={()=>setInspect(true)}><ScanLine/><strong>{tr('机体档案','機體資料','Robots','機体情報')}</strong><ChevronRight/></button>
+          {webBuild&&<button onClick={backToSite}><ArrowLeft/><strong>{siteLabel}</strong></button>}
       </nav>
     </main>
     <div className="bay-rotator">
@@ -263,7 +267,7 @@ export function Launcher(){
       <button data-sound-model={adjacent(1)} aria-label={tr('下一台机体','下一台機體','Next robot','次の機体')} onClick={()=>setShowIndex(i=>i+1)}><ChevronRight/></button>
       <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
-    <div className="bay-bottom"><span><i/>{offline?tr('离线训练 · 简易 AI','離線訓練 · 簡易 AI','Offline practice','オフライン練習'):localMode==='legacy'?tr('旧版单人服务','舊版單人服務','Legacy server','旧サーバー'):tr('本机单人模式','本機單人模式','Local game','ローカル対戦')}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
+    <div className="bay-bottom"><span><i/>{webBuild?tr('网页版 · 单人训练','網頁版 · 單人訓練','Web practice','ブラウザ練習'):offline?tr('离线训练 · 简易 AI','離線訓練 · 簡易 AI','Offline practice','オフライン練習'):localMode==='legacy'?tr('旧版单人服务','舊版單人服務','Legacy server','旧サーバー'):tr('本机单人模式','本機單人模式','Local game','ローカル対戦')}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
       <span><RotateCw size={15}/>{tr('拖动旋转','拖曳旋轉','Drag to rotate','ドラッグで回転')}</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>{tr('切换机体','切換機體','Switch robot','機体切替')}</span>}</div></>:
       <Assembly key={route} catalog={catalog} team={team} setEditing={setEditing} plan={plan} setPlan={setPlan} seatStep={route==='seat'} focus={focus}
         next={()=>route==='seat'?void launch(formation(plan,catalog)):navigate('seat')}/>}
@@ -273,7 +277,7 @@ export function Launcher(){
       onAnimationEnd={event=>{if(event.target===event.currentTarget)setArrival(false);}}>
       <TeamCover/><span className="soul-skip">{tr('跳过片头','跳過片頭','Skip intro','スキップ')}<ChevronRight size={16}/></span>
     </button>}
-    {wide&&multiplayer&&<Multiplayer mode={localMode} discovery={discovery} close={()=>{setMultiplayer(false);history.replaceState(null,'',location.pathname+location.search);}}/>}
+    {!webBuild&&wide&&multiplayer&&<Multiplayer mode={localMode} discovery={discovery} close={()=>{setMultiplayer(false);history.replaceState(null,'',location.pathname+location.search);}}/>}
     {menu}
   </div>;
 }

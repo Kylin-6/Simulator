@@ -1,5 +1,5 @@
 import {options} from './player/options';
-import {touch} from './mobile/device';
+import {touch,webBuild} from './mobile/device';
 import {bindDogleg} from './dogleg';
 import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
@@ -1307,4 +1307,4 @@ export const CourtScene=memo(CourtSceneView,(a,b)=>
   &&a.onReady===b.onReady&&a.jumpMarks===b.jumpMarks
   &&a.audio===b.audio&&a.onSelect===b.onSelect&&a.onCanvas===b.onCanvas&&a.onRender===b.onRender
   &&sceneSignature(a.frame)===sceneSignature(b.frame));
-for(const role of ['hero','engineer','infantry','aerial'])useGLTF.preload('/assets/robot-'+role+'.glb');
+if(!webBuild)for(const role of ['hero','engineer','infantry','aerial'])useGLTF.preload('/assets/robot-'+role+'.glb');

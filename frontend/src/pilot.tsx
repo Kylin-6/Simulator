@@ -7,7 +7,7 @@ import type {GimbalSetting} from './GimbalSensitivity';
 import {RunePress,runeAvailability,runeHitReport,runeOperator} from './pilotRune';
 import {assemblyActive,canExtractCore,coreInput,jobActive,onAssemblyCard,pairDeadlines,coreName,type AssemblySnapshot,type CoreJob} from './pilotHud';
 import {assistTracking,balanceInfantry,directFold,fortressHint,fortressReserve,inBalanceStance,nextFold} from './pilotHud';
-import {touch,offline} from './mobile/device';
+import {gameUrl,touch,offline} from './mobile/device';
 import {TouchControls,type TouchPilot} from './mobile/TouchControls';
 import {trainingAim} from './mobile/training';
 import {RespawnPanel} from './RespawnPanel';
@@ -790,7 +790,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
 
   useEffect(()=>{
     const controller=new AbortController();
-    fetch('/api/health',{signal:controller.signal}).then(r=>r.json()).then(v=>{
+    fetch(gameUrl('/api/health'),{signal:controller.signal}).then(r=>r.json()).then(v=>{
       if(controller.signal.aborted)return;
       if(Array.isArray(v?.experience?.thresholds))setThresholds(v.experience.thresholds);
       if(v?.economy){

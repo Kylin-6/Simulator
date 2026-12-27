@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Radio,X} from 'lucide-react';
+import {gameUrl} from './mobile/device';
 import type {Frame,MatchEvent,Robot,TeamId} from './types';
 import {MiniMap} from './broadcast';
 import {POSTURE_NAMES,PostureChoices} from './pilot';
@@ -150,7 +151,7 @@ export function SentryCommander({matchId,frame,events,paused,piloting,station}:C
   useEffect(()=>{
     if(!open||economy)return;
     const controller=new AbortController();
-    fetch('/api/health',{signal:controller.signal}).then(r=>r.json()).then(value=>{
+    fetch(gameUrl('/api/health'),{signal:controller.signal}).then(r=>r.json()).then(value=>{
       if(value.economy)setEconomy(value.economy);
     }).catch(()=>undefined);
     return ()=>controller.abort();

@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 function compile(name,imports={},extras={}){
-  if(name==='media'){imports['./interactionSound']=compile('interactionSound');imports['./types']=compile('types');}
+  if(name==='media'){imports['./interactionSound']=compile('interactionSound');imports['./types']=compile('types');imports['./mobile/device']=compile('mobile/device');}
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src/'+name+'.ts'),'utf8');
   const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const scope={exports:{},require:n=>{if(!(n in imports))throw new Error('Unexpected import '+n);return imports[n];},Blob,Promise,Error,Date,performance,Map,Set,JSON,Math,...extras};

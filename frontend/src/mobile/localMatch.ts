@@ -6,13 +6,14 @@ import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
 import type {Mission} from './missions';
 import {opposingDarts,trainingBot,trainingSetup} from './training';
+import {gameUrl} from './device';
 
 type Order={team:TeamId;slot:number;request_id:string;action:unknown};
 type Reply=Frame&{countdown_distance?:number;error?:string};
 
 export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverConnection>{
   const {metadata,init}=trainingSetup(plan,catalog);
-  const profiles:Prematch['profiles']=await fetch('/profiles.json').then(r=>r.json());
+  const profiles:Prematch['profiles']=await fetch(gameUrl('/profiles.json')).then(r=>r.json());
   const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
   let frame:Frame;
   try{

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import {offline,touch} from './mobile/device';
+import {offline,touch,webBuild} from './mobile/device';
 
 type PhoneScreen=ScreenOrientation & {lock?:(orientation:'landscape')=>Promise<void>};
 
@@ -61,5 +61,5 @@ function landscape(){
   game.head.append(script);
 }
 
-if(touch&&!offline&&window===window.top&&Math.min(screen.width,screen.height)<=810)landscape();
+if(touch&&(webBuild||!offline)&&window===window.top&&Math.min(screen.width,screen.height)<=810)landscape();
 else void import('./main');

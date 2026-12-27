@@ -1,4 +1,5 @@
 import {memo,useId,type ReactNode} from 'react';
+import {gameUrl} from '../mobile/device';
 
 export function Mark(){
   return <svg className="bay-mark" viewBox="173 53 455 527" aria-hidden>
@@ -15,7 +16,7 @@ export function TeamLogo(){
     <Mark/>
     <svg viewBox="160 624 480 124" aria-hidden>
       <mask id={id} maskUnits="userSpaceOnUse" x="160" y="624" width="480" height="124">
-        <image href="/assets/artinx-laboratory.png" width="800" height="800"/>
+        <image href={gameUrl('/assets/artinx-laboratory.png')} width="800" height="800"/>
       </mask>
       <rect x="160" y="624" width="480" height="124" fill="currentColor" mask={'url(#'+id+')'}/>
     </svg>
@@ -23,7 +24,7 @@ export function TeamLogo(){
 }
 
 export function Mascot(){
-  return <img className="soul-mascot" src="/assets/artinx-mascot.webp" alt="" draggable={false}/>;
+  return <img className="soul-mascot" src={gameUrl('/assets/artinx-mascot.webp')} alt="" draggable={false}/>;
 }
 
 export function Wordmark(){
