@@ -2,6 +2,7 @@ import {formatControl,frameSeason,type Frame,type Metadata,type MatchEvent} from
 import {soundBuffer,type InterfaceCue} from './interactionSound';
 import {strategyDisplayName} from './strategyIdentity';
 import {MATCH_BODY,MUSIC,type BgmCue} from './audioPlaylist';
+import {gameUrl,webBuild} from './mobile/device';
 import {KILL_CUES,type KillCue,type KillAnnouncement,type KillHighlight} from './killAnnouncements';
 export type {BgmCue} from './audioPlaylist';
 export const clock=(s:number)=>{s=Math.ceil(Math.max(0,s));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
@@ -277,7 +278,7 @@ export class SoulAudio {
   private loadAnnouncement(cue:KillCue):Promise<boolean>{
     if(this.announcementBuffers.has(cue))return Promise.resolve(true);
     const pending=this.announcementLoads.get(cue);if(pending)return pending;if(!this.context)return Promise.resolve(false);
-    const load=fetch(KILL_CUES[cue].url).then(r=>{if(!r.ok)throw new Error(`Announcer unavailable: ${cue}`);return r.arrayBuffer();})
+    const load=fetch(gameUrl(KILL_CUES[cue].url)).then(r=>{if(!r.ok)throw new Error(`Announcer unavailable: ${cue}`);return r.arrayBuffer();})
       .then(data=>this.context!.decodeAudioData(data)).then(buffer=>{this.announcementBuffers.set(cue,buffer);return true;})
       .catch(error=>{this.announcementError=String(error.message||error);this.announcementLoads.delete(cue);return false;});
     this.announcementLoads.set(cue,load);return load;
@@ -287,7 +288,7 @@ export class SoulAudio {
   private loadMatchCue(cue:MatchCue):Promise<boolean>{
     if(this.matchBuffers.has(cue))return Promise.resolve(true);
     const pending=this.matchLoads.get(cue);if(pending)return pending;if(!this.context)return Promise.resolve(false);
-    const load=fetch(MATCH_CUES[cue].url).then(r=>{if(!r.ok)throw new Error(`Match clip unavailable: ${cue}`);return r.arrayBuffer();})
+    const load=fetch(gameUrl(MATCH_CUES[cue].url)).then(r=>{if(!r.ok)throw new Error(`Match clip unavailable: ${cue}`);return r.arrayBuffer();})
       .then(data=>this.context!.decodeAudioData(data)).then(buffer=>{this.matchBuffers.set(cue,buffer);return true;})
       .catch(error=>{this.matchError=String(error.message||error);this.matchLoads.delete(cue);return false;});
     this.matchLoads.set(cue,load);return load;
@@ -417,7 +418,7 @@ export class SoulAudio {
     const url=MUSIC[cue].url;
     // A cue may name a file that is not shipped (`highlight.m4a`, `<cue>-theme.*`): try it, then fall
     // back to what the repository does ship, and remember the winner for this cue.
-    const fetchTrack=(source:string)=>fetch(source).then(r=>{if(!r.ok)throw new Error(`Music unavailable: ${cue}`);return r.arrayBuffer();}).then(data=>this.context!.decodeAudioData(data));
+    const fetchTrack=(source:string)=>fetch(gameUrl(source)).then(r=>{if(!r.ok)throw new Error(`Music unavailable: ${cue}`);return r.arrayBuffer();}).then(data=>this.context!.decodeAudioData(data));
     const listed=(value:string|string[]|undefined)=>Array.isArray(value)?value:value?[value]:[];
     // Walk the chain in order: an uploaded track, then the shipped one, then a format this browser
     // can actually decode. `used` remembers which file won and `failures` why the others did not, so
@@ -432,7 +433,7 @@ export class SoulAudio {
         return attempt(rest);
       });
     };
-    const load=attempt([...listed(MUSIC[cue].override),url,...listed(MUSIC[cue].fallback)])
+    const load=attempt([...(webBuild?[]:listed(MUSIC[cue].override)),url,...listed(MUSIC[cue].fallback)])
       .then(track=>{
         if(!this.keepTrack(cue))return;
         this.buffers.set(used,track);

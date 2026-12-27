@@ -1,12 +1,16 @@
 # ARTINX-Soul · A-SOUL
 
+[**开始游戏**](https://snowstain.github.io/Simulator/play/)　·　[游戏官网](https://snowstain.github.io/Simulator/)　·　[下载客户端](https://snowstain.github.io/Simulator/#download)　·　[版本记录](https://github.com/SnowStain/Simulator/releases)　·　[问题反馈](https://github.com/SnowStain/Simulator/issues)
+
 RMUC 2027 机器人对抗模拟器，支持单人和局域网联机。选择红蓝阵营、编排双方阵容，驾驶地面机器人或担任 6 号指挥手。默认 5v5，未接管的机位由 AI 控制。单人回放保存在本机，联机回放保存在房间服务器。
 
 ![ARTINX-Soul 机库](docs/menu.png)
 
 ## 发布版本
 
-[下载 Windows、macOS 线上版与 Android 安装包](https://111.170.46.186:62719/soul/#download)。站点使用项目自签发证书。队内完整版单独分发，请勿公开上传邀请文件。
+网页版打开即玩，支持电脑键鼠和手机横屏触控。点「单人训练」选边、选车，空位由 AI 接管。网页训练不保存回放。多人对战请前往[云房间](https://snowstain.github.io/Simulator/#online)，需要房间密码。
+
+[下载 Windows 完整版、Windows 和 macOS 线上版以及 Android 安装包](https://snowstain.github.io/Simulator/#download) · [通过 GitHub 网页发布](website/PAGES.md)。队内完整版单独分发，请勿公开上传邀请文件。
 
 | Git 分支 | 用途 |
 | --- | --- |

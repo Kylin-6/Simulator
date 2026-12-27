@@ -8,6 +8,7 @@
     "test:rust": "cargo test --manifest-path simulation/Cargo.toml",
     "test:audio": "bun test ./scripts/audio.test.cjs",
     "test:js": "bun test ./scripts/*.test.cjs",
+    "build:pages": "bun website/pages.tsx && bun scripts/build_web_play.cjs",
     "build:phone": "vite build --config frontend/vite.config.ts --mode phone",
     "start": "player/target/release/artinx-player --open",
     "lan": "player/target/release/artinx-player --dedicated --open",

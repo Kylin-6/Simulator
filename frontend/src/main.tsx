@@ -1,7 +1,9 @@
 import {createRoot} from 'react-dom/client';
 import './style.css';
 import {Launcher} from './Launcher';
-import {touch} from './mobile/device';
+import {DefaultLoadingManager} from 'three';
+import {gameUrl,touch,webBuild} from './mobile/device';
+if(webBuild)DefaultLoadingManager.setURLModifier(gameUrl);
 if(touch){
   (window as Window&{soulBack?:()=>boolean}).soulBack=()=>{
     const dialog=document.querySelector('dialog[open]');
