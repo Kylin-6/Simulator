@@ -130,3 +130,20 @@ Windows 默认 5v5 阵容，蓝方 7 号位，直接调用 Battle，不按墙钟
 第四阶段建图中位数为 49.4 ms。首次运行建局至首步完成分别为 881 ms 和 702 ms。上述数据不包含客户端渲染。六份回放逐份校验通过，两版指令存在浮点差异，跨版本摘要不同。
 
 正式版 85 项回归全部通过，另通过 Rust 台阶边缘回归。玩家场地红方 2711、蓝方 2712 对局跑满 8400 步，双方均完成换装，无无效指令和策略诊断。2711 完成三级翻转后可在下台阶时边走边对齐，避免原地等待。未启用玩家场地的旧 Battle 调用仍观察到三级翻转对位失败。Windows release 模拟器由 6,374,868 增至 6,613,458 字节。
+
+## 第五阶段 · 独立运行和联机
+
+Windows 发布版共用 `artinx-player.exe`。同一进程托管前端文件、HTTP、WebSocket、机位、控制采样、仿真、回放与高光索引。程序使用 `player/catalog.json` 内嵌的 2027 车型、皮肤、性能和经济数据。调整这些数据时需与旧接口进行对照，并重新构建。自编 Python 策略及旧版解释器仍可用于开发和测试，不放入发布包。
+
+- 用 `bun run setup` 构建服务端和前端。Windows GNU 可用 MinGW-w64 或将 `ARTINX_ZIG` 指向 Zig 0.13.0。资源指纹写入 `frontend/dist/build.txt`。
+- 用 `bun run start` 或 `Play-ARTINX-Soul.cmd` 启动。专职主持可从主菜单选网卡，或通过 `Host-ARTINX-Soul.cmd --host <本机局域网 IPv4>` 启动。玩家和主持台使用独立监听地址。
+- Linux 联机包提供 Rust 源码和前端。执行 `sh scripts/serve_lan.sh` 后直接启动 Rust 服务。云房用 `artinx-player --room`，读取 systemd 凭据目录，校验客户端证书和八位邀请码。玩家只能通过安装包中预设的云房地址使用邀请。
+- 新存档保存在 `.arena_data/native` 或 `RMUC_USER_DATA` 下的 `native` 子目录。旧版 SQLite 历史库未自动迁入。回放仍使用 v4，保存实际指令，并用帧偏移索引截取高光。
+- 原 Python 服务、打包工具、Blender 脚本和测试保留在开发仓库。构建回放校验器后运行 `bun run test:player`，也可用 `node scripts/test_native_player.cjs <解压后的游戏目录>` 验证成品。用 `node scripts/test_native_cloud.cjs <本机私网 IPv4> <OpenSSL 可执行文件路径>` 验证临时证书下的云房。
+
+```powershell
+python scripts/package_full.py --engine player/target/release/artinx-player.exe --output build/ARTINX-Soul
+python scripts/package_lan.py --windows-exe player/target/release/artinx-player.exe
+```
+
+本机验证覆盖 Windows 单人、双机位联机、跨阵营信息过滤、控制序号、暂停恢复、高光切片、回放校验、专职主持台、云房双向 TLS 与实时快照。Edge 无头测试完成编队、驾驶、退出、回放播放和导出。游戏包、主持包、Linux 部署包与临时证书云房包均检查过文件清单。未在 Linux 实机或公网环境部署，未测弱网与十人并发。第四阶段性能数字属于当时的模拟器基准。

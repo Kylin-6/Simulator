@@ -2,25 +2,18 @@
 setlocal
 cd /d "%~dp0"
 title ARTINX-Soul (A-SOUL)
-echo Keep this window open while playing. Press Ctrl+C to stop.
-if not exist "package.json" goto packaged
-if not exist "frontend\dist\index.html" goto setup
-if not exist "simulation\target\release\rmuc-sim.exe" if not exist "build\lan-engine\release\rmuc-sim.exe" if not exist "build\lan-engine\current.txt" goto setup
-if exist ".venv\Scripts\python.exe" goto launch
+set "PLAYER=artinx-player.exe"
+if exist "%PLAYER%" goto launch
+if not exist "package.json" goto failed
+set "PLAYER=player\target\release\artinx-player.exe"
+if not exist "%PLAYER%" goto setup
+if exist "frontend\dist\build.txt" goto launch
 :setup
 call bun run setup
 if errorlevel 1 goto failed
 :launch
-".venv\Scripts\python.exe" -X utf8 scripts\play_local.py --open
-if not errorlevel 1 exit /b 0
-goto failed
-:packaged
-if exist "runtime\python.exe" (
-  "runtime\python.exe" -I -B -X utf8 scripts\play_local.py --open
-  if errorlevel 1 goto failed
-  exit /b 0
-)
-uv run --locked python -X utf8 scripts\play_local.py --open
+echo Keep this window open while playing. Press Ctrl+C to stop.
+"%PLAYER%" --open %*
 if not errorlevel 1 exit /b 0
 :failed
 pause

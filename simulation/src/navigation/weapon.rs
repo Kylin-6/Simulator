@@ -20,7 +20,7 @@ fn rotate(q: &V, [a, b, c]: XYZ) -> XYZ {
         c + w * t + x * v - y * u,
     ]
 }
-fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> XYZ {
+pub(super) fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> XYZ {
     let [x, y] = origin;
     let z = n(&e["z"]);
     if drone {
@@ -88,7 +88,7 @@ fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> XYZ {
     };
     best.map_or([x, y, z + h], |(_, p)| p)
 }
-fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
+pub(super) fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
     let q = &r["quaternion"];
     let (origin, base, reach) = if !r["dual_launcher"].is_null() {
         let [dx, dy, dz] = rotate(q, [0.117, 0., 0.373 + 0.286]);

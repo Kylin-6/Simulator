@@ -254,6 +254,8 @@ mod routes;
 mod scheduler;
 mod traffic;
 mod weapon;
+#[allow(dead_code)]
+pub(crate) mod pilot;
 pub(crate) use scheduler::Scheduler;
 
 type Links = Vec<(usize, usize)>;

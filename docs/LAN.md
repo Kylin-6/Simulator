@@ -23,23 +23,11 @@
 
 ## 本机单人
 
-在完整项目中双击 `Play-ARTINX-Soul.cmd`。启动时核对前端入口、Python 代码、车型、内置策略和仿真引擎的版本。旧服务已占用端口时会自动选用其他本机端口，保留原对局和回放目录。请用新窗口打开的地址，后续启动优先复用该版本的服务。
+双击 `Play-ARTINX-Soul.cmd`，选择多人联机。单人和联机共用 `artinx-player`，本机回放写入 `.arena_data/native`。端口占用时按启动窗口显示的地址打开。
 
-Windows 源码版的单人和主持启动器在启动时选定引擎。集成版本以 SHA-256 分目录保存在 `build/lan-engine/versions`，`build/lan-engine/current.txt` 记录当前版本，启动时核对文件内容。单独使用 Cargo 构建的 `build/lan-engine/release/rmuc-sim.exe` 或 `simulation/target/release/rmuc-sim.exe` 若比版本记录更新，则改用新编译的文件。直接运行 Python 启动脚本时，手动指定的 `RMUC_SIM_BINARY` 优先。
+## Linux 主持
 
-## Linux 小电脑
-
-小电脑无需安装 Node、Bun 或桌面环境。安装 Git、uv、稳定版 Rust 工具链、C 链接器和 Python 3.10 或更高版本。首次运行需联网下载锁定的依赖，预留解压、编译和回放的存储空间。在有写权限的目录选择以下任一方式。
-
-### 从 Git 部署
-
-```sh
-git clone --depth 1 --single-branch --branch linux https://github.com/SnowStain/Simulator.git ARTINX-Soul-LAN
-cd ARTINX-Soul-LAN
-sh scripts/serve_lan.sh
-```
-
-`linux` 分支包含与服务端同版的 `frontend/dist`、车型配置、模型及内置策略。更新时先等本局完成并保存回放，停止该服务，在目录内执行 `git pull --ff-only origin linux` 后重新启动。存档保留在 `.arena_data/lan`。`main` 分支用于源码开发，需先运行 `bun run build` 生成前端。
+使用同一版本的前端和 Rust 源码。小电脑需安装稳定版 Rust 和 C 编译工具，首次运行需联网下载锁定的依赖。
 
 ### 从压缩包部署
 
@@ -51,13 +39,13 @@ cd ARTINX-Soul-LAN
 sh scripts/serve_lan.sh
 ```
 
-输入小电脑在玩家所在网络上的 IPv4 地址。启动脚本单任务编译本机的 release 引擎，再用 uv 启动一个进程。默认玩家端口为 TCP 62716。系统防火墙只为玩家所在子网放行选定端口。地址固定后，可通过 `sh scripts/serve_lan.sh --host "$LAN_IP" --port 62716` 重启，先将 `LAN_IP` 设为实际地址。
+输入小电脑在玩家所在网络上的 IPv4 地址。启动脚本单任务编译本机的 release 引擎，随后直接启动 Rust 服务。默认玩家端口为 TCP 62716。系统防火墙只为玩家所在子网放行选定端口。地址固定后，可通过 `sh scripts/serve_lan.sh --host "$LAN_IP" --port 62716` 重启，先将 `LAN_IP` 设为实际地址。
 
 在玩家电脑打开终端打印的网址。访问该地址下的 `/api/health`，应返回 `"lan":true`。第一位入座玩家兼任房主，备战时房主离开会顺延。无需在小电脑打开网页。前台按 Ctrl+C 停止，建议在回放写完后再停。
 
 ## Windows 专职主持
 
-推荐解压 `build/ARTINX-Soul-Host-Windows.zip`。包内含已编译的 Windows x64 引擎和前端。安装 uv，首次运行联网同步 Python 环境。双击 `Host-ARTINX-Soul.cmd`，有多张网卡时选择玩家所在的局域网。保留命令窗口。完整源码下同名脚本会使用 Rust 单独构建主持引擎，缺少前端时需安装 Bun 和项目构建依赖。
+推荐解压 `build/ARTINX-Soul-Host-Windows.zip`。包内含已编译的 Windows x64 引擎和前端。双击 `Host-ARTINX-Soul.cmd`。有多张网卡时从游戏主菜单选择「Windows 开房」，或运行 `Host-ARTINX-Soul.cmd --host <本机局域网 IPv4>`。保留命令窗口。完整源码下同名脚本会使用 Rust 单独构建主持引擎，缺少前端时需安装 Bun 和项目构建依赖。
 
 - 本机浏览器打开 [主持页](http://127.0.0.1:62717/)。关闭页面不结束服务，按原地址可重开，默认观众。换端口时以启动窗口为准。源码版更新仿真后，执行 `cargo build --locked --release --jobs 1 --manifest-path simulation/Cargo.toml --target-dir build/lan-engine` 更新独立引擎。
 - 复制主持页里的玩家地址发给其他电脑。局域网地址与本机主持地址共用端口、分开监听。玩家电脑使用局域网地址，本机不能通过玩家入口选位或驾驶。不要向玩家发送 127.0.0.1。
@@ -114,6 +102,6 @@ sh scripts/serve_lan.sh
 
 ## 从完整源码构建与检查
 
-安装项目依赖后执行 `bun run build` 生成玩家页及主持页。仅构建玩家页可用 `bun run build --mode player` 并指定独立的 `--outDir`。执行 `python scripts/package_lan.py` 生成 Linux 部署包，传入 `--windows-exe` 指向本版本 Windows x64 release 引擎会同时生成主持包。部署包不包含本机存档、用户自定义音轨、开发环境或密钥。
+安装项目依赖后执行 `bun run build` 生成玩家页及主持页。仅构建玩家页可用 `bun run build --mode player` 并指定独立的 `--outDir`。执行 `python scripts/package_lan.py` 生成 Linux 部署包，传入 `--windows-exe player/target/release/artinx-player.exe`会同时生成主持包。部署包不包含本机存档、用户自定义音轨、开发环境或密钥。
 
 在项目根目录运行 `uv run --locked python -m unittest tests.test_lan tests.test_lan_host tests.test_driving`，需先构建当前平台的仿真引擎。联机浏览器测试脚本 `scripts/lan_smoke.cjs` 只用于独立的回环测试房间，会创建一条短局回放。

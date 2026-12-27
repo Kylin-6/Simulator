@@ -6,7 +6,7 @@ RMUC 2027 机器人对抗模拟器，支持单人和局域网联机。选择红�
 
 ## 启动
 
-先安装 Git、Node.js、Bun 1.3.14 或更高版本、uv、Python 3.10 或更高版本和 Rust 稳定版工具链。Windows 使用 MSVC 工具链时需安装 Visual Studio C++ 生成工具及 Windows SDK。首次构建需要联网下载依赖。
+Windows 发布包完整解压后双击 Play-ARTINX-Soul.cmd 即可运行。源码构建需要 Git、Node.js、Bun 1.3.14 或更高版本、Rust 稳定版工具链和 C 编译器。Windows 使用 MSVC 工具链时需安装 Visual Studio C++ 生成工具及 Windows SDK。Windows GNU 工具链还需将 MinGW-w64 的 gcc、ar、as 和 dlltool 加入 PATH，或将 ARTINX_ZIG 指向 Zig 0.13.0 的 zig.exe。首次构建需要联网下载依赖。
 
 ```sh
 git clone https://github.com/SnowStain/Simulator.git ARTINX-Soul
@@ -21,10 +21,10 @@ Windows 也可以双击 [Play-ARTINX-Soul.cmd](Play-ARTINX-Soul.cmd)。首次运
 
 主菜单选择「多人联机」，自动列出同一局域网上的训练房间。点击可加入的房间，再选机位。未发现时可直接填写 IP 或粘贴房主发来的玩家地址。新版 Windows 启动器可在「Windows 开房」选择网卡并开启专职主持。房主不占机位，只能主持、观战或担任裁判。已有单人页面在本局结束后刷新即可看到入口，旧服务开房可用下方主持脚本。
 
-Linux 小电脑可直接检出带预构建前端的 [linux 分支](https://github.com/SnowStain/Simulator/tree/linux)。准备好 Git、uv、Python 3.10 或更高版本、稳定版 Rust 和 C 链接器后运行
+Linux 使用本分支生成的联机包，安装 Rust 稳定版和 C 编译工具后执行
 
 ```sh
-git clone --depth 1 --single-branch --branch linux https://github.com/SnowStain/Simulator.git ARTINX-Soul-LAN
+tar -xzf ARTINX-Soul-LAN.tar.gz
 cd ARTINX-Soul-LAN
 sh scripts/serve_lan.sh
 ```
@@ -120,6 +120,7 @@ sh scripts/serve_lan.sh
 
 - `bun run build` 执行 TypeScript 检查并构建前端。
 - `bun run test:js` 运行前端专项测试。
+- `bun run test:player` 测试独立播放器的单人和双人驾驶，需要先构建 release 版 rmuc-sim 校验器。
 - `bun run test` 运行 Python 驾驶、回放、导航、取矿和地形测试，需先完成引擎构建。
 - `bun run test:rust` 运行 Rust 引擎测试。
 - 独立启动一个无进行中比赛的本地实例，运行 `node scripts/single_player_smoke.cjs http://127.0.0.1:62716` 进行浏览器测试。可在地址后指定 Chromium 或 Edge 可执行文件路径。默认测试跳过展示，在浏览器路径后追加 `--full-intro` 可检查完整登场流程。测试会创建一条短局记录。

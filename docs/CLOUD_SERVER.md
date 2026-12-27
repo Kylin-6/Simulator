@@ -13,19 +13,15 @@
 
 ## 准备发布目录
 
-从 `linux` 分支检出新的发布目录，使用普通构建账户，准备 Git、uv、Python 3.12、稳定版 Rust 和 C 链接器。该分支已含构建好的三个网页入口。若使用 `main`，在开发机先执行 `bun install --frozen-lockfile` 和 `bun run build`，再带上同一批 `frontend/dist`。请勿覆盖正在使用的目录。
+解压本分支构建的 `ARTINX-Soul-LAN.tar.gz`，使用稳定版 Rust 和 C 编译工具。玩家包和服务器必须使用同一次前端构建的 `frontend/dist` 与其中的 `build.txt`。
 
 ```sh
-git clone --single-branch --branch linux https://github.com/SnowStain/Simulator.git ARTINX-Soul-Cloud
-cd ARTINX-Soul-Cloud
-uv venv --python 3.12 venv
-uv export --locked --no-dev --no-emit-project --output-file venv/requirements.txt
-uv pip sync --python venv/bin/python --require-hashes venv/requirements.txt
-cargo build --locked --release --jobs 1 --manifest-path simulation/Cargo.toml
-venv/bin/python -B -m unittest tests.test_cloud_room
+cd ARTINX-Soul-LAN
+cargo build --locked --release --jobs 1 --manifest-path player/Cargo.toml
+install -m 755 player/target/release/artinx-player ./artinx-player
 ```
 
-将完整目录放在服务用户可以读取的固定位置，例如 `/opt/artinx/releases/` 下按版本分别存放。虚拟环境应在最终路径创建。准备名为 `artinx` 的无特权用户和同名组，发布目录由管理账户维护。另建 `/var/lib/artinx/room` 供服务用户读写，回放保存在 `cup-data/replays/` 下。
+将完整目录放在服务用户可以读取的固定位置，例如 `/opt/artinx/releases/` 下按版本分别存放。准备名为 `artinx` 的无特权用户和同名组，发布目录由管理账户维护。另建 `/var/lib/artinx/room` 供服务用户读写，回放保存在 `native/` 下。
 
 ## 证书和邀请
 

@@ -12,7 +12,7 @@
 
 使用已安装项目依赖的 Windows Python 虚拟环境，先构建与服务器相同版本的前端和引擎。由部署方提供完整的 HTTPS 房间地址（IPv4、端口和结尾斜线）、公开的服务器 PEM 证书及一份团队玩家邀请 `room.artinx`。邀请包含房间准入行、一张团队客户端证书和配套私钥。请在仓库之外保管邀请。
 
-在仓库根目录中给以下 PowerShell 变量赋值后执行。输出目录必须是新目录。
+打包工具使用开发环境，游戏启动和联机直接运行 Rust。先运行 `bun run setup`，将 `$engine` 设为 `player/target/release/artinx-player.exe`，在仓库根目录中给其余 PowerShell 变量赋值后执行。输出目录必须是新目录。
 
 ```powershell
 python scripts/package_cloud.py --dist frontend/dist --engine $engine --endpoint $endpoint --certificate $certificate --invitation $invitation --output $output

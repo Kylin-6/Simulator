@@ -163,13 +163,13 @@ def main():
                 if args.installed:
                     settings["installed"] = []
                     for i, _ in enumerate(TEAMS):
-                        cmd = ["scripts/play_client.py", "--no-open"]
+                        cmd = ["--port", "0"]
                         if i == 0:
                             with socket.socket() as listener:
                                 listener.bind(("127.0.0.1", 0))
-                                cmd = ["scripts/play_local.py", "--port", str(listener.getsockname()[1])]
+                                cmd = ["--port", str(listener.getsockname()[1])]
                         player = players.enter_context(subprocess.Popen(
-                            [args.installed / "runtime/python.exe", "-I", "-B", "-X", "utf8", *cmd],
+                            [args.installed / "artinx-player.exe", *cmd],
                             cwd=args.installed, stdout=subprocess.PIPE, encoding="utf-8",
                             env={k:v for k,v in os.environ.items() if not k.startswith("RMUC_")}))
                         players.callback(player.terminate)

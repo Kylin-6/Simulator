@@ -3,14 +3,16 @@
   "private": true,
   "version": "0.8.0-beta.1",
   "scripts": {
-    "build": "tsc -p frontend/tsconfig.json && vite build --config frontend/vite.config.ts",
+    "build": "tsc -p frontend/tsconfig.json && vite build --config frontend/vite.config.ts && bun scripts/player_build.cjs",
     "test": "uv run --locked python -m unittest discover -s tests",
     "test:rust": "cargo test --manifest-path simulation/Cargo.toml",
     "test:audio": "bun test ./scripts/audio.test.cjs",
     "test:js": "bun test ./scripts/*.test.cjs",
-    "start": "uv run --locked python scripts/play_local.py --open",
-    "lan": "uv run --locked python scripts/play_lan.py",
-    "setup": "bun install --frozen-lockfile && uv sync --locked && cargo build --locked --release --manifest-path simulation/Cargo.toml && bun run build"
+    "start": "player/target/release/artinx-player --open",
+    "lan": "player/target/release/artinx-player --dedicated --open",
+    "setup": "bun install --frozen-lockfile && bun run build:player && bun run build",
+    "build:player": "bun scripts/player_build.cjs --rust",
+    "test:player": "node scripts/test_native_player.cjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.6",

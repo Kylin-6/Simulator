@@ -42,7 +42,7 @@ def archive(game, invitation):
             if not path.is_file():
                 continue
             if (path.is_symlink() or not path.resolve().is_relative_to(game.resolve()) or
-                    path.suffix.lower() in {".artinx", ".key", ".pfx", ".p12", ".log", ".pyc"}):
+                    path.suffix.lower() in {".artinx", ".key", ".pfx", ".p12", ".log", ".py", ".pyd", ".pyc"}):
                 raise ValueError(f"Unexpected package file {path.name}")
             if path.suffix.lower() in {".crt", ".pem", ".txt", ".py", ".json", ".cmd"}:
                 if b"PRIVATE KEY-----" in path.read_bytes():
@@ -78,8 +78,9 @@ def main():
     with tempfile.TemporaryDirectory(dir=out.parent) as staging:
         game = Path(staging) / "release/ARTINX-Soul"
         assemble(args.dist.resolve(), args.engine.resolve(), game)
-        for name in ("Play-Cloud.cmd", "scripts/play_cloud.py", "docs/CLOUD_CLIENT.md"):
+        for name in ("Play-Cloud.cmd", "docs/CLOUD_CLIENT.md"):
             shutil.copyfile(ROOT / name, game / name)
+        (game / "scripts").mkdir(exist_ok=True)
         (game / "scripts/server.crt").write_bytes(cert + b"\n")
         (game / "scripts/cloud-address.txt").write_text(args.endpoint + "\n", encoding="ascii")
         (game / "联机说明.txt").write_text(
