@@ -11,7 +11,7 @@ async function check(browser, mobile, portrait=false) {
   const mode = portrait ? 'portrait' : mobile ? 'touch' : 'desktop';
   const viewport = portrait ? {width:390,height:678} : mobile ? {width:844,height:390} : {width:1440,height:900};
   const page = await browser.newPage({viewport, hasTouch:mobile, isMobile:mobile, locale:'zh-CN'});
-  page.setDefaultTimeout(90000);
+  page.setDefaultTimeout(base.protocol==='https:'?240000:90000);
   const errors = [], loaded = new Set();
   const report = message => {errors.push(message); console.error(mode, message);};
   page.on('pageerror', error=>report(error.message));
@@ -106,6 +106,8 @@ async function check(browser, mobile, portrait=false) {
       assert.equal(audio.file,'/assets/audio/pick-bgm.mp3');
       return audio;
     };
+    // The match diagnostics become available after the engine and scene have loaded.
+    await game.getByRole('button',{name:'跳过展示'}).first().waitFor();
     const intro=current?await pick():null;
     await press('跳过展示');
     if(current){
