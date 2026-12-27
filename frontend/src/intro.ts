@@ -1,6 +1,6 @@
 import type {TeamId} from './types';
 // Pre-match lineup intro during the referee self-check: an opening, then each team's title card and one camera
-// shot per robot, then a face-off. Same constants as INTRO in rmuc_arena/server.py; the server announces the
+// shot per robot, then a face-off. The server announces the
 // self-check length and this schedule spreads it, so replays and live matches share one layout.
 export const INTRO={open:5,team:2.4,faceoff:4.5,shot:2.4,shots:28.8,minShot:2};
 // No card, chassis or face-off may flash past: each one holds the screen for at least this long. A window

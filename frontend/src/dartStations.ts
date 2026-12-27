@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {cloneForTeam,LED_COLORS} from './teamMaterials';
 import {createGuidedDart} from './guidedDart';
 import {selectDartModel} from './dartScene';
-import type {Arena,Frame,Prematch,TeamId} from './types';
+import type {Court,Frame,Prematch,TeamId} from './types';
 
 export const STATION_ASSET='/assets/dart-station-rmuc2027.glb';
 export const DART_ASSET='/assets/dart-launcher.glb';
@@ -119,12 +119,12 @@ const slideX=13.293496,slideZ=6.670947,slideHeight=.205;
 const railAngle=15*Math.PI/180;
 const closed=new THREE.Vector3(Math.sin(railAngle),-Math.cos(railAngle),0).multiplyScalar(1.2);
 
-export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:THREE.Object3D,arena:Pick<Arena,'height'|'floor_slope_deg'>){
-  const sign=team==='red'?1:-1,slope=(arena.floor_slope_deg??0)*Math.PI/180;
+export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:THREE.Object3D,court:Pick<Court,'height'|'floor_slope_deg'>){
+  const sign=team==='red'?1:-1,slope=(court.floor_slope_deg??0)*Math.PI/180;
   const root=cloneForTeam(station,team);
   root.name='DartStation_'+team;
   root.rotation.set(-slope,team==='red'?0:-Math.PI,0,'YXZ');
-  root.position.set(-sign*slideX,(arena.height/2-slideZ)*Math.tan(slope)+slideHeight/Math.cos(slope),-sign*slideZ);
+  root.position.set(-sign*slideX,(court.height/2-slideZ)*Math.tan(slope)+slideHeight/Math.cos(slope),-sign*slideZ);
   const gate=root.getObjectByName('StationGate')!;
   const lights=root.getObjectByName('StationIndicators') as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
   lights.material.emissiveIntensity=1;

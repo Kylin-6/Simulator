@@ -53,9 +53,11 @@ const q={...a,sequence:++a.sequence,tick:latest.frame.tick,action:{move:[1,0],fi
 await api('drive/input',q);await api('drive/input',q,409)
 }
 await wait(s=>s.frame.tick>=9);await control('pause');if(!lan)await wait(s=>s.paused);await control('resume');if(lan)auth.reverse();await control('stop');await wait(s=>!s.busy);ws.close();
-const file=path.join(cwd,'.arena_data/native',auth[0].match_id+'.json');
+const file=path.join(cwd,'.soul_data/native',auth[0].match_id+'.json');
 for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
+assert.equal(replay.static.court.asset,'/assets/map-rmuc2027-terrain.glb');
+assert.equal(replay.static.court.field_geometry.player_terrain,true);
 if(!lan)assert.equal((await api('matches')).length,1);
 const clips=await api('highlights',{match_id:auth[0].match_id,at:[0],seconds:0.1});
 assert.deepEqual(clips.frames,replay.frames.slice(0,2));

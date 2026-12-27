@@ -12,21 +12,21 @@ pub(crate) struct Sight {
     samples: Samples,
 }
 impl Sight {
-    pub fn new(arena: &V) -> Self {
+    pub fn new(court: &V) -> Self {
         Self {
             input: Input {
                 nodes: vec![],
                 boxes: vec![],
                 margin: 0.,
-                terrain: serde_json::from_value(arena["terrain"].clone()).unwrap(),
-                height: n(&arena["height"]),
-                slope: n(&arena["floor_slope_deg"]).to_radians().tan(),
+                terrain: serde_json::from_value(court["terrain"].clone()).unwrap(),
+                height: n(&court["height"]),
+                slope: n(&court["floor_slope_deg"]).to_radians().tan(),
             },
             samples: Samples::default(),
         }
     }
-    fn clear(&mut self, arena: &V, a: [f64; 3], b: [f64; 3]) -> bool {
-        for w in list(&arena["obstacles"]) {
+    fn clear(&mut self, court: &V, a: [f64; 3], b: [f64; 3]) -> bool {
+        for w in list(&court["obstacles"]) {
             let (s, c) = n(&w["rotation"]).sin_cos();
             let (dx, dy) = (n(&w["w"]) / 2., n(&w["h"]) / 2.);
             let local = |[x, y, z]: [f64; 3]| {
@@ -103,7 +103,7 @@ impl Pilot {
         self.assist = q["assist"].as_str().map(str::to_owned);
         self.held = Some((action, now))
     }
-    pub fn sample(&mut self, f: &V, r: &V, arena: &V, sight: &mut Sight, design: &V) -> (V, bool) {
+    pub fn sample(&mut self, f: &V, r: &V, court: &V, sight: &mut Sight, design: &V) -> (V, bool) {
         let speed = design["muzzle_speed_mps"].as_f64().unwrap_or(25.);
         let mut a =
             json!({"brake":true,"move":[0.,0.],"fire":false,"aim":r["aim"],"pitch":r["pitch"]});
@@ -158,8 +158,8 @@ impl Pilot {
                         && a["pitch"]
                             .as_f64()
                             .is_none_or(|v| ((p[2] - eye[2]).atan2(d) - v).abs() <= 0.56)
-                        && sight.clear(arena, eye, p)
-                        && sight.clear(arena, [x, y, z + h + 0.08], p)
+                        && sight.clear(court, eye, p)
+                        && sight.clear(court, [x, y, z + h + 0.08], p)
                     {
                         let (yaw, pitch, _) = solve(r, p, speed);
                         a["aim"] = json!(yaw);

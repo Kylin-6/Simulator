@@ -5,13 +5,15 @@ node_modules/
 replays/
 workspaces/
 submissions/
-.arena_host/
+.soul_host/
 *.webm
 .DS_Store
 simulation/target/
 **/target/
 frontend/dist/
-.arena_data/
+frontend/phone/
+.soul_data/
+/.*_data/
 *.blend1
 *.egg-info/
 
@@ -25,6 +27,7 @@ site/.vitepress/dist/
 .env.*
 !.env.example
 *.pem
+!scripts/online/public.pem
 *.key
 .claude/
 coverage/
@@ -39,6 +42,7 @@ frontend/public/assets/audio/*-custom.*
 *.pfx
 *.p12
 *.crt
+!android/res/raw/artinx_room.crt
 *.log
 # Chat attachments and private multiplayer invitations
 .codex-attachments/

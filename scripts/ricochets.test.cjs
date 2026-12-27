@@ -37,9 +37,9 @@ test('gravity and ground loss give consistent bounce on 30, 60 and 120 Hz displa
 
 test('a fast ball cannot cross a thin angled wall or get stuck on its exiting face',()=>{
   const w={x:8.3,y:5.5,w:.01,h:1,height:1,rotation:Math.PI/4};
-  const arena={...field,obstacles:[w]};
+  const court={...field,obstacles:[w]};
   const pool=new Ricochets();
-  pool.add({...event,rebound:{vx:17,vy:0,vz:0}});pool.step(arena,1/30);
+  pool.add({...event,rebound:{vx:17,vy:0,vz:0}});pool.step(court,1/30);
   assert.equal(pool.count,1);
   const b=pool.slots[0];
   assert.equal(b.bounces,1);
@@ -65,26 +65,26 @@ test('multiple wall contacts stop at the work limit even inside a narrow channel
 test('tile seams, long replay segments and a replaced field keep all collisions',()=>{
   const pool=new Ricochets();
   const wall={x:10.1,y:5,w:.01,h:2,height:1};
-  const arena={...field,obstacles:[wall]};
+  const court={...field,obstacles:[wall]};
   pool.add({...event,x:9.99,rebound:{vx:17,vy:0,vz:0}});
-  pool.step(arena,1/120);
+  pool.step(court,1/120);
   assert.ok(pool.slots[0].vx<0);
   pool.clear();
   pool.add({...event,x:7.99,z:.8,rebound:{vx:18,vy:0,vz:0}});
-  pool.step(arena,.36);
+  pool.step(court,.36);
   assert.equal(pool.slots[0].bounces,1);
   assert.ok(pool.slots[0].vx<0);
   pool.clear();
   pool.add({...event,x:9.99,z:.2,rebound:{vx:3,vy:0,vz:-1}});
-  const raised={...arena,obstacles:[],terrain:[{x:10,y:5,w:1,h:2,elevation:.19,kind:'flat'}]};
+  const raised={...court,obstacles:[],terrain:[{x:10,y:5,w:1,h:2,elevation:.19,kind:'flat'}]};
   pool.step(raised,1/120);assert.ok(pool.slots[0].vz>0);
 });
 
 test('polygon ramps, overlaps and the sloped floor preserve the maximum terrain height',()=>{
   const ramp={x:0,y:0,w:2,h:2,polygon:[[0,0],[2,0],[0,2]],kind:'flat',edge_ramp_m:.5,elevation:1};
-  const arena={...field,terrain:[ramp,{x:0,y:0,w:1,h:1,elevation:.2,kind:'flat'}]};
-  assert.equal(terrain.terrainHeight(arena,.25,.25),.5);
-  assert.equal(terrain.terrainHeight(arena,.05,.05),.2);
-  assert.equal(terrain.terrainHeight(arena,1.9,1.9),0);
+  const court={...field,terrain:[ramp,{x:0,y:0,w:1,h:1,elevation:.2,kind:'flat'}]};
+  assert.equal(terrain.terrainHeight(court,.25,.25),.5);
+  assert.equal(terrain.terrainHeight(court,.05,.05),.2);
+  assert.equal(terrain.terrainHeight(court,1.9,1.9),0);
   assert.ok(Math.abs(terrain.terrainHeight({...field,floor_slope_deg:1.5},1,1)-Math.tan(Math.PI/120))<1e-10);
 });

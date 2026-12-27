@@ -1,6 +1,6 @@
 import {memo} from 'react';
 import {cargoLabel,is42,type Frame,type MatchEvent,type Robot,type TeamId} from './types';
-import {directFold,postureWindow} from './pilotHud';
+import {balanceInfantry,directFold,inBalanceStance,postureWindow} from './pilotHud';
 import {runeAvailability,runeOperator} from './pilotRune';
 import {clock} from './media';
 
@@ -104,7 +104,8 @@ type Instruments={
   jumping:boolean;landing:boolean;high:boolean;marks:boolean;units:number;canBuy:boolean;assembly:boolean;
 };
 export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbing,jumping,landing,high,marks,units,canBuy,assembly}:Instruments){
-  const heavy=r.role==='heavy',sentry=r.role==='sentry',balance=r.model_slot===305,fold=directFold(r);
+  const heavy=r.role==='heavy',sentry=r.role==='sentry',balance=balanceInfantry(r.model_slot),fold=directFold(r);
+  const ready=inBalanceStance(r);
   const rune=runeOperator(r)&&frame.runes?.[r.team],large=frame.time>=180;
   const available=rune&&(large?rune.large_chances:rune.small_chances);
   const runeHint=rune&&runeAvailability(frame,r);
@@ -117,7 +118,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
   return <>
     {r.hp<r.max_hp*.25&&<div className="operator-critical" aria-hidden/>}
     {rune&&<div className="operator-rune">{runeHint||<><kbd>F</kbd>长按开启{large?'大':'小'}能量机关 ({available})</>}</div>}
-    {balance&&<TerrainModes mode={landing?3:jumping||r.grounded===false?2:climbing?1:0}/>}
+    {balance&&!fold&&<TerrainModes mode={landing?3:jumping||r.grounded===false?2:climbing?1:0}/>}
     {fold&&<div className="operator-task fold"><span>{low?(r.model_slot===2735?stance:suspension):'云台'+(folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开')}</span>
       <meter aria-label={low?'降姿进度':'云台折叠量'} min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
     {heavy&&<div className="operator-task heavy"><span>能量单元</span>
@@ -132,10 +133,10 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       <strong>{heavy?'HEAVY':sentry?'SENTRY':'CHASSIS'} MODE</strong>
       {action('SHIFT','自旋',spinning)}
       {r.supercap_energy_j!==undefined&&action('C','超电',boost)}
-      {climb&&action('X','登阶',climbing)}
-      {legs&&action('SPACE','跳跃',jumping&&!high)}
-      {balance&&action('Z','大跳',jumping&&high)}
-      {balance&&action('U','起跳线',marks)}
+      {ready&&climb&&action('X','登阶',climbing)}
+      {ready&&legs&&action('SPACE','跳跃',jumping&&!high)}
+      {ready&&balance&&action('Z','大跳',jumping&&high)}
+      {ready&&balance&&action('U','起跳线',marks)}
       {fold&&action('E',low?(folded?'恢复常态':'降姿过洞'):(folded?'展开云台':'折叠云台'),folded)}
       {heavy&&action('I',assembly?'操作核心':'取矿 / 装配',!!r.unit_pickup||assembly)}
       {heavy&&!launcher&&action('J','长按安装',r.launcher==='installing')}

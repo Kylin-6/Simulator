@@ -12,7 +12,7 @@ import {finishCadRobot,finishRobot} from './robotFinish';
 import {stockTool} from './stockGripper';
 import {heavySpeedModule} from './heavySpeedModule';
 
-// Uploaded robot appearances (rmuc_arena/custom_models.py). The asset URL carries the base model's stowed
+// Uploaded robot appearances. The asset URL carries the base model's stowed
 // envelope and the mesh's forward axis, so any user GLB is turned to face +X, scaled into that envelope and
 // stood on the floor; replays render the same way without the registry.
 // Server assets carry the fit in the query; local previews (blob: URLs) carry it in the fragment.

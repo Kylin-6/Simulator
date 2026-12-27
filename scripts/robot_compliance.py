@@ -11,7 +11,7 @@ import json
 
 # These are the existing generated models, not a default for arbitrary new hardware.
 # New models must supply their own inspection evidence before being marked legal.
-BUILTIN_2027_GROUND_MODELS = {3, 4, 7, 301, 302, 303, 304, 305, 2711, 2712, 2713, 2731, 2732, 2771, 2772}
+BUILTIN_2027_GROUND_MODELS = {305, 2711, 2712, 2771}
 ARMOR_GEOMETRY_FIELDS = ('chassis_size_m', 'ground_clearance_m', 'armor_count', 'armor_height_m',
     'armor_width_m', 'armor_center_z_m', 'armor_side_center_z_m', 'armor_inset_m',
     'armor_mount_offset_m', 'armor_hit_face_offset_m', 'armor_normal_to_up_deg',
@@ -118,7 +118,7 @@ def add_builtin_construction_inspections(designs):
             source='built-in cardinal armor mounts; analytic chassis geometry; declared clearance cones',
             armor_geometry_sha256=_armor_fingerprint(design), armor_mounts=armor_mount_geometry(design),
             obstruction_boxes_m=[])
-    for key in ('2711', '2712', '2713'):
+    for key in ('2711', '2712'):
         if key in designs:
             designs[key]['launcher_module_battery_wh'] = 0
     return designs

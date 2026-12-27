@@ -45,7 +45,7 @@ export function updateDartFlights(fleet:THREE.Group,frame:Frame,previous:Frame|n
     }
     const [x,y,z]=point,[px,py,pz]=old?.position??point;
     body.visible=true;
-    body.position.set(px+(x-px)*t-frame.arena.width/2,pz+(z-pz)*t,py+(y-py)*t-frame.arena.height/2);
+    body.position.set(px+(x-px)*t-frame.court.width/2,pz+(z-pz)*t,py+(y-py)*t-frame.court.height/2);
     if(direction){
       heading.set(direction[0],direction[2],direction[1]);
       const d=old?.direction;

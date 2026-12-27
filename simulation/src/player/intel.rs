@@ -95,7 +95,7 @@ fn report(f: &V, r: &V, s: &V, t: &str) -> V {
     }
     v
 }
-fn sample(f: &V, arena: &V, t: &str, raw: &V) -> V {
+fn sample(f: &V, court: &V, t: &str, raw: &V) -> V {
     let mut v = keep(raw, &["coins", "total"]);
     v["tick"] = f["tick"].clone();
     v["robots"] = json!({});
@@ -108,7 +108,7 @@ fn sample(f: &V, arena: &V, t: &str, raw: &V) -> V {
         }
     }
     let mut zones = vec![];
-    for z in list(&arena["zones"]) {
+    for z in list(&court["zones"]) {
         if !list(&raw["zones"]).contains(&z["id"]) {
             continue;
         }
@@ -158,7 +158,7 @@ fn sample(f: &V, arena: &V, t: &str, raw: &V) -> V {
     }
     v
 }
-pub fn project(state: &mut V, side: Option<&str>, cache: &mut V, arena: &V) {
+pub fn project(state: &mut V, side: Option<&str>, cache: &mut V, court: &V) {
     state["radar_side"] = json!(side);
     let f = &mut state["frame"];
     let mut radar = json!({});
@@ -200,7 +200,7 @@ pub fn project(state: &mut V, side: Option<&str>, cache: &mut V, arena: &V) {
             } else if tick % 2 == 0 {
                 *cache = sample(
                     f,
-                    arena,
+                    court,
                     if t == "red" { "blue" } else { "red" },
                     &station["wave"],
                 )

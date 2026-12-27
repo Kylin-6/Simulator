@@ -6,7 +6,7 @@ Figure 4-5 is the placement reference (base 2411, fortress 6571, central highlan
 after calibrating each figure on its own dimension lines (figures 4-9, 4-25..4-27, 4-35:
 57..192 px/m) and cross-checked on the calibrated plan of figure 4-5 (25 px/m); those values
 carry their figure in the comments. The blue half is a 180 degree rotation of the red half.
-Darts, the radar base and electronic countermeasures are outside this arena.
+Darts, the radar base and electronic countermeasures are outside this court.
 """
 import math
 
@@ -307,7 +307,7 @@ def edge_ramp(identifier, a, b, outward, low, high, degrees, page):
     return value
 
 
-def make_arena():
+def make_court():
     terrain, walls, zones, paint, fixtures, icon_list = [], [], [], [], [], []
 
     def line_wall(identifier, a, b, thickness, height, page, bottom=0, kind='barrier', **shape):
@@ -625,7 +625,7 @@ def make_arena():
                           face_offset_m=g['face_offset_m'], arm_radius_m=g['arm_radius_m'],
                           coaxial=True, red_face='-axis', source='2027 figures 4-28..4-33; 5.6.3 coaxial red/blue faces'),
                 assembly_frames=assembly_frames,
-                asset='/assets/map-rmuc2027.glb',
+                asset='/assets/map-rmuc2027-terrain.glb',
                 # The 2027 rune faces and tech core keep the chapter-4 geometry; the hangar
                 # platforms are part of the field mesh.
                 structure_assets=dict(base='/assets/base-ch4.glb', outpost='/assets/outpost-ch4.glb',
@@ -637,5 +637,5 @@ def make_arena():
 
 if __name__ == '__main__':
     import json
-    arena = make_arena()
-    print(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in arena.items() if k in ('terrain', 'obstacles', 'zones', 'forbidden')}))
+    court = make_court()
+    print(json.dumps({k: (len(v) if isinstance(v, list) else v) for k, v in court.items() if k in ('terrain', 'obstacles', 'zones', 'forbidden')}))

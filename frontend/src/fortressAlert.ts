@@ -9,14 +9,14 @@ export interface FortressAlert {attacker:TeamId;defender:TeamId;robot:string;rem
 // the top-of-screen ring and the world-space plate exist before the last-six-seconds warning.
 export interface FortressCapture {attacker:TeamId;defender:TeamId;robot:string;hold:number;holdSeconds:number;remaining:number;progress:number;x:number;y:number;radius:number}
 
-// The season travels on the frame; older replays only carry the arena name.
-const season2027=(f:Frame)=>f.season==='2027'||f.arena?.name==='rmuc2027';
+// The season travels on the frame; older replays only carry the court name.
+const season2027=(f:Frame)=>f.season==='2027'||f.court?.name==='rmuc2027';
 
 // The enemy robot currently standing on `defender`'s fortress card, with its running hold. Only a
 // current, valid occupation counts: retained progress on a robot that has left the card (or one that
 // is dead, weak or still reads a stale contact) never builds a capture.
 export function fortressCapture(frame:Frame,defender:TeamId):FortressCapture|null{
- const base=frame.bases[defender],outpost=frame.outposts?.[defender],zone=frame.arena.zones.find(z=>z.id===`${defender}_fortress`),top=season2027(frame);
+ const base=frame.bases[defender],outpost=frame.outposts?.[defender],zone=frame.court.zones.find(z=>z.id===`${defender}_fortress`),top=season2027(frame);
  if(frame.status!=='running'||frame.time<180||!zone||!base||base.hp<=0||base.armor_open)return null;
  // 2026 only opens the enemy card while the defender's outpost is down. In 2027 the count is live
  // once it has started (control of the outpost position gates activation, not the countdown), so a

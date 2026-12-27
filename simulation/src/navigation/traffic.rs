@@ -120,7 +120,7 @@ impl Traffic {
     fn passable(&self, e: &Engine, r: &Robot, d: P) -> bool {
         let p = [r.x, r.y];
         let radius = r.radius;
-        let a = &e.arena;
+        let a = &e.court;
         for (i, max) in [a.width, a.height].into_iter().enumerate() {
             let end = p[i] + d[i];
             if end < p[i].min(radius) || end > p[i].max(max - radius) {

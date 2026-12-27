@@ -1,0 +1,7 @@
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true"/>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">111.170.46.186</domain>
+        <trust-anchors><certificates src="@raw/artinx_room"/></trust-anchors>
+    </domain-config>
+</network-security-config>

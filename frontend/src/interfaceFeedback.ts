@@ -1,6 +1,6 @@
 import {useEffect} from 'react';
 import {modelSound} from './interactionSound';
-import type {ArenaAudio,InterfaceCue} from './media';
+import type {SoulAudio,InterfaceCue} from './media';
 
 const controls='button,a[href],summary,[role="button"],[role="tab"],[role="radio"],.command-dismiss,.pilot-backdrop';
 function target(event:Event){return event.target instanceof Element?event.target.closest<HTMLElement>(controls):null;}
@@ -18,7 +18,7 @@ function clickCue(el:HTMLElement):InterfaceCue {
 }
 
 // Capture covers dialogs, keyboard-generated clicks, and controls on every page.
-export function useInterfaceFeedback(audio:ArenaAudio){
+export function useInterfaceFeedback(audio:SoulAudio){
   useEffect(()=>{
     const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
     const rings=new Set<HTMLElement>();

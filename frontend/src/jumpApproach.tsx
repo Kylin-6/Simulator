@@ -2,8 +2,8 @@ import {useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame} from '@react-three/fiber';
 import {Color,DoubleSide,MathUtils,type Group,type MeshBasicMaterial} from 'three';
 import {terrainHeight} from './terrain';
-import {pilotMask} from './pilotHud';
-import type {Arena,CameraMode,Frame,RenderFeed,Robot,Terrain} from './types';
+import {balanceInfantry,inBalanceStance,pilotMask} from './pilotHud';
+import type {Court,CameraMode,Frame,RenderFeed,Robot,Terrain} from './types';
 
 // Chassis centre at the button press, measured from each upright face.
 // Reference approach at 1.42 m/s: Space at 8.71 m, Z at 9.50–9.57 m.
@@ -15,8 +15,8 @@ const steps=[
 const mint=new Color('#a4f4d7'),light=new Color('#dcfff1');
 
 export function isJumpView(frame:Frame,mode:CameraMode,selected:string,pilot?:string|null){
-  return mode==='fpv'&&pilot===selected&&frame.arena.name==='rmuc2027'&&
-    frame.robots.some(r=>r.id===pilot&&r.model_slot===305);
+  return mode==='fpv'&&pilot===selected&&frame.court.name==='rmuc2027'&&
+    frame.robots.some(r=>r.id===pilot&&balanceInfantry(r.model_slot));
 }
 
 // The first tread flares out towards the second. A bounding box would put
@@ -36,15 +36,15 @@ function spanAt(t:Terrain,x:number){
   return {low,high};
 }
 
-export function jumpLanes(arena:Arena){
+export function jumpLanes(court:Court){
   const lanes=[];
-  if(arena.name!=='rmuc2027')return [];
-  const field=arena as Arena & {field_geometry?:{player_terrain?:boolean}};
+  if(court.name!=='rmuc2027')return [];
+  const field=court as Court & {field_geometry?:{player_terrain?:boolean}};
   const measured=field.field_geometry?.player_terrain===true;
   for(const side of ['red','blue'] as const){
     const sign=side==='red'?1:-1;
-    const band=arena.terrain.find(t=>t.id==='central_'+side+'_band');
-    const rim=arena.terrain.find(t=>t.id==='central_'+side+'_rim');
+    const band=court.terrain.find(t=>t.id==='central_'+side+'_band');
+    const rim=court.terrain.find(t=>t.id==='central_'+side+'_rim');
     if(!band||!rim)continue;
     for(const [index,t] of [band,rim].entries()){
       const {distance,halfWidth}=steps[index];
@@ -80,16 +80,16 @@ function paint(){
   };
 }
 
-export function jumpPaint(arena:Arena,lane:Lane){
+export function jumpPaint(court:Court,lane:Lane){
   const {x,halfWidth,edge,sign,low,high}=lane;
   const stripe=paint(),arrows=paint();
-  const cx=arena.width/2,cy=arena.height/2;
-  const at=(px:number,y:number):Point=>[px-cx,terrainHeight(arena,px,y)+.002,y-cy];
+  const cx=court.width/2,cy=court.height/2;
+  const at=(px:number,y:number):Point=>[px-cx,terrainHeight(court,px,y)+.002,y-cy];
   // Keep the floor texture visible through the line and feather its edges.
   const profile:[number,Tint][]=[
     [0,[light,.72]],[.013,[mint,.62]],[.017,[mint,.16]],[halfWidth,[mint,0]],
   ];
-  // Split at the crown of the arena so the strip follows both floor slopes.
+  // Split at the crown of the court so the strip follows both floor slopes.
   for(const [a,b] of [[low,Math.min(high,cy)],[Math.max(low,cy),high]]){
     if(a>=b)continue;
     for(let i=1;i<profile.length;i++){
@@ -134,14 +134,14 @@ function PaintGeometry({position,color}:Paint){
 export function jumpDriver({frame,replay,prematch,paused}:RenderFeed,pilot:string){
   if(replay||prematch||paused||frame?.status!=='running')return null;
   const r=frame.robots.find(r=>r.id===pilot);
-  return r?.model_slot===305&&r.alive&&!pilotMask(r,frame.time)?r:null;
+  return r&&balanceInfantry(r.model_slot)&&inBalanceStance(r)&&r.alive&&!pilotMask(r,frame.time)?r:null;
 }
 
-export function JumpApproach({arena,feed,pilot,enabled}:{
-  arena:Arena;feed:MutableRefObject<RenderFeed>;pilot:string;enabled:MutableRefObject<boolean>;
+export function JumpApproach({court,feed,pilot,enabled}:{
+  court:Court;feed:MutableRefObject<RenderFeed>;pilot:string;enabled:MutableRefObject<boolean>;
 }){
   const root=useRef<Group>(null),lights=useRef<(MeshBasicMaterial|null)[]>([]);
-  const lanes=useMemo(()=>jumpLanes(arena).map(lane=>({...lane,...jumpPaint(arena,lane)})),[arena]);
+  const lanes=useMemo(()=>jumpLanes(court).map(lane=>({...lane,...jumpPaint(court,lane)})),[court]);
   useFrame(()=>{
     if(!root.current)return;
     const r=enabled.current&&jumpDriver(feed.current,pilot);

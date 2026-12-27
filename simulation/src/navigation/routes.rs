@@ -63,7 +63,7 @@ pub(super) fn zone(a: &V, id: &str) -> P {
     xy(list(&a["zones"])
         .iter()
         .find(|z| z["id"] == id)
-        .expect("zone in measured arena"))
+        .expect("zone in measured court"))
 }
 fn unit(a: P, b: P) -> P {
     let [x, y] = sub(b, a);

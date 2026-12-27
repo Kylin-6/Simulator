@@ -1,5 +1,5 @@
 import * as T from 'three';
-import type {Arena,RenderFeed,Robot} from './types';
+import type {Court,RenderFeed,Robot} from './types';
 import {BALANCE_CAD} from './rmCad';
 import {poseLegs,type LegRig} from './robotRig';
 import {terrainHeight} from './terrain';
@@ -31,12 +31,12 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
     for(let j:T.Object3D|null=o;j;j=j.parent)if(wheels.includes(j))return false;
     return true;
   });
-  const box=new T.Box3(),nearby:Arena['terrain']=[];
+  const box=new T.Box3(),nearby:Court['terrain']=[];
   let last=0;
-  function support(arena:Arena){
+  function support(court:Court){
     asset.updateWorldMatrix(true,true);
-    const dx=arena.width/2,dz=arena.height/2;
-    const slope=Math.tan((arena.floor_slope_deg??(arena.name==='rmuc2026'?1.5:0))*Math.PI/180);
+    const dx=court.width/2,dz=court.height/2;
+    const slope=Math.tan((court.floor_slope_deg??(court.name==='rmuc2026'?1.5:0))*Math.PI/180);
     let lift=-Infinity;
     // The same link usually supports consecutive poses. Check it first and
     // reject whole links whose lowest point cannot touch even the highest
@@ -52,7 +52,7 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
       const floor=(slope>=0?dz-Math.max(0,box.min.z,-box.max.z):dz-Math.max(-box.min.z,box.max.z))*slope;
       let ceiling=floor;
       nearby.length=0;
-      for(const t of arena.terrain){
+      for(const t of court.terrain){
         if(t.x>right||t.x+t.w<left||t.y>bottom||t.y+t.h<top)continue;
         nearby.push(t);
         if(t.plane_m){
@@ -69,7 +69,7 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
         const h=m[1]*x+m[5]*y+m[9]*z+m[13];
         if(ceiling-h<=lift)continue;
         const u=m[0]*x+m[4]*y+m[8]*z+m[12]+dx,v=m[2]*x+m[6]*y+m[10]*z+m[14]+dz;
-        const gap=terrainHeight(arena,u,v,nearby)-h;
+        const gap=terrainHeight(court,u,v,nearby)-h;
         if(gap>lift){lift=gap;last=index;}
       }
     }
@@ -119,7 +119,7 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
   const gunX=gun.position.x;
   const clear=()=>{asset.position.set(0,0,0);asset.quaternion.identity();};
   return (group:T.Group,feed:RenderFeed,r:Robot,old:Robot,alpha:number)=>{
-    const frame=feed.frame!,arena=frame.arena;
+    const frame=feed.frame!,court=frame.court;
     const reset=generation!==feed.generation||frame.time<lastTime||frame.time-lastTime>1;
     const span=feed.previous?Math.max(0,frame.time-feed.previous.time):0;
     const time=frame.time+(alpha-1)*span;
@@ -133,7 +133,7 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
       // Only resolve CAD penetration, translating the whole robot together.
       if(saved){clear();saved=null;on=true;}
       if(!powered(r)||!powered(old)||r.self_righting||old.self_righting){
-        group.position.y+=Math.max(0,support(arena));
+        group.position.y+=Math.max(0,support(court));
       }
       return;
     }
@@ -147,7 +147,7 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
         saved={...source,legs:source.legs?.slice()};
         wheelAngles=wheels.map(w=>w.rotation.z);
         original.copy(attitude(source));level.setFromAxisAngle(axis,-source.heading);
-        pos.set(r.x-arena.width/2,r.z,r.y-arena.height/2);
+        pos.set(r.x-court.width/2,r.z,r.y-court.height/2);
         clear();
         const hardware=frame.robot_models?.[String(r.model_slot??r.slot)];
         // Historical frames without hardware retain the original 305 travel limits.
@@ -186,7 +186,7 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
     }else{
       // Never interpolate from the wreck to a new spawn point.
       if(!powered(old)){
-        group.position.set(r.x-arena.width/2,r.z,r.y-arena.height/2);
+        group.position.set(r.x-court.width/2,r.z,r.y-court.height/2);
         group.quaternion.copy(attitude(r));
         turret.rotation.y=r.heading-r.aim;gun.rotation.z=r.pitch;
       }
@@ -204,7 +204,7 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
     pivot.copy(wheels[0].position).lerp(wheels[1].position,.5);
     asset.rotation.z=lastAngle;
     asset.position.copy(pivot).applyQuaternion(asset.quaternion).negate().add(pivot);
-    const lift=support(arena);
+    const lift=support(court);
     group.position.y+=on&&lift<0?lift*(1-ease((finish-.88)/.12)):lift;
     if(settled)pos.copy(group.position);
   };

@@ -17,7 +17,7 @@ struct Seat {
 }
 #[derive(Default)]
 pub(crate) struct Scheduler {
-    arena: V,
+    court: V,
     rules: V,
     approaches: HashMap<String, Field>,
     seats: Vec<Seat>,
@@ -47,8 +47,8 @@ impl Scheduler {
             .as_u64()
             .filter(|&v| v > 0)
             .ok_or("invalid policy interval")?;
-        let arena = json!(e.arena);
-        if e.season != 2027 || !yes(&arena["field_geometry"]["player_terrain"]) {
+        let court = json!(e.court);
+        if e.season != 2027 || !yes(&court["field_geometry"]["player_terrain"]) {
             return Err("built-in controllers require 2027 player terrain".into());
         }
         let mut seats = vec![];
@@ -99,9 +99,9 @@ impl Scheduler {
         }
         let build = |(r, approach): (&V, bool)| {
             if approach {
-                Field::approach(&arena, r)
+                Field::approach(&court, r)
             } else {
-                Field::new(&arena, r)
+                Field::new(&court, r)
             }
         };
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
@@ -134,8 +134,8 @@ impl Scheduler {
         }
         *self = Self {
             interval,
-            traffic: Traffic::new(&arena),
-            arena,
+            traffic: Traffic::new(&court),
+            court,
             rules: config.rulebook_2027,
             fields,
             approaches,
@@ -158,7 +158,7 @@ impl Scheduler {
             let observe = |group: &[Seat]| {
                 group
                     .iter()
-                    .map(|s| e.observation_without_arena(&s.team, Some(&[s.slot])))
+                    .map(|s| e.observation_without_court(&s.team, Some(&[s.slot])))
                     .collect::<Vec<_>>()
             };
             let views = if workers < 2 || self.seats.len() < 4 {
@@ -197,7 +197,7 @@ impl Scheduler {
                     Some(
                         self.fields
                             .entry(key(r))
-                            .or_insert_with(|| Field::new(&self.arena, r)),
+                            .or_insert_with(|| Field::new(&self.court, r)),
                     )
                 } else {
                     None
@@ -208,14 +208,14 @@ impl Scheduler {
                         field.unwrap(),
                         &o,
                         r,
-                        &self.arena,
+                        &self.court,
                         &self.rules,
                         design["muzzle_speed_mps"].as_f64().unwrap_or(25.),
                     ),
                     Controller::Heavy(h) => h.decide(
                         r,
                         &o,
-                        &self.arena,
+                        &self.court,
                         design,
                         &self.rules,
                         field,
@@ -310,7 +310,7 @@ impl Scheduler {
         let field = self
             .fields
             .entry(key(&r))
-            .or_insert_with(|| Field::new(&self.arena, &r));
+            .or_insert_with(|| Field::new(&self.court, &r));
         let nav = self
             .routes
             .entry((robot.id.clone(), yes(&q["commander"])))

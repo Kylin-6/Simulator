@@ -4,13 +4,25 @@ RMUC 2027 机器人对抗模拟器，支持单人和局域网联机。选择红�
 
 ![ARTINX-Soul 机库](docs/menu.png)
 
+## 发布版本
+
+[下载 Windows、macOS 线上版与 Android 安装包](https://111.170.46.186:62719/soul/#download)。站点使用项目自签发证书。队内完整版单独分发，请勿公开上传邀请文件。
+
+| Git 分支 | 用途 |
+| --- | --- |
+| `main` | Rust 播放器、仿真、云房、Android 离线引擎和全部正式发布源码 |
+| `linux` | 同一份 Rust 源码，附带对应的客户端静态资源 |
+| `py` | 保留 Python 服务和本地启动方式，独立维护 |
+
+当前版本提供 12 个 RMUC 2027 机型和一张实测地图。引用已移除型号的阵容和旧回放不保证兼容。[手机使用说明](docs/ANDROID.md) · [队内版](docs/CLOUD_CLIENT.md) · [云房部署](docs/CLOUD_SERVER.md)
+
 ## 启动
 
 Windows 发布包完整解压后双击 Play-ARTINX-Soul.cmd 即可运行。源码构建需要 Git、Node.js、Bun 1.3.14 或更高版本、Rust 稳定版工具链和 C 编译器。Windows 使用 MSVC 工具链时需安装 Visual Studio C++ 生成工具及 Windows SDK。Windows GNU 工具链还需将 MinGW-w64 的 gcc、ar、as 和 dlltool 加入 PATH，或将 ARTINX_ZIG 指向 Zig 0.13.0 的 zig.exe。首次构建需要联网下载依赖。
 
 ```sh
-git clone https://github.com/SnowStain/Simulator.git ARTINX-Soul
-cd ARTINX-Soul
+git clone https://github.com/SnowStain/Simulator.git ARTINX_Soul
+cd ARTINX_Soul
 bun run setup
 bun run start
 ```
@@ -47,7 +59,7 @@ sh scripts/serve_lan.sh
 2. 点击「开始比赛」后，依次展示双方阵容、上场机体和对阵名单。点击「跳过展示」可直接进入 15 秒裁判自检。性能设置默认展开，按 P 收起或重新打开，按 Enter 提前进入倒计时。
 3. 倒计时可以移动。底盘中心距己方基地中心超过 5 米会在开赛时被判红牌。
 4. 驾驶地面机器人时，点击场地锁定鼠标。WASD 移动，鼠标转向，左键开火，O 购弹。松开 WASD 减速，支持登阶的机型按住 X 并抵住台阶登阶。In_Bal_01 用空格普通跳、Z 大跳。按 P 打开暂停菜单。
-5. 首页「比赛回放」可以播放、切换视角、调速、导出或删除记录。本机数据位于 `.arena_data/`，不会提交到 Git。
+5. 首页「比赛回放」可以播放、切换视角、调速、导出或删除记录。本机数据位于 `.soul_data/`，不会提交到 Git。
 
 ### 6 号指挥手
 
@@ -127,6 +139,6 @@ sh scripts/serve_lan.sh
 
 ## 来源与许可
 
-基于 [上游项目](https://github.com/RM-Arena/Arena-1) 的单人驾驶版本独立整理。主要改动包括 RMUC 2027 单人入口、机体与地形、驾驶与自检、内置自动控制、本地回放、机库动画和菜单视觉。界面参考 [ARTINX 2025 赛季公开的视觉识别系统（VIS）](https://bbs.robomaster.com/article/763726?source=4) 的紫色渐变、荧光绿、手写字标和经纬线球体。游戏内的字标和图形由本项目以 SVG 绘制。
+基于 [原项目许可](LICENSE) 的单人驾驶版本独立整理。主要改动包括 RMUC 2027 单人入口、机体与地形、驾驶与自检、内置自动控制、本地回放、机库动画和菜单视觉。界面参考 [ARTINX 2025 赛季公开的视觉识别系统（VIS）](https://bbs.robomaster.com/article/763726?source=4) 的紫色渐变、荧光绿、手写字标和经纬线球体。游戏内的字标和图形由本项目以 SVG 绘制。
 
 仅供非商业个人学习和非商业教学使用。保留原作者版权和许可，详见 [LICENSE](LICENSE) 及 [第三方声明](THIRD_PARTY_NOTICES.md)。第三方素材及商标权利归各自权利人所有。

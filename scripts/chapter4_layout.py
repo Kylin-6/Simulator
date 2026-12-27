@@ -97,7 +97,7 @@ def ramp(identifier, start, end, width, low, high, page):
     return value
 
 
-def make_arena():
+def make_court():
     terrain, walls, zones, paint, fixtures = [], [], [], [], []
 
     def line_wall(identifier,a,b,thickness,height,page,bottom=0):
@@ -312,7 +312,7 @@ def make_arena():
                           face_offset_m=RUNE_GANTRY['face_offset_m'],arm_radius_m=RUNE_GANTRY['arm_radius_m'],
                           coaxial=True,red_face='-axis',source='figures 4-27..4-31; 5.5.2 coaxial red/blue faces'),
                 assembly_frames=assembly_frames,
-                asset='/assets/map-rmuc2026-ch4v3.glb',structure_assets=dict(base='/assets/base-ch4.glb',outpost='/assets/outpost-ch4.glb',
+                asset='/assets/map-rmuc2027-terrain.glb',structure_assets=dict(base='/assets/base-ch4.glb',outpost='/assets/outpost-ch4.glb',
                                                                           rune='/assets/rune-ch4v2.glb',core='/assets/tech-core-ch4v2.glb'),
                 field_geometry=dict(fixtures=fixtures,paint=paint,source_pages=[35,38,43,47,52,53,54,55,56,57,58,59,60,61,63,79,80,81,82],
                                     dimension_note='Labelled dimensions are normative; unlabelled joints and positioning are plan reconstructions.'),

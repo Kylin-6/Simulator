@@ -30,7 +30,11 @@ fn stopping_rig_2027(model: u32, level: bool) -> Engine {
     let lineups = Some([("red".into(), line.clone()), ("blue".into(), line)].into());
     let mut m = Engine::new_with_lineups(42, 30.0, "rmuc2027", lineups).unwrap();
     if level {
-        m.arena.floor_slope_deg = 0.0;
+        m.court.floor_slope_deg = 0.0;
+        // The test vehicle sits on the blue trapezoid. Its surveyed plane
+        // includes the floor pitch independently of floor_slope_deg.
+        let platform = m.court.terrain.iter_mut().find(|t| t.id == "blue_trapezoid").unwrap();
+        platform.plane_m = Some([0., 0., platform.elevation]);
     }
     m.apply_training_scenario(&json!({"robots":{"red-3":{"x":22.0,"y":11.5,"heading":0.0}}}))
         .unwrap();
@@ -170,7 +174,7 @@ fn engineer_at_station(m: &mut Engine, team: &str) -> usize {
         .position(|r| r.team == team && r.role == "engineer")
         .unwrap();
     let z = m
-        .arena
+        .court
         .zones
         .iter()
         .find(|z| z.id == format!("{team}_resource"))
@@ -183,7 +187,7 @@ fn engineer_at_station(m: &mut Engine, team: &str) -> usize {
     let r = &mut m.robots[i];
     r.x = z.x;
     r.y = z.y;
-    r.z = height_at(&m.arena, z.x, z.y);
+    r.z = height_at(&m.court, z.x, z.y);
     r.heading = yaw;
     r.quaternion = [0.0, 0.0, (yaw / 2.0).sin(), (yaw / 2.0).cos()];
     i
@@ -387,7 +391,7 @@ fn temporary_heat_visibility_stays_reduced_until_zero_without_hiding_public_heal
 fn central_cover_stops_low_shots_but_preserves_the_dimensioned_access_ramps() {
     let m = Engine::new(42, 420.0, "rmuc2026").unwrap();
     let wall = m
-        .arena
+        .court
         .obstacles
         .iter()
         .find(|w| w.id == "central_kerb_5")
@@ -405,7 +409,7 @@ fn multiple_engineers_cannot_claim_the_same_dispenser_unit() {
     let lineups=Some([("red".into(),vec![Deployment{slot:2,model:2},Deployment{slot:8,model:2}]),
         ("blue".into(),vec![Deployment{slot:2,model:2}])].into());
     let mut m=Engine::new_with_lineups(42,420.0,"rmuc2026",lineups).unwrap();
-    for i in [0,1] {let z=m.arena.zones.iter().find(|z|z.id=="red_resource").unwrap();m.robots[i].x=z.x;m.robots[i].y=z.y;}
+    for i in [0,1] {let z=m.court.zones.iter().find(|z|z.id=="red_resource").unwrap();m.robots[i].x=z.x;m.robots[i].y=z.y;}
     m.request_pickup(0,&json!({"pick_unit":true}));
     m.request_pickup(1,&json!({"pick_unit":true}));
     assert!(m.robots[0].unit_pickup.is_some());assert!(m.robots[1].unit_pickup.is_none());
@@ -426,7 +430,7 @@ fn realism_qa_replay() {
     let r = &mut m.robots[3];
     r.x = b.x - 1.8;
     r.y = b.y - 0.75;
-    r.z = height_at(&m.arena, r.x, r.y);
+    r.z = height_at(&m.court, r.x, r.y);
     r.ammo = 200;
     let mut frames = vec![m.snapshot()];
     for _ in 0..240 {
@@ -452,7 +456,7 @@ fn realism_qa_replay() {
     assert_eq!(m.robots[1].carried_units, 2);
     assert!(m.bases["blue"].hp < 5000.0);
     let mut fixed = serde_json::Map::new();
-    for key in ["arena", "rulebook_rules", "simulation_assumptions"] {
+    for key in ["court", "rulebook_rules", "simulation_assumptions"] {
         fixed.insert(key.into(), frames[0][key].clone());
     }
     for f in &mut frames {
@@ -470,7 +474,7 @@ fn both_bases_face_the_field_so_blue_is_turned_half_a_turn() {
     // the field on both halves. Red already does; blue sits on the far side, so its whole structure
     // (plates and swinging shells alike) is turned 180 deg about its own axis.
     let m = Engine::new(42, 420.0, "rmuc2026").unwrap();
-    let (mid_x, mid_y) = (m.arena.width / 2.0, m.arena.height / 2.0);
+    let (mid_x, mid_y) = (m.court.width / 2.0, m.court.height / 2.0);
     for team in ["red", "blue"] {
         let b = &m.bases[team];
         let inward = if team == "red" { 1.0 } else { -1.0 };

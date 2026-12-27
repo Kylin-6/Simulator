@@ -163,7 +163,7 @@ function observe() {
   }, true);
   // Observe the actual FPV scene draw, not requestAnimationFrame callbacks.
   window.measureScene = () => {
-    const {gl,scene,camera} = window.arenaDebug;
+    const {gl,scene,camera} = window.soulDebug;
     // Hold only the drawing-buffer resolution fixed for the experiment.
     // Keep the normal scene, shadows, simulation, HUD and render loop.
     data.initialDpr = gl.getPixelRatio();
@@ -175,7 +175,7 @@ function observe() {
     gl.render = function(s,c) {
       const result = render.apply(this,arguments);
       if (s===scene && c===camera) {
-        const at = now(), d = window.arenaDiagnostics();
+        const at = now(), d = window.soulDiagnostics();
         const speed = document.querySelector('.pilot-speed b');
         data.frames.push({at,tick:d.tick,connected:d.connected,speed:speed ? Number(speed.textContent) : null,
           eye:[c.position.x,c.position.z],width:ctx.drawingBufferWidth,height:ctx.drawingBufferHeight,
@@ -189,7 +189,7 @@ function observe() {
 
 const press = (page,name) => page.getByRole('button',{name,exact:true}).click();
 const read = page => page.evaluate(() => {
-  const {matchId,connected,team,slot,robots,camera,tick,paused,network} = window.arenaDiagnostics();
+  const {matchId,connected,team,slot,robots,camera,tick,paused,network} = window.soulDiagnostics();
   return {matchId,connected,team,slot,robots,camera,tick,paused,network};
 });
 async function run() {
@@ -240,7 +240,7 @@ async function run() {
     await both(p=>p.locator('.cer-skip').waitFor());
     await both(p=>p.locator('.cer-skip').click());
     await both(p=>p.locator('.drive-check footer button').click());
-    await both(p=>p.waitForFunction(()=>window.arenaDiagnostics?.().tick>=30 && window.arenaDebug &&
+    await both(p=>p.waitForFunction(()=>window.soulDiagnostics?.().tick>=30 && window.soulDebug &&
       document.querySelector('.pilot-speed b') && !document.querySelector('.soul-load')));
     const before = await both(read);
     const match = before[0].matchId;

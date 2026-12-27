@@ -1,4 +1,4 @@
-import type {Arena,MatchEvent} from './types';
+import type {Court,MatchEvent} from './types';
 import {terrainHeight} from './terrain';
 
 // Spent balls are cosmetic. The engine owns the first contact and all scoring. These slots
@@ -8,7 +8,7 @@ export const REBOUND_LIFE=1.2;
 const MAX_CONTACTS=2;
 const slot=()=>({x:0,y:0,z:0,vx:0,vy:0,vz:0,radius:0,age:0,bounces:0});
 type Ball=ReturnType<typeof slot>;
-function obstacle(w:Arena['obstacles'][number]){
+function obstacle(w:Court['obstacles'][number]){
   const c=Math.cos(w.rotation??0),s=Math.sin(w.rotation??0),bottom=w.bottom??0;
   return {x:w.x+w.w/2,y:w.y+w.h/2,z:bottom+w.height/2,c,s,hx:w.w/2,hy:w.h/2,hz:w.height/2,
     ax:(Math.abs(c)*w.w+Math.abs(s)*w.h)/2,ay:(Math.abs(s)*w.w+Math.abs(c)*w.h)/2};
@@ -20,14 +20,14 @@ type Contact={t:number;nx:number;ny:number;nz:number};
 // metre of halo covers all ordinary substeps including the floor probes.
 // Long replay steps fall back to the full field rather than skipping a wall.
 const CELL=2,HALO=1;
-function cellsFor(arena:Arena,walls:Obstacle[]){
-  const columns=Math.ceil(arena.width/CELL),rows=Math.ceil(arena.height/CELL);
+function cellsFor(court:Court,walls:Obstacle[]){
+  const columns=Math.ceil(court.width/CELL),rows=Math.ceil(court.height/CELL);
   return Array.from({length:columns*rows},(_,k)=>{
     const x=(k%columns)*CELL,y=Math.floor(k/columns)*CELL;
     const left=x-HALO,right=x+CELL+HALO,back=y-HALO,front=y+CELL+HALO;
     return {
       walls:walls.filter(w=>w.x+w.ax>=left&&w.x-w.ax<=right&&w.y+w.ay>=back&&w.y-w.ay<=front),
-      ground:arena.terrain.filter(t=>t.x+t.w>=left&&t.x<=right&&t.y+t.h>=back&&t.y<=front)
+      ground:court.terrain.filter(t=>t.x+t.w>=left&&t.x<=right&&t.y+t.h>=back&&t.y<=front)
     };
   });
 }
@@ -70,9 +70,9 @@ export class Ricochets{
   count=0;
   private replace=0;
   private readonly hit:Contact={t:2,nx:0,ny:0,nz:0};
-  private source?:Arena['obstacles'];
+  private source?:Court['obstacles'];
   private walls:Obstacle[]=[];
-  private terrain?:Arena['terrain'];
+  private terrain?:Court['terrain'];
   private cells:ReturnType<typeof cellsFor>=[];
   private columns=0;
   clear(){
@@ -85,39 +85,39 @@ export class Ricochets{
     const b=this.slots[this.count<REBOUND_CAP?this.count++:this.replace++%REBOUND_CAP];
     b.x=x;b.y=y;b.z=z;b.vx=v.vx;b.vy=v.vy;b.vz=v.vz;b.radius=radius;b.age=0;b.bounces=0;
   }
-  step(arena:Arena,seconds:number){
+  step(court:Court,seconds:number){
     if(!this.count||seconds<=0)return;
-    if(this.source!==arena.obstacles||this.terrain!==arena.terrain){
-      this.source=arena.obstacles;this.terrain=arena.terrain;this.walls=this.source.map(obstacle);
-      this.columns=Math.ceil(arena.width/CELL);
-      this.cells=cellsFor(arena,this.walls);
+    if(this.source!==court.obstacles||this.terrain!==court.terrain){
+      this.source=court.obstacles;this.terrain=court.terrain;this.walls=this.source.map(obstacle);
+      this.columns=Math.ceil(court.width/CELL);
+      this.cells=cellsFor(court,this.walls);
     }
     for(let i=this.count-1;i>=0;i--){
       const b=this.slots[i];
-      if((b.age+=seconds)<REBOUND_LIFE&&this.advance(arena,b,seconds))continue;
+      if((b.age+=seconds)<REBOUND_LIFE&&this.advance(court,b,seconds))continue;
       this.slots[i]=this.slots[--this.count];this.slots[this.count]=b;
     }
   }
-  private advance(arena:Arena,b:Ball,dt:number){
+  private advance(court:Court,b:Ball,dt:number){
     // Keep the work per rendered frame bounded even at fast replay speeds.
     const steps=Math.min(6,Math.ceil(dt*120)),h=dt/steps;
     for(let i=0;i<steps;i++){
       const dx=b.vx*h,dy=b.vy*h,dz=(b.vz-4.905*h)*h;
       const hit=this.hit;hit.t=2;
-      const cell=Math.max(Math.abs(dx),Math.abs(dy))+b.radius<HALO&&b.x>=0&&b.y>=0&&b.x<arena.width&&b.y<arena.height
+      const cell=Math.max(Math.abs(dx),Math.abs(dy))+b.radius<HALO&&b.x>=0&&b.y>=0&&b.x<court.width&&b.y<court.height
         ?this.cells[Math.floor(b.y/CELL)*this.columns+Math.floor(b.x/CELL)]:undefined;
-      const ground=cell?.ground??arena.terrain;
+      const ground=cell?.ground??court.terrain;
       for(const w of cell?.walls??this.walls)sweep(b,w,dx,dy,dz,hit);
       const t=Math.min(1,hit.t),x=b.x+dx*t,y=b.y+dy*t,z=b.z+dz*t;
-      if(x<0||x>arena.width||y<0||y>arena.height)return false;
-      const floor=terrainHeight(arena,x,y,ground)+b.radius;
+      if(x<0||x>court.width||y<0||y>court.height)return false;
+      const floor=terrainHeight(court,x,y,ground)+b.radius;
       if(z<=floor){
         if(floor-z>Math.abs(dz)+2*b.radius)return false;
         b.x=x;b.y=y;b.z=floor;b.vz-=9.81*h*t;
         if(b.vz<0){
           const r=b.radius;
-          const nx=terrainHeight(arena,x-r,y,ground)-terrainHeight(arena,x+r,y,ground);
-          const ny=terrainHeight(arena,x,y-r,ground)-terrainHeight(arena,x,y+r,ground);
+          const nx=terrainHeight(court,x-r,y,ground)-terrainHeight(court,x+r,y,ground);
+          const ny=terrainHeight(court,x,y-r,ground)-terrainHeight(court,x,y+r,ground);
           const scale=1/Math.hypot(nx,ny,2*r);
           hit.nx=nx*scale;hit.ny=ny*scale;hit.nz=2*r*scale;
           if(!reflect(b,hit)||b.vz*b.vz<2*9.81*r)return false;

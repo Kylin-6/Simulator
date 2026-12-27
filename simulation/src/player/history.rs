@@ -32,7 +32,7 @@ fn old_id(id: &str) -> bool {
 
 fn legacy(id: Option<&str>) -> rusqlite::Result<Vec<Entry>> {
     let root = FsPath::new(&*ARCHIVE).parent().unwrap().join("cup-data");
-    let db = root.join("arena.sqlite3");
+    let db = root.join("soul.sqlite3");
     if !db.is_file() {
         return Ok(vec![]);
     }

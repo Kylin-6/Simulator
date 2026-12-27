@@ -282,18 +282,18 @@ def spans(plan):
         else:out.append([i,1,part,name])
     return out
 
-# Arena theme: D minor, 110 BPM, 40 bars. Intro, verse, chorus, bridge with a build, chorus, outro that thins back
+# Court theme: D minor, 110 BPM, 40 bars. Intro, verse, chorus, bridge with a build, chorus, outro that thins back
 # to the intro's filtered arpeggio so the loop closes on itself.
-ARENA_PARTS=[('intro',['Dm']*4),('verse',['Dm','Dm','C','C','Bb','Bb','A','A']),('chorus',['Dm','Bb','F','C']*2),
+COURT_PARTS=[('intro',['Dm']*4),('verse',['Dm','Dm','C','C','Bb','Bb','A','A']),('chorus',['Dm','Bb','F','C']*2),
              ('bridge',['Bb','C','Am','Dm','Gm','Bb','C','A']),('chorus2',['Dm','Bb','F','C','Dm','Bb','F','A']),('outro',['Dm','Bb','Dm','Dm'])]
-ARENA_MELODY=[[(0,.5,69),(.5,1,74),(1.5,.5,76),(2,1.5,77),(3.5,.5,76)],[(0,1.5,74),(1.5,.5,72),(2,1,70),(3,1,74)],
+COURT_MELODY=[[(0,.5,69),(.5,1,74),(1.5,.5,76),(2,1.5,77),(3.5,.5,76)],[(0,1.5,74),(1.5,.5,72),(2,1,70),(3,1,74)],
               [(0,1.5,72),(1.5,.5,69),(2,.5,72),(2.5,.5,74),(3,1,77)],[(0,2,76),(2,1,74),(3,1,72)],
               [(0,.5,69),(.5,1,74),(1.5,.5,76),(2,1,77),(3,1,79)],[(0,1.5,74),(1.5,.5,77),(2,1,79),(3,1,77)],
               [(0,2,81),(2,1,79),(3,1,77)],[(0,3.5,76)]]
-ARENA_CADENCE=[(0,2,76),(2,2,73)]
-ARENA_BRIDGE=[(74,77),(76,79),(76,72),(74,69),(70,74),(77,74),(76,79),(76,73)]
+COURT_CADENCE=[(0,2,76),(2,2,73)]
+COURT_BRIDGE=[(74,77),(76,79),(76,72),(74,69),(70,74),(77,74),(76,79),(76,73)]
 VERSE_HORNS={'Dm':(57,62),'C':(55,64),'Bb':(53,62),'A':(52,61)}
-ARENA_MIX=dict(strings=dict(gain=.24,hp=55,send=dict(hall=.35),duck=.2),spiccato=dict(gain=1.,hp=90,send=dict(hall=.22),duck=.15),
+COURT_MIX=dict(strings=dict(gain=.24,hp=55,send=dict(hall=.35),duck=.2),spiccato=dict(gain=1.,hp=90,send=dict(hall=.22),duck=.15),
                brass=dict(gain=.75,hp=70,send=dict(hall=.32)),choir=dict(gain=.3,hp=140,send=dict(hall=.5),duck=.15),
                piano=dict(gain=.62,send=dict(hall=.3)),bell=dict(gain=.22,hp=300,send=dict(hall=.45)),
                arp=dict(gain=1.4,hp=180,send=dict(hall=.18),duck=.35),bass=dict(gain=.5,lp=3000,duck=.4),
@@ -308,8 +308,8 @@ def arp_cut(i):
     if i>=36:return 3000-2300*(i-36)/4
     return 3400 if i<20 or i>=28 else None
 
-def arena_theme():
-    plan=[(p,c) for p,cs in ARENA_PARTS for c in cs];s=Score(110,len(plan),2027);B=s.beat
+def court_theme():
+    plan=[(p,c) for p,cs in COURT_PARTS for c in cs];s=Score(110,len(plan),2027);B=s.beat
     for start,span,part,name in spans(plan):
         root,third=CHORDS[name];at=s.t(start);L=span*s.bar
         bright,gain,attack={'intro':(.65,.55,.9),'verse':(.8,.6,.35),'chorus':(1.,.7,.3),'bridge':(.65,.45,.5),'chorus2':(1.05,.75,.3),'outro':(.65,.55,.6)}[part]
@@ -344,7 +344,7 @@ def arena_theme():
         if part=='outro' and i==36:s.play('bass',at,synth_bass,low,s.bar*1.9,gain=.5)
         # Melody and bridge piano
         if part in ('chorus','chorus2'):
-            bar=i-(12 if part=='chorus' else 28);phrase=ARENA_CADENCE if part=='chorus2' and bar==7 else ARENA_MELODY[bar]
+            bar=i-(12 if part=='chorus' else 28);phrase=COURT_CADENCE if part=='chorus2' and bar==7 else COURT_MELODY[bar]
             for b,l,p in phrase:
                 s.play('brass',at+b*B,brass,p,l*B*.96,bright=1.,gain=1.,jitter=.004)
                 s.play('brass',at+b*B,brass,p-12,l*B*.96,bright=.65,gain=.5,jitter=.004)
@@ -354,7 +354,7 @@ def arena_theme():
         if part=='bridge':
             for k,step in enumerate((0,7,12,12+third,19,12+third,12,7)):
                 p=root-12+step;s.play('piano',at+k*B/2,piano,p,B*1.5,vel=.42,gain=.6,pan=(p-64)/40,jitter=.006)
-            for k,p in enumerate(ARENA_BRIDGE[i-20]):
+            for k,p in enumerate(COURT_BRIDGE[i-20]):
                 s.play('piano',at+k*2*B,piano,p,B*1.9,vel=.75,pan=.1,jitter=.004);s.play('bell',at+k*2*B,bell,p+12,B*1.5,gain=.5,pan=.2)
             s.play('piano',at,piano,low+12,s.bar*.95,vel=.5,gain=.7,pan=-.3)
         # Drums
@@ -395,9 +395,9 @@ def arena_theme():
         if i==36:s.play('perc',at,timpani,50,gain=.5)
     s.play('fx',s.t(3),riser,s.bar,gain=.35);s.play('fx',s.t(11),riser,s.bar,gain=.3);s.play('fx',s.t(26),riser,2*s.bar,gain=.5)
     for end,length,g in ((4,s.bar,.3),(12,s.bar,.4),(28,2*s.bar,.5)):s.hit('perc',s.t(end)-length,swell,g,length=round(length,4))
-    return s,s.mix(ARENA_MIX,VERBS)
+    return s,s.mix(COURT_MIX,VERBS)
 
-THEMES={'arena-theme':(arena_theme,dict(style='hybrid-orchestral',key='D minor',bpm=110,bars=40),
+THEMES={'soul-theme':(court_theme,dict(style='hybrid-orchestral',key='D minor',bpm=110,bars=40),
                        (('low',80,2.),('peak',650,-2.5,.9),('high',6000,3.)))}
 
 def ffmpeg():
@@ -411,15 +411,15 @@ def ffmpeg():
 def export(name,pcm,out,preview=None):
     rng=np.random.default_rng(1);dither=(rng.random(pcm.shape)-rng.random(pcm.shape))/32768
     data=np.clip(np.round((pcm+dither)*32767),-32768,32767).astype('<i2')
-    with tempfile.TemporaryDirectory(prefix='arena-score-') as directory:
+    with tempfile.TemporaryDirectory(prefix='court-score-') as directory:
         wav=Path(directory)/'source.wav'
         with wave.open(str(wav),'wb') as f:f.setparams((2,2,SR,len(pcm),'NONE','not compressed'));f.writeframes(data.tobytes())
         if preview:shutil.copy(wav,Path(preview)/(name+'.wav'))
         # afconvert's priming metadata decodes sample-exact in Chrome, so the Web Audio loop has no gap.
         target,encoder=out/(name+'.m4a'),ffmpeg()
         if shutil.which('afconvert'):subprocess.run(['afconvert','-f','m4af','-d','aac','-b','192000','-q','127','-s','2',str(wav),str(target)],check=True)
-        else:subprocess.run([encoder or 'ffmpeg','-v','error','-y','-i',str(wav),'-c:a','aac','-b:a','192k','-movflags','+faststart','-metadata','title=ARTINX-Soul Menu' if name=='arena-theme' else 'title=ARTINX-Soul '+name,str(target)],check=True)
-        if encoder:subprocess.run([encoder,'-v','error','-y','-i',str(wav),'-c:a','libmp3lame','-b:a','192k','-metadata','title=ARTINX-Soul Menu' if name=='arena-theme' else 'title=ARTINX-Soul '+name,str(out/(name+'.mp3'))],check=True)
+        else:subprocess.run([encoder or 'ffmpeg','-v','error','-y','-i',str(wav),'-c:a','aac','-b:a','192k','-movflags','+faststart','-metadata','title=ARTINX-Soul Menu' if name=='soul-theme' else 'title=ARTINX-Soul '+name,str(target)],check=True)
+        if encoder:subprocess.run([encoder,'-v','error','-y','-i',str(wav),'-c:a','libmp3lame','-b:a','192k','-metadata','title=ARTINX-Soul Menu' if name=='soul-theme' else 'title=ARTINX-Soul '+name,str(out/(name+'.mp3'))],check=True)
         else:print('No ffmpeg: skipped the MP3 twin of',name,flush=True)
 
 if __name__=='__main__':

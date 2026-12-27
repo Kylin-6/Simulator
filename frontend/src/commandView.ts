@@ -111,7 +111,7 @@ export class CommandView{
     // Sample before the map masks enemy bodies and before the main view clears the buffer.
     gimbal?.dartCamera?.draw(gl,scene,frame,hangar);
     const now=performance.now();
-    const video=map||(mode==='deck'&&frame.arena.hangars?.[hangar.team])?null:(this.video??=createVideo(gl));
+    const video=map||(mode==='deck'&&frame.court.hangars?.[hangar.team])?null:(this.video??=createVideo(gl));
     if(video){
       const source=hangar.team+':'+(wall?'wall':gimbal?.side??0);
       const period=1000/(wall?DRONE.fps:GIMBAL.fps);
@@ -143,7 +143,7 @@ export class CommandView{
         target.viewport.set(0,0,target.width,target.height);
         target.scissorTest=false;
         gl.setRenderTarget(target);
-        // ArenaScene prewarms the canvas shaders. The video target uses linear
+        // CourtScene prewarms the canvas shaders. The video target uses linear
         // output, so compile its variants too once the match models are mounted.
         if(!video.warmed&&this.object(scene,'robot:'+hangar.id)){
           video.warmed=true;
@@ -161,7 +161,7 @@ export class CommandView{
     gimbal:HangarGimbal|undefined,map:boolean,wall:boolean,dt:number){
     const height=Math.max(2,h);
     if(map){
-      const scale=Math.min(w/frame.arena.width,height/frame.arena.height);
+      const scale=Math.min(w/frame.court.width,height/frame.court.height);
       const cam=this.top;
       cam.left=-w/2/scale;cam.right=-cam.left;
       cam.top=h/2/scale;cam.bottom=-cam.top;
@@ -172,10 +172,10 @@ export class CommandView{
       gl.render(scene,cam);
       return;
     }
-    const bay=frame.arena.hangars?.[hangar.team];
+    const bay=frame.court.hangars?.[hangar.team];
     if(gimbal?.mode==='deck'&&bay){
       const cam=this.deck;
-      const x=bay.x-frame.arena.width/2,z=bay.y-frame.arena.height/2;
+      const x=bay.x-frame.court.width/2,z=bay.y-frame.court.height/2;
       // Leave room above the aircraft for the scoreboard throughout the climb.
       // Ease back in after the aircraft clears the pad, or settles onto it.
       const wide=hangar.drones?.some(d=>d.flight_phase==='launch'||
@@ -198,11 +198,11 @@ export class CommandView{
       const mount=bay?bay.yaw+(side-1)*Math.PI/2:(hangar.team==='red'?0:Math.PI);
       const {pan,pitch}=bay?sideAngles(side,gimbal):{pan:gimbal?.yaw??0,pitch:gimbal?.pitch??-.24};
       if(bay){
-        eye.position.set(bay.x-frame.arena.width/2+.208*Math.cos(mount),bay.z+.156,
-          bay.y-frame.arena.height/2+.208*Math.sin(mount));
+        eye.position.set(bay.x-frame.court.width/2+.208*Math.cos(mount),bay.z+.156,
+          bay.y-frame.court.height/2+.208*Math.sin(mount));
       }else{
-        eye.position.set(hangar.x-frame.arena.width/2,Math.max(...hangar.drones!.map(d=>d.dock[2]))+hangar.radius,
-          hangar.y-frame.arena.height/2);
+        eye.position.set(hangar.x-frame.court.width/2,Math.max(...hangar.drones!.map(d=>d.dock[2]))+hangar.radius,
+          hangar.y-frame.court.height/2);
       }
       gimbal?.indicator?.setAttribute('transform','rotate('+(-pan*180/Math.PI)+' 48 48)');
       eye.rotation.set(pitch,-Math.PI/2-mount-pan,0,'YXZ');

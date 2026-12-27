@@ -50,15 +50,15 @@ type ObservationLine = (Value, Vec<u8>);
 fn observation_batch(
     engine: &Engine,
     requests: &[Value],
-    arena: Option<&[u8]>,
+    court: Option<&[u8]>,
     workers: usize,
 ) -> Result<Vec<ObservationLine>, String> {
     let encode = |items: &[Value]| -> Result<Vec<ObservationLine>, String> {
         items.iter().map(|item| {
             let (team, slots) = viewer(item)?;
-            let observation = engine.observation_without_arena(team, slots.as_deref());
-            let line = match arena {
-                Some(data) => encode_with(&observation, &[("arena", data)])?,
+            let observation = engine.observation_without_court(team, slots.as_deref());
+            let line = match court {
+                Some(data) => encode_with(&observation, &[("court", data)])?,
                 None => encode_with(&observation, &[])?,
             };
             Ok((observation["controlled_ids"].clone(), line))
@@ -134,9 +134,9 @@ fn main() {
         return;
     }
     let mut engine: Option<Engine> = None;
-    // The arena never changes during a match; observations reuse its encoding.
+    // The court never changes during a match; observations reuse its encoding.
     let mut scheduler = navigation::Scheduler::default();
-    let mut arena_json: Vec<u8> = Vec::new();
+    let mut court_json: Vec<u8> = Vec::new();
     let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout());
@@ -161,7 +161,7 @@ fn main() {
                 engine = Some(next);
                 scheduler = navigation::Scheduler::default();
                 // Through `Value`, like the observation itself, so keys come out sorted.
-                arena_json = serde_json::to_vec(&json!(engine.as_ref().unwrap().arena))
+                court_json = serde_json::to_vec(&json!(engine.as_ref().unwrap().court))
                     .map_err(|e| e.to_string())?;
                 return Ok(engine.as_ref().unwrap().snapshot());
             }
@@ -196,12 +196,12 @@ fn main() {
                 "observations" => {
                     // One round trip for every policy: a header with each observation's
                     // controlled ids, then one raw observation line per request.
-                    // `"static":false` leaves the arena out of the lines so a transport that
+                    // `"static":false` leaves the court out of the lines so a transport that
                     // already handed the map over once does not resend 66 KB per decision.
-                    let with_arena = request.get("static").map(|v| v != &Value::Bool(false)).unwrap_or(true);
+                    let with_court = request.get("static").map(|v| v != &Value::Bool(false)).unwrap_or(true);
                     let requests = request["requests"].as_array().ok_or("requests required")?;
                     let lines = observation_batch(
-                        e, requests, with_arena.then_some(arena_json.as_slice()),
+                        e, requests, with_court.then_some(court_json.as_slice()),
                         if request["parallel"] == true { workers } else { 1 },
                     )?;
                     let (controlled, encoded): (Vec<_>, Vec<_>) = lines.into_iter().unzip();

@@ -75,15 +75,15 @@ export function SentryForm({frame,robot,economy,paused,waiting,send,destination,
     <section className="sentry-body" inert={waiting}>
       {page==='标记'&&<>
         <div className="sentry-map" onClick={e=>{
-          const [mx,my]=mapPoint(frame.arena,e.currentTarget.getBoundingClientRect(),e.clientX,e.clientY);
+          const [mx,my]=mapPoint(frame.court,e.currentTarget.getBoundingClientRect(),e.clientX,e.clientY);
           setPoint([String(mx),String(my)]);
         }}>
           <MiniMap frame={frame} selected={robot.id} team={robot.team} ghosts={[]}/>
-          {x>=0&&y>=0&&<i style={{left:`${x/frame.arena.width*100}%`,top:`${y/frame.arena.height*100}%`}}/>}
+          {x>=0&&y>=0&&<i style={{left:`${x/frame.court.width*100}%`,top:`${y/frame.court.height*100}%`}}/>}
         </div>
         <div className="sentry-row">
-          <label>X 米<input type="number" min={0} max={frame.arena.width} step=".01" value={point[0]} onChange={e=>setPoint([e.target.value,point[1]])}/></label>
-          <label>Y 米<input type="number" min={0} max={frame.arena.height} step=".01" value={point[1]} onChange={e=>setPoint([point[0],e.target.value])}/></label>
+          <label>X 米<input type="number" min={0} max={frame.court.width} step=".01" value={point[0]} onChange={e=>setPoint([e.target.value,point[1]])}/></label>
+          <label>Y 米<input type="number" min={0} max={frame.court.height} step=".01" value={point[1]} onChange={e=>setPoint([point[0],e.target.value])}/></label>
         </div>
         <p>{station?'哨兵到点后在附近巡航 15 秒，再恢复原策略。受阻时就地驻守。':'点击地图或输入坐标。标记转发给哨兵，由策略决定如何行动。'}</p>
         {marked&&<p>上次转发 ({marked.point[0].toFixed(2)}, {marked.point[1].toFixed(2)}) m · {marked.time.toFixed(1)} s</p>}

@@ -140,6 +140,11 @@ pub(super) fn balance_model(season: u32, model: u32) -> bool {
     season == 2027 && matches!(model, 305 | 2735)
 }
 
+// Measure the ledge from the same axle as the tyre casts and collider.
+fn balance_axle_x(d: &Value) -> f64 {
+    if d["slot"] == 2735 { folding_infantry::pose(2735, 0.)[4] } else { 0. }
+}
+
 // At steady yaw the motor replaces the energy dissipated by Rapier damping.
 // 60 W includes the 3 W idle draw. Inertia is read from the actual chassis.
 fn spin_damping(inertia: f64, efficiency: f64) -> f64 {
@@ -177,7 +182,7 @@ impl BalanceMeter {
     }
 }
 
-/// A piloted 305 braces the nose on the near lip and folds both legs.
+/// A piloted balance chassis braces the nose on the near lip and folds both legs.
 /// Distances are world projections along the approach captured at contact.
 /// An oblique edge can put the two tyres on different sides of the riser.
 #[derive(Clone, Copy)]
@@ -239,7 +244,7 @@ pub struct PhysicsWorld {
     jump_until: Vec<f64>,
     jump_ready: Vec<f64>,
     jump_strength: Vec<f64>,
-    // Only recorded single-player 305 commands opt into the short landing controller.
+    // Recorded pilot IDs opt into the short landing controller in solo and LAN games.
     jump_pilots: Vec<String>,
     landing_at: Vec<Option<f64>>,
     tuck_until: Vec<f64>,
@@ -403,7 +408,7 @@ pub fn arm_ik(arm: &Value, tip: Point<f64>, dir: Vector<f64>, roll: f64, grip: f
 }
 
 impl PhysicsWorld {
-    pub fn new(arena: &Arena, robots: &[Robot], designs: &BTreeMap<String, Value>) -> Self {
+    pub fn new(court: &Court, robots: &[Robot], designs: &BTreeMap<String, Value>) -> Self {
         let mut world = Self {
             balance_steps: vec![None; robots.len()],
             pipeline: PhysicsPipeline::new(),
@@ -463,7 +468,7 @@ impl PhysicsWorld {
             righting_since: Vec::new(),
             right_goal: Vec::new(),
             roll_sign: Vec::new(),
-            season: arena.season.parse().unwrap_or(2026),
+            season: court.season.parse().unwrap_or(2026),
             drone_bodies: Vec::new(),
             lift_bodies: vec![Vec::new(); robots.len()],
             rune_rotor: None,
@@ -473,10 +478,10 @@ impl PhysicsWorld {
                 &[[0.0, a], [28.0, a], [28.0, b], [0.0, b]],
                 &[0.0; 4],
                 -0.1,
-                arena,
+                court,
             );
         }
-        for (index, t) in arena.terrain.iter().enumerate() {
+        for (index, t) in court.terrain.iter().enumerate() {
             let points = if t.polygon.is_empty() {
                 vec![
                     [t.x, t.y],
@@ -488,7 +493,7 @@ impl PhysicsWorld {
                 t.polygon.clone()
             };
             if t.kind == "bumps" {
-                world.humps(t, arena);
+                world.humps(t, court);
                 world.hump_areas.push([t.x, t.y, t.x + t.w, t.y + t.h]);
             } else if t.edge_ramp_m > 0.0 {
                 let cx = points.iter().map(|p| p[0]).sum::<f64>() / points.len() as f64;
@@ -510,7 +515,7 @@ impl PhysicsWorld {
                     &inner,
                     &vec![t.elevation; inner.len()],
                     t.base_elevation,
-                    arena,
+                    court,
                 );
                 for i in 0..points.len() {
                     let next = (i + 1) % points.len();
@@ -518,7 +523,7 @@ impl PhysicsWorld {
                         &[points[i], points[next], inner[next], inner[i]],
                         &[t.base_elevation, t.base_elevation, t.elevation, t.elevation],
                         t.base_elevation - 0.01,
-                        arena,
+                        court,
                     );
                 }
             } else {
@@ -526,12 +531,12 @@ impl PhysicsWorld {
                     .iter()
                     .map(|p| match t.plane_m {
                         Some([a,b,c]) => a*p[0] + b*p[1] + c
-                            - p[1].min(arena.height - p[1]) * arena.floor_slope_deg.to_radians().tan(),
+                            - p[1].min(court.height - p[1]) * court.floor_slope_deg.to_radians().tan(),
                         None => terrain_elevation(t, p[0], p[1]),
                     })
                     .collect();
-                let handle = world.prism(&points, &z, -0.02, arena);
-                if t.plane_m.is_none() && arena.name == "rmuc2027" && arena.layout_revision == "chapter4-2027-v2"
+                let handle = world.prism(&points, &z, -0.02, court);
+                if t.plane_m.is_none() && court.name == "rmuc2027" && court.layout_revision == "chapter4-2027-v2"
                     && matches!(t.id.as_str(), "central_highland" | "central_red_band"
                         | "central_blue_band" | "central_red_rim" | "central_blue_rim")
                 {
@@ -539,7 +544,7 @@ impl PhysicsWorld {
                 }
             }
         }
-        for w in &arena.obstacles {
+        for w in &court.obstacles {
             let collider = ColliderBuilder::cuboid(w.w / 2.0, w.h / 2.0, w.height / 2.0)
                 .translation(vector![
                     w.x + w.w / 2.0,
@@ -564,9 +569,9 @@ impl PhysicsWorld {
                     .build(),
             );
         }
-        for (map, height, radius, datum, base) in [(&arena.bases, 0.913, 0.16, 0.0, true), (&arena.outposts, 1.23, 0.09, arena.outpost_plinth_m, false)] {
+        for (map, height, radius, datum, base) in [(&court.bases, 0.913, 0.16, 0.0, true), (&court.outposts, 1.23, 0.09, court.outpost_plinth_m, false)] {
             for p in map.values() {
-                let z = height_at(arena, p[0], p[1]) - datum;
+                let z = height_at(court, p[0], p[1]) - datum;
                 let handle = world.colliders.insert(
                     ColliderBuilder::cylinder(height / 2.0, radius)
                         .rotation(vector![std::f64::consts::FRAC_PI_2, 0.0, 0.0])
@@ -576,8 +581,8 @@ impl PhysicsWorld {
                 if base { world.base_columns.push(handle); }
             }
         }
-        for (team, p) in &arena.bases {
-            let z = height_at(arena, p[0], p[1]);
+        for (team, p) in &court.bases {
+            let z = height_at(court, p[0], p[1]);
             for (index, w) in structures::cover_geometry(p[0],p[1],z,0.0,structures::base_yaw(team)).iter().enumerate() {
                 let handle = world.colliders.insert(ColliderBuilder::cuboid(w.w/2.0,w.h/2.0,w.height/2.0)
                     .translation(vector![w.x+w.w/2.0,w.y+w.h/2.0,w.bottom+w.height/2.0])
@@ -592,7 +597,7 @@ impl PhysicsWorld {
             let com = p3(&d["com_m"]);
             let inertia = p3(&d["inertia_kgm2"]);
             if d["chassis_type"] == "hangar" {
-                let yaw = n(&arena.hangars[&r.team], "yaw") - std::f64::consts::FRAC_PI_2;
+                let yaw = n(&court.hangars[&r.team], "yaw") - std::f64::consts::FRAC_PI_2;
                 let handle = world.bodies.insert(RigidBodyBuilder::fixed().translation(vector![r.x, r.y, r.z])
                     .rotation(Vector::z()*yaw).build());
                 let drone = &d["drone"];
@@ -650,7 +655,7 @@ impl PhysicsWorld {
                 &mut world.bodies,
             );
             let carrier = if r.role == "aerial" {
-                let lane = &arena.flight_lanes[&r.team];
+                let lane = &court.flight_lanes[&r.team];
                 let rail = world.bodies.insert(
                     RigidBodyBuilder::kinematic_position_based()
                         .translation(vector![r.x, n(lane, "center_y"), 3.9])
@@ -693,11 +698,11 @@ impl PhysicsWorld {
             world.drone_bodies.push(Vec::new());
         }
         if world.season == 2027 && world.drone_bodies.iter().any(|d| !d.is_empty()) {
-            world.add_rune_rotor(arena);
+            world.add_rune_rotor(court);
         }
         world.queries.update(&world.colliders);
-        if arena.field_geometry["player_terrain"] == true {
-            world.align_player_deck(arena);
+        if court.field_geometry["player_terrain"] == true {
+            world.align_player_deck(court);
         }
         world
     }
@@ -874,11 +879,11 @@ impl PhysicsWorld {
         }
     }
 
-    pub(super) fn align_player_deck(&mut self, arena: &Arena) {
+    pub(super) fn align_player_deck(&mut self, court: &Court) {
         if self.deck_handles.is_empty() { return; }
         for (handle, index) in self.deck_handles.drain(..) {
-            let t = &arena.terrain[index];
-            let ridge = arena.height / 2.0;
+            let t = &court.terrain[index];
+            let ridge = court.height / 2.0;
             // These five simple outlines each cross the ridge twice. Share the
             // two new vertices between halves, with no wall along the crease.
             let mut p = Vec::with_capacity(t.polygon.len() + 2);
@@ -897,14 +902,14 @@ impl PhysicsWorld {
                 let half: Vec<_> = ids.iter().map(|&i| p[i]).collect();
                 top.extend(triangulate(&half).into_iter().map(|v| v.map(|i| ids[i as usize] as u32)));
             }
-            let (vertices, indices) = Self::prism_mesh(&p, &vec![t.elevation; p.len()], -0.02, arena, top);
+            let (vertices, indices) = Self::prism_mesh(&p, &vec![t.elevation; p.len()], -0.02, court, top);
             self.colliders[handle].set_shape(SharedShape::trimesh(vertices, indices).expect("field deck"));
         }
         self.queries.update(&self.colliders);
     }
 
-    fn prism(&mut self, points: &[[f64; 2]], heights: &[f64], bottom: f64, arena: &Arena) -> ColliderHandle {
-        let (vertices, indices) = Self::prism_mesh(points, heights, bottom, arena, triangulate(points));
+    fn prism(&mut self, points: &[[f64; 2]], heights: &[f64], bottom: f64, court: &Court) -> ColliderHandle {
+        let (vertices, indices) = Self::prism_mesh(points, heights, bottom, court, triangulate(points));
         self.colliders.insert(
             ColliderBuilder::trimesh(vertices, indices)
                 .expect("valid field mesh")
@@ -914,10 +919,10 @@ impl PhysicsWorld {
         )
     }
 
-    fn prism_mesh(points: &[[f64; 2]], heights: &[f64], bottom: f64, arena: &Arena,
+    fn prism_mesh(points: &[[f64; 2]], heights: &[f64], bottom: f64, court: &Court,
                   triangles: Vec<[u32; 3]>) -> (Vec<Point<f64>>, Vec<[u32; 3]>) {
         let count = points.len();
-        let floor = |y: f64| y.min(arena.height - y) * arena.floor_slope_deg.to_radians().tan();
+        let floor = |y: f64| y.min(court.height - y) * court.floor_slope_deg.to_radians().tan();
         let mut vertices: Vec<Point<f64>> = points
             .iter()
             .zip(heights)
@@ -946,8 +951,8 @@ impl PhysicsWorld {
 
     /// One continuous mesh for a humped road section (top and both long sides down to its
     /// base), so neither wheels nor bodies catch on seams between strips.
-    fn humps(&mut self, t: &Terrain, arena: &Arena) {
-        let floor = |y: f64| y.min(arena.height - y) * arena.floor_slope_deg.to_radians().tan();
+    fn humps(&mut self, t: &Terrain, court: &Court) {
+        let floor = |y: f64| y.min(court.height - y) * court.floor_slope_deg.to_radians().tan();
         let count = if t.profile_m.is_empty() {
             (t.w / t.bump_pitch * 16.0).round().max(1.0) as usize
         } else {
@@ -987,9 +992,9 @@ impl PhysicsWorld {
 
     /// Probe the actual fixed faces at both tyre tracks. Reject a barrier in
     /// front of a platform, a ramp, a drop or a tread beyond the leg stroke.
-    fn balance_ledge(&self, arena: &Arena, body: &RigidBody, d: &Value, now: f64) -> Option<BalanceStep> {
+    fn balance_ledge(&self, court: &Court, body: &RigidBody, d: &Value, now: f64) -> Option<BalanceStep> {
         let pose = body.position();
-        let hip = pose * point![0., 0., n(d, "hip_height_m")];
+        let hip = pose * point![balance_axle_x(d), 0., n(d, "hip_height_m")];
         let front = pose.rotation * Vector::x();
         let axis = vector![front.x, front.y, 0.].try_normalize(0.01)?;
         let side = vector![-axis.y, axis.x, 0.] * (n(d, "track_m") * 0.5);
@@ -997,7 +1002,7 @@ impl PhysicsWorld {
         let radius = n(d, "wheel_radius_m");
         let reach = radius + 0.09 + speed.max(0.).powi(2) / 52.;
         let probe = |p: Point<f64>| {
-            let ground = height_at(arena, p.x, p.y);
+            let ground = height_at(court, p.x, p.y);
             let ray = Ray::new(point![p.x, p.y, ground + 0.04], axis);
             let (_, hit) = self.queries.cast_ray_and_get_normal(
                 &self.bodies, &self.colliders, &ray, reach + 0.26, true, QueryFilter::only_fixed(),
@@ -1005,8 +1010,8 @@ impl PhysicsWorld {
             let dist = hit.time_of_impact;
             let a = ray.point_at(dist - 0.005);
             let b = ray.point_at(dist + 0.005);
-            let top = height_at(arena, b.x, b.y);
-            let rise = top - height_at(arena, a.x, a.y);
+            let top = height_at(court, b.x, b.y);
+            let rise = top - height_at(court, a.x, a.y);
             (hit.normal.dot(&axis) < -0.5 && rise > 0.04 && rise <= n(d, "step_climb_m") + 0.01)
                 .then_some((dist, top, rise))
         };
@@ -1019,7 +1024,7 @@ impl PhysicsWorld {
         // Leave room for the nose to clear a second riser on the short
         // staircase. A narrow tread also needs a slower rollout.
         let next = hip + axis * (l.0.min(r.0) + 0.34);
-        let stairs = height_at(arena, next.x, next.y) > l.1.max(r.1) + 0.04;
+        let stairs = height_at(court, next.x, next.y) > l.1.max(r.1) + 0.04;
         Some(BalanceStep {
             axis, near: x + l.0.min(r.0), far: x + l.0.max(r.0), top: l.1.max(r.1),
             rise: l.2.max(r.2),
@@ -1072,7 +1077,7 @@ impl PhysicsWorld {
 
     pub fn step(
         &mut self,
-        arena: &Arena,
+        court: &Court,
         robots: &mut [Robot],
         actions: &[Action],
         goals: &[ArmGoal],
@@ -1086,7 +1091,7 @@ impl PhysicsWorld {
         let legacy_drive = self.season == 2026;
         for i in 0..robots.len() {
             if self.designs[i]["chassis_type"] == "hangar" {
-                self.drive_drones(i, arena, &mut robots[i], &actions[i], now, sim);
+                self.drive_drones(i, court, &mut robots[i], &actions[i], now, sim);
                 continue;
             }
             // Save the ID only while acquiring a grip, before borrowing the engineer.
@@ -1336,17 +1341,17 @@ impl PhysicsWorld {
             }
             if r.role == "aerial" {
                 let a = &actions[i];
-                let pad = arena.pads[&r.team];
-                let lane = &arena.flight_lanes[&r.team];
+                let pad = court.pads[&r.team];
+                let lane = &court.flight_lanes[&r.team];
                 let on_pad = dist(r.x, r.y, pad[0], pad[1]) < 0.7;
                 let request = a.altitude.unwrap_or(if r.support_active {
                     1.85
                 } else {
-                    height_at(arena, pad[0], pad[1])
+                    height_at(court, pad[0], pad[1])
                 });
-                let minimum = 1.5 + field_height(arena, r.x, r.y, true);
+                let minimum = 1.5 + field_height(court, r.x, r.y, true);
                 let target_z = if on_pad && request < 1.15 {
-                    height_at(arena, pad[0], pad[1])
+                    height_at(court, pad[0], pad[1])
                 } else {
                     request.clamp(minimum.min(2.08), 2.08)
                 };
@@ -1369,7 +1374,7 @@ impl PhysicsWorld {
                     (desired.y - velocity.y) * r.mass_kg * 2.0,
                     r.mass_kg * (9.81 + 5.0 * (target_z - r.z) - 4.0 * velocity.z)
                 ];
-                let tilt = (if field_height(arena, r.x, r.y, true) > 0.3 {
+                let tilt = (if field_height(court, r.x, r.y, true) > 0.3 {
                     0.12
                 } else {
                     n(d, "flight_tilt_limit_rad")
@@ -1396,7 +1401,7 @@ impl PhysicsWorld {
                 let inertia = p3(&d["inertia_kgm2"]);
                 let torque = (error * 18.0 - angular * 7.0).component_mul(&inertia);
                 let thrust =
-                    if !r.support_active && on_pad && r.z - height_at(arena, r.x, r.y) < 0.08 {
+                    if !r.support_active && on_pad && r.z - height_at(court, r.x, r.y) < 0.08 {
                         0.0
                     } else {
                         force.norm().min(n(d, "thrust_max_n")).max(0.0)
@@ -1413,7 +1418,7 @@ impl PhysicsWorld {
                 r.power_w = r.motor_power_w;
                 r.battery_remaining_wh =
                     (r.battery_remaining_wh - r.motor_power_w * PHYSICS_DT / 3600.0).max(0.0);
-                r.grounded = on_pad && r.z - height_at(arena, r.x, r.y) < 0.08;
+                r.grounded = on_pad && r.z - height_at(court, r.x, r.y) < 0.08;
                 let rail = self.carriers[i].unwrap();
                 self.bodies[rail].set_next_kinematic_translation(vector![
                     r.x.clamp(n(lane, "min_x"), n(lane, "max_x")),
@@ -1433,7 +1438,8 @@ impl PhysicsWorld {
             // Serial legs have full-turn hip joints. A robot that comes to rest on its side,
             // nose or roof swings its legs round to the floor and turns itself back upright.
             let serial = legged && d["leg_type"] == "serial";
-            let pilot = serial && r.model_slot == Some(305) && self.jump_pilots.contains(&r.id);
+            let pilot = serial && matches!(r.model_slot, Some(305 | 2735)) && self.jump_pilots.contains(&r.id);
+            let balance_stance = r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch));
             if pilot && (!powered || self.righting[i] || self.landing_at[i].is_some_and(|end| now > end + 1e-9)) {
                 self.landing_at[i] = None;
             }
@@ -1444,16 +1450,16 @@ impl PhysicsWorld {
             let mut floor_angle = None;
             if disabled || !balance_pilot || self.righting[i] || -down.z < 0.8
                 || self.balance_steps[i].is_some_and(|s| now - s.started > 0.8
-                    || (s.phase == StepPhase::Approach && (a.climb == 0. || a.jump > 0.)))
+                    || (s.phase == StepPhase::Approach && (!balance_stance || a.climb == 0. || a.jump > 0.)))
             {
                 self.balance_steps[i] = None;
             }
-            let prepare_step = balance_pilot && !disabled && !self.righting[i] && a.climb > 0. && a.yaw_rate.is_none()
+            let prepare_step = balance_pilot && balance_stance && !disabled && !self.righting[i] && a.climb > 0. && a.yaw_rate.is_none()
                 && self.landing_at[i].is_none() && a.jump == 0. && now >= self.tuck_until[i];
             if prepare_step && r.grounded && self.balance_steps[i].is_none() && -down.z > 0.95
                 && a.mv[0] * r.heading.cos() + a.mv[1] * r.heading.sin() >= 0.
             {
-                self.balance_steps[i] = self.balance_ledge(arena, &self.bodies[h], d, now);
+                self.balance_steps[i] = self.balance_ledge(court, &self.bodies[h], d, now);
             }
             if serial {
                 if !powered {
@@ -1515,7 +1521,7 @@ impl PhysicsWorld {
                 // wheels on the tread and the drive carries the hull on, then the legs retract.
                 // The push is a fraction of a jump, sized to the step it found.
                 let step_limit = n(d, "step_climb_m");
-                if powered && !balance_pilot
+                if powered && !balance_pilot && balance_stance
                     && a.climb > 0.0
                     && step_limit > 0.0
                     && r.grounded
@@ -1524,7 +1530,7 @@ impl PhysicsWorld {
                     && now >= self.jump_until[i]
                 {
                     let heading = a.heading.unwrap_or(r.heading);
-                    let here = height_at(arena, r.x, r.y);
+                    let here = height_at(court, r.x, r.y);
                     // Probe from just past the nose outwards: a chassis pressed against a step
                     // face must still see the tread, while a deeper probe would look over a
                     // 0.3 m stair onto the next one and find a rise it cannot mount.
@@ -1533,7 +1539,7 @@ impl PhysicsWorld {
                         .iter()
                         .map(|reach| {
                             height_at(
-                                arena,
+                                court,
                                 r.x + heading.cos() * reach,
                                 r.y + heading.sin() * reach,
                             ) - here
@@ -1562,7 +1568,7 @@ impl PhysicsWorld {
                 }
                 // Jump: legs push at a fixed thrust until they reach full length, then tuck.
                 if powered && self.balance_steps[i].is_none() && a.jump > 0.0 && r.grounded && !righting && now >= self.jump_ready[i]
-                    && (r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch))) {
+                    && balance_stance {
                     self.jump_until[i] = now + n(d, "jump_duration_s");
                     self.jump_strength[i] = a.jump;
                     if pilot {
@@ -1617,7 +1623,7 @@ impl PhysicsWorld {
                         // Tucked while swinging, then pushing the body off the floor.
                         if planted_angle { n(d, "leg_nominal_m") } else { leg_min }
                     } else if let Some(step) = self.balance_steps[i] {
-                        let x = (pose * point![0., 0., n(d, "hip_height_m")]).coords.dot(&step.axis);
+                        let x = (pose * point![balance_axle_x(d), 0., n(d, "hip_height_m")]).coords.dot(&step.axis);
                         match step.phase {
                             StepPhase::Approach => leg_max,
                             StepPhase::Brace => n(d, "leg_nominal_m") + 0.03,
@@ -1638,7 +1644,7 @@ impl PhysicsWorld {
                         let nominal = n(d, "leg_nominal_m");
                         (nominal + (end - now - PHYSICS_DT).max(0.0)*n(d,"leg_speed_mps")).min(leg_max)
                     } else {
-                        a.leg_height.filter(|_|r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch)))
+                        a.leg_height.filter(|_|balance_stance)
                             .unwrap_or(n(d, "leg_nominal_m"))
                             .clamp(leg_min, leg_max)
                     };
@@ -1694,7 +1700,7 @@ impl PhysicsWorld {
             if let Some(geometry)=tracked {
                 if disabled || now>=self.climb_push_until[i] { self.dog_steps[i]=None; }
                 if !disabled && a.climb>0. && r.grounded && now>=self.climb_ready[i] && self.dog_steps[i].is_none() {
-                    if let Some(step)=dogleg::Step::probe(arena,&self.bodies[h],geometry,self.parameters.prediction_distance()) {
+                    if let Some(step)=dogleg::Step::probe(court,&self.bodies[h],geometry,self.parameters.prediction_distance()) {
                         self.climb_push_until[i]=now+CLIMB_CARRY_S;
                         self.climb_ready[i]=self.climb_push_until[i]+CLIMB_COOLDOWN_S;
                         self.dog_steps[i]=Some(step);
@@ -1714,7 +1720,7 @@ impl PhysicsWorld {
             // the chassis level until the rear tyres can take load or the
             // driver backs off the lip. Don't start another lift on release.
             let braced=!disabled && self.dog_steps[i].is_none() && self.climb_push_until[i]>=0.
-                && tracked.is_some_and(|g|dogleg::braced(arena,&self.bodies[h],g));
+                && tracked.is_some_and(|g|dogleg::braced(court,&self.bodies[h],g));
             if braced {dogleg::level(&mut self.bodies[h],r.mass_kg);}
             let dog_step=self.dog_steps[i];
             let stance=matches!(r.design_slot(),2734|2735)
@@ -1878,7 +1884,7 @@ impl PhysicsWorld {
             // both tyres clear it, then return traction to the actual patches.
             let stepping = self.balance_steps[i].is_some();
             if let Some(step) = self.balance_steps[i].as_mut() {
-                let hub = pose * point![0., 0., hip];
+                let hub = pose * point![balance_axle_x(d), 0., hip];
                 let x = hub.coords.dot(&step.axis);
                 let axle = hub + pose.rotation * vector![0., 0., -r.legs[0].min(r.legs[1])];
                 let gap = step.near - axle.coords.dot(&step.axis);
@@ -1886,7 +1892,9 @@ impl PhysicsWorld {
                 // beyond the rounded trunk. Its low front corner is 246.4 mm
                 // ahead of the hip and 95.6 mm below it. Allow pitch settling.
                 let pitch = n(d, "pitch_hold_rad") + 0.025;
-                let nose = 0.0956 * pitch.cos() + 0.2464 * pitch.sin();
+                let nose = if r.design_slot() == 2735 {
+                    folding_infantry::origin_clearance(hip, pitch)
+                } else { 0.0956 * pitch.cos() + 0.2464 * pitch.sin() };
                 let brace_z = step.top + step.brace_height.max(nose);
                 // Detect the tyre at the riser, independently of the early
                 // braking probe. Only contact starts the downward stroke.
@@ -1943,15 +1951,15 @@ impl PhysicsWorld {
             let upright = (pose.rotation * vector![0.0, 0.0, 1.0]).z > 0.80;
             let side = r.heading + std::f64::consts::FRAC_PI_2;
             let (fore, starboard) = (r.heading.cos(), r.heading.sin());
-            let centre = height_at(arena, r.x, r.y);
+            let centre = height_at(court, r.x, r.y);
             // A tread *above* the hull is the next step, not the ground holding the chassis up.
             // Counting it made a robot parked against a stair read as airborne, which then blocked
             // the step climb (`grounded` is its gate) and froze it on the edge of the tread.
             let underneath = [
-                height_at(arena, r.x + fore * 0.3, r.y + starboard * 0.3),
-                height_at(arena, r.x - fore * 0.3, r.y - starboard * 0.3),
-                height_at(arena, r.x + side.cos() * 0.2, r.y + side.sin() * 0.2),
-                height_at(arena, r.x - side.cos() * 0.2, r.y - side.sin() * 0.2),
+                height_at(court, r.x + fore * 0.3, r.y + starboard * 0.3),
+                height_at(court, r.x - fore * 0.3, r.y - starboard * 0.3),
+                height_at(court, r.x + side.cos() * 0.2, r.y + side.sin() * 0.2),
+                height_at(court, r.x - side.cos() * 0.2, r.y - side.sin() * 0.2),
             ]
             .into_iter()
             .filter(|h| *h <= r.z + 0.05)
@@ -2424,7 +2432,7 @@ impl PhysicsWorld {
                     }
                     let level = (-60.0 * roll - 6.0 * local_w.x).clamp(-25.0, 25.0);
                     attitude_torque = pose.rotation * vector![level, balance, 0.0];
-                } else if powered && lying && r.z - field_height(arena, r.x, r.y, false) < 0.4 {
+                } else if powered && lying && r.z - field_height(court, r.x, r.y, false) < 0.4 {
                     // Legs and wheels push off the floor to stand back up. This also catches a
                     // body pitched past ~46 degrees by a hard launch before it falls over.
                     let cap = n(d, "stand_torque_max_nm");
@@ -2557,7 +2565,7 @@ impl PhysicsWorld {
             if balance_drive {
                 self.balance_meters[i].sample(r);
             }
-            r.charging_power_w = self.charge_power(arena, r, d, &pose);
+            r.charging_power_w = self.charge_power(court, r, d, &pose);
             if r.charging_power_w > 0.0 {
                 r.supercap_energy_j = (r.supercap_energy_j + r.charging_power_w * PHYSICS_DT * 0.9)
                     .min(n(d, "supercap_nominal_j"));
@@ -2597,7 +2605,8 @@ impl PhysicsWorld {
                 // The collider already represents the last clear position. Only a
                 // moving mast needs a new shape and a clearance query.
                 if target != r.transform_progress && (r.design_slot()!=2735 ||
-                    (r.grounded && !righting && now>=self.jump_until[i] && now>=self.tuck_until[i])) {
+                    (r.grounded && !righting && !stepping && self.landing_at[i].is_none()
+                        && now>=self.jump_until[i] && now>=self.tuck_until[i] && now>=self.climb_push_until[i])) {
                     let step = PHYSICS_DT / n(d, "transform_time_s").max(0.1);
                     let progress = approach(r.transform_progress, target, step);
                     let height = n(d, "muzzle_z_m");
@@ -2717,12 +2726,12 @@ impl PhysicsWorld {
             let p = pose.translation.vector;
             // R58: the highway no-go area behind a fly slope admits a robot that ran the
             // 17 degree slope from its low end to the crest; it may stay there or drive out.
-            match fly_slope_progress(arena, p.x, p.y) {
+            match fly_slope_progress(court, p.x, p.y) {
                 Some(s) if s < 0.25 && r.fly_pass == 0 => r.fly_pass = 1,
                 Some(s) if s > 0.85 && r.fly_pass == 1 => r.fly_pass = 2,
                 Some(_) => {}
                 None => {
-                    if !arena.forbidden.iter().any(|z| {
+                    if !court.forbidden.iter().any(|z| {
                         z["kind"] == "highway" && in_zone_rect(z, p.x, p.y, 0.0)
                     }) {
                         r.fly_pass = 0;
@@ -2730,7 +2739,7 @@ impl PhysicsWorld {
                 }
             }
             let illegal = r.role != "aerial"
-                && arena.forbidden.iter().any(|z| {
+                && court.forbidden.iter().any(|z| {
                     forbidden_for(z, &r.team, r.fly_pass) && in_zone_rect(z, p.x, p.y, 0.0)
                 });
             if illegal {
@@ -2944,11 +2953,11 @@ impl PhysicsWorld {
         best.map(|(_, c)| c)
     }
 
-    fn charge_power(&self, arena: &Arena, r: &Robot, d: &Value, pose: &Isometry<f64>) -> f64 {
+    fn charge_power(&self, court: &Court, r: &Robot, d: &Value, pose: &Isometry<f64>) -> f64 {
         if d["charge_receiver"] != true {
             return 0.0;
         }
-        let dock = &arena.charging_docks[&r.team];
+        let dock = &court.charging_docks[&r.team];
         if dock.is_null() {
             return 0.0;
         }
@@ -2957,7 +2966,7 @@ impl PhysicsWorld {
             tx[0].as_f64().unwrap(),
             tx[1].as_f64().unwrap(),
             tx[2].as_f64().unwrap()
-                + height_at(arena, tx[0].as_f64().unwrap(), tx[1].as_f64().unwrap())
+                + height_at(court, tx[0].as_f64().unwrap(), tx[1].as_f64().unwrap())
         ];
         let size = p3(&d["chassis_size_m"]);
         let rx = pose * point![size.x / 2.0, 0.0, 0.16];
@@ -3186,7 +3195,7 @@ fn armor_axes(r: &Robot, face: usize) -> (Vector<f64>, Vector<f64>, Vector<f64>,
 pub(super) fn armor_point_mm(r: &Robot, face: usize, point: [f64; 3]) -> [f64; 2] {
     let (center, _, right, up) = armor_axes(r, face);
     let offset = q(r).inverse() * vector![point[0] - r.x, point[1] - r.y, point[2] - r.z] - center;
-    // ArenaScene maps (x,y,z) to (x,z,y), reversing handedness. Facing the plate,
+    // CourtScene maps (x,y,z) to (x,z,y), reversing handedness. Facing the plate,
     // increasing detector x on the player's screen points along negative sweep u.
     [SMALL_ARMOR_MM[0] / 2.0 - offset.dot(&right) * 1000.0,
      offset.dot(&up) * 1000.0 + SMALL_ARMOR_MM[1] / 2.0]
@@ -3340,8 +3349,8 @@ pub fn muzzle(r: &Robot) -> ([f64; 3], [f64; 3]) {
 #[test]
 fn player_deck_rays_at_tick_1201() {
     let conf = config();
-    let arena = &conf.maps["rmuc2027"];
-    let mut world = PhysicsWorld::new(arena, &[], &conf.robot_designs);
+    let court = &conf.maps["rmuc2027"];
+    let mut world = PhysicsWorld::new(court, &[], &conf.robot_designs);
     assert_eq!(world.deck_handles.len(), 5);
     let hit = |w: &PhysicsWorld, x, y| {
         let ray = Ray::new(point![x, y, 0.6], vector![0.0, 0.0, -1.0]);
@@ -3351,10 +3360,10 @@ fn player_deck_rays_at_tick_1201() {
     let probes = [(17.060797884915, 7.685925994963, 0.4299112045665),
                   (17.404772330352, 7.960274511851, 0.4338399249562)];
     for (x, y, z) in probes { assert!((hit(&world, x, y) - z).abs() < 1e-7); }
-    world.align_player_deck(arena);
+    world.align_player_deck(court);
     for (x, y, _) in probes {
         for (px, py) in [(x, y), (28.0-x, 15.0-y), (x, 7.5)] {
-            assert!((hit(&world, px, py) - height_at(arena, px, py)).abs() < 1e-7);
+            assert!((hit(&world, px, py) - height_at(court, px, py)).abs() < 1e-7);
         }
     }
     let other = &conf.maps["rmuc2026"];
@@ -3373,7 +3382,7 @@ fn player_drive_tests_hulls_slide_but_still_collide() {
             r.x=14.;r.y=7.+i as f64*0.58;r.z=3.;
             r.heading=0.;r.quaternion=[0.,0.,0.,1.];
         }
-        let mut w=PhysicsWorld::new(&m.arena,&robots,&config().robot_designs);
+        let mut w=PhysicsWorld::new(&m.court,&robots,&config().robot_designs);
         if player { w.enable_player_drive(&mut robots); }
         let a=w.handles[0];let b=w.handles[1];
         w.bodies[a].set_linvel(vector![1.,1.,0.],true);

@@ -33,6 +33,7 @@ export type FleetOrder=Omit<SentryOrder,'action'>&{action:
   {drone_mode:NonNullable<Robot['drone_mode']>}|{drone_order:{index:number;mode:NonNullable<Robot['drone_mode']>}}};
 export type CommandEnvelope=import('./player/transport').DriverConnection['commandEnvelope'];
 export async function postOrder(order:SentryOrder|FleetOrder|{match_id:string;team:TeamId;slot:8;request_id:string;action:import('./dartScene').DartAction},envelope?:CommandEnvelope){
+  if(envelope?.submit){envelope.submit(order);return {result:null};}
   const response=await fetch('/api/commander',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...order,...envelope?.()})});
   const data=await response.json();
   if(!response.ok){
@@ -72,7 +73,7 @@ export function quoteOrder(frame:Frame,robot:Robot,mode:SentryMode,action:Sentry
     else if(action.posture===robot.posture&&action.posture_enhanced===!!robot.posture_enhanced)reason='已处于该姿态。';
   }else{
     const [x,y]=action.marker;
-    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>frame.arena.width||y<0||y>frame.arena.height)reason='请在小地图上选择场内标记点。';
+    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>frame.court.width||y<0||y>frame.court.height)reason='请在小地图上选择场内标记点。';
   }
   const remote='remote_heal' in action||('buy_ammo' in action&&action.buy_ammo.remote);
   if(remote&&!reason){
@@ -92,9 +93,9 @@ export function reviveReady(robot:Robot){
 }
 
 // The command map uses the same top-left origin and axis orientation as MiniMap.
-export function mapPoint(arena:Frame['arena'],rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,x:number,y:number):[number,number]{
+export function mapPoint(court:Frame['court'],rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,x:number,y:number):[number,number]{
   const metres=(n:number,max:number)=>Math.min(max,Math.max(0,Math.round(n*max*100)/100));
-  return [metres((x-rect.left)/rect.width,arena.width),metres((y-rect.top)/rect.height,arena.height)];
+  return [metres((x-rect.left)/rect.width,court.width),metres((y-rect.top)/rect.height,court.height)];
 }
 
 // Only scan events appended since this order. The cockpit and socket publish at

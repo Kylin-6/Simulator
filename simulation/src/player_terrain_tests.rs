@@ -8,12 +8,12 @@ fn ray(world: &PhysicsWorld, at: Point<Real>, dir: Vector<Real>) -> f64 {
 #[test]
 fn player_terrain_profiles_treads_and_platforms() {
     let game = Engine::new_with_terrain(42, 5., "rmuc2027", None, None, true).unwrap();
-    let arena = &game.arena;
-    let world = PhysicsWorld::new(arena, &[], &config().robot_designs);
-    assert_eq!(arena.field_geometry["player_terrain"], true);
+    let court = &game.court;
+    let world = PhysicsWorld::new(court, &[], &config().robot_designs);
+    assert_eq!(court.field_geometry["player_terrain"], true);
     assert!(world.deck_handles.is_empty());
     let probe = |x, y| {
-        let z = height_at(arena, x, y);
+        let z = height_at(court, x, y);
         let actual = z + 0.06 - ray(&world, point![x,y,z+0.06], vector![0.,0.,-1.]);
         assert!((z-actual).abs()<1e-6, "at {x},{y} query {z} vs collider {actual}");
         let (fraction, _) = world.projectile_contact(
@@ -21,7 +21,7 @@ fn player_terrain_profiles_treads_and_platforms() {
         ).expect("projectile over terrain");
         assert!((fraction-0.5).abs()<1e-5, "at {x},{y} impact {fraction}");
     };
-    let bumps: Vec<_> = arena.terrain.iter().filter(|t| !t.profile_m.is_empty()).collect();
+    let bumps: Vec<_> = court.terrain.iter().filter(|t| !t.profile_m.is_empty()).collect();
     assert_eq!(bumps.len(), 2);
     for t in bumps {
         assert_eq!(t.profile_m.len(), 205);
@@ -39,19 +39,19 @@ fn player_terrain_profiles_treads_and_platforms() {
         probe(x,y);
         probe(28.-x,15.-y);
     }
-    assert!((height_at(arena,14.,7.5)-0.346394).abs()<1e-6);
-    assert!((height_at(arena,12.65,7.25)-0.596394).abs()<1e-6);
+    assert!((height_at(court,14.,7.5)-0.346394).abs()<1e-6);
+    assert!((height_at(court,12.65,7.25)-0.596394).abs()<1e-6);
 }
 
 #[test]
 fn player_terrain_tunnel_soffits_and_dart_openings() {
     let game = Engine::new_with_terrain(42, 5., "rmuc2027", None, None, true).unwrap();
-    let arena = &game.arena;
-    let world = PhysicsWorld::new(arena, &[], &config().robot_designs);
-    let slope = arena.floor_slope_deg.to_radians().tan();
+    let court = &game.court;
+    let world = PhysicsWorld::new(court, &[], &config().robot_designs);
+    let slope = court.floor_slope_deg.to_radians().tan();
     for (x,y,rise) in [(9.32,12.74,0.46005),(14.9,13.45,0.25009),(13.98,14.4,0.45015)] {
         for (px,py) in [(x,y),(28.-x,15.-y)] {
-            let z = height_at(arena,px,py)+0.02;
+            let z = height_at(court,px,py)+0.02;
             let bottom = z + ray(&world,point![px,py,z],vector![0.,0.,1.]);
             let expected = py.min(15.-py)*slope+rise;
             assert!((bottom-expected).abs()<0.0016, "at {px},{py} expected {expected} vs {bottom}");
@@ -61,8 +61,9 @@ fn player_terrain_tunnel_soffits_and_dart_openings() {
         assert!(ray(&world,point![x,y,1.0],vector![d,0.,0.])>1.6);
         assert!(ray(&world,point![x,y,0.15],vector![d,0.,0.])<0.2);
     }
-    let classic = Engine::new(42, 5., "rmuc2027").unwrap();
-    assert!(classic.arena.field_geometry["player_terrain"].is_null());
-    assert!(classic.arena.terrain.iter().all(|t| t.profile_m.is_empty() && t.plane_m.is_none()));
+    let default_game = Engine::new(42, 5., "rmuc2027").unwrap();
+    assert_eq!(default_game.court.field_geometry["player_terrain"], true);
+    assert_eq!(default_game.court.asset, "/assets/map-rmuc2027-terrain.glb");
+    assert_eq!(default_game.court.terrain.iter().filter(|t| !t.profile_m.is_empty()).count(), 2);
     assert!(Engine::new_with_terrain(42, 5., "rmuc2026", None, None, true).is_err());
 }

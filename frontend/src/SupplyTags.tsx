@@ -1,6 +1,6 @@
 import {useEffect,useMemo} from 'react';
 import * as THREE from 'three';
-import type {Arena} from './types';
+import type {Court} from './types';
 
 // RMUC 2027 fig. 4-24, read from each supply zone (fig. 5-5). Rows run top
 // to bottom. These are two distinct printed patterns, never mirrored.
@@ -11,17 +11,17 @@ const plates=[
     rows:['0000000','0111100','0100010','0111100','0100000','0100000','0000000']},
 ] as const;
 
-// Lower right wall corners in arena XYZ (mm), STEP faces 3797076 and 3812898.
+// Lower right wall corners in court XYZ (mm), STEP faces 3797076 and 3812898.
 // The dimensions on the drawing are in each inclined wall's own coordinates.
-export function supplyTagGeometry(arena:Arena,asset:THREE.Object3D){
-  if(arena.asset!=='/assets/map-rmuc2027.glb'||arena.layout_revision!=='chapter4-2027-v2'||
-    arena.floor_slope_deg!==1.5)return null;
-  const slope=arena.floor_slope_deg*Math.PI/180,s=Math.sin(slope),c=Math.cos(slope);
+export function supplyTagGeometry(court:Court,asset:THREE.Object3D){
+  if(court.layout_revision!=='chapter4-2027-v2'||
+    court.floor_slope_deg!==1.5)return null;
+  const slope=court.floor_slope_deg*Math.PI/180,s=Math.sin(slope),c=Math.cos(slope);
   const positions:number[]=[],colors:number[]=[],indices:number[]=[];
   for(const {node,edge:[x,y,z],sign,rows} of plates){
     const wall=asset.getObjectByName(node);
     if(!wall||!(wall as THREE.Mesh).isMesh)continue;
-    const origin=new THREE.Vector3(x/1000-arena.width/2,z/1000,y/1000-arena.height/2);
+    const origin=new THREE.Vector3(x/1000-court.width/2,z/1000,y/1000-court.height/2);
     // Only the datum follows the sloping bottom edge. Fig. 4-24 gives
     // the plate centre 2970+170 mm left and 400+170 mm up. Both STEP
     // faces are constant-X planes, so world-up is tangent to each.
@@ -68,8 +68,8 @@ export function supplyTagGeometry(arena:Arena,asset:THREE.Object3D){
   return geometry;
 }
 
-export function SupplyTags({arena,asset}:{arena:Arena;asset:THREE.Object3D}){
-  const geometry=useMemo(()=>supplyTagGeometry(arena,asset),[arena,asset]);
+export function SupplyTags({court,asset}:{court:Court;asset:THREE.Object3D}){
+  const geometry=useMemo(()=>supplyTagGeometry(court,asset),[court,asset]);
   useEffect(()=>()=>geometry?.dispose(),[geometry]);
   if(!geometry)return null;
   return <mesh name="SupplyVisualTags" geometry={geometry}>

@@ -35,7 +35,7 @@ function client(){
     ws.onopen();
     assert.equal(ws.url,'wss://testserver/api/drive/ws');
     assert.equal(ws.sent[0].compact,true);
-    ws.recv({type:'static',state:{match_id:'room',frame:{arena:{}}}});
+    ws.recv({type:'static',state:{match_id:'room',frame:{court:{}}}});
     snapshot(1,{tick:1,dt:.05,status:'running',robots:[{hp:200,model_asset:'original'}]},{metadata:{season:'2027'}});
   }
   connect();
@@ -64,7 +64,7 @@ test('two in flight, latest continuous sample retained, edges bypass stale level
   snapshot(3,{tick:3,robots:[{patch:{hp:185}}]},{base_revision:2},{sequence,tick:3});
   assert.equal(states.at(-1).frame.robots[0].hp,185);
   assert.equal(states.at(-1).frame.status,'running');
-  assert.ok(states.at(-1).frame.arena);
+  assert.ok(states.at(-1).frame.court);
   at(92);
   const n=conn.network.read();
   assert.equal(n.inputSequence,sequence);

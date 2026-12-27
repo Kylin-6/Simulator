@@ -147,7 +147,7 @@ export function StructureHud({team,kind,feed}:{team:TeamId;kind:'base'|'outpost'
   const h=.16,w=h*9,lh=.15;
   useFrame(({clock},dt)=>{
     const f=feed.current.frame,g=root.current,s=(kind==='base'?f?.bases:f?.outposts)?.[team];if(!f||!g||!s)return;
-    toWorld(f.arena,s.x,s.y,(s.z||0)+(kind==='base'?1.75:1.85),g.position);
+    toWorld(f.court,s.x,s.y,(s.z||0)+(kind==='base'?1.75:1.85),g.position);
     damp(state.current,THREE.MathUtils.clamp(s.hp/s.max_hp,0,1),dt);const u=materials.bar.uniforms;u.uHp.value=state.current.hp;u.uTrail.value=state.current.trail;u.uFlash.value=state.current.flash;u.uTime.value=clock.elapsedTime;
     const held=kind==='outpost'?outpostHolder(f,team):team;
     if(held!==holder.current){
@@ -187,7 +187,7 @@ export function CombatText({feed}:{feed:MutableRefObject<RenderFeed>}){
     for(const e of current.events){
       const key=e.id||`${e.tick}:${e.type}:${e.robot}:${e.x}`;if(seen.current.has(key))continue;seen.current.add(key);
       if((e.type==='hit'||e.type==='level_up')&&e.robot){const r=f.robots.find(r=>r.id===e.robot);if(!r)continue;robotWorld(current,r,alpha,p).y+=r.role==='aerial'?.95:1.36;spawn(e.type==='hit'?`-${Math.round(e.damage||0)}`:'LEVEL UP',e.type==='hit'?'damage':'level',p,e.robot);}
-      else if((e.type==='base_hit'||e.type==='outpost_hit')&&e.target_team){const s=(e.type==='base_hit'?f.bases:f.outposts)?.[e.target_team];if(!s)continue;toWorld(f.arena,s.x,s.y,(s.z||0)+(e.type==='base_hit'?2.35:2.45),p);spawn(`-${Math.round(e.damage||0)}`,'damage',p,e.type+e.target_team);}
+      else if((e.type==='base_hit'||e.type==='outpost_hit')&&e.target_team){const s=(e.type==='base_hit'?f.bases:f.outposts)?.[e.target_team];if(!s)continue;toWorld(f.court,s.x,s.y,(s.z||0)+(e.type==='base_hit'?2.35:2.45),p);spawn(`-${Math.round(e.damage||0)}`,'damage',p,e.type+e.target_team);}
     }
     if(seen.current.size>6000)seen.current.clear();
     for(const item of pool){if(!item.active)continue;item.age+=dt;const t=item.age/item.life;if(t>=1){item.active=false;item.mesh.visible=false;continue;}
@@ -200,8 +200,8 @@ export function CombatText({feed}:{feed:MutableRefObject<RenderFeed>}){
 // Live activation board above the rune: ring total, hits and the remaining window for each side that is activating.
 export function RuneBoard({feed}:{feed:MutableRefObject<RenderFeed>}){
   const group=useRef<THREE.Group>(null),root=useRef<HTMLDivElement>(null),cells=useRef<Record<string,HTMLElement|null>>({});
-  useFrame(()=>{const f=feed.current.frame,rune=f?.arena.rune,node=root.current;if(!f||!rune||!node||!group.current)return;
-    group.current.position.set(rune.x-f.arena.width/2,rune.z+1.25,rune.y-f.arena.height/2);
+  useFrame(()=>{const f=feed.current.frame,rune=f?.court.rune,node=root.current;if(!f||!rune||!node||!group.current)return;
+    group.current.position.set(rune.x-f.court.width/2,rune.z+1.25,rune.y-f.court.height/2);
     const active=(['red','blue'] as const).filter(t=>f.runes?.[t]?.status==='activating');node.style.display=active.length?'flex':'none';if(!active.length)return;
     for(const team of ['red','blue'] as const){const s=f.runes[team],on=s?.status==='activating',el=cells.current[team];if(!el)continue;el.style.display=on?'flex':'none';if(!on)continue;
       el.querySelector('b')!.textContent=`${Math.round(s.ring_sum||0)}环`;el.querySelector('small')!.textContent=`${s.hit_count||0}臂`;el.querySelector('i')!.textContent=`${runeWindow(s,f.time).left.toFixed(1)}s`;}
@@ -214,7 +214,7 @@ export function RuneBoard({feed}:{feed:MutableRefObject<RenderFeed>}){
 // One-shot activation emblem over the rune, with the average ring score for the large rune.
 export function RuneBurst({feed}:{feed:MutableRefObject<RenderFeed>}){
   const group=useRef<THREE.Group>(null),seen=useRef(new Set<string>()),generation=useRef(''),[bursts,setBursts]=useState<{key:string;team:TeamId;large:boolean;rings:number|null}[]>([]);
-  useFrame(()=>{const f=feed.current.frame,rune=f?.arena.rune;if(!f||!rune||!group.current)return;group.current.position.set(rune.x-f.arena.width/2,rune.z,rune.y-f.arena.height/2);
+  useFrame(()=>{const f=feed.current.frame,rune=f?.court.rune;if(!f||!rune||!group.current)return;group.current.position.set(rune.x-f.court.width/2,rune.z,rune.y-f.court.height/2);
     if(generation.current!==feed.current.generation){generation.current=feed.current.generation;seen.current.clear();}
     for(const e of feed.current.events){if(e.type!=='rune_activated'||!e.team)continue;const key=e.id||`${e.tick}:${e.team}`;if(seen.current.has(key))continue;seen.current.add(key);
       const large=(e as MatchEvent&{mode?:string}).mode==='large',result=f.runes?.[e.team],count=e.hit_count??result?.hit_count??0,sum=e.ring_sum??result?.ring_sum??0;
@@ -347,10 +347,10 @@ export function MechanismHud({team,kind,feed}:{team:TeamId;kind:MechanismKind;fe
     const f=feed.current.frame,g=group.current,node=root.current;if(!f||!g||!node)return;
     const display=mechanismProgress(f,team,kind);node.style.display=display?'block':'none';if(!display)return;
     if(kind==='outpost'){
-      const p=f.outposts[team];g.position.set(p.x-f.arena.width/2,(p.z||0)+2.6,p.y-f.arena.height/2);
+      const p=f.outposts[team];g.position.set(p.x-f.court.width/2,(p.z||0)+2.6,p.y-f.court.height/2);
     }else{
-      const p=f.arena.assembly_frames?.[team];if(!p){node.style.display='none';return;}
-      g.position.set(p.origin[0]-f.arena.width/2,(p.z0_m||0)+1.8,p.origin[1]-f.arena.height/2);
+      const p=f.court.assembly_frames?.[team];if(!p){node.style.display='none';return;}
+      g.position.set(p.origin[0]-f.court.width/2,(p.z0_m||0)+1.8,p.origin[1]-f.court.height/2);
     }
     if(label.current)label.current.textContent=display.label;
     if(detail.current)detail.current.textContent=display.detail;

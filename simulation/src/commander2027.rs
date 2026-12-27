@@ -164,8 +164,8 @@ impl Engine {
             }
             "marker" => {
                 let point = &action["marker"];
-                if !point[0].as_f64().is_some_and(|x| (0.0..=self.arena.width).contains(&x))
-                    || !point[1].as_f64().is_some_and(|y| (0.0..=self.arena.height).contains(&y))
+                if !point[0].as_f64().is_some_and(|x| (0.0..=self.court.width).contains(&x))
+                    || !point[1].as_f64().is_some_and(|y| (0.0..=self.court.height).contains(&y))
                 {
                     return Err("标记超出场地".into());
                 }

@@ -217,7 +217,7 @@ impl Engine {
         }) {
             return;
         }
-        let station = self.arena.field_geometry["fixtures"]
+        let station = self.court.field_geometry["fixtures"]
             .as_array()
             .and_then(|f| {
                 f.iter()
@@ -241,7 +241,7 @@ impl Engine {
             point:seat.map(|s|s.centre()).unwrap_or_else(||[
                 x,
                 y,
-                height_at(&self.arena, x, y) + point[2].as_f64().unwrap_or(0.6),
+                height_at(&self.court, x, y) + point[2].as_f64().unwrap_or(0.6),
             ]),
             direction: std::array::from_fn(|k| station["pick_dir"][k].as_f64().unwrap_or(0.0)),
             held: false,
@@ -358,7 +358,7 @@ impl Engine {
                 next
             };
             if matches!(next, "complete" | "carrying") && r.dual_cargo.is_some() {
-                // Non-STEP arenas still have six real IDs, but use the old fixture for approach.
+                // Non-STEP courts still have six real IDs, but use the old fixture for approach.
                 let taken = self.collected.entry(r.team.clone()).or_default();
                 let source = state.instance.or_else(|| resource_2027::seats(&r.team).iter()
                     .find(|u| !taken.contains(&u.instance)).map(|u| u.instance));

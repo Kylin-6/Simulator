@@ -100,8 +100,8 @@ pub struct Drone {
 
 pub(crate) const LIFT_STROKE: f64 = 0.108;
 
-pub fn make_drones(team: &str, slot: u32, design: &Value, arena: &Arena) -> Vec<Drone> {
-    let h = &arena.hangars[team];
+pub fn make_drones(team: &str, slot: u32, design: &Value, court: &Court) -> Vec<Drone> {
+    let h = &court.hangars[team];
     let (hx, hy, hz) = (n(h, "x"), n(h, "y"), n(h, "z"));
     let drone = &design["drone"];
     let count = design["drone_count"].as_u64().unwrap_or(0) as usize;
@@ -171,7 +171,7 @@ pub struct PositionState {
 
 impl Engine {
     pub(super) fn init_2027(&mut self) {
-        let positions = self.arena.positions.as_object().cloned().unwrap_or_default();
+        let positions = self.court.positions.as_object().cloned().unwrap_or_default();
         for (id, p) in positions {
             let owner = p["owner"].as_str().unwrap_or("red").to_string();
             self.positions.insert(
@@ -894,14 +894,14 @@ impl Engine {
         }
         let card_z = zone.card_z_m.map(|z| {
             // Cards follow the tilted floor, including across their finite footprint.
-            let slope = self.arena.floor_slope_deg.to_radians().tan();
-            let substrate = |y: f64| y.min(self.arena.height - y).max(0.0) * slope;
+            let slope = self.court.floor_slope_deg.to_radians().tan();
+            let substrate = |y: f64| y.min(self.court.height - y).max(0.0) * slope;
             z + substrate(receiver[1]) - substrate(zone.y)
-        }).unwrap_or_else(|| height_at(&self.arena, receiver[0], receiver[1]));
+        }).unwrap_or_else(|| height_at(&self.court, receiver[0], receiver[1]));
         (receiver[2] - card_z).abs() <= 0.100 * 1.05 + 1e-8
     }
     pub(super) fn raw_zone_2027(&self, i: usize, kind: &str, owner: Option<&str>) -> bool {
-        self.arena.zones.iter().any(|z| {
+        self.court.zones.iter().any(|z| {
             z.kind == kind
                 && owner.map(|o| z.owner.as_deref() == Some(o)).unwrap_or(true)
                 && self.card_contact_2027(i, z)
@@ -910,7 +910,7 @@ impl Engine {
     pub(super) fn contacted_zone_2027(&self, i: usize, kind: &str, owner: Option<&str>) -> bool {
         let r = &self.robots[i];
         let release = n(&self.rules["buffs"], "release_delay_s");
-        self.arena.zones.iter().any(|z| {
+        self.court.zones.iter().any(|z| {
             z.kind == kind
                 && owner.map(|o| z.owner.as_deref() == Some(o)).unwrap_or(true)
                 && (r.zone_contacts.get(&z.id).map(|t| self.time() - t <= release + 1e-8).unwrap_or(false)
@@ -1040,7 +1040,7 @@ impl Engine {
     fn workbench_docked(&self, i: usize) -> bool {
         let r = &self.robots[i];
         let tol = &self.sim["launcher_install"];
-        self.arena.zones.iter().any(|z| {
+        self.court.zones.iter().any(|z| {
             z.kind == "workbench" && z.owner.as_deref() == Some(&r.team) && dist(r.x, r.y, z.x, z.y) <= n(tol, "dock_radius_m").max(z.radius)
         }) && r.vx.hypot(r.vy) <= n(tol, "max_speed_mps").max(0.01) + 1e-9
     }
@@ -1139,7 +1139,7 @@ impl Engine {
         // P.107: the instant armor opens, every attacker loses the fortress
         // vulnerability. Resolve all holds before combining individual buffs.
         let mut openings = Vec::new();
-        for zone in self.arena.zones.iter().filter(|z| z.kind == "fortress") {
+        for zone in self.court.zones.iter().filter(|z| z.kind == "fortress") {
             let Some(owner) = zone.owner.as_deref() else { continue };
             let base = self.bases.get_mut(owner).unwrap();
             let occupants = &self.zones[&zone.id].occupants;
@@ -1179,10 +1179,10 @@ impl Engine {
             // Dead ground robots retain physical RFID contact for supply respawn speed,
             // but are excluded from card occupants and crossing rewards below.
             let receiver = self.card_receiver_2027(i);
-            let cards: Vec<Zone> = self.arena.zones.iter()
+            let cards: Vec<Zone> = self.court.zones.iter()
                 .filter(|z| self.card_contact_at_2027(receiver, z)).cloned().collect();
             if self.darts.values().any(|d| d.zone_off.iter().any(|&until| until>now)) {
-                for z in &self.arena.zones {
+                for z in &self.court.zones {
                     if !self.dart_zone_enabled(z) { self.robots[i].zone_contacts.remove(&z.id); }
                 }
             }
@@ -1234,7 +1234,7 @@ impl Engine {
             }
         }
         // Card occupancy: central cards are exclusive between teams; fortress cards take one own robot.
-        for z in &self.arena.zones {
+        for z in &self.court.zones {
             let candidates: Vec<usize> = self.robots.iter().enumerate()
                 .filter(|(_, r)| r.role != "aerial" && r.alive && !r.weak && r.zone_contacts.contains_key(&z.id))
                 .map(|(i, _)| i).collect();
@@ -1338,7 +1338,7 @@ impl Engine {
                 }
             }
             if r.alive && !r.weak && r.role != "aerial" {
-                for zone in &self.arena.zones {
+                for zone in &self.court.zones {
                     if !self.zones[&zone.id].occupants.contains(&r.id) {
                         continue;
                     }
@@ -2477,7 +2477,7 @@ impl Engine {
         let relative = [cp * x - sp * y - PIN_X, Q_Y + cq * lever - PIN_Y, sq * lever];
         // Build the head basis in simulation XYZ. Use theta directly so that
         // the up and lateral axes stay well defined at a vertical pin.
-        let frame = &self.arena.assembly_frames[team];
+        let frame = &self.court.assembly_frames[team];
         let [theta,phi,alpha]=self.core_angles_2027(team,core);
         let azimuth = frame["x_axis"][1].as_f64()?.atan2(frame["x_axis"][0].as_f64()?)
             + theta.to_radians();
@@ -2535,9 +2535,9 @@ impl Engine {
         let roll_error = (actual_roll - roll + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
         Some((error, cosine.acos().to_degrees(), roll_error.abs().to_degrees()))
     }
-    // The measured STEP plinth and the legacy arena have different stops.
+    // The measured STEP plinth and the legacy court have different stops.
     pub(super) fn player_plinth_2027(&self) -> bool {
-        self.player_field && self.arena.field_geometry["player_terrain"] == true
+        self.player_field && self.court.field_geometry["player_terrain"] == true
     }
     fn core_spacing_2027(&self) -> f64 {
         if self.player_plinth_2027() { n(&self.rules["assembly"], "difficulty_4_borrowed_core_max_offset_m") }
@@ -2547,7 +2547,7 @@ impl Engine {
     pub(super) fn core_entry_2027(&self, team: &str, core: usize) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
         let (entry, mut normal, mut slide) = self.core_entry(team)?;
         if self.assemblies[team].difficulty==4 {
-            let frame=&self.arena.assembly_frames[team];
+            let frame=&self.court.assembly_frames[team];
             let [theta,phi,_]=self.core_angles_2027(team,core);
             let azimuth=frame["x_axis"][1].as_f64()?.atan2(frame["x_axis"][0].as_f64()?)+theta.to_radians();
             let (sa,ca)=azimuth.sin_cos();
@@ -2558,7 +2558,7 @@ impl Engine {
         if core == 0 {
             return Some((entry, normal, slide));
         }
-        let frame = &self.arena.assembly_frames[team];
+        let frame = &self.court.assembly_frames[team];
         let (yx, yy) = (frame["y_axis"][0].as_f64()?, frame["y_axis"][1].as_f64()?);
         let spacing = self.core_spacing_2027();
         Some(([entry[0] - spacing * yx, entry[1] - spacing * yy, entry[2]], normal, slide))
@@ -2829,7 +2829,7 @@ impl Engine {
             "match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],
             "logistics":self.rules["logistics"],"speed_limits":self.rules["speed_limits"],
             "sentry":self.rules["sentry"],
-            "full_rules_available":"sdk.rules(observation) or sdk.RULES_2027, sdk.DESIGNS and protected arena.json"})
+            "full_rules_available":"sdk.rules(observation) or sdk.RULES_2027, sdk.DESIGNS and protected court.json"})
     }
     pub(super) fn position_snapshots(&self) -> Value {
         json!(self.positions)

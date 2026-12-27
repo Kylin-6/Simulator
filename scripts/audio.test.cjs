@@ -35,7 +35,7 @@ class Context{
  advance(seconds){if(this.state==='running')this.currentTime+=seconds;}
 }
 function harness(fetcher=async url=>({ok:true,arrayBuffer:async()=>({url})}),extras={}){
- const {ArenaAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{AudioContext:Context,fetch:fetcher,...extras});return new ArenaAudio();
+ const {SoulAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{AudioContext:Context,fetch:fetcher,...extras});return new SoulAudio();
 }
 async function flush(){for(let i=0;i<40;i++)await Promise.resolve();}
 test('recorded video headings use display names and the actual season and roster',()=>{
@@ -43,7 +43,7 @@ test('recorded video headings use display names and the actual season and roster
  const {BroadcastRecorder}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{document:{createElement:()=>({getContext:()=>ctx})}});
  const recorder=new BroadcastRecorder({});recorder.source={width:1920,height:1080};recorder.recorder={state:'recording'};
  const robots=['red','blue'].flatMap(team=>[1,3,4,6,7].map(slot=>({team,slot,role:'infantry',alive:true,hp:100,max_hp:100,heat:0,max_heat:40})));
- const frame={season:'2027',remaining:420,seed:42,status:'running',arena:{name:'rmuc2027'},robots,teams:{red:{score:0},blue:{score:0}},bases:{red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}}};
+ const frame={season:'2027',remaining:420,seed:42,status:'running',court:{name:'rmuc2027'},robots,teams:{red:{score:0},blue:{score:0}},bases:{red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}}};
  recorder.draw(frame,{teams:{red:{name:'claude_opus55_xhigh_2027_team',display_name:'赛事基线 2027'},blue:{name:'claude_opus55_xhigh_2027_hold'}}});
  assert.ok(labels.some(t=>t.includes('基线策略 2027')));
  assert.ok(labels.some(t=>t.includes('5v5 / RMUC 2027')));
@@ -54,14 +54,14 @@ test('2027 recordings carry both control degrees, which decide timeouts, and 202
  const {BroadcastRecorder}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{document:{createElement:()=>({getContext:()=>ctx})}});
  const recorder=new BroadcastRecorder({});recorder.source={width:1920,height:1080};recorder.recorder={state:'recording'};
  const bases={red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}};
- recorder.draw({season:'2027',remaining:200,seed:42,status:'running',arena:{name:'rmuc2027'},robots:[],teams:{red:{score:0,control:37.8},blue:{score:0,control:12.2}},bases},null);
+ recorder.draw({season:'2027',remaining:200,seed:42,status:'running',court:{name:'rmuc2027'},robots:[],teams:{red:{score:0,control:37.8},blue:{score:0,control:12.2}},bases},null);
  assert.ok(labels.some(([t])=>t==='控制度'));
  assert.ok(labels.some(([t,x])=>t==='37.8'&&x<960)&&labels.some(([t,x])=>t==='12.2'&&x>960));
  labels.length=0;
- recorder.draw({remaining:200,seed:42,status:'running',arena:{name:'rmuc2026'},robots:[],teams:{red:{score:0},blue:{score:0}},bases},null);
+ recorder.draw({remaining:200,seed:42,status:'running',court:{name:'rmuc2026'},robots:[],teams:{red:{score:0},blue:{score:0}},bases},null);
  assert.ok(!labels.some(([t])=>t==='控制度'));
 });
-const state={page:'arena',hangar:false,prematch:null,post:null,status:'ready'};
+const state={page:'court',hangar:false,prematch:null,post:null,status:'ready'};
 
 test('every cue ships a real theme file, with a single encoding for dual-format themes',()=>{
  const exists=url=>fs.existsSync(path.join(__dirname,'../frontend/public',url));
@@ -202,9 +202,9 @@ test('the end of a match plays one recorded cue, not the old theme over it',asyn
  const a=harness();await a.enable();await flush();
  a.bgm('match','game-1');await flush();
  // The victory card no longer selects a theme of its own: the recorded end cue owns that moment.
- assert.equal(broadcastMusicCue({...state,page:'arena',status:'finished',post:'victory'}),null);
+ assert.equal(broadcastMusicCue({...state,page:'court',status:'finished',post:'victory'}),null);
  const before=a.context.sources.length;
- a.bgm(broadcastMusicCue({...state,page:'arena',status:'finished',post:'victory'}),'game-1');
+ a.bgm(broadcastMusicCue({...state,page:'court',status:'finished',post:'victory'}),'game-1');
  let results=0;
  const cancel=a.victory({reason:'base_destroyed',winner:'red',tick:9000},()=>results++);
  await flush();
@@ -218,7 +218,7 @@ test('the end of a match plays one recorded cue, not the old theme over it',asyn
  assert.equal(results,0);
  end.onended();end.ended();assert.equal(results,1);
  cancel();
- a.bgm(broadcastMusicCue({...state,page:'arena',status:'finished',post:'results'}),'game-1');await flush();
+ a.bgm(broadcastMusicCue({...state,page:'court',status:'finished',post:'results'}),'game-1');await flush();
  assert.equal(a.diagnostics.track,'/assets/audio/results-theme.mp3');
 });
 test('the killing blow on a base does not also play the structure hit under the explosion',()=>{
@@ -462,13 +462,13 @@ test('every cue shares one level trim, and cue changes crossfade',async()=>{
 });
 test('home and match setup swap music while match, post-match and archive tracks stay original',async()=>{
  const a=harness();a.bgm(broadcastMusicCue({...state,page:'home',post:'mvp',status:'finished'}),'preview');await a.enable();await flush();
- assert.equal(a.diagnostics.track,'/assets/audio/arena-theme.mp3');
+ assert.equal(a.diagnostics.track,'/assets/audio/soul-theme.mp3');
  a.bgm(broadcastMusicCue(state),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/home.mp3');
- a.bgm(broadcastMusicCue({...state,page:'history'}),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/arena-theme.mp3');
+ a.bgm(broadcastMusicCue({...state,page:'history'}),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/soul-theme.mp3');
  // The victory card has no theme of its own any more: the recorded match-end cue scores it, and the
  // data panel's theme takes over from there.
  for(const [post,url] of [[null,MUSIC.match.url],['victory',null],['results','/assets/audio/results-theme.mp3'],['mvp','/assets/audio/mvp-theme.mp3']]){
-  a.bgm(broadcastMusicCue({...state,page:'arena',status:'running',post}),'preview');await flush();assert.equal(a.diagnostics.track,url);
+  a.bgm(broadcastMusicCue({...state,page:'court',status:'running',post}),'preview');await flush();assert.equal(a.diagnostics.track,url);
  }
 });
 test('a custom overrides slot wins over the shipped theme, and a browser without AAC keeps the MP3 twin',async()=>{
@@ -504,9 +504,9 @@ test('BGM volume adjusts live without restarting music or changing the effects b
  a.setBgmVolume(0);assert.equal(a.music.gain.value,0);assert.equal(a.diagnostics.position,4);assert.equal(a.diagnostics.starts,starts);assert.equal(a.master.gain.value,.8);assert.equal(a.bus.gain.value,effects);
  a.setBgmVolume(2);assert.equal(a.diagnostics.bgmVolume,1);a.setBgmVolume(NaN);assert.equal(a.diagnostics.bgmVolume,1);
 });
-test('rotor voices persist during flight, move in space, and stop on landing or leaving the arena',async()=>{
+test('rotor voices persist during flight, move in space, and stop on landing or leaving the court',async()=>{
  const a=harness();await a.enable();const drone={id:'red-6',role:'aerial',x:3,y:4,z:1.6,vx:1,vy:0,vz:0,support_active:true,grounded:false,motor_power_w:600};
- const frame={status:'running',arena:{width:28,height:15},robots:[drone]};
+ const frame={status:'running',court:{width:28,height:15},robots:[drone]};
  a.drones(frame);assert.equal(a.diagnostics.drones,1);const voice=a.rotorVoices.get('red-6'),count=a.context.sources.length;
  for(let i=0;i<20;i++)a.drones({...frame,robots:[{...drone,x:6}]});assert.equal(a.context.sources.length,count);assert.equal(voice.panner.positionX.value,-8);
  a.setPaused(true);a.drones(frame);assert.equal(a.diagnostics.drones,1);a.setPaused(false);await flush();
@@ -516,7 +516,7 @@ test('rotor voices persist during flight, move in space, and stop on landing or 
 });
 test('multiple aerial models have separate voices and finished matches stop all rotors',async()=>{
  const a=harness();await a.enable();const drone={role:'aerial',x:3,y:4,z:2,vx:0,vy:0,vz:0,support_active:true};
- const frame={status:'running',arena:{width:28,height:15},robots:[{...drone,id:'red-1'},{...drone,id:'blue-3'}]};
+ const frame={status:'running',court:{width:28,height:15},robots:[{...drone,id:'red-1'},{...drone,id:'blue-3'}]};
  a.drones(frame);assert.equal(a.diagnostics.drones,2);a.drones({...frame,status:'finished'});assert.equal(a.diagnostics.drones,0);
 });
 
@@ -539,9 +539,9 @@ test('muting during audio unlock cancels pending interface feedback',async()=>{
 test('no interface or actuator audio before activation, out of focus or while hidden',async()=>{
  let focused=true;
  const document={hidden:false,hasFocus:()=>focused},navigator={userActivation:{hasBeenActive:false}};
- const {ArenaAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},
+ const {SoulAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},
    {AudioContext:Context,document,navigator});
- const a=new ArenaAudio();a.setMenuEnabled(true);
+ const a=new SoulAudio();a.setMenuEnabled(true);
  a.ui('open');assert.equal(a.interfaceContext,null);
  navigator.userActivation.hasBeenActive=true;focused=false;
  a.ui('jump');assert.equal(a.interfaceContext,null);
@@ -684,7 +684,7 @@ test('recording renders lineup credits, the actual data panel and MVP stats into
  const labels=[],ctx={fillRect(){},drawImage(){},fillText(text){labels.push(text);},save(){},restore(){}};
  const {BroadcastRecorder}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{document:{createElement:()=>({getContext:()=>ctx})}});
  const r=new BroadcastRecorder({});r.source={width:1920,height:1080};r.recorder={state:'recording'};
- const f={remaining:0,seed:42,status:'finished',season:'2027',arena:{name:'rmuc2027'},robots:[],teams:{red:{score:50},blue:{score:20}},bases:{red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}}};
+ const f={remaining:0,seed:42,status:'finished',season:'2027',court:{name:'rmuc2027'},robots:[],teams:{red:{score:50},blue:{score:20}},bases:{red:{hp:10000,max_hp:10000},blue:{hp:10000,max_hp:10000}}};
  r.overlay={kind:'intro',title:'红方阵容介绍',sub:'测试策略',lines:['3号 串联腿 · Model A']};r.draw(f,null);
  assert.ok(labels.includes('红方阵容介绍'));assert.ok(labels.includes('3号 串联腿 · Model A'));
  r.overlay={kind:'results',headline:'基地剩余血量判胜',rows:[{label:'总伤害量',red:'1234',blue:'567'}]};r.draw(f,null);

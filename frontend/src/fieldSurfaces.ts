@@ -1,13 +1,39 @@
 import * as THREE from 'three';
+import {fieldRelief} from './fieldOcclusion';
 
-// RMUC 2027 field surfaces after manual figures 4-1..4-3: mottled grey concrete on the highlands and kerbs, a near-black
-// floor with fine light speckle. Each set has a colour map, a bump map (pits and grain) and a roughness map, so the key
-// light and the environment break up across the surface instead of shading it flat. Every map tiles.
-export interface SurfaceSet {map:THREE.CanvasTexture;bump:THREE.CanvasTexture;rough:THREE.CanvasTexture}
+export type FieldSurface='rubber'|'aggregate'|'solid';
+
+// Keep the measured atlas and its painted markings intact.
+export function setFieldSurface(m:THREE.MeshStandardMaterial):FieldSurface|undefined{
+  switch(m.name){
+    case 'MeasuredField':
+      if(m.map)m.map.anisotropy=8;
+      m.roughness=.96;m.metalness=0;return 'rubber';
+    case 'MeasuredKerb':case 'MeasuredSide':
+      m.color.set(m.name==='MeasuredKerb'?'#908e90':'#767477');
+      m.roughness=.91;m.metalness=0;return 'aggregate';
+    case 'Step27_Powder':
+      m.color.setScalar(.68);m.roughness=.81;return 'solid';
+    case 'RedFieldPaint':case 'BlueFieldPaint':case 'WhiteFieldPaint':
+    case 'PadEnamel_red':case 'PadEnamel_blue':return 'solid';
+  }
+}
+
+export function fieldFinish(root:THREE.Object3D,width:number,depth:number){
+  const surfaces=new Map<THREE.MeshStandardMaterial,FieldSurface>();
+  root.traverse(mesh=>{
+    if(!(mesh instanceof THREE.Mesh))return;
+    for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+      if(!(m instanceof THREE.MeshStandardMaterial)||surfaces.has(m))continue;
+      const kind=setFieldSurface(m);
+      if(kind)surfaces.set(m,kind);
+    }
+  });
+  if(!surfaces.size)return;
+  return {surfaces,relief:fieldRelief(root,width,depth),grain:fieldGrain()};
+}
 
 const SIZE=1024;
-// Keep the concrete relief subtle at driver eye height, especially on step faces.
-const DETAIL=.18;
 const random=(seed:number)=>{let s=seed>>>0||1;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};};
 
 // Tileable value noise in [0,1]: a cells x cells random lattice upscaled by the canvas's smoothing, with a one-cell
@@ -38,47 +64,20 @@ function dots(count:number,radius:number,next:()=>number){
       const x=(Math.floor(cx)+dx+SIZE)%SIZE,y=(Math.floor(cy)+dy+SIZE)%SIZE;out[y*SIZE+x]=Math.max(out[y*SIZE+x],depth*(1-d/(r+.5)));}}
   return out;
 }
-function texture(values:(i:number)=>[number,number,number],srgb:boolean,repeat:number){
+function texture(values:(i:number)=>[number,number,number]){
   const canvas=document.createElement('canvas');canvas.width=canvas.height=SIZE;const ctx=canvas.getContext('2d')!,image=ctx.createImageData(SIZE,SIZE);
   for(let i=0;i<SIZE*SIZE;i++){const [r,g,b]=values(i);image.data[i*4]=r;image.data[i*4+1]=g;image.data[i*4+2]=b;image.data[i*4+3]=255;}
   ctx.putImageData(image,0,0);
-  const t=new THREE.CanvasTexture(canvas);t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);t.anisotropy=8;return t;
+  const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.NoColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t;
 }
-const hex=(c:string)=>[parseInt(c.slice(1,3),16),parseInt(c.slice(3,5),16),parseInt(c.slice(5,7),16)] as const;
-
-// Highland and kerb concrete: broad blotches, medium mottling, fine aggregate and pores. The field UVs carry 0.4 per
-// metre, so `repeat` 0.42 tiles every 6 m (5.9 mm per pixel).
-export function concreteSurface(base:string,seed:number,repeat=.42):SurfaceSet{
-  const next=random(seed),blotch=fbm([[3,1],[5,.8],[9,.55]],next),mottle=fbm([[17,1],[31,.7]],next),grain=fbm([[96,1],[180,.8]],next);
-  const pores=dots(1800,1.3,next),voids=dots(140,2.6,next),flecks=dots(700,1,next),[R,G,B]=hex(base);
-  const shade=new Float32Array(SIZE*SIZE),noise=new Float32Array(SIZE*SIZE);
-  for(let i=0;i<shade.length;i++){
-    noise[i]=next()-.5;
-    shade[i]=1+DETAIL*(blotch[i]*.25+mottle[i]*.22+grain[i]*.17+noise[i]*.20-pores[i]*.16-voids[i]*.22+flecks[i]*.08);
-  }
-  return {
-    map:texture(i=>[R*shade[i],G*shade[i],B*shade[i]],true,repeat),
-    // Height: pores and grain low, mottling a gentle swell.
-    bump:texture(i=>{const h=128+DETAIL*(mottle[i]*22+grain[i]*30+noise[i]*18-pores[i]*55-voids[i]*80);return [h,h,h];},false,repeat),
-    // Green channel drives roughness: darker blotches are a little smoother (worn), pores rougher.
-    rough:texture(i=>{const r=220+DETAIL*(blotch[i]*14+mottle[i]*12+(pores[i]+voids[i])*25);return [0,Math.min(255,Math.max(150,r)),0];},false,repeat),
-  };
+// Keep the painted markings from the field models. Pack three scales
+// of diffuse variation in a single linear texture, shared by floor and kerbs.
+function fieldGrain(){
+  const next=random(2027),wear=fbm([[5,1],[14,.7],[31,.6]],next);
+  const grain=fbm([[84,1],[205,1],[381,.7]],next),flecks=dots(37000,.92,next);
+  return texture(i=>[
+    128+(next()-.5)*158+flecks[i]*96,
+    128+grain[i]*129,
+    128+wear[i]*120,
+  ]);
 }
-
-// Floor: near-black, very low mottling and dense light speckle, like the dark floor of the manual's renders.
-export function floorSurface(base:string,seed:number,repeat=.5):SurfaceSet{
-  const next=random(seed),blotch=fbm([[4,1],[7,.7]],next),grain=fbm([[110,1],[220,.9]],next);
-  const speckle=dots(26000,.9,next),[R,G,B]=hex(base);
-  const shade=new Float32Array(SIZE*SIZE),noise=new Float32Array(SIZE*SIZE);
-  for(let i=0;i<shade.length;i++){
-    noise[i]=next()-.5;
-    shade[i]=1+DETAIL*(blotch[i]*.12+grain[i]*.21+noise[i]*.34+speckle[i]*.66);
-  }
-  return {
-    map:texture(i=>[R*shade[i],G*shade[i],B*shade[i]],true,repeat),
-    bump:texture(i=>{const h=128+DETAIL*(grain[i]*36+noise[i]*28+speckle[i]*40);return [h,h,h];},false,repeat),
-    rough:texture(i=>{const r=211+DETAIL*(blotch[i]*18+grain[i]*27-speckle[i]*30);return [0,Math.min(255,Math.max(150,r)),0];},false,repeat),
-  };
-}
-
-export function disposeSurface(s:SurfaceSet){s.map.dispose();s.bump.dispose();s.rough.dispose();}

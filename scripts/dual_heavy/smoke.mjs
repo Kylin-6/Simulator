@@ -62,15 +62,15 @@ try{
     await click('跳过展示');
     await page.waitForSelector('.drive-inspection');
     await click('进入倒计时');
-    await page.waitForFunction(()=>window.arenaDiagnostics?.().tick>=10);
+    await page.waitForFunction(()=>window.soulDiagnostics?.().tick>=10);
     await page.keyboard.down('w');await page.waitForTimeout(1600);await page.keyboard.up('w');
-    await page.waitForFunction(()=>window.arenaDiagnostics?.().tick>=55);
+    await page.waitForFunction(()=>window.soulDiagnostics?.().tick>=55);
     await snap('driving');
     assert.equal(latest.model_slot,2712);assert.equal(latest.arm_count,2);
     const distance=Math.hypot(first.x-latest.x,first.y-latest.y);
     console.log('distance',distance);assert.ok(distance>0);
     await page.keyboard.press('p');
-    await page.waitForFunction(()=>window.arenaDiagnostics?.().paused);
+    await page.waitForFunction(()=>window.soulDiagnostics?.().paused);
     await click('观战模式');await click('跟随');await page.waitForTimeout(1600);await snap('follow');
     await click('P 返回驾驶');
     if(!await page.getByRole('button',{name:'退出驾驶'}).isVisible())await page.keyboard.press('p');

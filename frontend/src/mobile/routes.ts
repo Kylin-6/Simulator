@@ -1,0 +1,384 @@
+import {terrainHeight} from '../terrain';
+import type {Court,Robot,TeamId} from '../types';
+
+// Coordinates and crossing clearances for local navigation.
+// The player court is the full Engine snapshot, including its navigation graph.
+export type Point=[number,number];
+type Wall={x:number;y:number;w:number;h:number;rotation?:number};
+type Field=Court&{
+  navigation:{nodes:Point[]};
+  forbidden:(Wall&{kind:string;owner:TeamId|null})[];
+  outposts:Record<TeamId,Point>;
+};
+type Link='tunnel'|'steps'|'road'|'drop';
+type Leg={to:Point;link?:Link};
+type Edge=Leg&{weight:number};
+type Crossing={a:Point;b:Point;kind:Link;reverse?:boolean;jumped?:number};
+type Motion={move:Point;heading?:number;transform?:boolean;power?:number;climb?:number;jump?:number;brake?:boolean};
+export const xy=(r:{x:number;y:number}):Point=>[r.x,r.y];
+export const dist=(a:Point,b:Point)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
+export const other=(side:TeamId)=>side==='red'?'blue':'red';
+export const local=(a:Court,side:TeamId,[x,y]:Point):Point=>side==='red'?[x,y]:[a.width-x,a.height-y];
+export const zone=(a:Court,id:string)=>xy(a.zones.find(z=>z.id===id)!);
+const turns:Point[]=[
+  [3.95,6.05],[3.95,8.95],[4.9,5.75],[4.9,9.25],[7.95,5.8],[7.95,9.25],[8.4,10.5],[8.35,11.8],
+  [12.05,13.55],[12.15,11.85],[12.1,10.45],[12.35,4.8],[10.85,6],[10.85,9.5],[13.7,4.85],[14.9,4.85],
+];
+const tunnels=[['road_tunnel',.93,.44],['near_tunnel',1.75,.66],['far_tunnel',1.65,1.55]] as const;
+const canClimb=(r:Robot)=>r.model_slot===305||r.model_slot===2771||(r.step_climb_m??0)>=.2;
+
+class Box{
+  x:number;y:number;w:number;h:number;c:number;s:number;
+  constructor(w:Wall){
+    this.x=w.x+w.w/2;this.y=w.y+w.h/2;this.w=w.w/2;this.h=w.h/2;
+    this.c=Math.cos(w.rotation??0);this.s=Math.sin(w.rotation??0);
+  }
+  // Segment/box slab test. A chassis already within the margin can pull away.
+  blocks(a:Point,b:Point,margin:number,escape=false){
+    const x=(a[0]-this.x)*this.c+(a[1]-this.y)*this.s,y=(a[1]-this.y)*this.c-(a[0]-this.x)*this.s;
+    const dx=b[0]-a[0],dy=b[1]-a[1],vx=dx*this.c+dy*this.s,vy=dy*this.c-dx*this.s;
+    if(escape){
+      const gap=Math.max(Math.abs(x)-this.w,Math.abs(y)-this.h);
+      if(gap<margin){if(gap<=.01)return false;margin=gap-.01;}
+    }
+    const w=this.w+margin,h=this.h+margin;
+    let lo=0,hi=1;
+    if(Math.abs(vx)<1e-9){if(Math.abs(x)>=w)return false;}
+    else{
+      const p=(-w-x)/vx,q=(w-x)/vx;
+      lo=Math.max(lo,Math.min(p,q));hi=Math.min(hi,Math.max(p,q));
+      if(lo>=hi)return false;
+    }
+    if(Math.abs(vy)<1e-9)return Math.abs(y)<h;
+    const p=(-h-y)/vy,q=(h-y)/vy;
+    return Math.max(lo,Math.min(p,q))<Math.min(hi,Math.max(p,q));
+  }
+}
+
+function occupied(r:Robot,a:Point,b:Point,near:Robot[],tunnel:boolean){
+  const length=dist(a,b),ux=(b[0]-a[0])/length,uy=(b[1]-a[1])/length;
+  return near.some(m=>{
+    if(m.id===r.id||m.role==='aerial')return false;
+    const x=m.x-a[0],y=m.y-a[1],along=x*ux+y*uy;
+    return along>(tunnel?-.35:.18)&&along<length+.35&&Math.abs(x*uy-y*ux)<r.radius+m.radius&&
+      (!m.alive||m.vx*ux+m.vy*uy<.15);
+  });
+}
+
+export class Course{
+  private readonly margin:number;
+  private readonly boxes:Box[];
+  private readonly bumps:Box[];
+  private readonly edges=new Map<Point,Edge[]>();
+  private readonly links:Crossing[]=[];
+  private readonly tiles=new Map<number,Court['terrain']>();
+  constructor(private readonly court:Court,r:Robot){
+    const a=court as Field;
+    this.margin=r.radius+.025;
+    this.boxes=a.obstacles.filter((w:Wall&{id?:string})=>!w.id?.includes('roof')||w.id.includes('_tunnel_roof')).map(w=>new Box(w));
+    for(const w of a.forbidden)if(['base','pad','highway','dart_station'].includes(w.kind)||w.owner&&w.owner!==r.team)this.boxes.push(new Box(w));
+    for(const [x,y] of Object.values(a.outposts))this.boxes.push(new Box({x:x-.34,y:y-.34,w:.68,h:.68}));
+    this.bumps=a.terrain.filter(t=>t.kind==='bumps').map(t=>new Box(t));
+    for(const t of a.terrain)for(let x=Math.floor(t.x);x<=t.x+t.w;x++)for(let y=Math.floor(t.y);y<=t.y+t.h;y++){
+      const key=x*64+y;
+      if(!this.tiles.has(key))this.tiles.set(key,[]);
+      this.tiles.get(key)!.push(t);
+    }
+    const nodes=[...a.navigation.nodes];
+    const add=(p:Point,q:Point,kind:Link)=>{
+      nodes.push(p,q);
+      this.links.push({a:p,b:q,kind},{a:q,b:p,kind:kind==='tunnel'?'tunnel':'drop'});
+    };
+    for(const side of ['red','blue'] as const){
+      const point=(p:Point)=>local(a,side,p);
+      nodes.push(...turns.map(point));
+      if(canClimb(r)){
+        const y=r.model_slot===305?7.65:7.08;
+        add(point([8.13,y]),point([10.76,y]),'steps');
+        // A tracked chassis hits the step on the road with no clear run-up.
+        // Only a jumper may enter there. A loaded carrier can take the end ramp.
+        if(r.model_slot===305)add(point([8.25,11.82]),point([8.25,13.65]),'road');
+      }
+      if(r.transform_allowed)for(const [name,before,after] of tunnels){
+        const start=zone(a,side+'_'+name+'_0'),end=zone(a,side+'_'+name+'_2');
+        const length=dist(start,end),ux=(end[0]-start[0])/length,uy=(end[1]-start[1])/length;
+        add([start[0]-ux*before,start[1]-uy*before],[end[0]+ux*after,end[1]+uy*after],'tunnel');
+        if(name==='far_tunnel'){
+          const ramp=a.terrain.find(t=>t.id===other(side)+'_trapezoid_23')!;
+          nodes.push(point([point(ramp.ramp_end as Point)[0]+2*r.radius,point(end)[1]]));
+        }
+      }
+    }
+    for(const p of nodes){
+      if(this.boxes.some(box=>box.blocks(p,p,this.margin)))continue;
+      const adjacent:Edge[]=[];
+      for(const [q,edges] of this.edges){
+        if(dist(p,q)>=7||!this.clear(p,q))continue;
+        const weight=this.cost(p,q);
+        adjacent.push({to:q,weight});edges.push({to:p,weight});
+      }
+      this.edges.set(p,adjacent);
+    }
+    for(const {a,b,kind} of this.links)this.edges.get(a)?.push({to:b,link:kind,weight:dist(a,b)+(kind==='tunnel'?1.5:.8)});
+  }
+  private height(x:number,y:number){
+    return terrainHeight(this.court,x,y,this.tiles.get(Math.floor(x)*64+Math.floor(y))??[]);
+  }
+  clear(a:Point,b:Point,escape=false,strict=true){
+    if(this.boxes.some(box=>box.blocks(a,b,this.margin,escape)))return false;
+    const d=dist(a,b),n=Math.max(1,Math.ceil(d/.2)),dx=b[0]-a[0],dy=b[1]-a[1];
+    const ox=d?-dy*this.margin/d:0,oy=d?dx*this.margin/d:0;
+    let centre=this.height(...a),left=this.height(a[0]+ox,a[1]+oy),right=this.height(a[0]-ox,a[1]-oy);
+    // A shove or respawn can put the centre directly on a narrow kerb.
+    // Its collision mesh has height but the terrain sample underneath is floor.
+    const onKerb=escape&&this.boxes.some(box=>box.blocks(a,a,0));
+    for(let i=1;i<=n;i++){
+      const x=a[0]+dx*i/n,y=a[1]+dy*i/n,z=this.height(x,y);
+      if(Math.abs(z-centre)>.13&&!(onKerb&&i*d/n<=this.margin+.2))return false;
+      if(strict){
+        const l=this.height(x+ox,y+oy),r=this.height(x-ox,y-oy);
+        if(Math.abs(l-left)>.13||Math.abs(r-right)>.13||Math.max(z,l,r)-Math.min(z,l,r)>.13)return false;
+        left=l;right=r;
+      }
+      centre=z;
+    }
+    return true;
+  }
+  cost(a:Point,b:Point){return dist(a,b)+(this.bumps.some(box=>box.blocks(a,b,0))?45:0);}
+  // From a displaced start, look for a short, clear approach to an actual
+  // graph node. Turn to a different exit on each retry if the body is pinned.
+  rejoin(r:Robot,goal:Point,near:Robot[],offset:number):Point{
+    const start=xy(r),angle=Math.atan2(goal[1]-r.y,goal[0]-r.x);
+    for(let i=0;i<16;i++){
+      const dir=angle+(i+offset*5)*Math.PI/8,dx=Math.cos(dir),dy=Math.sin(dir);
+      const p:Point=[r.x+dx*.7,r.y+dy*.7];
+      if(p[0]<this.margin||p[1]<this.margin||p[0]>this.court.width-this.margin||p[1]>this.court.height-this.margin)continue;
+      if(occupied(r,start,p,near,false)||!this.clear(start,p,true,false))continue;
+      for(const node of this.edges.keys()){
+        if(dist(p,node)<4&&this.clear(p,node,true,false))return [.36*dx,.36*dy];
+      }
+    }
+    return [0,0];
+  }
+  downhill(r:Robot,near:Robot[]):Point|undefined{
+    const start=xy(r),height=r.z;
+    // Only the open strip across the stairs and its kerbs are drop routes.
+    // Look for a clear landing below the body, never through a solid wall.
+    for(const side of ['red','blue'] as const){
+      const [x,y]=local(this.court,side,start);
+      if(x<9.18||x>10.3||y<5.49-r.radius||y>9.91+r.radius)continue;
+      const landing=local(this.court,side,[8.72,y<5.49||y>9.91?y:Math.max(6.35,Math.min(8.65,y))]);
+      if(this.height(...landing)>=height-.12||occupied(r,start,landing,near,false))continue;
+      if(this.boxes.some(w=>w.blocks(start,landing,.02,true)))continue;
+      const scale=.8/dist(start,landing);
+      return [(landing[0]-r.x)*scale,(landing[1]-r.y)*scale];
+    }
+  }
+  resume(start:Point,goal:Point){
+    let best:Crossing|undefined;
+    for(const link of this.links){
+      const {a,b,kind}=link,d=dist(a,b),ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
+      const x=start[0]-a[0],y=start[1]-a[1],along=x*ux+y*uy;
+      if(along>.38&&along<d-.38&&Math.abs(x*uy-y*ux)<(kind==='tunnel'?.23:.76)&&(!best||dist(b,goal)<dist(best.b,goal)))best=link;
+    }
+    return best&&{...best};
+  }
+  // A* with a live start and destination. Delay is charged per occupied link,
+  // including the exit, so an alternate entrance is considered before queuing.
+  plan(r:Robot,goal:Point,near:Robot[],avoid?:Point,stalled=false,snap=false):Leg[]{
+    const start=xy(r);
+    if(!avoid&&this.clear(start,goal,true)&&this.cost(start,goal)<45)return [{to:goal}];
+    const best=new Map<Point,number>(),open=new Set<Point>();
+    const via=new Map<Point,{prev:Point;link?:Link}>();
+    const offer=(prev:Point,to:Point,cost:number,link?:Link)=>{
+      if(avoid&&dist(to,avoid)<.65)cost+=link?160:25;
+      if(cost>=(best.get(to)??Infinity))return;
+      best.set(to,cost);via.set(to,{prev,link});open.add(to);
+    };
+    for(const strict of [true,false]){
+      for(const p of this.edges.keys())if(dist(start,p)<=6.5&&this.clear(start,p,true,strict))offer(start,p,this.cost(start,p));
+      if(open.size)break;
+    }
+    const route=(p:Point)=>{
+      const path:Leg[]=[];
+      while(p!==start){const step=via.get(p)!;path.push({to:p,link:step.link});p=step.prev;}
+      return path.reverse();
+    };
+    while(open.size){
+      let p:Point=goal,score=Infinity;
+      for(const q of open){
+        const value=best.get(q)!+dist(q,goal);
+        if(value<score){p=q;score=value;}
+      }
+      if(p===goal)return route(p);
+      open.delete(p);
+      const cost=best.get(p)!;
+      if(dist(p,goal)<=6.5&&this.clear(p,goal))offer(p,goal,cost+this.cost(p,goal));
+      for(const {to,link,weight} of this.edges.get(p)??[]){
+        const delay=link==='tunnel'&&occupied(r,p,to,near,true)?(stalled?25:6):0;
+        offer(p,to,cost+weight+delay,link);
+      }
+    }
+    if(snap&&via.size){
+      const closest=[...via.keys()].reduce((p,q)=>dist(p,goal)<=dist(q,goal)?p:q);
+      return route(closest);
+    }
+    return [];
+  }
+}
+
+const courses=new WeakMap<Court,Map<string,Course>>();
+export function course(a:Court,r:Robot){
+  let cache=courses.get(a);
+  if(!cache){cache=new Map();courses.set(a,cache);}
+  const key=[r.team,r.model_slot,r.radius,canClimb(r),r.transform_allowed].join('/');
+  if(!cache.has(key))cache.set(key,new Course(a,r));
+  return cache.get(key)!;
+}
+
+export class Navigator{
+  path:Leg[]=[];
+  crossing?:Crossing;
+  private goal?:Point;
+  private best=Infinity;
+  private since=0;
+  private avoid?:Point;
+  private retry=0;
+  private blocked?:number;
+  private recheck=0;
+  private backUntil=0;
+  private back:Point=[0,0];
+  private left=false;
+  private exits=0;
+  private anchor?:Point;
+  private anchored=0;
+  private lastDrive=0;
+  private enter(c:Crossing,now:number){
+    this.crossing=c;this.since=now;this.best=0;
+  }
+  private cross(r:Robot,now:number):Motion|undefined{
+    const c=this.crossing!,{a,b,kind}=c,d=dist(a,b),ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
+    const x=r.x-a[0],y=r.y-a[1],along=x*ux+y*uy,drift=y*ux-x*uy;
+    if(along>=d-.08&&r.grounded){
+      this.crossing=undefined;this.since=now;this.best=Infinity;
+      return;
+    }
+    if(along>this.best+.08){this.since=now;this.best=along;}
+    if(now-this.since>3.2||Math.abs(drift)>.55){
+      c.reverse=true;this.avoid=b;this.retry=now+8;
+    }
+    if(c.reverse&&(along<=.05||now-this.since>7)){this.path=[];this.crossing=undefined;return;}
+    // ORIGIN has two driven wheels. Steer its heading to correct drift
+    // and brake before leaving the tunnel, as in terrain_routes._cross.
+    const balance=kind==='tunnel'&&r.model_slot===2735;
+    const heading=Math.atan2(uy,ux)-(balance?(c.reverse?-1:1)*Math.atan2(drift,Math.max(.5,d-along)):0);
+    const angle=heading-r.heading,error=Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle)));
+    const tunnel=kind==='tunnel',motion:Motion={heading,power:200,move:[0,0]};
+    if(tunnel)motion.transform=true;
+    if((tunnel&&(r.transform_progress??0)<.999)||(!c.reverse&&kind!=='drop'&&(along<.25||!tunnel)&&error>.12&&r.grounded))return motion;
+    if(!c.reverse&&(kind==='steps'||kind==='road')){
+      const lead=(kind==='steps'?1.05:1.09)-along;
+      if(r.model_slot===305&&lead>=.48&&lead<=.82&&r.vx*ux+r.vy*uy>1.35&&error<.12&&r.grounded&&!c.jumped){
+        motion.jump=1;c.jumped=now;
+      }else if(now-(c.jumped??-10)>.95)motion.climb=1;
+    }
+    let speed=c.reverse?-.45:tunnel?.76:kind==='drop'?.54:.85;
+    if(balance&&!c.reverse){
+      const gap=d-along,v=r.vx*ux+r.vy*uy;
+      if(v>.45&&gap<v*v/6+.08)return motion;
+      speed=Math.min(speed,Math.sqrt(4*Math.max(0,gap))/r.speed_reference_mps!);
+    }
+    const correction=Math.max(-.22,Math.min(.22,-drift*1.5));
+    motion.move=[ux*speed-uy*correction,uy*speed+ux*correction];
+    return motion;
+  }
+  drive(a:Court,r:Robot,goal:Point,now:number,near:Robot[],tolerance=.23):Motion{
+    if(this.crossing){
+      const result=this.cross(r,now);
+      if(result)return result;
+    }
+    const start=xy(r),stop:Motion={move:[0,0]};
+    if(dist(start,goal)<=tolerance){this.path=[];this.blocked=undefined;return stop;}
+    const graph=course(a,r);
+    if(now<this.backUntil)return {move:this.back};
+    // A new path isn't progress. When a revived chassis is stranded on the
+    // lip, leave the upper band in the downhill direction before replanning.
+    if(!this.anchor||now-this.lastDrive>1.5||dist(this.anchor,start)>.45){
+      this.anchor=start;this.anchored=now;
+    }
+    this.lastDrive=now;
+    if(now-this.anchored>=6&&dist(start,goal)>.55&&r.grounded&&r.weak){
+      this.anchored=now;
+      const block=near.find(m=>m.id!==r.id&&m.role!=='aerial'&&dist(start,xy(m))<r.radius+m.radius+.22);
+      const edge=graph.downhill(r,near);
+      if(edge||block){
+        const angle=block?Math.atan2(r.y-block.y,r.x-block.x):0;
+        this.back=edge??[.6*Math.cos(angle),.6*Math.sin(angle)];
+        this.path=[];this.backUntil=now+.9;
+        return {move:this.back,heading:Math.atan2(this.back[1],this.back[0]),power:200,
+          ...(edge&&r.model_slot===305?{jump:1}:{})};
+      }
+    }
+    const change=!this.path.length||!this.goal||dist(goal,this.goal)>.001;
+    const tunnel=this.path.findIndex(edge=>edge.link==='tunnel');
+    if(tunnel>0&&occupied(r,this.path[tunnel-1].to,this.path[tunnel].to,near,true))this.blocked??=now;
+    else this.blocked=undefined;
+    const delay=this.blocked===undefined?0:now-this.blocked;
+    if(change||delay>=.5&&now>=this.recheck){
+      if(change){
+        const c=graph.resume(start,goal);
+        if(c&&!c.reverse&&!(this.retry>now&&this.avoid===c.b)){
+          this.enter(c,now);this.path=[];
+          const result=this.cross(r,now);
+          if(result)return result;
+        }
+      }else this.recheck=now+2;
+      this.path=graph.plan(r,goal,near,now<this.retry?this.avoid:undefined,delay>=2.4);
+      this.goal=goal;this.since=now;this.best=Infinity;
+      if(!this.path.length){
+        // A collision can leave a wheel over a kerb. Return towards a
+        // reachable surface instead of holding the last command against it.
+        const c=graph.resume(start,goal);
+        if(c&&!(this.retry>now&&this.avoid===c.b)){this.enter(c,now);return this.cross(r,now)??stop;}
+        this.back=graph.rejoin(r,goal,near,this.exits++);this.backUntil=now+.5;
+        return {move:this.back};
+      }
+    }
+    while(this.path.length>1){
+      const a=this.path[0].to,{to:b,link}=this.path[1],gap=dist(start,a);
+      if(link){
+        if(gap<.85&&occupied(r,a,b,near,link==='tunnel')){
+          // Wait briefly for moving traffic, then exclude that crossing for
+          // a full detour. Never trade two blocked entrances back and forth.
+          if(link==='tunnel'?delay<2.4:now-this.since<1.8)return stop;
+          this.avoid=b;this.retry=now+18;this.path=[];
+          return stop;
+        }
+        if(gap>.14||Math.hypot(r.vx,r.vy)>.52)break;
+        this.path.shift();this.path[0]={to:b};
+        this.enter({a,b,kind:link},now);
+        return this.cross(r,now)??stop;
+      }
+      if(gap>.25&&!(gap<1.1&&graph.clear(start,b)))break;
+      this.path.shift();this.since=now;this.best=Infinity;
+    }
+    const target=this.path[0].to,d=dist(start,target);
+    if(d<this.best-.14){this.since=now;this.best=d;}
+    if(now-this.since>2.4){
+      const angle=Math.atan2(target[1]-r.y,target[0]-r.x),turn=this.left?2.35:-2.35;
+      this.left=!this.left;this.avoid=target;this.retry=now+6;this.backUntil=now+.55;this.path=[];
+      this.back=[-.4*Math.cos(angle),-.4*Math.sin(angle)];
+      for(const delta of [turn,-turn]){
+        const x=Math.cos(angle+delta),y=Math.sin(angle+delta);
+        if(graph.clear(start,[r.x+x*.6,r.y+y*.6],true)){this.back=[.45*x,.45*y];break;}
+      }
+      return {move:this.back};
+    }
+    const speed=Math.hypot(r.vx,r.vy),top=r.speed_reference_mps!;
+    if(d<.025||speed>.45&&d<speed*speed/6+.08)return stop;
+    const precise=this.path.length===1||this.path[1].link;
+    const pace=Math.min(.83,d*(precise?2.3:3)/top,Math.sqrt(4*d)/top);
+    const move:Point=[pace*(target[0]-r.x)/d,pace*(target[1]-r.y)/d];
+    return (r.supercap_energy_j??0)>250&&d>.7?{move,power:200}:{move};
+  }
+}

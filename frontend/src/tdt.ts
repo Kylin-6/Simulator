@@ -53,8 +53,8 @@ export function tdtOptics(r:Robot,old=r,t=1){
 export function tdtLockOrigins(r:Robot){
   if(r.model_slot!==2774)return;
   const {eye,muzzle}=tdtOptics(r);
-  const arena=(v:Vector3):[number,number,number]=>[r.x+v.x,r.y+v.z,r.z+v.y];
-  return {eye:arena(eye),muzzle:arena(muzzle)};
+  const court=(v:Vector3):[number,number,number]=>[r.x+v.x,r.y+v.z,r.z+v.y];
+  return {eye:court(eye),muzzle:court(muzzle)};
 }
 
 // One half-width of GroundSight (22 px in a 900 px, 64 degree view).

@@ -3,10 +3,10 @@ use super::*;
 fn setup(difficulty: u32) -> (Engine, usize) {
     let mut m = Engine::new(42, 420.0, "rmuc2027").unwrap();
     let h = m.robots.iter().position(|r| r.id == "red-1").unwrap();
-    let z = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap();
+    let z = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap();
     m.robots[h].x = z.x;
     m.robots[h].y = z.y;
-    m.robots[h].z = height_at(&m.arena, z.x, z.y);
+    m.robots[h].z = height_at(&m.court, z.x, z.y);
     m.robots[h].carried_units = 2;
     m.robots[h].upright = 1.0;
     m.robots[h].quaternion = [0.0, 0.0, 0.0, 1.0];
@@ -95,7 +95,7 @@ fn player_level_two_from_both_recorded_stops() {
         r.carried_units = 1;
         m.teams.get_mut(team).unwrap().completed_difficulties = vec![1];
     }
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     m.player_field = true;
     m.tick = 1840;
     // Issue only the current panel step. No direct changes to the tip,
@@ -270,7 +270,7 @@ fn default_infantry_performance_is_hp_and_cooling() {
 fn queue_rune_shot(m: &mut Engine, team: &str, offset: f64) {
     let arm = m.runes[team].lit[0];
     let [x, y, z] = m.rune_target_points(team)[arm];
-    let yaw = n(&m.arena.rune, "axis_yaw");
+    let yaw = n(&m.court.rune, "axis_yaw");
     let sign = if team == "red" { 1.0 } else { -1.0 };
     let p = Projectile {
         id: 1, source: format!("{team}-3"), team: team.into(), role: "infantry".into(),
@@ -549,18 +549,18 @@ fn four_real_units_reject_overflow_return_reload_and_recover_once() {
             assert!(m.robots[h].dual_cargo.is_none());
             continue;
         }
-        let station = m.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+        let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
             .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap();
         let (point, dir) = (&station["pick_point"], &station["pick_dir"]);
         let (dx, dy) = (dir[0].as_f64().unwrap(), dir[1].as_f64().unwrap());
         let r = &mut m.robots[h];
         r.x = point[0].as_f64().unwrap() - dx * 0.48;
         r.y = point[1].as_f64().unwrap() - dy * 0.48;
-        r.z = height_at(&m.arena, r.x, r.y);
+        r.z = height_at(&m.court, r.x, r.y);
         r.heading = dy.atan2(dx);
         r.aim = r.heading;
         r.quaternion = [0., 0., (r.heading / 2.).sin(), (r.heading / 2.).cos()];
-        m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
         let cmd = json!({"red":{"1":{"pick_unit":true,"brake":true,"heading":dy.atan2(dx)}}});
         for count in 1..=4 {
             for _ in 0..350 {
@@ -593,9 +593,9 @@ fn four_real_units_reject_overflow_return_reload_and_recover_once() {
         ids.sort(); ids.dedup();
         assert_eq!(ids.len(), 4);
         assert!(c.hands.iter().chain(&c.bays).all(|id| ids.contains(&id.unwrap())));
-        let z = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap();
+        let z = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap();
         let r = &mut m.robots[h];
-        r.x=z.x; r.y=z.y; r.z=height_at(&m.arena,z.x,z.y);
+        r.x=z.x; r.y=z.y; r.z=height_at(&m.court,z.x,z.y);
         r.quaternion=[0.,0.,0.,1.]; r.upright=1.; r.vx=0.; r.vy=0.;
         m.tick=3600;
         m.teams.get_mut("red").unwrap().completed_difficulties=vec![1,2,3];
@@ -630,9 +630,9 @@ fn dual_arms_use_independent_physical_poses_and_target_rotations() {
     let lineups = Some([("red".to_string(), list.clone()), ("blue".to_string(), list)].into());
     let mut m = Engine::new_with_lineups(42,420.0,"rmuc2027",lineups).unwrap();
     let h = m.robots.iter().position(|r| r.id == "red-1").unwrap();
-    let z = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap();
+    let z = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap();
     let r = &mut m.robots[h];
-    r.x=z.x; r.y=z.y; r.z=height_at(&m.arena,z.x,z.y);
+    r.x=z.x; r.y=z.y; r.z=height_at(&m.court,z.x,z.y);
     r.quaternion=[0.0,0.0,0.0,1.0];r.upright=1.0;
     let ids = resource_2027::seats("red");
     r.dual_cargo.as_mut().unwrap().hands = [Some(ids[0].instance), Some(ids[1].instance)];
@@ -738,9 +738,9 @@ fn borrowed_unit_stays_in_its_own_pose_until_salvage() {
 fn player_pose_bias_preserves_both_seeded_q_targets_and_legal_positions() {
     let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
     let h = m.robots.iter().position(|r| r.id == "red-1").unwrap();
-    let z = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap();
+    let z = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap();
     let r = &mut m.robots[h];
-    r.x=z.x; r.y=z.y; r.z=height_at(&m.arena,z.x,z.y);
+    r.x=z.x; r.y=z.y; r.z=height_at(&m.court,z.x,z.y);
     r.carried_units=2;
     m.tick=3600;
     m.teams.get_mut("red").unwrap().completed_difficulties=vec![1,2,3];
@@ -799,15 +799,15 @@ fn single_arm_can_visit_both_player_pins_with_panel_steps() {
         let lineups = Some([("red".into(), list.clone()), ("blue".into(), list)].into());
         let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", lineups, None, true).unwrap();
         let h=m.robots.iter().position(|r|r.team==team).unwrap();
-        let zone=m.arena.zones.iter().find(|z|z.id==format!("{team}_assembly")).unwrap();
+        let zone=m.court.zones.iter().find(|z|z.id==format!("{team}_assembly")).unwrap();
         let r=&mut m.robots[h];
         let heading=if team=="red" {std::f64::consts::FRAC_PI_2} else {-std::f64::consts::FRAC_PI_2};
-        r.x=zone.x; r.y=zone.y; r.z=height_at(&m.arena,r.x,r.y);
+        r.x=zone.x; r.y=zone.y; r.z=height_at(&m.court,r.x,r.y);
         r.quaternion=[0.,0.,(heading/2.).sin(),(heading/2.).cos()];
         r.heading=heading;
         r.carried_units=2;
         m.teams.get_mut(team).unwrap().completed_difficulties=vec![1,2,3];
-        m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+        m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
         m.player_field=true;
         m.tick=4000;
         for tick in 0..1100 {
@@ -862,7 +862,7 @@ fn player_dual_arm_can_turn_positive_q_at_lift_stop() {
     r.dual_cargo.as_mut().unwrap().bays = [Some(ids[0].instance), Some(ids[1].instance)];
     r.sync_bays();
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     m.player_field = true;
     m.tick = 3200;
     // Preserve the recorded start and all panel steps. With the waist

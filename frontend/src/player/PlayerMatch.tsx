@@ -3,7 +3,8 @@ import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
 import {ControlScore} from '../ControlScore';
 import {DriveMenu} from '../DriveHud';
-import {ArenaScene} from '../ArenaScene';
+import {useGimbalSensitivity} from '../GimbalSensitivity';
+import {CourtScene} from '../CourtScene';
 import {EntryControls} from './EntryControls';
 import {usePlayerPost} from './PlayerPost';
 import {introAt,introSchedule,type IntroCut} from '../intro';
@@ -22,13 +23,14 @@ import {applySkins} from '../customModels';
 import {liveSnapshotFeed,type PaceMark} from '../liveSnapshot';
 import {matchEventKey} from '../matchDiagnostics';
 import {audibleEvents,ownDeaths,broadcastMusicCue} from '../audioPlaylist';
-import type {ArenaAudio} from '../media';
+import type {SoulAudio} from '../media';
 import {PLAYER_TEAM_NAMES,type MatchEvent,type PilotView,type RenderFeed,type ServerState} from '../types';
 import {clock,teamTitle,applyPlayerModels} from './formation';
 import {robotImage} from '../thumbnails';
 import type {DriverConnection,Formation} from './transport';
 import stationSeats from '../../../config/resource_units_2027.json';
 import {Loading} from './Identity';
+import {touch} from '../mobile/device';
 import './match.css';
 import '../operatorHud.css';
 
@@ -36,9 +38,9 @@ import '../operatorHud.css';
 // measured seat file as resource_2027.rs during the loading screen only. The
 // first tick and all replays use their own snapshots without any substitution.
 function openingField(frame:ServerState['frame']){
-  if(frame.tick!==0||frame.season!=='2027'||frame.arena.asset!=='/assets/map-rmuc2027.glb'
+  if(frame.tick!==0||frame.season!=='2027'
     ||frame.teams.red.resource_units||frame.teams.blue.resource_units)return;
-  const {field_geometry}=frame.arena as typeof frame.arena&{field_geometry?:{fixtures:{kind:string;team:string;pick_dir?:number[]}[]}};
+  const {field_geometry}=frame.court as typeof frame.court&{field_geometry?:{fixtures:{kind:string;team:string;pick_dir?:number[]}[]}};
   const feed=(side:string)=>field_geometry?.fixtures.find(p=>p.kind==='resource'&&p.team===side)?.pick_dir;
   const red=feed('red'),blue=feed('blue');
   if(!red||!blue)return;
@@ -50,7 +52,7 @@ function openingField(frame:ServerState['frame']){
   }
 }
 
-type Props={connection:DriverConnection;config:Formation;audio:ArenaAudio;sound:boolean;onSound:()=>void;hud:number;
+type Props={connection:DriverConnection;config:Formation;audio:SoulAudio;sound:boolean;onSound:()=>void;hud:number;
   pending:boolean;error:string;onHome:()=>void;onEdit:()=>void;onRetry:()=>void};
 const noop=()=>{};
 const zoom=()=>({panel:Math.max(.55,Math.min(1.25,innerWidth/1000,innerHeight/520)),operator:Math.min(innerWidth/1920,innerHeight/1020)});
@@ -66,6 +68,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const [confirming,setConfirming]=useState(false);
   const watchRef=useRef<string|null>(null);
   const gimbal=useRef<import('../commandView').HangarGimbal>({yaw:0,pitch:-.17,mode:'hangar'});
+  const sensitivity=useGimbalSensitivity();
   watchRef.current=watching?camera:null;
   const listeningTo=useRef<string|null>(null);
   listeningTo.current=watching&&camera==='follow'?focus:null;
@@ -107,9 +110,9 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
 
   useEffect(()=>{
     const marks:PaceMark[]=[],seen=new Set<string>(),deaths=new Map<string,number>();
-    const host=window as Window&{arenaDiagnostics?:()=>unknown};
+    const host=window as Window&{soulDiagnostics?:()=>unknown};
     let state:ServerState|undefined,connected=false;
-    host.arenaDiagnostics=()=>({page:'drive',mode:'player',connected,engine:state?.frame.engine,robots:state?.frame.robots.length,
+    host.soulDiagnostics=()=>({page:'drive',mode:'player',connected,engine:state?.frame.engine,robots:state?.frame.robots.length,
       tick:state?.frame.tick,matchId:connection.matchId,team:config.team,slot:config.slot,paused:state?.paused,
       status:state?.frame.status,prematch:state?.prematch?.stage,camera:watchRef.current??'fpv',audio:audio.diagnostics,
       network:connection.network?.read()});
@@ -128,7 +131,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
       stats.events(events);
       director.frame(next.frame);
       const calls=director.events(events,next.frame);
-      // ArenaAudio also starts the on-screen announcement when muted.
+      // SoulAudio also starts the on-screen announcement when muted.
       for(const call of calls){
         try{audio.announce(call,seconds=>director.announce(call,seconds));}catch{}
       }
@@ -178,7 +181,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
       leave();connection.dispose();audio.drones(null);audio.bgm(null);audio.cancelAnnouncements();audio.setPaused(false);
       if(document.pointerLockElement)document.exitPointerLock();
       if(document.fullscreenElement===viewport.current&&document.fullscreenElement)void document.exitFullscreen().catch(noop);
-      delete host.arenaDiagnostics;
+      delete host.soulDiagnostics;
     };
   },[connection,audio,config,menu,stats,director,journal,lan]);
 
@@ -186,7 +189,8 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const portrait=robot?images[robot.id]??images[robot.model_asset+'|'+robot.team]:undefined;
   const roster=frame?.robots.map(r=>r.model_asset+'|'+r.team+'|'+r.slot).join(',');
   useEffect(()=>{
-    if(!frame)return;
+    // Avoid a second WebGL renderer and a separate GLB cache for ten portraits on phones.
+    if(!frame||touch)return;
     let active=true;
     // The walk-on needs each seat's armour number. Keep the asset keys for
     // the cockpit and the broadcast panels, preferring the player's portrait.
@@ -223,7 +227,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const shot=useMemo(()=>cut?{key:cut.cut.key,segment:cut.cut.segment,length:cut.length}:null,[cut?.cut.key,cut?.length]);
   const sting=useCallback((c:IntroCut)=>{if(audio.enabled)audio.sting(c.segment.kind);},[audio]);
   useEffect(()=>{if(!flash)return;const t=window.setTimeout(()=>setFlash(false),1400);return()=>clearTimeout(t);},[flash]);
-  const cue=!drawn||(finished&&!post.phase)?null:broadcastMusicCue({page:'arena',hangar:false,prematch:stage?.stage??null,post:post.phase,status:frame?.status,started:flash});
+  const cue=!drawn||(finished&&!post.phase)?null:broadcastMusicCue({page:'court',hangar:false,prematch:stage?.stage??null,post:post.phase,status:frame?.status,started:flash});
   const matchTime=cue==='match'&&frame?(stage?null:Math.floor(frame.time)):undefined;
   const remaining=cue==='match'&&frame&&!stage?Math.ceil(frame.remaining):0;
   const speed=live?.speed??1;
@@ -244,7 +248,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   return <div id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
     className={'viewport drive-view '+(commander?'operator-air ':'operator-ground ')+(finished?'watch-active'+(post.phase==='highlight'?' highlight-reel':''):watching?'watch-active':stage?'prematch intro-active':'pilot-active pilot-team-'+config.team)+(open||paused||finished?' pilot-panel-open':commander?'':' pilot-aiming')+( !commander&&!finished&&!watching&&!stage&&dead?' pilot-dead':'')}>
     {frame&&robot&&(!finished||post.phase)&&
-      <ArenaScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} mode={post.shot?.view.mode??(finished||walk?'orbit':watching?camera:'fpv')}
+      <CourtScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} mode={post.shot?.view.mode??(finished||walk?'orbit':watching?camera:'fpv')}
         shot={shot} selected={post.shot?.view.selected??(watching&&focus?focus:robot.id)} pilot={finished||watching||walk?null:robot.id} jumpMarks={jumpMarks}
         audio={audio} onSelect={watching&&!finished?setFocus:noop} onCanvas={noop} onRender={connection.network?.draw??noop} onReady={onReady}/>}
     {post.overlay}
@@ -253,7 +257,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
         {walk&&cut&&<WalkOn stage={stage} cut={cut.cut} robots={frame.robots} config={config} images={images} paused={paused}
           onCut={sting} onSkip={()=>void connection.control('skip_prematch').catch(report)}/>}
         {stage.stage==='countdown'&&<LaunchCue stage={stage}/>}
-        {!walk&&<EntryControls robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report}/>}
+        {!walk&&<EntryControls robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report} sensitivity={sensitivity}/>}
         {paused&&<button className="drive-unpause" onClick={()=>menu(false)}>继续赛前流程</button>}
       </>}
       {flash&&!stage&&<LaunchCue/>}
@@ -269,14 +273,14 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
           <button aria-pressed={camera==='orbit'} onClick={()=>setCamera('orbit')}>自由视角</button>
           <button aria-pressed={camera==='top'} onClick={()=>setCamera('top')}>俯视</button>
           <button aria-pressed={camera==='follow'} onClick={()=>setCamera('follow')}>跟随</button>
-          <button onClick={returnToSeat}>P 返回{commander?'指挥':'驾驶'}</button>
+          <button onClick={returnToSeat}>{!touch&&'P '}返回{commander?'指挥':'驾驶'}</button>
         </div>
       </>}
       {drawn&&commander&&!stage&&!watching&&<>
-        <CommanderStation gimbal={gimbal.current} frame={frame} hangar={robot} events={allEvents.current} matchId={connection.matchId}
+        <CommanderStation gimbal={gimbal.current} mouseScale={sensitivity.scale} frame={frame} hangar={robot} events={allEvents.current} matchId={connection.matchId}
           envelope={connection.commandEnvelope} feedback={audio}
           paused={paused||open} onPause={()=>confirming?setConfirming(false):menu(!open)} onFullscreen={toggle}/>
-        {open&&<DriveMenu lan={lan} robot={robot} paused={paused} masked canBuy={false} atSupply={false} legs={false}
+        {open&&<DriveMenu lan={lan} robot={robot} sensitivity={sensitivity} paused={paused} masked canBuy={false} atSupply={false} legs={false}
           climb={false} sentry={false} clearing={false} gold={frame.teams[robot.team].resources} reviveCost={0}
           fullscreen={fullscreen} onFullscreen={toggle} sound={sound} onSound={onSound}
           onResume={()=>menu(false)} onWatch={()=>{setWatching(true);setFocus(robot.id);}}
@@ -287,7 +291,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
           images={images} selected={robot.id} onSelect={noop} round="Round 1/1" pilot={robot.team} player={robot.id} pin={pin}/>}
       {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||stage?.sample!==undefined)&&<PlayerCockpit lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
         paused={paused} onError={setNotice} fullscreen={fullscreen} onFullscreen={toggle} countdown={countdown} countdownSample={stage?.sample} broadcastCountdown={!!stage} portrait={portrait}
-        matchId={connection.matchId} onExit={stop} sound={sound} onSound={onSound} sendInput={connection.input} jumpMarks={jumpMarks} feedback={audio}/>}
+        matchId={connection.matchId} onExit={stop} sound={sound} onSound={onSound} sensitivity={sensitivity} sendInput={connection.input} jumpMarks={jumpMarks} feedback={audio}/>}
     </>}
     {finished&&frame&&!post.phase&&<div className="drive-recap"><div>
       <div className="bay-caption">RMUC {config.season}　/　{PLAYER_TEAM_NAMES[config.team]} {config.slot} 号</div>

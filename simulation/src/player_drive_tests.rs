@@ -82,17 +82,20 @@ fn player_heavy_takes_a_real_riser_with_either_tool() {
 
 fn take_riser(id:&str,slot:&str,model:u32,fitted:bool) {
     let mut m=Engine::new(42,420.,"rmuc2027").unwrap();
+    // Keep the same 290 mm approach clearance relative to the first tread.
+    let tread=m.court.terrain.iter().find(|t|t.id=="red_high_point_south_step_2").unwrap();
+    let edge=tread.y+tread.h;
     let i=m.robots.iter().position(|r|r.id==id).unwrap();
     let r=&mut m.robots[i];
     assert_eq!(r.model_slot,Some(model));
     if fitted {r.launcher="fitted".into();}
     assert_eq!(r.step_climb_m,0.);
-    r.x=1.42;
-    r.y=5.11;
-    r.z=height_at(&m.arena,r.x,r.y);
+    r.x=tread.x+tread.w/2.;
+    r.y=edge+0.29;
+    r.z=height_at(&m.court,r.x,r.y);
     r.heading=-std::f64::consts::FRAC_PI_2;
     r.quaternion=[0.,0.,(r.heading/2.).sin(),(r.heading/2.).cos()];
-    m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+    m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
     m.advance(&json!({"player_drive":true,"player_field":true}));
     let mut triggered=false;
     let mut max_extension=0f64;
@@ -109,7 +112,7 @@ fn take_riser(id:&str,slot:&str,model:u32,fitted:bool) {
     assert!(max_extension>0.15);
     let r=&m.robots[i];
     assert_eq!(count,1);
-    assert!(r.y<4.82 && r.z>0.16 && r.upright>0.98);
+    assert!(r.y<edge && r.z>0.16 && r.upright>0.98);
     assert!((r.suspension[0]-r.suspension[2]).abs()<0.07);
 }
 
@@ -120,11 +123,11 @@ fn heavy_climbs_all_four_player_terrain_risers() {
     let r=&mut m.robots[i];
     r.x=1.42;
     r.y=5.35;
-    r.z=height_at(&m.arena,r.x,r.y);
+    r.z=height_at(&m.court,r.x,r.y);
     let heading=-std::f64::consts::FRAC_PI_2;
     r.heading=heading;
     r.quaternion=[0.,0.,(heading/2.).sin(),(heading/2.).cos()];
-    m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+    m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
     m.advance(&json!({"player_drive":true,"player_field":true}));
     let mut rises=Vec::new();
     // South stair: three narrow treads and the final high point.
@@ -174,11 +177,11 @@ fn player_dogleg_mounts_the_measured_road_from_rest() {
     let yaw=std::f64::consts::FRAC_PI_2;
     r.x=8.316;
     r.y=12.6133;
-    r.z=height_at(&m.arena,r.x,r.y);
+    r.z=height_at(&m.court,r.x,r.y);
     r.heading=yaw;
     r.aim=yaw;
     r.quaternion=[0.,0.,(yaw/2.).sin(),(yaw/2.).cos()];
-    m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+    m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
     m.advance(&json!({"player_drive":true,"player_field":true}));
     let mut rises=Vec::new();
     for tick in 0..56 {
@@ -210,9 +213,9 @@ fn balance_bench_with_profile(model: u32, profile: &str) -> Engine {
     let squad = vec![Deployment { slot: 4, model }];
     let teams = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
     let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
-    m.arena.terrain.clear();
-    m.arena.obstacles.clear();
-    m.arena.floor_slope_deg = 0.;
+    m.court.terrain.clear();
+    m.court.obstacles.clear();
+    m.court.floor_slope_deg = 0.;
     let r = &mut m.robots[0];
     assert_eq!(r.id, "red-4");
     r.x = 3.;
@@ -222,7 +225,7 @@ fn balance_bench_with_profile(model: u32, profile: &str) -> Engine {
     r.aim = 0.;
     r.quaternion = [0., 0., 0., 1.];
     m.physics = Some(physics::PhysicsWorld::new(
-        &m.arena,
+        &m.court,
         &m.robots,
         &config().robot_designs,
     ));
@@ -395,19 +398,19 @@ fn balance_power_external_overload_still_cuts_the_chassis_and_recovers() {
     }
 }
 
-fn balance_at_ledge(x: f64, y: f64, heading: f64) -> Engine {
-    let squad = vec![Deployment { slot: 4, model: 305 }];
+fn balance_at_ledge(model: u32, x: f64, y: f64, heading: f64) -> Engine {
+    let squad = vec![Deployment { slot: 4, model }];
     let lineups = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
     let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(lineups), None, true).unwrap();
     let r = &mut m.robots[0];
     assert_eq!(r.id, "red-4");
     r.x = x;
     r.y = y;
-    r.z = height_at(&m.arena, x, y);
+    r.z = height_at(&m.court, x, y);
     r.heading = heading;
     r.aim = heading;
     r.quaternion = [0., 0., (heading / 2.).sin(), (heading / 2.).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     m.advance(&json!({
         "player_drive":true, "player_field":true, "jump_pilot":"red-4",
         "red":{"4":{"profile":{"chassis":"power","weapon":"cooling"}}}
@@ -422,9 +425,9 @@ fn player_balance_tucks_before_rolling_over_the_road_lip() {
     // and boosted. Time the crossing from the tyre, not the X key.
     let yaw = std::f64::consts::FRAC_PI_2;
     for power in [60., 200.] {
-        let mut m = balance_at_ledge(8.316, 9.5, yaw);
+        let mut m = balance_at_ledge(305, 8.316, 9.5, yaw);
         let lip = 12.91;
-        let top = height_at(&m.arena, 8.316, lip + 0.001);
+        let top = height_at(&m.court, 8.316, lip + 0.001);
         let mut contact = None;
         let mut loaded = None;
         let mut count = 0;
@@ -484,7 +487,7 @@ fn player_balance_tucks_before_rolling_over_the_road_lip() {
 #[test]
 fn player_balance_continues_up_four_narrow_treads() {
     let yaw = -std::f64::consts::FRAC_PI_2;
-    let mut m = balance_at_ledge(1.42, 5.8, yaw);
+    let mut m = balance_at_ledge(305, 1.42, 5.8, yaw);
     let mut count = 0;
     for tick in 0..95 {
         m.advance(&json!({"red":{"4":{"move":[0., if tick<16 {0.} else {-1.}],
@@ -497,6 +500,62 @@ fn player_balance_continues_up_four_narrow_treads() {
     let r = &m.robots[0];
     assert_eq!(count, 4);
     assert!(r.y < 3.55 && r.z > 0.8 && r.grounded && r.vy < -0.8);
+}
+
+#[test]
+fn origin_two_jump_heights_and_tunnel_interlock() {
+    let mut m = balance_bench(2735);
+    let start = m.robots[0].z;
+    let mut peaks = Vec::new();
+    for strength in [0.25, 0.5] {
+        let mut peak: f64 = 0.;
+        let mut jumps = 0;
+        let mut airborne = false;
+        for tick in 0..32 {
+            m.advance(&json!({"red":{"4":{"jump":if tick==0 {strength} else {0.}}}}));
+            let r = &m.robots[0];
+            jumps += m.events.iter().filter(|e| e["type"]=="jump" && e["strength"]==strength).count();
+            airborne |= !r.grounded;
+            peak = peak.max(r.z-start);
+        }
+        let r = &m.robots[0];
+        assert_eq!(jumps, 1);
+        assert!(airborne && r.grounded && r.upright > 0.98 && (r.z-start).abs()<0.01);
+        peaks.push(peak);
+    }
+    assert!(peaks[1] > peaks[0] && peaks[0] > 0., "rise: {peaks:?}");
+    for target in [true, false] {
+        for _ in 0..25 {
+            m.advance(&json!({"red":{"4":{"transform":target,"jump":0.5,"climb":1.}}}));
+            assert!(m.events.iter().all(|e| e["type"]!="jump" && e["type"]!="step_climb"));
+        }
+        assert!((m.robots[0].transform_progress-if target {1.} else {0.}).abs()<1e-8);
+    }
+    m.advance(&json!({"red":{"4":{"jump":0.5}}}));
+    assert!(m.events.iter().any(|e| e["type"]=="jump"));
+}
+
+#[test]
+fn origin_climbs_road_and_four_treads_under_power() {
+    let yaw = std::f64::consts::FRAC_PI_2;
+    for (x, y, direction, end, expected) in [(8.316, 9.5, 1., 13.46, 1), (1.42, 5.8, -1., 3.55, 4)] {
+        let heading = direction*yaw;
+        let mut m = balance_at_ledge(2735, x, y, heading);
+        let mut climbs = 0;
+        for tick in 0..120 {
+            m.advance(&json!({"red":{"4":{"move":[0., if tick<16 {0.} else {direction}],
+                "climb":1., "heading":heading, "aim":heading, "power":60.}}}));
+            let r = &m.robots[0];
+            climbs += m.events.iter().filter(|e| e["type"]=="step_climb" && e["robot"]=="red-4").count();
+            assert!(m.events.iter().all(|e| e["type"]!="jump" && e["type"]!="invalid_action"));
+            assert!(r.upright > 0.97, "tick {tick}, y {}, z {}",r.y,r.z);
+            if (r.y-end)*direction > 0. { break; }
+        }
+        let r = &m.robots[0];
+        assert_eq!(climbs, expected, "y {}, z {}, vy {}",r.y,r.z,r.vy);
+        assert!((r.y-end)*direction > 0. && r.grounded && r.vy*direction > 0.,
+            "y {}, z {}, vy {}, grounded {}",r.y,r.z,r.vy,r.grounded);
+    }
 }
 
 #[test]

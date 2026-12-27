@@ -5,7 +5,7 @@ fn match_() -> Engine {
 }
 fn in_zone(m: &mut Engine, i: usize, kind: &str) {
     let zone = m
-        .arena
+        .court
         .zones
         .iter()
         .find(|z| z.kind == kind && z.owner.as_deref() == Some(m.robots[i].team.as_str()))
@@ -82,11 +82,11 @@ fn basic_and_precise_physical_assembly_can_complete_on_both_sides() {
                 let mut m = Engine::new(seed,420.0,"rmuc2026").unwrap();m.tick = 3600;
                 let i = if team == "red" {1} else {7};in_zone(&mut m,i,"assembly");
                 let sign=if team=="red" {1.0} else {-1.0};m.robots[i].x+=sign*0.14;m.robots[i].y+=sign*0.14;
-                let r=&mut m.robots[i];r.z=height_at(&m.arena,r.x,r.y);
+                let r=&mut m.robots[i];r.z=height_at(&m.court,r.x,r.y);
                 r.heading=if team=="red" {std::f64::consts::FRAC_PI_4} else {-3.0*std::f64::consts::FRAC_PI_4};
                 r.quaternion=[0.0,0.0,(r.heading/2.0).sin(),(r.heading/2.0).cos()];r.carried_units=2;
                 m.teams.get_mut(team).unwrap().completed_difficulties=(1..difficulty).collect();
-                m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+                m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
                 for _ in 0..400 {
                     let rotate=m.assemblies[team].target_rotation;
                     m.step(&json!({team:{"2":{"assembly":difficulty,"assembly_insert":true,"assembly_translate":true,"assembly_rotate":rotate,"assembly_confirm":true,"brake":true}}}));
@@ -366,7 +366,7 @@ fn mechanism_qa_replay() {
         let r = &mut m.robots[i];
         r.x = x;
         r.y = y;
-        r.z = height_at(&m.arena, x, y);
+        r.z = height_at(&m.court, x, y);
         r.heading = heading;
         r.aim = heading;
         r.quaternion = [0.0, 0.0, (heading / 2.0).sin(), (heading / 2.0).cos()];
@@ -382,7 +382,7 @@ fn mechanism_qa_replay() {
     m.outposts.get_mut("red").unwrap().ever_destroyed = true;
     m.teams.get_mut("red").unwrap().rebuild_credits = 1;
     m.physics = Some(physics::PhysicsWorld::new(
-        &m.arena,
+        &m.court,
         &m.robots,
         &config().robot_designs,
     ));
@@ -416,7 +416,7 @@ fn mechanism_qa_replay() {
         .iter()
         .any(|p| p["team"] == "blue")));
     let mut static_data = serde_json::Map::new();
-    for key in ["arena", "rulebook_rules", "simulation_assumptions"] {
+    for key in ["court", "rulebook_rules", "simulation_assumptions"] {
         static_data.insert(key.into(), frames[0][key].clone());
         for frame in &mut frames {
             frame.as_object_mut().unwrap().remove(key);
@@ -542,9 +542,9 @@ fn physical_grade_attempt_with_model(seed: i64, team: &str, d: u32, dock: f64, m
     let mut m=Engine::new_with_lineups(seed,420.0,"rmuc2026",lineups).unwrap();m.tick=3600;
     let i=m.robots.iter().position(|r|r.team==team).unwrap();
     in_zone(&mut m,i,"assembly");let sign=if team=="red" {1.0}else{-1.0};
-    let r=&mut m.robots[i];r.x+=sign*dock;r.y+=sign*dock;r.z=height_at(&m.arena,r.x,r.y);r.heading=if team=="red"{std::f64::consts::FRAC_PI_4}else{-3.0*std::f64::consts::FRAC_PI_4};r.quaternion=[0.0,0.0,(r.heading/2.0).sin(),(r.heading/2.0).cos()];r.carried_units=2;
+    let r=&mut m.robots[i];r.x+=sign*dock;r.y+=sign*dock;r.z=height_at(&m.court,r.x,r.y);r.heading=if team=="red"{std::f64::consts::FRAC_PI_4}else{-3.0*std::f64::consts::FRAC_PI_4};r.quaternion=[0.0,0.0,(r.heading/2.0).sin(),(r.heading/2.0).cos()];r.carried_units=2;
     m.teams.get_mut(team).unwrap().completed_difficulties=(1..d).collect();
-    m.physics=Some(physics::PhysicsWorld::new(&m.arena,&m.robots,&config().robot_designs));
+    m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
     let duration=n(m.assembly_difficulty(d),"attempt_timeout_s")+3.0;
     for _ in 0..(duration/DT).ceil() as usize {
         let rotate=m.assemblies[team].target_rotation;

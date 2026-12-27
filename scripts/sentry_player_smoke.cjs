@@ -70,7 +70,7 @@ assert.ok(Number.isInteger(model));
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     // Keep the opposing seat idle so neither bot can hit the rune or move the player.
     await page.evaluate(model=>{
-      const plan=JSON.parse(localStorage.getItem('arena.player.plan.v3'));
+      const plan=JSON.parse(localStorage.getItem('soul.player.plan.v3'));
       plan.team='red';
       for(const side of ['red','blue']){
         const squad=plan.squads['2027'][side];
@@ -78,7 +78,7 @@ assert.ok(Number.isInteger(model));
         squad.lineup[7]=model;
         for(const k of Object.keys(squad.modes))squad.modes[k]=k==='7'?'idle':'off';
       }
-      localStorage.setItem('arena.player.plan.v3',JSON.stringify(plan));
+      localStorage.setItem('soul.player.plan.v3',JSON.stringify(plan));
     },model);
     await page.reload();
     await page.waitForSelector('.bay-modes');

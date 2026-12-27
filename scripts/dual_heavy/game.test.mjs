@@ -31,7 +31,7 @@ test('live chassis retains its joints, two handle frames, four team lamps and po
   for(const team of ['red','blue']){
     const robot=cloneForTeam(model,team),rig=bindDualHeavy(robot),lights=chassisLighting(robot);
     const pos=n=>robot.getObjectByName(n).getWorldPosition(V());
-    const tick=(r,t,yaw=0,pitch=0)=>rig.live({time:t,arena:{width:28,height:15}},null,r,r,1,yaw,pitch,false);
+    const tick=(r,t,yaw=0,pitch=0)=>rig.live({time:t,court:{width:28,height:15}},null,r,r,1,yaw,pitch,false);
     const r={team,alive:true,carried_units:0};
     tick(r,0);
     assert.ok(!rig.module.visible&&rig.arms.every(a=>!a.unit.visible));
@@ -81,7 +81,7 @@ test('four distinct slots travel folded, including playback, yaw and fitted or i
     const bot=cloneForTeam(model,team),rig=bindDualHeavy(bot);
     const pos=n=>bot.getObjectByName(n).getWorldPosition(V());
     const wheels=[0,1,2,3].map(i=>pos('Wheel_'+i));
-    const frame={time:30,arena:{width:28,height:15},teams:{[team]:{resource_units:[]}}};
+    const frame={time:30,court:{width:28,height:15},teams:{[team]:{resource_units:[]}}};
     const r={team,alive:true,vx:1,vy:0,arm_mode:'stow',carried_units:2,
       dual_cargo:{bays:[1,2],hands:[3,4],extension:0}};
     const stow=()=>near(bot.getObjectByName('SpinePitch').rotation.z,80*Math.PI/180);

@@ -12,10 +12,10 @@ fn place(m: &mut Engine, i: usize, x: f64, y: f64) {
     let r = &mut m.robots[i];
     r.x = x;
     r.y = y;
-    r.z = height_at(&m.arena, x, y);
+    r.z = height_at(&m.court, x, y);
 }
 fn zone_center(m: &Engine, id: &str) -> [f64; 2] {
-    let z = m.arena.zones.iter().find(|z| z.id == id).unwrap();
+    let z = m.court.zones.iter().find(|z| z.id == id).unwrap();
     if z.polygon.is_empty() {
         return [z.x, z.y];
     }
@@ -72,7 +72,7 @@ fn every_wheel_legged_chassis_holds_its_pitch_through_a_hard_start_and_stop() {
         m.robots[i].heading = 0.0;
         m.robots[i].aim = 0.0;
         m.robots[i].quaternion = [0.0, 0.0, 0.0, 1.0];
-        m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
         let hold = config().robot_designs[&model.to_string()]["pitch_hold_rad"].as_f64().unwrap();
         let mut worst: f64 = 0.0;
         for tick in 0..60 {
@@ -106,7 +106,7 @@ fn jump_apex(model: u32, strength: f64) -> f64 {
     m.robots[i].heading = 0.0;
     m.robots[i].aim = 0.0;
     m.robots[i].quaternion = [0.0, 0.0, 0.0, 1.0];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..60 {
         m.step(&json!({}));
     }
@@ -181,21 +181,22 @@ fn default_lineup_fields_heavy_infantry_sentry_and_aerial_system() {
         let p = &m.positions[id];
         assert_eq!((p.control.as_str(), p.controller.as_str()), ("full", p.owner.as_str()));
     }
-    assert_eq!(m.snapshot()["rules"], "rmuc-2027-v1.0.0-arena-v1");
+    assert_eq!(m.snapshot()["rules"], "rmuc-2027-v1.0.0-soul-v1");
 }
 
 #[test]
-fn every_wheel_legged_infantry_model_supports_f_step_climbing() {
+fn every_wheel_legged_infantry_model_supports_step_climbing() {
     let designs = config().robot_designs;
     let infantry: Vec<_> = designs.values()
         .filter(|design| design["role"] == "infantry" && design["chassis_type"] == "wheel_legged")
         .collect();
-    assert_eq!(infantry.len(), 4);
+    let models = [3, 304, 305, 2731, 2735];
+    assert_eq!(infantry.len(), models.len());
     for design in infantry {
         assert_eq!(design["step_climb_m"], 0.2, "{}", design["slot"]);
         assert_eq!(design["capabilities"]["step_climb_m"], 0.2, "{}", design["slot"]);
     }
-    for model in [3, 304, 305, 2731] {
+    for model in models {
         let mut m = Engine::new_with_lineups(
             42,
             30.0,
@@ -206,7 +207,7 @@ fn every_wheel_legged_infantry_model_supports_f_step_climbing() {
         m.step(&json!({"red":{"3":{"climb":1.0}}}));
         assert!(
             !m.events.iter().any(|event| event["type"] == "invalid_action"),
-            "model {model} rejected the F step-climb command"
+            "model {model} rejected the X step-climb command"
         );
     }
 }
@@ -286,7 +287,7 @@ fn occupying_an_outpost_position_takes_temporary_control_and_strips_the_base_def
     let blue = robot(&m, "blue-3");
     let card = zone_center(&m, "red_outpost");
     place(&mut m, blue, card[0], card[1]);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     assert_eq!(m.structure_defense("red", false), 1.0);
     for _ in 0..140 {
         m.robots[blue].x = card[0];
@@ -302,7 +303,7 @@ fn occupying_an_outpost_position_takes_temporary_control_and_strips_the_base_def
     assert!(m.fortress_active("red"));
     // Absent for five seconds, the temporary holder hands it back.
     place(&mut m, blue, 20.0, 7.5);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..200 {
         m.step(&json!({}));
     }
@@ -367,9 +368,9 @@ fn the_heavy_launcher_unlocks_fits_at_the_workbench_and_installs_with_its_first_
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2, 3];
     m.step(&json!({}));
     assert_eq!(m.robots[h].launcher, "unlocked");
-    let dock = m.arena.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
+    let dock = m.court.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
     place(&mut m, h, dock[0], dock[1]);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..160 {
         m.step(&json!({"red":{"1":{"install_launcher":true,"brake":true}}}));
         if m.robots[h].launcher == "fitted" {
@@ -412,9 +413,9 @@ fn a_locked_heavy_fits_early_but_cannot_fire_until_the_unlock() {
     let h = robot(&m, "red-1");
     m.step(&json!({}));
     assert_eq!(m.robots[h].launcher, "locked");
-    let dock = m.arena.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
+    let dock = m.court.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
     place(&mut m, h, dock[0], dock[1]);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     // Installing is allowed at any time in the match, before the rules' unlock.
     for _ in 0..200 {
         m.step(&json!({"red":{"1":{"install_launcher":true,"brake":true}}}));
@@ -475,7 +476,7 @@ fn sentry_collects_one_hundred_rounds_per_minute_at_its_supply_area() {
     m.tick = 20 * 125;
     let supply = zone_center(&m, "red_supply");
     place(&mut m, s, supply[0], supply[1]);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     m.step(&json!({}));
     assert_eq!(m.robots[s].ammo, 500);
     m.step(&json!({}));
@@ -531,7 +532,7 @@ fn the_revive_bar_runs_four_times_faster_at_supply_or_below_four_thousand_base_h
     m.bases.get_mut("red").unwrap().hp = 10000.0;
     let supply = zone_center(&m, "red_supply");
     place(&mut m, i, supply[0], supply[1]);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     m.step(&json!({}));
     assert!(m.contacted_zone_2027(i, "supply", Some("red")), "the supply card is detected");
     let before = m.robots[i].respawn_progress;
@@ -708,14 +709,14 @@ fn a_level_order_always_gets_an_answer_so_the_panel_never_looks_dead() {
     // On the card with no unit the answer names what is missing, so a pilot knows what to fix.
     let mut m = match_();
     let h = robot(&m, "red-1");
-    let frame = m.arena.assembly_frames["red"]["origin"].as_array().unwrap().clone();
+    let frame = m.court.assembly_frames["red"]["origin"].as_array().unwrap().clone();
     let (ax, ay) = (frame[0].as_f64().unwrap(), frame[1].as_f64().unwrap());
-    let z0 = m.arena.assembly_frames["red"]["z0_m"].as_f64().unwrap();
+    let z0 = m.court.assembly_frames["red"]["z0_m"].as_f64().unwrap();
     place(&mut m, h, ax, ay);
     m.robots[h].z = z0;
     m.robots[h].carried_units = 0;
     m.robots[h].heading = 0.0;
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     let mut reasons = Vec::new();
     for _ in 0..12 {
         m.step(&json!({"red":{"1":{"assembly":1,"brake":true}}}));
@@ -732,7 +733,7 @@ fn mining_one_unit_takes_the_deliberate_slow_arm_time() {
     // not a fast flick. Pin the wall-clock cost so a future rate change has to update this test.
     let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
-    let station = m.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+    let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
     let (point, dir) = (&station["pick_point"], &station["pick_dir"]);
     let (dx, dy) = (dir[0].as_f64().unwrap(), dir[1].as_f64().unwrap());
@@ -741,7 +742,7 @@ fn mining_one_unit_takes_the_deliberate_slow_arm_time() {
     r.heading = dy.atan2(dx);
     r.aim = r.heading;
     r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     let command = json!({"red":{"1":{"pick_unit":true,"brake":true,"heading":dy.atan2(dx)}}});
     let mut ticks = 0;
     let mut carried = false;
@@ -777,13 +778,13 @@ fn timeout_ranks_control_degree_before_damage() {
 fn the_2027_heavy_completes_a_level_one_assembly_physically() {
     let mut m = match_();
     let h = robot(&m, "red-1");
-    let zone = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap().clone();
+    let zone = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap().clone();
     place(&mut m, h, zone.x + 0.14, zone.y + 0.14);
     let r = &mut m.robots[h];
     r.heading = std::f64::consts::FRAC_PI_4;
     r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
     r.carried_units = 1;
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..500 {
         m.step(&json!({"red":{"1":{"assembly":1,"assembly_insert":true,"assembly_confirm":true,"brake":true}}}));
         if ["complete", "failed"].contains(&m.assemblies["red"].stage.as_str()) {
@@ -803,7 +804,7 @@ fn every_heavy_picks_two_energy_units_at_the_resource_hub() {
     for model in [2711, 2712, 2713] {
         let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, model), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
         let h = robot(&m, "red-1");
-        let station = m.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+        let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
             .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
         let (point, dir) = (&station["pick_point"], &station["pick_dir"]);
         let (dx, dy) = (dir[0].as_f64().unwrap(), dir[1].as_f64().unwrap());
@@ -813,7 +814,7 @@ fn every_heavy_picks_two_energy_units_at_the_resource_hub() {
         r.heading = dy.atan2(dx);
         r.aim = r.heading;
         r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
-        m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
         for _ in 0..600 {
             m.step(&json!({"red":{"1":{"pick_unit":true,"brake":true,"heading":dy.atan2(dx)}}}));
             if m.robots[h].carried_units == 2 {
@@ -832,7 +833,7 @@ fn a_heavy_carries_a_third_unit_in_its_gripper() {
     let model = 2711;
     let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, model), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
-    let station = m.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+    let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
     let (point, dir) = (&station["pick_point"], &station["pick_dir"]);
     let (dx, dy) = (dir[0].as_f64().unwrap(), dir[1].as_f64().unwrap());
@@ -842,7 +843,7 @@ fn a_heavy_carries_a_third_unit_in_its_gripper() {
     r.heading = dy.atan2(dx);
     r.aim = r.heading;
     r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     let command = json!({"red":{"1":{"pick_unit":true,"brake":true,"heading":dy.atan2(dx)}}});
     for _ in 0..900 {
         m.step(&command);
@@ -873,7 +874,7 @@ fn a_grab_out_of_the_arms_reach_is_cancelled_instead_of_hanging_at_zero() {
     // reached the unit: the stage stayed "approaching" at 0 % for as long as the key was held.
     let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
-    let station = m.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+    let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
     let (point, dir) = (&station["pick_point"], &station["pick_dir"]);
     let (dx, dy) = (dir[0].as_f64().unwrap(), dir[1].as_f64().unwrap());
@@ -882,7 +883,7 @@ fn a_grab_out_of_the_arms_reach_is_cancelled_instead_of_hanging_at_zero() {
     r.heading = dy.atan2(dx);
     r.aim = r.heading;
     r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     let command = json!({"red":{"1":{"pick_unit":true,"brake":true,"heading":dy.atan2(dx)}}});
     m.step(&command);
     assert!(m.robots[h].unit_pickup.is_some(), "the grab starts inside the zone");
@@ -908,9 +909,9 @@ fn launcher_fitting_restarts_when_the_heavy_robot_stops_asking_or_leaves_the_wor
     let h = robot(&m, "red-1");
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2, 3];
     m.step(&json!({}));
-    let dock = m.arena.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
+    let dock = m.court.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
     place(&mut m, h, dock[0], dock[1]);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..6 {
         m.step(&json!({"red":{"1":{"install_launcher":true,"brake":true}}}));
     }
@@ -928,7 +929,7 @@ fn tunnel_passages_match_the_road_area_plan() {
     // central highland's edge and the far tunnel's north rail, which the tunnels share; the
     // road tunnel has only its portal posts, 800 mm apart, over the top of its ramp.
     let m = match_();
-    let walls = |id: &str| m.arena.obstacles.iter().filter(|w| w.id == id).cloned().collect::<Vec<_>>();
+    let walls = |id: &str| m.court.obstacles.iter().filter(|w| w.id == id).cloned().collect::<Vec<_>>();
     let (near, far) = (walls("red_near_tunnel_side"), walls("red_far_tunnel_side"));
     assert_eq!((near.len(), far.len()), (1, 2));
     assert!((far[0].y - (near[0].y + near[0].h) - 0.8).abs() < 0.005, "near passage {}", far[0].y - near[0].y - near[0].h);
@@ -936,12 +937,13 @@ fn tunnel_passages_match_the_road_area_plan() {
     assert!(walls("red_road_tunnel_side").is_empty());
     let posts = walls("red_road_tunnel_post");
     assert_eq!(posts.len(), 2);
-    // Posts run along y (rotated a quarter turn): their centres sit 0.8 + 0.1 m apart.
-    let centre = |w: &Wall| w.x + w.w / 2.0;
-    assert!(((centre(&posts[1]) - centre(&posts[0])).abs() - 0.9).abs() < 1e-6);
-    let ramp = m.arena.terrain.iter().find(|t| t.id == "red_road_tunnel_ramp").unwrap();
+    // Measure the clear opening. The two STEP posts have different widths.
+    let (left,right) = if posts[0].x < posts[1].x { (&posts[0],&posts[1]) } else { (&posts[1],&posts[0]) };
+    assert_eq!((left.rotation,right.rotation),(0.,0.));
+    assert!((right.x - left.x - left.w - 0.8).abs() < 1e-6);
+    let ramp = m.court.terrain.iter().find(|t| t.id == "red_road_tunnel_ramp").unwrap();
     // Heights above the tilted floor (1.5 degrees toward the long sides).
-    let above = |y: f64| height_at(&m.arena, 9.32, y) - (15.0 - y) * m.arena.floor_slope_deg.to_radians().tan();
+    let above = |y: f64| height_at(&m.court, 9.32, y) - (15.0 - y) * m.court.floor_slope_deg.to_radians().tan();
     let (foot, top) = (above(ramp.y + 0.01), above(12.9));
     assert!(foot < 0.01 && (top - 0.2).abs() < 0.01, "ramp {foot} .. {top}");
 }
@@ -955,7 +957,7 @@ fn a_folded_infantry_drives_up_the_road_tunnel_ramp_under_its_portal() {
     let r = &mut m.robots[i];
     r.heading = std::f64::consts::FRAC_PI_2;
     r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..60 {
         m.step(&json!({"red":{"4":{"transform":true,"heading":std::f64::consts::FRAC_PI_2}}}));
     }
@@ -1051,13 +1053,13 @@ fn enemy_fortress_cannot_activate_without_the_owner_outpost_position() {
 /// A heavy parked on the plinth with `units` cores, ready for an assembly order.
 fn docked_heavy(m: &mut Engine, units: u32) -> usize {
     let h = robot(m, "red-1");
-    let zone = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap().clone();
+    let zone = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap().clone();
     place(m, h, zone.x + 0.14, zone.y + 0.14);
     let r = &mut m.robots[h];
     r.heading = std::f64::consts::FRAC_PI_4;
     r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
     r.carried_units = units;
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     h
 }
 /// Steps until the first unit sits in the core (or the attempt ends).
@@ -1182,7 +1184,7 @@ fn a_borrowed_jaw_unit_goes_back_to_its_bay_so_the_robot_can_keep_mining() {
     // instead of a key that is silently ignored at the pickup point.
     let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
-    let station = m.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+    let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
     let (point, dir) = (&station["pick_point"], &station["pick_dir"]);
     let (dx, dy) = (dir[0].as_f64().unwrap(), dir[1].as_f64().unwrap());
@@ -1205,7 +1207,7 @@ fn a_borrowed_jaw_unit_goes_back_to_its_bay_so_the_robot_can_keep_mining() {
         stall: 0.0,
         from_bay: true,
     });
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     assert_eq!(m.robots[h].units_on_board(), 1);
     m.step(&json!({"red":{"1":{"pick_unit":true,"brake":true,"heading":dy.atan2(dx)}}}));
     assert!(m.events.iter().any(|e| e["type"] == "unit_pickup_restowed"),
@@ -1223,7 +1225,7 @@ fn leaving_the_card_during_the_unload_ends_the_attempt() {
     assert_eq!(m.assemblies["red"].stage, "unloading");
     // Off the card and past the absence window: the unload is part of the attempt, so it fails.
     place(&mut m, h, 3.0, 7.5);
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     let mut failed = false;
     for _ in 0..((config().rulebook_2027["assembly"]["card_absence_fail_s"].as_f64().unwrap_or(15.0) + 1.0) / DT) as usize {
         m.step(&json!({"red":{"1":{"brake":true}}}));
@@ -1294,8 +1296,8 @@ fn a_destroyed_heavy_fails_the_attempt_and_the_core_keeps_the_unit_for_fifteen_s
     let mut spot = None;
     for gx in 1..8 {
         for gy in 1..8 {
-            let x = m.arena.width * gx as f64 / 8.0 - m.arena.width * 0.5;
-            let y = m.arena.height * gy as f64 / 8.0 - m.arena.height * 0.5;
+            let x = m.court.width * gx as f64 / 8.0 - m.court.width * 0.5;
+            let y = m.court.height * gy as f64 / 8.0 - m.court.height * 0.5;
             place(&mut m, h, x, y);
             let free = ["assembly", "supply", "base", "high_point", "central", "fortress"]
                 .iter().all(|kind| !m.raw_zone(h, kind, Some("red")));
@@ -1348,7 +1350,7 @@ fn losing_the_interaction_card_for_fifteen_seconds_ends_the_attempt_and_salvages
     *m.teams.get_mut("red").unwrap().energy_units_left.as_mut().unwrap() -= 2;
     m.step(&json!({"red":{"1":{"assembly":1,"brake":true}}}));
     push_first_unit(&mut m, h);
-    let away = m.arena.zones.iter().find(|z| z.id == "red_resource").map(|z| [z.x, z.y]).unwrap();
+    let away = m.court.zones.iter().find(|z| z.id == "red_resource").map(|z| [z.x, z.y]).unwrap();
     place(&mut m, h, away[0], away[1]);
     for _ in 0..(16.0 / DT) as usize {
         m.step(&json!({"red":{"1":{"brake":true}}}));
@@ -1369,7 +1371,7 @@ fn a_robot_parking_in_the_cores_path_stalls_it_under_an_overload_alarm() {
     // motion holds, and it resumes once the way is clear.
     let mut m = match_();
     let h = docked_heavy(&mut m, 1);
-    let zone = m.arena.zones.iter().find(|z| z.id == "red_assembly").map(|z| [z.x, z.y]).unwrap();
+    let zone = m.court.zones.iter().find(|z| z.id == "red_assembly").map(|z| [z.x, z.y]).unwrap();
     let walker = robot(&m, "red-3");
     // Park the blocker on the core's own entry point, which is where the core would sweep through.
     let (entry, _, _) = m.core_entry("red").unwrap();
@@ -1589,24 +1591,19 @@ fn solo_2027_heavy_assembly_budget_and_launcher_are_distinct_from_supply() {
 
 #[test]
 fn solo_2027_pairing_recovery_and_new_record_only_budget_reset() {
-    // Same parking locations as the measured successful single-arm sessions.
+    // Park between the measured sockets, as in the two-pin player test.
     for (grade, previous) in [(3, 2), (4, 3), (3, 3), (3, 4)] {
         let mut m = match_();
         let h = docked_heavy(&mut m, 2);
-        let [dx, dy, angle]: [f64; 3] = if grade == 4 {
-            [-0.24, 0.52, 50.0]
-        } else {
-            [0.0, 0.32, 80.0]
-        };
-        let z = m.arena.zones.iter().find(|z| z.id == "red_assembly").unwrap();
-        let x = z.x + dx;
-        let y = z.y + dy;
+        let angle = 90.0_f64;
+        let z = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap();
+        let (x, y) = (z.x, z.y);
         place(&mut m, h, x, y);
         let r = &mut m.robots[h];
         r.heading = angle.to_radians();
         r.quaternion = [0.0, 0.0, (r.heading / 2.0).sin(), (r.heading / 2.0).cos()];
         r.assembly_invulnerable_spent = 6.;
-        m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
         m.player_field = true;
         m.tick = 3620;
         m.teams.get_mut("red").unwrap().completed_difficulties = (1..=previous).collect();
@@ -1686,7 +1683,7 @@ fn a234_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
     let r = &mut m.robots[i];
     r.heading = yaw;
     r.quaternion = [0.0, 0.0, (yaw/2.).sin(), (yaw/2.).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..60 {
         m.step(&json!({"player_drive":true,"red":{"7":{"transform":true,"heading":yaw}}}));
     }
@@ -1820,7 +1817,7 @@ fn tdt_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
     let r = &mut m.robots[i];
     r.heading = yaw;
     r.quaternion = [0.0, 0.0, (yaw/2.).sin(), (yaw/2.).cos()];
-    m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..60 {
         m.step(&json!({"player_drive":true,"red":{"7":{"transform":true,"heading":yaw}}}));
     }

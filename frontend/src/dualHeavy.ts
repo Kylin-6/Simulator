@@ -125,7 +125,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       return;
     }
     const inverse=root.getWorldQuaternion(new T.Quaternion()).invert();
-    const local=(v:T.Vector3)=>root.worldToLocal(v.sub(V(f.arena.width/2,0,f.arena.height/2)));
+    const local=(v:T.Vector3)=>root.worldToLocal(v.sub(V(f.court.width/2,0,f.court.height/2)));
     const time=lerp(previous?.time??f.time,f.time,t);
     const targets=arms.map((a,i)=>{
       const {s,k}=a,left=k===0;

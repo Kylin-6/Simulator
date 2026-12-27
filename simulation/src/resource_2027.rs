@@ -44,7 +44,7 @@ impl Unit {
 
 impl Engine {
     fn feed_axis(&self,team:&str) -> [f64;3] {
-        let fixture=self.arena.field_geometry["fixtures"].as_array().unwrap().iter()
+        let fixture=self.court.field_geometry["fixtures"].as_array().unwrap().iter()
             .find(|s| s["kind"]=="resource"&&s["team"]==team).unwrap();
         std::array::from_fn(|j|fixture["pick_dir"][j].as_f64().unwrap())
     }

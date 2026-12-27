@@ -11,12 +11,13 @@ User=artinx
 Group=artinx
 WorkingDirectory=@RELEASE@
 Environment=ARTINX_ROOM_IP=@ROOM_IP@
-Environment=RMUC_STRATEGY_UPDATES=0
+Environment=ARTINX_HOST_NETWORKS=@HOST_NETWORKS@
 Environment=RMUC_USER_DATA=/var/lib/artinx/room
 Environment=RMUC_RESOURCE_ROOT=@RELEASE@
 LoadCredential=server.key:/etc/artinx/server.key
 LoadCredential=server.crt:/etc/artinx/server.crt
 LoadCredential=players.crt:/etc/artinx/players.crt
+LoadCredential=host:/etc/artinx/host
 LoadCredential=room:/etc/artinx/room
 ExecStart=@RELEASE@/artinx-player --room
 Restart=on-failure

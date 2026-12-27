@@ -53,7 +53,7 @@ export function bindDogleg(asset:Object3D){
   }
   return {
     pose,
-    // Like the arena wheel sampler, convert from engine sides with i XOR 1.
+    // Like the court wheel sampler, convert from engine sides with i XOR 1.
     live(rest:number,suspension:((k:number)=>number)|null){
       for(let i=0;i<2;i++){
         const y=(j:number)=>radius+(suspension?1000*(rest-suspension(j^1)):0);

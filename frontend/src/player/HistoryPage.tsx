@@ -1,13 +1,15 @@
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,Download} from 'lucide-react';
-import {ArenaScene} from '../ArenaScene';
+import {CourtScene} from '../CourtScene';
 import {ControlScore} from '../ControlScore';
 import {MatchHistory} from '../MatchHistory';
 import {DeleteMatchDialog} from '../DeleteMatchDialog';
 import {deleteMatchRecords} from '../matchSelection';
 import {applySkins} from '../customModels';
 import {audibleEvents} from '../audioPlaylist';
-import type {ArenaAudio} from '../media';
+import type {SoulAudio} from '../media';
+import {STEP_FIELD} from '../robotLod';
+import {SEASON_MAPS} from '../types';
 import type {CameraMode,Frame,MatchRecord,RenderFeed,Replay} from '../types';
 import {request} from './transport';
 import {applyPlayerModels} from './formation';
@@ -17,9 +19,9 @@ import './history.css';
 const noop=()=>{};
 const replayUrl=(id:string)=>'/api/replays/'+encodeURIComponent(id);
 type Playback={id:string;frames:Frame[]};
-type Props={lan?:boolean;onHome:()=>void;onBattle:()=>void;audio:ArenaAudio;sound:boolean};
+type Props={lan?:boolean;onHome:()=>void;onBattle:()=>void;audio:SoulAudio;sound:boolean};
 
-function ReplayView({data,audio,close}:{data:Playback;audio:ArenaAudio;close:()=>void}){
+function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>void}){
   const {frames,id}=data;
   const [playing,setPlaying]=useState(true),[speed,setSpeed]=useState(1);
   const [mode,setMode]=useState<CameraMode>('orbit'),[focus,setFocus]=useState(frames[0].robots[0].id);
@@ -58,7 +60,7 @@ function ReplayView({data,audio,close}:{data:Playback;audio:ArenaAudio;close:()=
   },[playing,speed,frames,end,audio]);
   return <div className="soul-replay">
     <div className="viewport" id="viewport">
-      <ArenaScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={setFocus} onCanvas={noop} onRender={noop}/>
+      <CourtScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={setFocus} onCanvas={noop} onRender={noop}/>
       <ControlScore frame={frames[index]}/>
     </div>
     <div className="soul-transport">
@@ -103,9 +105,14 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
     try{
       const data=await request<Replay>(replayUrl(id),undefined,controller.current?.signal);
       if(!data.frames?.length||!data.metadata)throw Error('回放数据不完整');
+      // Older recordings can omit the current court or point to a retired model.
+      // Keep the recorded poses and the original file, resolving the field once per playback.
+      const recorded=data.static?.court??data.frames[0].court;
+      const court=recorded?.asset===STEP_FIELD&&recorded.name===SEASON_MAPS['2027']?recorded:
+        (await request<{frame:Frame}>('/api/court-preview?map='+SEASON_MAPS['2027'],undefined,controller.current?.signal)).frame.court;
       const frames=data.frames.map(part=>{
-        const frame={...data.static,...part};
-        if(!frame.robots?.length||!(frame.dt>0)||!frame.arena)throw Error('回放帧不完整');
+        const frame={...data.static,...part,court};
+        if(!frame.robots?.length||!(frame.dt>0)||!frame.court)throw Error('回放帧不完整');
         applySkins(frame,data.metadata);
         applyPlayerModels(frame);
         return frame;

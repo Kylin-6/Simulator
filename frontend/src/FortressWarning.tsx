@@ -32,7 +32,7 @@ export function FortressWarning({defender,feed,hidden=false}:{defender:TeamId;fe
   if(generation.current!==feed.current.generation){generation.current=feed.current.generation;opacity.current=0;material.uniforms.uTime.value=0;}
   const capture=hidden?null:fortressCapture(f,defender);
   if(capture){
-   g.position.set(capture.x-f.arena.width/2,terrainHeight(f.arena,capture.x,capture.y)+.025,capture.y-f.arena.height/2);
+   g.position.set(capture.x-f.court.width/2,terrainHeight(f.court,capture.x,capture.y)+.025,capture.y-f.court.height/2);
    if(number.current)number.current.textContent=capture.hold.toFixed(1);
    if(total.current)total.current.textContent=`s / ${capture.holdSeconds} s`;
    if(bar.current)bar.current.style.width=`${(capture.progress*100).toFixed(1)}%`;

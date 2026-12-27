@@ -30,7 +30,7 @@ export function liveSnapshotFeed(current:RenderFeed,state:ServerState,events:Mat
     events:repeat&&!events.length?current.events:events,generation,replay:false,pace,jitterMs:state.jitterMs};
 }
 
-// See rmuc_arena/lan_wire.py. A reset needs no dictionary: all indices
+// A reset needs no dictionary: all indices
 // refer to the previous projected frame on this ordered connection only.
 export function unpackPose(previous:Frame,changes:Record<string,unknown[]>):Partial<Frame>{
   const result:Record<string,unknown>={};
@@ -118,10 +118,10 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
         base={...state};
         state.frame={...state.frame,robots:state.frame.robots.map(robot=>({...robot}))};
       }
-      if(!state.frame.arena){
+      if(!state.frame.court){
         // A new match can start between the server's static and live reads.
         // Never render it against the previous map. Reconnect for the full pair.
-        if(!cached||cached.match_id!==state.match_id||!cached.frame.arena){stream.close();return;}
+        if(!cached||cached.match_id!==state.match_id||!cached.frame.court){stream.close();return;}
         state.frame={...state.frame,...cached.frame};
       }
       accept(state);

@@ -81,7 +81,7 @@ def mecanum_wheel(wheel,radius,width,hand,motor_side):
         rod('RollerPin',centre-direction*width*.60,centre+direction*width*.60,.0025,ALLOY,wheel,6)
 
 
-def armor_module(slot,mount,width,height,parent_name='ArmorPlate'):
+def armor_module(d,mount,width,height,parent_name='ArmorPlate'):
     """Rulebook armor module on an A-type support: plate tilted so its normal is
     75 deg from down. `mount` sits at the support foot, +X facing out."""
     plate=empty(parent_name,mount);plate.rotation_euler[1]=-math.radians(15)
@@ -96,7 +96,7 @@ def armor_module(slot,mount,width,height,parent_name='ArmorPlate'):
     w,h=width,height
     c4_local_prism('ArmorModuleBody',[(-w/2-.017,-h/2-.006),(w/2+.017,-h/2-.006),(w/2+.017,h/2-.004),(w/2+.009,h/2+.006),(-w/2-.009,h/2+.006),(-w/2-.017,h/2-.004)],.016,ROBOT_MATTE,plate,'x',-.008,.0025)
     # The front surface is also the simulator's damage plane.
-    face_offset=CONFIG['robot_designs'][str(slot)]['armor_hit_face_offset_m']
+    face_offset=d['armor_hit_face_offset_m']
     box('ArmorHitFace',(.003,w*.96,h*.92),(face_offset-.0015,0,0),REF_GRAY,plate,.002)
     box('ArmorSticker',(.002,w*.62 if w<.2 else w*.72,h*.62),(.0115,0,0),WHITE,plate,.003)
     for y in (-w/2-.011,w/2+.011):
@@ -104,7 +104,7 @@ def armor_module(slot,mount,width,height,parent_name='ArmorPlate'):
     for y in (-w*.42,w*.42):
         for z in (-h*.40,h*.40):cyl('ArmorM4',.0035,.003,(.0115,y,z),ROBOT_ALUMINUM,plate,(0,math.pi/2,0),8)
     for y in (-w*.3,w*.3):box('ArmorTopTab',(.012,.012,.008),(-.004,y,h/2+.008),ROBOT_ALUMINUM,plate,.002)
-    curve=bpy.data.curves.new('ArmorID','FONT');curve.body=str(slot);curve.size=.05;curve.align_x='CENTER';curve.align_y='CENTER';curve.extrude=.0006
+    curve=bpy.data.curves.new('ArmorID','FONT');curve.body=str(d['slot']);curve.size=.05;curve.align_x='CENTER';curve.align_y='CENTER';curve.extrude=.0006
     anchor=empty('ArmorNumber',plate);anchor.location=(.0128,0,0);anchor.rotation_euler=(math.pi/2,0,math.pi/2)
     label=bpy.data.objects.new('ArmorDigit',curve);bpy.context.collection.objects.link(label)
     label.parent=anchor;curve.materials.append(ROBOT_MATTE)
@@ -308,7 +308,7 @@ def mecanum_chassis(slot,d,body,well=False):
         angle=face*math.pi/2;distance=(length if face%2==0 else width)/2-d['armor_inset_m']+d['armor_mount_offset_m']
         mount=empty('ArmorMount_'+str(face),body)
         mount.location=(distance*math.cos(angle),distance*math.sin(angle),d['armor_center_z_m']);mount.rotation_euler[2]=angle
-        armor_module(slot,mount,d['armor_width_m'],d['armor_height_m'])
+        armor_module(d,mount,d['armor_width_m'],d['armor_height_m'])
     chassis_modules(slot,d,body,deck,length,width)
     battery('Battery',(-hl*.45,0,deck),body)
     return deck
@@ -351,7 +351,7 @@ def gimbal(slot,d,carrier,deck,yaw_height=None):
     cyl('VisionLens',.0105,.026,(.065,0,.05 if hero else .045),ROBOT_MATTE,pitch,(0,math.pi/2,0),16)
     cyl('VisionGlass',.008,.002,(.079,0,.05 if hero else .045),LENS,pitch,(0,math.pi/2,0),16)
     # Magazine on the yaw frame feeding the dial through a short chute.
-    chamber=.15 if slot==4 else .18 if hero else .12
+    chamber=.18 if hero else .12
     mag=empty('Magazine',turret);mag.location=(-.11,0,muzzle+.01)
     box('MagazineBox',(chamber*.9,chamber,chamber*.6),(0,0,0),ROBOT_PANEL,mag,.008)
     box('MagazineLid',(chamber*.92,chamber*1.02,.008),(0,0,chamber*.3+.004),ROBOT_MATTE,mag,.003)
@@ -364,8 +364,8 @@ def gimbal(slot,d,carrier,deck,yaw_height=None):
 
 def spec_ground_robot(slot,d):
     reset();root=empty('Robot');body=empty('Chassis',root)
-    if d.get("base_model",slot)==7 or d.get("transform_allowed"):
-        deck=mecanum_chassis(d.get("base_model",slot),d,body,well=True)
+    if d["role"]=="sentry" or d.get("transform_allowed"):
+        deck=mecanum_chassis(slot,d,body,well=True)
         # Lifting gimbal: two linear guides; GunElevator drops 265 mm when crouched.
         if d.get('transform_allowed'):
             for k,y in enumerate((-.07,.07)):
@@ -383,11 +383,11 @@ def spec_ground_robot(slot,d):
         m3508('LiftMotor',(-.04,0,.075),(0,0,-1),body,.7)
         lift=empty('GunElevator',body)
         box('LiftCarriage',(.05,.18,.03),(0,0,d['muzzle_z_m']-.12),ROBOT_ALUMINUM,lift,.003)
-        gimbal(d.get("base_model",slot),d,lift,deck,d['muzzle_z_m']-.105)
+        gimbal(slot,d,lift,deck,d['muzzle_z_m']-.105)
     else:
-        deck=mecanum_chassis(d.get("base_model",slot),d,body)
+        deck=mecanum_chassis(slot,d,body)
         lift=empty('GunElevator',body)
-        gimbal(d.get("base_model",slot),d,lift,deck)
+        gimbal(slot,d,lift,deck)
     verify_robot_envelope(slot,d)
     flatten_static(body)
     export(Path(d['asset']).stem)
@@ -484,7 +484,7 @@ def engineer_arm(d,body,prefix="",key="arm"):
 
 def spec_engineer(d):
     reset();root=empty('Robot');body=empty('Chassis',root)
-    deck=mecanum_chassis(2,d,body)
+    deck=mecanum_chassis(d['slot'],d,body)
     engineer_arm(d,body)
     if d.get("arm_count")==2:engineer_arm(d,body,"Aux_","arm2")
     # Two energy-unit cradles aft of the mast.
@@ -612,7 +612,7 @@ def spec_wheel_legged(d):
         mount=empty('ArmorMount_'+str(face),body)
         z=d.get('armor_side_center_z_m',d['armor_center_z_m']) if face%2 else d['armor_center_z_m']
         mount.location=(distance*math.cos(angle),distance*math.sin(angle),z);mount.rotation_euler[2]=angle
-        armor_module(1 if d["role"]=="hero" else 3,mount,d['armor_width_m'],d['armor_height_m'])
+        armor_module(d,mount,d['armor_width_m'],d['armor_height_m'])
         if face%2 and z<hip-height/2:
             # Side plates hang below the body on two drop brackets, clear of the hip joints.
             for x in (-.05,.05):bar('ArmorDropBracket',(x,mount.location[1]*.93,hip-height/2+.004),(x,mount.location[1]*.93,z+.03),.016,.006,ROBOT_ALUMINUM,body)
@@ -649,7 +649,7 @@ def spec_wheel_legged(d):
     box('WirelessRxFace',(.006,.1,.1),(hl+.003,0,.16),ROBOT_MATTE,body,.003)
     battery('Battery',(-hl*.2,hw*.2,hip-.035),body)
     lift=empty('GunElevator',body)
-    gimbal(1 if d["role"]=="hero" else 3,d,lift,hip+height/2)
+    gimbal(d['slot'],d,lift,hip+height/2)
     pose_legs(d,d['leg_nominal_m'])
     verify_robot_envelope(d['slot'],d)
     pose_legs(d,d['leg_nominal_m'])
@@ -736,7 +736,7 @@ def spec_robots():
     spec_materials()
     only=set(filter(None,os.environ.get('RMUC_ROBOTS','').split(',')))
     for slot,design in CONFIG['robot_designs'].items():
-        if only and slot not in only:continue
+        if slot not in BLENDER_MODELS or (only and slot not in only):continue
         if design.get('season')=='2027':season2027_robot(design);continue  # season2027.py
         if design['role']=='aerial':spec_air_robot(design)
         elif design['role']=='engineer':spec_engineer(design)

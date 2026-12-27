@@ -9,11 +9,11 @@ root = Path(__file__).resolve().parents[1]
 
 
 def files():
-    for item in ("LICENSE", "THIRD_PARTY_NOTICES.md", "docs/ARENA_MIGRATION.md",
+    for item in ("LICENSE", "THIRD_PARTY_NOTICES.md", "docs/LAN.md",
                  "scripts/artinx-room.service.in", "scripts/serve_lan.sh", "player/Cargo.toml", "player/Cargo.lock",
                  "player/catalog.json", "simulation/Cargo.toml", "simulation/Cargo.lock"):
         yield root / item
-    for pattern in ("simulation/src/**/*.rs", "config/*.json"):
+    for pattern in ("simulation/src/**/*.rs", "simulation/src/**/*.in", "simulation/src/player/*.html", "config/*.json"):
         yield from sorted(root.glob(pattern))
 
 

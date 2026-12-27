@@ -37,7 +37,7 @@ function detectorFace(base:THREE.Object3D){
   return {body,strips,rim,centres:sides.map(side=>side.getCenter(new THREE.Vector3()))};
 }
 
-// One small lens per in-flight dart. Reuse the arena's WebGL context and depth
+// One small lens per in-flight dart. Reuse the court's WebGL context and depth
 // buffer. The HUD copies each exposure before the main station view is drawn.
 export class DartCamera {
   private screens=new Map<number,Screen>();

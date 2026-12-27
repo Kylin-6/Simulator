@@ -1,5 +1,5 @@
 import type {Metadata,TeamId} from './types';
-// Who generated a strategy. Mirrors rmuc_arena/showcase.py: twelve LLM makers plus people and unknown authors.
+// Who generated a strategy. Includes twelve LLM makers plus people and unknown authors.
 export type LlmProvider='openai'|'anthropic'|'google'|'meta'|'spacexai'|'moonshot'|'zai'|'xiaomi'|'deepseek'|'qwen'|'tencent-hy'|'bytedance-seed';
 export type AgentProvider=LlmProvider|'human'|'unknown';
 export interface AgentInfo{provider:AgentProvider;model?:string}

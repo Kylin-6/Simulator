@@ -15,7 +15,7 @@ fn fixture(team: &str, slot: u32) -> (Engine, usize) {
         .unwrap();
     m.robots[i].x = 6.8;
     m.robots[i].y = 9.8;
-    m.robots[i].z = height_at(&m.arena, 6.8, 9.8);
+    m.robots[i].z = height_at(&m.court, 6.8, 9.8);
     for _ in 0..20 {
         m.step(&json!({}));
     }
@@ -114,8 +114,8 @@ fn player_heavy_visible_plates_take_damage_through_the_projectile_sweep() {
         r.heading = std::f64::consts::FRAC_PI_4;
         r.aim = r.heading;
         r.quaternion = [0., 0., (r.heading / 2.).sin(), (r.heading / 2.).cos()];
-        r.z = height_at(&m.arena, r.x, r.y);
-        m.physics = Some(physics::PhysicsWorld::new(&m.arena, &m.robots, &config().robot_designs));
+        r.z = height_at(&m.court, r.x, r.y);
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
         m.advance(&json!({"player_drive":true, "player_field":true}));
         m.tick = 4000;
         for _ in 0..10 { m.advance(&json!({})); }
@@ -347,7 +347,7 @@ fn rebounds_use_the_surface_normal_and_do_not_reenter_scoring() {
     assert_eq!(m.robots[i].hp, hp);
     assert!(m.events.iter().all(|e| e["type"] != "impact"));
 
-    let floor = height_at(&m.arena, 6.8, 8.8);
+    let floor = height_at(&m.court, 6.8, 8.8);
     shoot(&mut m, i, Vector3::new(6.8, 8.8, floor), Vector3::z(), false);
     let ground = m.events.iter().find(|e| e["type"] == "impact").unwrap();
     assert!(ground["rebound"]["vz"].as_f64().unwrap() > 0.0);
@@ -356,7 +356,7 @@ fn rebounds_use_the_surface_normal_and_do_not_reenter_scoring() {
 
 #[test]
 fn oblique_wall_rebound_preserves_tangent_and_loses_energy() {
-    let mut w = fixture("blue", 3).0.arena.obstacles[0].clone();
+    let mut w = fixture("blue", 3).0.court.obstacles[0].clone();
     w.rotation = std::f64::consts::FRAC_PI_4;
     let (s, c) = w.rotation.sin_cos();
     let x = w.x + w.w / 2.0 - c * (w.w / 2.0 + 0.1);
@@ -397,7 +397,7 @@ fn repeated_impacts_do_not_fill_the_referee_history() {
 fn a_wall_in_front_of_the_armor_blocks_damage() {
     let (mut m, i) = fixture("blue", 3);
     let (point, normal) = model_face(&m.robots[i], 2, 0.0, 0.0);
-    let mut wall = m.arena.obstacles[0].clone();
+    let mut wall = m.court.obstacles[0].clone();
     wall.x = point.x + 0.03;
     wall.y = point.y - 0.2;
     wall.w = 0.025;
@@ -405,9 +405,9 @@ fn a_wall_in_front_of_the_armor_blocks_damage() {
     wall.bottom = 0.0;
     wall.height = 2.0;
     wall.rotation = 0.0;
-    m.arena.obstacles.push(wall);
+    m.court.obstacles.push(wall);
     m.physics = Some(physics::PhysicsWorld::new(
-        &m.arena,
+        &m.court,
         &m.robots,
         &config().robot_designs,
     ));
@@ -478,7 +478,7 @@ fn a_plate_cannot_be_double_counted_and_a_kill_counts_only_remaining_hp() {
 fn resource_protection_and_assembly_budget_are_only_for_the_engineer() {
     let (mut m, i) = fixture("blue", 2);
     let zone = m
-        .arena
+        .court
         .zones
         .iter()
         .find(|z| z.id == "blue_resource")
@@ -486,7 +486,7 @@ fn resource_protection_and_assembly_budget_are_only_for_the_engineer() {
         .clone();
     m.robots[i].x = zone.x;
     m.robots[i].y = zone.y;
-    m.robots[i].z = height_at(&m.arena, zone.x, zone.y);
+    m.robots[i].z = height_at(&m.court, zone.x, zone.y);
     for _ in 0..20 {
         m.step(&json!({}));
     }
@@ -496,7 +496,7 @@ fn resource_protection_and_assembly_budget_are_only_for_the_engineer() {
     shoot(&mut m, i, point, normal, false);
     assert_eq!(m.robots[i].hp, hp);
     let zone = m
-        .arena
+        .court
         .zones
         .iter()
         .find(|z| z.id == "blue_assembly")
@@ -504,7 +504,7 @@ fn resource_protection_and_assembly_budget_are_only_for_the_engineer() {
         .clone();
     m.robots[i].x = zone.x;
     m.robots[i].y = zone.y;
-    m.robots[i].z = height_at(&m.arena, zone.x, zone.y);
+    m.robots[i].z = height_at(&m.court, zone.x, zone.y);
     for _ in 0..50 {
         m.step(&json!({}));
     } // Let the resource contact's 2s retention expire.

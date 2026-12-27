@@ -1,13 +1,14 @@
 {
   "name": "artinx-soul",
   "private": true,
-  "version": "0.8.0-beta.1",
+  "version": "0.8.2",
   "scripts": {
     "build": "tsc -p frontend/tsconfig.json && vite build --config frontend/vite.config.ts && bun scripts/player_build.cjs",
-    "test": "uv run --locked python -m unittest discover -s tests",
+    "test": "bun run test:js && bun run test:player && bun run test:history",
     "test:rust": "cargo test --manifest-path simulation/Cargo.toml",
     "test:audio": "bun test ./scripts/audio.test.cjs",
     "test:js": "bun test ./scripts/*.test.cjs",
+    "build:phone": "vite build --config frontend/vite.config.ts --mode phone",
     "start": "player/target/release/artinx-player --open",
     "lan": "player/target/release/artinx-player --dedicated --open",
     "setup": "bun install --frozen-lockfile && bun run build:player && bun run build",

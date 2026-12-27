@@ -3,13 +3,13 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 
 // Use the real cockpit markup without mounting the canvas or starting a pilot lease.
-const imports={'./pilot.css':{},'./driveHud.css':{},'./terrain':{},'./scope':{},'./tdt':{},'./world':{},'./aiming':{},
+const imports={'./mobile/training':{},'./pilot.css':{},'./driveHud.css':{},'./terrain':{},'./scope':{},'./tdt':{},'./world':{},'./aiming':{},
   './BuffChips':{},'./buffs':{robotBuffs:()=>[]}};
 function load(file,globals={}){
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',file),'utf8');
   const code=ts.transpileModule(source,{fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,
     target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  const scope={exports:{},performance,require:id=>imports[id]??require(id),...globals};
+  const scope={exports:{},performance,require:id=>imports[id]??((id==='./mobile/device'||id==='../mobile/device')?{touch:false}:id==='./mobile/TouchControls'?{}:require(id)),...globals};
   vm.runInNewContext(code,scope);
   return scope.exports;
 }
@@ -18,6 +18,21 @@ imports['./assemblyNotes']=load('assemblyNotes.ts');
 imports['./logistics']=load('logistics.ts');
 imports['./RespawnPanel']=load('RespawnPanel.tsx');
 imports['./pilotHud']=load('pilotHud.ts');
+test('touch assist stays armed between shots without taking over the gimbal',()=>{
+  const {assistTracking}=imports['./pilotHud'];
+  const keys=new Set(['MouseRight']);
+  assert.equal(assistTracking(keys,false),true);
+  assert.equal(assistTracking(keys,true),false);
+  for(let i=0;i<2;i++){
+    keys.add('MouseLeft');
+    assert.equal(assistTracking(keys,true),true);
+    keys.delete('MouseLeft');
+    assert.equal(assistTracking(keys,true),false);
+  }
+  keys.delete('MouseRight');keys.add('MouseLeft');
+  assert.equal(assistTracking(keys,true),false);
+  assert.equal(assistTracking(keys,false),false);
+});
 test('NJUST and ORIGIN change stance only at a confirmed endpoint',()=>{
   const {directFold,nextFold}=imports['./pilotHud'];
   for(const model_slot of [2734,2735]){
@@ -78,6 +93,7 @@ test('rune hit reports distinguish scored shots, outer grazes, low rings and old
   assert.equal(runeHitReport({valid:false,ring:9}),'能量机关 · 9 环，未计分');
   assert.equal(runeHitReport({valid:true}),'能量机关 · 有效命中');
 });
+imports['./GimbalSensitivity']=load('GimbalSensitivity.tsx');
 imports['./DriveHud']=load('DriveHud.tsx');
 test('rune HUD shows the active pair clock, shrink threshold and team score',()=>{
   const {RuneProgress}=imports['./DriveHud'];
@@ -105,18 +121,34 @@ function render(patch={},open=false,props={},world={}){
   const robot={...player,...patch};
   const base={x:1,y:1,hp:10000,max_hp:10000};
   const frame={tick:200,time:10,season:'2027',remaining:410,duration:420,status:'running',
-    arena:{name:'rmuc2027',width:28,height:15,terrain:[],obstacles:[],zones:[]},robots:[robot],
+    court:{name:'rmuc2027',width:28,height:15,terrain:[],obstacles:[],zones:[]},robots:[robot],
     bases:{red:base,blue:{...base,x:27}},teams:{red:{resources:300,score:0},blue:{resources:0,score:0}},events:[],...world};
   return renderToStaticMarkup(React.createElement(PlayerCockpit,{frame,active:robot.id,view:{current:null},
-    open,paused:open,matchId:'test',countdown:null,...props}));
+    open,paused:open,matchId:'test',countdown:null,sensitivity:{percent:100,scale:1,change(){}},...props}));
 }
 
-test('only the 305 lists U in its menu and cockpit and leaves the jump line to the scene',()=>{
+test('the P menu shows the mouse-only gimbal setting and a reset action',()=>{
+  const html=render({},true,{sensitivity:{percent:65,scale:.65,change(){}}});
+  assert.match(html,/云台灵敏度（仅鼠标）/);
+  assert.match(html,/aria-valuetext="65%"/);
+  assert.match(html,/恢复默认云台灵敏度/);
+  assert.doesNotMatch(render(),/云台灵敏度/);
+});
+
+test('the 305 lists U in its menu and cockpit and leaves the jump line to the scene',()=>{
   assert.match(render({model_slot:305},true),/<kbd>U<\/kbd>显示 \/ 隐藏起跳线/);
   assert.doesNotMatch(render({model_slot:2733},true),/起跳线/);
   assert.doesNotMatch(render({model_slot:305}),/jump-approach/);
   assert.match(render({model_slot:305}),/<kbd>U<\/kbd>起跳线/);
   assert.doesNotMatch(render({model_slot:2733}),/起跳线/);
+});
+
+test('ORIGIN can jump and climb only in balance stance',()=>{
+  const origin={model_slot:2735,transform_allowed:true,transform_progress:0,step_climb_m:.2};
+  const html=render(origin);
+  for(const label of ['大跳','登阶','起跳线','双轮平衡'])assert.ok(html.includes(label));
+  assert.match(render(origin,true),/大跳/);
+  for(const transform_progress of [.5,1])assert.doesNotMatch(render({...origin,transform_progress}),/大跳|登阶|起跳线/);
 });
 
 test('the cockpit uses the active hardware, posture timers and inventory',()=>{
@@ -397,7 +429,7 @@ test('the sentry keeps three independent allowances, but shares its 5 s posture 
 
 const sentry={...player,id:'red-7',slot:7,role:'sentry',posture:'move',posture_enhanced:false,
   sentry_mode:'automatic',sentry_manual_confirmation:false,last_raw_zones:['red_supply']};
-const game={tick:200,time:10,duration:420,remaining:410,season:'2027',status:'running',arena:{width:28,height:15},
+const game={tick:200,time:10,duration:420,remaining:410,season:'2027',status:'running',court:{width:28,height:15},
   robots:[sentry],teams:{red:{resources:400,purchased_17:0}},events:[]};
 const prices=imports['./pilotHud'].ammoPrices(null,'2027','17mm');
 const quote=(action,patch={},frame=game)=>quoteOrder(frame,{...sentry,...patch},patch.sentry_mode??sentry.sentry_mode,action,prices);
@@ -451,7 +483,7 @@ test('17 mm supply costs include the fee once and distinguish local eligibility 
 });
 
 test('marking, remote heal and stance interventions use the same validation and fee rules',()=>{
-  const point=mapPoint(game.arena,{width:560,height:300,left:100,top:30},380,180);
+  const point=mapPoint(game.court,{width:560,height:300,left:100,top:30},380,180);
   assert.equal(JSON.stringify(point),'[14,7.5]');
   assert.equal(quote({marker:point}).total,50);
   assert.equal(quote({marker:point},{sentry_mode:'semi_automatic'}).total,0);

@@ -46,7 +46,7 @@ function compactGlb(src) {
 
 function compactAssets(root) {
   const dir=path.join(root,'assets');
-  for (const name of ['arena-theme','highlight-theme','match-theme','mvp-theme','pick-theme','results-theme','summoning-glory']) {
+  for (const name of ['soul-theme','highlight-theme','match-theme','mvp-theme','pick-theme','results-theme','summoning-glory']) {
     const base=path.join(dir,'audio',name);
     if (!fs.statSync(base+'.mp3').size) throw Error('Missing MP3: '+name);
     fs.rmSync(base+'.m4a',{force:true});

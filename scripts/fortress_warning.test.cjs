@@ -8,7 +8,7 @@ function load(name,deps={}){
 const {fortressAlert,fortressCapture}=load('fortressAlert',{'./terrain':load('terrain')});
 function fixture(defender='blue',hold=14){
  const attacker=defender==='blue'?'red':'blue',id=`${attacker}-4`,zone=`${defender}_fortress`;
- return {status:'running',time:200,dt:.05,arena:{zones:[{id:zone,x:7,y:7,radius:.56}]},
+ return {status:'running',time:200,dt:.05,court:{zones:[{id:zone,x:7,y:7,radius:.56}]},
   bases:{[defender]:{hp:5000,armor_open:false}},outposts:{[defender]:{hp:0,ever_destroyed:true}},
   zones:{[zone]:{occupants:[id],contested:false}},robots:[{id,team:attacker,role:'infantry',alive:true,weak:false,red_card:false,
   x:7,y:7,fortress_hold:hold,fortress_last_contact:199.95,last_raw_zones:[zone]}]};
@@ -36,7 +36,7 @@ test('leaving or losing eligibility hides a retained occupation immediately',()=
 test('progress without a valid fortress and destroyed outpost never shows a warning',()=>{
  for(const mutate of [f=>f.time=179.95,f=>f.status='finished',f=>f.status='ready',f=>f.bases.blue.hp=0,
   f=>f.bases.blue.armor_open=true,f=>f.outposts.blue.hp=750,f=>f.outposts.blue.ever_destroyed=false,
-  f=>delete f.outposts,f=>f.arena.zones=[],f=>delete f.robots[0].fortress_hold,f=>f.robots[0].fortress_hold=NaN,
+  f=>delete f.outposts,f=>f.court.zones=[],f=>delete f.robots[0].fortress_hold,f=>f.robots[0].fortress_hold=NaN,
   f=>delete f.robots[0].fortress_last_contact,f=>delete f.zones.blue_fortress.occupants]){
   const f=fixture();mutate(f);assert.equal(fortressAlert(f,'blue'),null);
  }
@@ -46,7 +46,7 @@ test('pause and backward replay seek read snapshot time and progress; older fram
  f.robots[0].fortress_hold=17;assert.equal(fortressAlert(f,'blue').remaining,3);
  f.robots[0].fortress_hold=14;assert.equal(fortressAlert(f,'blue').remaining,6);
  delete f.robots[0].last_raw_zones;assert.equal(fortressAlert(f,'blue').remaining,6);
- f.arena.zones[0].polygon=[[6.4,6.4],[7.6,6.4],[7.6,7.6],[6.4,7.6]];
+ f.court.zones[0].polygon=[[6.4,6.4],[7.6,6.4],[7.6,7.6],[6.4,7.6]];
  f.robots[0].x=7.5;assert.equal(fortressAlert(f,'blue').remaining,6);
  f.robots[0].x=8;assert.equal(fortressAlert(f,'blue'),null);
 });

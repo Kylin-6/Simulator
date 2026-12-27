@@ -1,5 +1,5 @@
 use super::*;
-fn summary(a: &Shared, r: &Room) -> V {
+pub(super) fn summary(a: &Shared, r: &Room) -> V {
     let packet = a.tx.borrow().clone();
     let mut summary = V::Null;
     let mut remaining = V::Null;
@@ -50,9 +50,9 @@ fn summary(a: &Shared, r: &Room) -> V {
     } else {
         ["阵容展示", "裁判系统自检", "开赛倒计时", "比赛中"][r.stage as usize]
     };
-    json!({"url":a.url,"stage":stage,"busy":r.busy,"seats":seats,"total":r.players.len(),"ready":r.players.iter().filter(|p|p.ready).count(),"remaining":remaining,"match":summary,"error":null})
+    json!({"watching":(4-a.watchers.available_permits()+r.cloud.watching()).min(4),"watch_limit":4,"browser":a.url.starts_with("https://"),"thresholds":rmuc_sim::config().rulebook_2027["experience"]["thresholds"],"url":a.url,"stage":stage,"busy":r.busy,"seats":seats,"total":r.players.len(),"ready":r.players.iter().filter(|p|p.ready).count(),"remaining":remaining,"match":summary,"error":null})
 }
-fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
+pub(super) fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
     let mut r = a.room.lock().unwrap();
     match path {
         "role" => {
@@ -86,16 +86,27 @@ fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
                 return Err("操作已提交，请核对裁判记录".into());
             }
             r.sequence = seq;
-            let index = r.log.last().and_then(|v| v["index"].as_u64()).unwrap_or(0) + 1;
-            if r.log.len() >= 30 {
-                r.log.remove(0);
-            }
-            r.log
-                .push(json!({"index":index,"command":q["command"],"tick":null,"events":[]}));
-            Ok(json!({"queued":true,"index":index}))
+            rule(&mut r, &q)
         }
         _ => Err("驾驶指令格式错误".into()),
     }
+}
+pub(super) fn rule(r: &mut Room, q: &V) -> Result<V, String> {
+    if !r.busy
+        || r.tick == 0
+        || q["match_id"] != r.id
+        || !q["command"].is_object()
+        || r.log.last().is_some_and(|v| v["tick"].is_null())
+    {
+        return Err("仅当前比赛正式进行时可操作".into());
+    }
+    let index = r.log.last().and_then(|v| v["index"].as_u64()).unwrap_or(0) + 1;
+    if r.log.len() >= 30 {
+        r.log.remove(0);
+    }
+    r.log
+        .push(json!({"index":index,"command":q["command"],"tick":null,"events":[]}));
+    Ok(json!({"queued":true,"index":index}))
 }
 pub async fn start(app: Shared, root: &str, addr: std::net::SocketAddr) -> std::io::Result<String> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", addr.port())).await?;

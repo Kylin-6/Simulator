@@ -12,7 +12,7 @@ const THROTTLE:Record<string,number>={'shot':.02,'shot-hero':.06,impact:.035,hit
 const IMPORTANT=new Set(['destroy','explosion','finish','respawn','rune_activated','base_hit','outpost_hit','level_up']);
 const rand=(a:number,b:number)=>a+Math.random()*(b-a);
 
-// Match sound effects. Unlike the rest of the arena mix these are recordings — the referee's own event
+// Match sound effects. Unlike the rest of the court mix these are recordings — the referee's own event
 // cues — played in place of the synthesised voice for the event, with synthesis kept as the fallback
 // until the file has decoded. The launcher and drone events share the launch/hit pair. Full control of a position
 // plays the resource-island capture, and buying ammo or a remote heal plays the ore exchange.
@@ -71,7 +71,7 @@ export function matchCueOf(e:MatchEvent):MatchCue|null{
 }
 
 // Every soundtrack is leveled to the same integrated loudness (-10 dBFS gated RMS) before playback,
-// so moving between cues (or through the arena's own hand-off) never jumps in volume. The measurement
+// so moving between cues (or through the court's own hand-off) never jumps in volume. The measurement
 // is the gated RMS of 400 ms blocks: quiet intros and silence between phrases are excluded, which is
 // close to the LUFS mastering target without pulling an OfflineAudioContext into the hot path.
 const MUSIC_TARGET_DB=-10,MUSIC_CROSSFADE=1.4,MUSIC_SEEK_FADE=.22;
@@ -111,9 +111,9 @@ const ANNOUNCEMENT_DURATION:Record<KillCue,number>={'first-blood':3.142,'double-
 export type {InterfaceCue} from './interactionSound';
 
 // Procedural match audio: layered noise/tone voices, 3D panned around the camera, with a shared room reverb and limiter.
-export class ArenaAudio {
+export class SoulAudio {
   enabled=false;context:AudioContext|null=null;master!:GainNode;destination!:MediaStreamAudioDestinationNode;
-  private bus!:GainNode;private wet!:GainNode;private noise!:AudioBuffer;private last=new Map<string,number>();private voices:number[]=[];private arena={width:28,height:15};
+  private bus!:GainNode;private wet!:GainNode;private noise!:AudioBuffer;private last=new Map<string,number>();private voices:number[]=[];private court={width:28,height:15};
   private music!:GainNode;private buffers=new Map<string,AudioBuffer>();private loading=new Map<BgmCue,Promise<void>>();private resolved=new Map<BgmCue,string>();private levels=new Map<string,number>();private failures=new Map<BgmCue,string[]>();private source:Music|null=null;private saturation!:Float32Array<ArrayBuffer>;private musicError:string|null=null;private musicStarts=0;
   // During the live countdown matchTime is null. Preload without starting the recording.
   private wanted:MusicRequest|null=null;private paused=false;private closingSecond=0;
@@ -541,7 +541,7 @@ export class ArenaAudio {
   drones(frame:Frame|null){
     if(!frame||frame.status!=='running'){this.stopDrones();return;}
     if(!this.enabled||!this.context||this.paused||this.context.state!=='running')return;
-    this.arena=frame.arena;const c=this.context,t=c.currentTime;
+    this.court=frame.court;const c=this.context,t=c.currentTime;
     const flying=frame.robots.filter(r=>r.role==='aerial'&&(r.drones?r.drones.some(d=>d.state==='flying'):r.powered!==false&&(r.support_active||r.z>.25)&&r.grounded!==true));
     const active=new Set(flying.map(r=>r.id));
     for(const id of this.rotorVoices.keys())if(!active.has(id))this.stopDrone(id);
@@ -558,7 +558,7 @@ export class ArenaAudio {
       const load=Math.min(1,Math.max(.15,(r.motor_power_w??400)/900)),speed=Math.hypot(r.vx,r.vy,r.vz);
       voice.gain.gain.setTargetAtTime((.18+load*.12)/Math.sqrt(Math.max(1,flying.length)),t,.18);
       voice.oscillators.forEach((o,i)=>o.frequency.setTargetAtTime((100+load*50+Math.min(speed,4)*7)*(i+1)+(i%2?1.7:0),t,.12));
-      voice.panner.positionX.value=r.x-frame.arena.width/2;voice.panner.positionY.value=r.z;voice.panner.positionZ.value=r.y-frame.arena.height/2;
+      voice.panner.positionX.value=r.x-frame.court.width/2;voice.panner.positionY.value=r.z;voice.panner.positionZ.value=r.y-frame.court.height/2;
     }
   }
   private stopDrone(id:string){
@@ -583,8 +583,8 @@ export class ArenaAudio {
     this.tone(o,hit,'sine',78,36,1.4,.9,.004);this.hiss(o,hit,'lowpass',1200,120,.9,.35);
     for(const f of kind==='open'?[146.83,220,293.66,440]:[164.81,246.94,329.63,493.88])this.tone(o,hit,'sawtooth',f,f,1.2,.05,.02);
   }
-  listen(p:Vec,forward:Vec,up:Vec,arena?:{width:number;height:number}){
-    if(!this.context)return;if(arena)this.arena=arena;const l=this.context.listener;
+  listen(p:Vec,forward:Vec,up:Vec,court?:{width:number;height:number}){
+    if(!this.context)return;if(court)this.court=court;const l=this.context.listener;
     if(l.positionX){l.positionX.value=p.x;l.positionY.value=p.y;l.positionZ.value=p.z;l.forwardX.value=forward.x;l.forwardY.value=forward.y;l.forwardZ.value=forward.z;l.upX.value=up.x;l.upY.value=up.y;l.upZ.value=up.z;}
     else{l.setPosition(p.x,p.y,p.z);l.setOrientation(forward.x,forward.y,forward.z,up.x,up.y,up.z);}
   }
@@ -675,7 +675,7 @@ export class ArenaAudio {
     const c=this.context!,out=c.createGain();out.gain.value=gain;let tail:AudioNode=out,reverb:GainNode|null=null;
     if(e.x!==undefined&&e.y!==undefined){
       const p=c.createPanner();p.panningModel='equalpower';p.distanceModel='inverse';p.refDistance=7;p.rolloffFactor=.7;p.maxDistance=100;
-      p.positionX.value=e.x-this.arena.width/2;p.positionY.value=e.z??.5;p.positionZ.value=e.y-this.arena.height/2;out.connect(p);tail=p;
+      p.positionX.value=e.x-this.court.width/2;p.positionY.value=e.z??.5;p.positionZ.value=e.y-this.court.height/2;out.connect(p);tail=p;
     }
     tail.connect(this.bus);if(send>0){reverb=c.createGain();reverb.gain.value=send;tail.connect(reverb);reverb.connect(this.wet);}
     if(life!==null){
@@ -715,7 +715,7 @@ export type RecorderOverlay={kind:'countdown';n:number}|{kind:'title';title:stri
 export class BroadcastRecorder {
   canvas=document.createElement('canvas');ctx:CanvasRenderingContext2D;recorder:MediaRecorder|null=null;source:HTMLCanvasElement|null=null;stream:MediaStream|null=null;started=0;frames=0;chunks:Blob[]=[];overlay:RecorderOverlay=null;announcement:KillHighlight|null=null;
   private capture:Promise<{blob:Blob;error:string|null}>|null=null;private overlayImages=new Map<string,HTMLImageElement>();
-  constructor(public audio:ArenaAudio){this.canvas.width=1920;this.canvas.height=1080;this.ctx=this.canvas.getContext('2d')!;}
+  constructor(public audio:SoulAudio){this.canvas.width=1920;this.canvas.height=1080;this.ctx=this.canvas.getContext('2d')!;}
   get active(){return this.recorder?.state==='recording';}
   async start(){
     if(this.capture)throw new Error('录像已经开始');
@@ -749,7 +749,7 @@ export class BroadcastRecorder {
     return {blob,duration,error};
   }
   async cancel(){const capture=this.capture;if(this.recorder&&this.recorder.state!=='inactive')this.recorder.stop();if(capture)await capture;this.capture=null;this.recorder=null;}
-  draw(frame:Frame,metadata:Metadata|null){if(!this.active||!this.source)return;this.frames++;const c=this.ctx;c.fillStyle='#10191f';c.fillRect(0,0,1920,1080);const scale=Math.min(1920/this.source.width,942/this.source.height),w=this.source.width*scale,h=this.source.height*scale;c.drawImage(this.source,(1920-w)/2,90+(942-h)/2,w,h);c.fillStyle='#0f181ee8';c.fillRect(0,0,1920,90);c.fillRect(0,1030,1920,50);c.textBaseline='middle';c.textAlign='left';c.fillStyle='#e6b66c';c.font='bold 25px sans-serif';c.fillText('RMUC / STRATEGY LEAGUE',28,44);c.fillStyle='#e78e7e';c.font='bold 26px sans-serif';c.fillText(`${strategyDisplayName(metadata?.teams.red)||'红方'}  ${Math.floor(frame.teams.red.score)}`,470,44);c.textAlign='right';c.fillStyle='#83c5e9';c.fillText(`${Math.floor(frame.teams.blue.score)}  ${strategyDisplayName(metadata?.teams.blue)||'蓝方'}`,1490,44);c.textAlign='center';c.fillStyle='#edf2f5';c.font='32px monospace';c.fillText(clock(frame.remaining),960,44);c.font='16px sans-serif';c.fillStyle='#9cabb6';c.fillText(`RUST ENGINE · SEED ${frame.seed} · ${frame.arena.name.toUpperCase()} · ${frame.status==='finished'?(frame.winner?.toUpperCase()||'DRAW')+' / MATCH COMPLETE':`${frame.robots.filter(r=>r.team==='red').length}v${frame.robots.filter(r=>r.team==='blue').length} / RMUC ${frame.season||(frame.arena.name==='rmuc2027'?'2027':'2026')}`}`,960,1056);
+  draw(frame:Frame,metadata:Metadata|null){if(!this.active||!this.source)return;this.frames++;const c=this.ctx;c.fillStyle='#10191f';c.fillRect(0,0,1920,1080);const scale=Math.min(1920/this.source.width,942/this.source.height),w=this.source.width*scale,h=this.source.height*scale;c.drawImage(this.source,(1920-w)/2,90+(942-h)/2,w,h);c.fillStyle='#0f181ee8';c.fillRect(0,0,1920,90);c.fillRect(0,1030,1920,50);c.textBaseline='middle';c.textAlign='left';c.fillStyle='#e6b66c';c.font='bold 25px sans-serif';c.fillText('RMUC / STRATEGY LEAGUE',28,44);c.fillStyle='#e78e7e';c.font='bold 26px sans-serif';c.fillText(`${strategyDisplayName(metadata?.teams.red)||'红方'}  ${Math.floor(frame.teams.red.score)}`,470,44);c.textAlign='right';c.fillStyle='#83c5e9';c.fillText(`${Math.floor(frame.teams.blue.score)}  ${strategyDisplayName(metadata?.teams.blue)||'蓝方'}`,1490,44);c.textAlign='center';c.fillStyle='#edf2f5';c.font='32px monospace';c.fillText(clock(frame.remaining),960,44);c.font='16px sans-serif';c.fillStyle='#9cabb6';c.fillText(`RUST ENGINE · SEED ${frame.seed} · ${frame.court.name.toUpperCase()} · ${frame.status==='finished'?(frame.winner?.toUpperCase()||'DRAW')+' / MATCH COMPLETE':`${frame.robots.filter(r=>r.team==='red').length}v${frame.robots.filter(r=>r.team==='blue').length} / RMUC ${frame.season||(frame.court.name==='rmuc2027'?'2027':'2026')}`}`,960,1056);
     c.font='15px sans-serif';c.textAlign='left';c.fillStyle='#ca9f96';c.fillText(`基地 ${Math.ceil(frame.bases.red.hp)} / ${frame.bases.red.max_hp}   前哨 ${Math.ceil(frame.outposts?.red.hp||0)} / ${frame.outposts?.red.max_hp||1500}`,470,74);c.textAlign='right';c.fillStyle='#8ebacf';c.fillText(`基地 ${Math.ceil(frame.bases.blue.hp)} / ${frame.bases.blue.max_hp}   前哨 ${Math.ceil(frame.outposts?.blue.hp||0)} / ${frame.outposts?.blue.max_hp||1500}`,1490,74);
     // RMUC 2027 ranks timeouts by cumulative control degree, so the export carries it under the clock like the live HUD.
     if(frameSeason(frame)==='2027'){c.textAlign='center';c.fillStyle='#9cabb6';c.fillText('控制度',960,74);c.font='bold 18px sans-serif';c.textAlign='right';c.fillStyle='#e78e7e';c.fillText(formatControl(frame.teams.red.control),922,74);c.textAlign='left';c.fillStyle='#83c5e9';c.fillText(formatControl(frame.teams.blue.control),998,74);}

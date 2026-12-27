@@ -26,7 +26,9 @@ type Command='ready'|'pause'|'resume'|'stop'|'skip_prematch'|'confirm_profile'|'
 export interface DriverConnection {
   readonly matchId:string;
   readonly network?:ReturnType<typeof networkStats>;
-  commandEnvelope:()=>Credentials&{sequence:number};
+  commandEnvelope:(()=>Credentials&{sequence:number})&{
+    submit?:(command:{team:TeamId;slot:number;request_id:string;action:unknown})=>void;
+  };
   watch:(accept:(state:ServerState)=>void,status:(online:boolean)=>void)=>()=>void;
   input:(body:Input,onOrdered?:()=>void)=>Promise<unknown>;
   control:(command:Command,profile?:PerformanceProfile)=>Promise<void>;

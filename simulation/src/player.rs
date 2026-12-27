@@ -1,5 +1,7 @@
 //! Standalone player. A single simulation thread owns the engine and the
 //! scheduler. Socket writers only retain the most recent published state.
+#[path = "player/cloud.rs"]
+mod cloud;
 #[path = "player/history.rs"]
 mod history;
 #[path = "player/intel.rs"]
@@ -47,6 +49,7 @@ fn legal(team: &str, slot: &str, model: &V) -> bool {
         && DATA["drive/models"]["models"][model.to_string()]["role"] == rules()["roles"][slot]
 }
 struct Seat {
+    session: String,
     token: String,
     public: V,
     ready: bool,
@@ -62,6 +65,7 @@ struct Seat {
 impl Seat {
     fn new(public: V) -> Self {
         Self {
+            session: String::new(),
             token: uid(),
             public,
             ready: false,
@@ -84,6 +88,7 @@ impl Seat {
 }
 #[derive(Default)]
 struct Room {
+    cloud: cloud::Lobby,
     dedicated: bool,
     log: Vec<V>,
     grant: Option<String>,
@@ -378,7 +383,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         json!({"type":"static","state":{"frame":base,"match_id":meta["match_id"]}}).to_string(),
     );
     let mut frame = e.dynamic_snapshot();
-    let mut sight = navigation::pilot::Sight::new(&base["arena"]);
+    let mut sight = navigation::pilot::Sight::new(&base["court"]);
     let mut log = Recording::new(&meta, &base, &frame)
         .map_err(|e| eprintln!("Replay: {e}"))
         .ok();
@@ -480,7 +485,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                 return None;
             }
             let mut v = state.clone();
-            intel::project(&mut v, Some(SIDES[i]), &mut cache[i], &base["arena"]);
+            intel::project(&mut v, Some(SIDES[i]), &mut cache[i], &base["court"]);
             Some(render(v))
         });
         let watch = if app.watchers.available_permits() < 4
@@ -488,7 +493,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             || done
         {
             let mut v = state.clone();
-            intel::project(&mut v, None, &mut V::Null, &base["arena"]);
+            intel::project(&mut v, None, &mut V::Null, &base["court"]);
             v["radar_side"] = json!("watch");
             if let Some(m) = v["metadata"].as_object_mut() {
                 m.retain(|k, _| {
@@ -525,6 +530,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         if done {
             room.busy = false;
             room.players.clear();
+            room.cloud.finish();
             drop(room);
             return;
         }
@@ -557,7 +563,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             let (mut action, active) = p.input.sample(
                 &frame,
                 robot,
-                &base["arena"],
+                &base["court"],
                 &mut sight,
                 &e.robot_models[&robot["model_slot"].to_string()],
             );
@@ -696,7 +702,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
 static ARCHIVE: LazyLock<String> = LazyLock::new(|| {
     std::env::var("RMUC_USER_DATA")
         .map(|p| format!("{p}/native"))
-        .unwrap_or_else(|_| ".arena_data/native".into())
+        .unwrap_or_else(|_| ".soul_data/native".into())
 });
 struct Recording {
     out: std::io::BufWriter<fs::File>,
@@ -873,6 +879,9 @@ fn process(app: &Shared, path: &str, q: &V) -> Result<V, String> {
         room.orders.push(json!({"team":q["team"],"slot":q["slot"],"request_id":q["request_id"],"action":q["action"]}));
         return Ok(json!({"ok":true,"request_id":q["request_id"],"queued":true,"receipt":null}));
     }
+    lan_action(app, &mut room, path, q, false)
+}
+fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> Result<V, String> {
     if !room.lan {
         return Err("无效机位或型号".into());
     }
@@ -936,7 +945,7 @@ fn process(app: &Shared, path: &str, q: &V) -> Result<V, String> {
             room.players.remove(i.ok_or("机位已释放")?);
             i = None
         }
-        "lan/start" if !room.dedicated && i == Some(0) => {
+        "lan/start" if (!room.dedicated || cloud) && i == Some(0) => {
             if room.players.iter().any(|p| !p.ready) {
                 return Err("请等待所有玩家准备".into());
             }
@@ -965,7 +974,7 @@ async fn info(State(app): State<Shared>, Path(path): Path<String>) -> Response {
         "lan/room" if app.lan => Json(net::presence(&app)).into_response(),
         "lan/client" if app.lan => Json(net::client()).into_response(),
         "drive/models" | "custom-models" => Json(DATA[&path].clone()).into_response(),
-        "arena-preview" => Json(app.preview.clone()).into_response(),
+        "court-preview" => Json(app.preview.clone()).into_response(),
         "matches" | "replays" if !app.lan => history::list(path == "replays").await,
         _ => StatusCode::NOT_FOUND.into_response(),
     }
@@ -1000,12 +1009,22 @@ async fn remove(State(a): State<Shared>, Path(id): Path<String>) -> Response {
     }
     StatusCode::NOT_FOUND.into_response()
 }
-async fn input(mut ws: WebSocket, app: Shared) {
+async fn input(mut ws: WebSocket, app: Shared, session: Option<String>) {
     while let Some(Ok(msg)) = ws.recv().await {
         let Message::Text(data) = msg else { continue };
         let Ok(q) = serde_json::from_str::<V>(&data) else {
             break;
         };
+        if session.as_ref().is_some_and(|id| {
+            !app.room
+                .lock()
+                .unwrap()
+                .players
+                .iter()
+                .any(|p| &p.session == id && q["player_id"] == p.token)
+        }) {
+            return;
+        }
         let resp = match process(&app, "drive/input", &q) {
             Ok(_) => json!({"sequence":q["sequence"],"status":200}),
             Err(e) => json!({"sequence":q["sequence"],"status":409,"detail":e}),
@@ -1019,7 +1038,10 @@ async fn input(mut ws: WebSocket, app: Shared) {
         }
     }
 }
-async fn stream(mut ws: WebSocket, app: Shared, mode: u8) {
+async fn stream(ws: WebSocket, app: Shared, mode: u8) {
+    stream_user(ws, app, mode, None).await
+}
+async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<String>) {
     let _watch = if mode == 2 {
         let Ok(guard) = app.watchers.clone().try_acquire_owned() else {
             return;
@@ -1040,6 +1062,16 @@ async fn stream(mut ws: WebSocket, app: Shared, mode: u8) {
             return;
         };
         let room = app.room.lock().unwrap();
+        if mode == 0
+            && session.as_ref().is_some_and(|id| {
+                !room
+                    .players
+                    .iter()
+                    .any(|p| &p.session == id && q["player_id"] == p.token)
+            })
+        {
+            return;
+        }
         if !room.busy || mode == 0 && room.find(&q).is_err() || q["match_id"] != room.id {
             return;
         }
@@ -1113,20 +1145,32 @@ async fn stream(mut ws: WebSocket, app: Shared, mode: u8) {
         tokio::select! {res=rx.changed()=>if res.is_err(){return},msg=ws.recv()=>if !matches!(msg,Some(Ok(Message::Ping(_)|Message::Pong(_)|Message::Text(_)))){return}}
     }
 }
+fn announce(role: &str, port: u16) {
+    if std::env::args().any(|a| a == "--desktop") {
+        println!("ARTINX {}", json!([role, port]));
+    }
+}
+fn open_url(url: &str) -> std::io::Result<()> {
+    let cmd = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(cmd).arg(url).spawn().map(|_| ())
+}
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args = std::env::args().collect::<Vec<_>>();
     let opt = |s: &str| args.windows(2).find(|p| p[0] == s).map(|p| p[1].as_str());
-    if args.iter().any(|a| a == "--cloud") {
-        let port = net::connect(V::Null, true).await?;
-        let url = format!("http://127.0.0.1:{port}/");
-        println!("{url}");
-        if !args.iter().any(|a| a == "--no-open") {
-            std::process::Command::new("explorer.exe")
-                .arg(&url)
-                .spawn()?;
-        }
-        return Ok(std::future::pending().await);
+    let open_cloud = args.iter().any(|a| a == "--cloud");
+    if args.iter().any(|a| a == "--desktop") {
+        std::thread::spawn(|| {
+            use std::io::Read;
+            let _ = std::io::stdin().read_to_end(&mut Vec::new());
+            std::process::exit(0)
+        });
     }
     let secure = args.iter().any(|a| a == "--room");
     let dedicated = secure || args.iter().any(|a| a == "--dedicated");
@@ -1190,26 +1234,61 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     } else if !secure {
         net::advertise(app.clone(), host, addr.port())
     }
+    let router = if secure {
+        router.route(
+            "/api/host/watch",
+            get(
+                |State(a): State<Shared>,
+                 axum::Extension(login): axum::Extension<cloud::Login>,
+                 ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(move |s| cloud::guarded(Some(login), stream(s, a, 1)))
+                },
+            ),
+        )
+    } else {
+        router
+    };
     let router = router
         .route(
             "/api/lan/watch",
-            get(|State(a): State<Shared>, ws: WebSocketUpgrade| async move {
-                ws.on_upgrade(move |socket| stream(socket, a, 2))
-            }),
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.on_upgrade(move |socket| {
+                        cloud::guarded(login, stream_user(socket, a, 2, id))
+                    })
+                },
+            ),
         )
         .route(
             "/api/drive/ws",
-            get(|State(a): State<Shared>, ws: WebSocketUpgrade| async move {
-                ws.max_message_size(600000)
-                    .on_upgrade(move |socket| stream(socket, a, 0))
-            }),
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.max_message_size(600000).on_upgrade(move |socket| {
+                        cloud::guarded(login, stream_user(socket, a, 0, id))
+                    })
+                },
+            ),
         )
         .route(
             "/api/drive/input",
-            get(|State(a): State<Shared>, ws: WebSocketUpgrade| async move {
-                ws.max_message_size(600000)
-                    .on_upgrade(move |socket| input(socket, a))
-            })
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.max_message_size(600000)
+                        .on_upgrade(move |socket| cloud::guarded(login, input(socket, a, id)))
+                },
+            )
             .post(|State(a): State<Shared>, Json(q): Json<V>| async move {
                 reply(process(&a, "drive/input", &q))
             }),
@@ -1221,24 +1300,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .fallback_service(tower_http::services::ServeDir::new(root))
         .layer(axum::middleware::from_fn(
             move |req: axum::extract::Request, next: axum::middleware::Next| async move {
-                if !net::valid(&req, addr, secure) {
+                if !secure && !net::valid(&req, addr, false) {
                     return StatusCode::FORBIDDEN.into_response();
                 }
                 next.run(req).await
             },
         ))
-        .with_state(app);
+        .with_state(app.clone());
     if secure {
-        return net::secure(listener, router, addr).await;
+        return cloud::serve(listener, app, router).await;
     }
     if dedicated {
         println!("Host {open}");
     }
     println!("ARTINX-Soul (A-SOUL)  {url}");
-    if args.iter().any(|a| a == "--open") {
-        std::process::Command::new("explorer.exe")
-            .arg(&open)
-            .spawn()?;
+    announce("menu", addr.port());
+    if (open_cloud || args.iter().any(|a| a == "--open")) && !args.iter().any(|a| a == "--no-open")
+    {
+        open_url(&if open_cloud {
+            format!("{open}#multiplayer")
+        } else {
+            open
+        })?;
     }
     axum::serve(listener, router).await?;
     Ok(())

@@ -1,6 +1,6 @@
 [package]
 name = "artinx-player"
-version = "0.8.0-beta.1"
+version = "0.8.2"
 edition = "2021"
 
 [[bin]]
@@ -25,6 +25,10 @@ futures-util = {version="0.3",features=["sink"]}
 sha2 = "0.10"
 if-addrs = "0.13"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+form_urlencoded = "1"
+subtle = "2"
+tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
 strip = true

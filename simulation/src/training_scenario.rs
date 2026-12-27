@@ -27,7 +27,7 @@ impl Engine {
                 }
             };
             let (x, y) = (finite("x", r.x)?, finite("y", r.y)?);
-            if !(r.radius..=self.arena.width-r.radius).contains(&x) || !(r.radius..=self.arena.height-r.radius).contains(&y) {
+            if !(r.radius..=self.court.width-r.radius).contains(&x) || !(r.radius..=self.court.height-r.radius).contains(&y) {
                 return Err("Training robot is outside the field".into());
             }
             let heading = finite("heading", r.heading)?;
@@ -44,11 +44,11 @@ impl Engine {
         }
         for (index, x, y, heading, aim, pitch, ammo) in updates {
             let r = &mut self.robots[index];
-            r.x=x; r.y=y; r.z=height_at(&self.arena,x,y);
+            r.x=x; r.y=y; r.z=height_at(&self.court,x,y);
             r.heading=heading; r.aim=aim; r.pitch=pitch; r.ammo=ammo;
             r.quaternion=[0.0,0.0,(heading/2.0).sin(),(heading/2.0).cos()];
         }
-        self.physics=Some(physics::PhysicsWorld::new(&self.arena,&self.robots,&config().robot_designs));
+        self.physics=Some(physics::PhysicsWorld::new(&self.court,&self.robots,&config().robot_designs));
         Ok(())
     }
 }

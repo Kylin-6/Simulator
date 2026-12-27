@@ -1,5 +1,5 @@
 .battle-report{
-  position:absolute;inset:0;z-index:18;pointer-events:none;display:grid;place-items:center;
+  position:absolute;inset:0;z-index:31;pointer-events:none;display:grid;place-items:center;
   background:#02091499;color:#f3f7ff;font-variant-numeric:tabular-nums;
   --report-muted:#a9bfce;--report-signal:#89ecd8;--report-gold:#ffda82;
 }

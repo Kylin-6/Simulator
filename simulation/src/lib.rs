@@ -125,7 +125,7 @@ pub struct Zone {
     pub polygon: Vec<[f64; 2]>,
 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Arena {
+pub struct Court {
     pub name: String,
     pub width: f64,
     pub height: f64,
@@ -172,7 +172,7 @@ fn season_2026() -> String {
 }
 #[derive(Clone, Deserialize)]
 pub struct Config {
-    pub maps: BTreeMap<String, Arena>,
+    pub maps: BTreeMap<String, Court>,
     pub specs: BTreeMap<String, Spec>,
     pub rulebook: Value,
     pub simulation_assumptions: Value,
@@ -606,7 +606,7 @@ pub struct Engine {
     pub status: String,
     pub winner: Option<String>,
     pub reason: Option<String>,
-    pub arena: Arena,
+    pub court: Court,
     pub robots: Vec<Robot>,
     pub bases: BTreeMap<String, Base>,
     pub outposts: BTreeMap<String, Base>,
@@ -738,8 +738,8 @@ fn terrain_elevation(t: &Terrain, x: f64, y: f64) -> f64 {
     }
 }
 /// Progress along a fly slope's 17 degree run (0 at the low end, 1 at the crest).
-pub fn fly_slope_progress(arena: &Arena, x: f64, y: f64) -> Option<f64> {
-    arena
+pub fn fly_slope_progress(court: &Court, x: f64, y: f64) -> Option<f64> {
+    court
         .terrain
         .iter()
         .filter(|t| t.id.ends_with("_fly_slope") && contains(x, y, t))
@@ -764,13 +764,13 @@ pub fn in_zone_rect(zone: &Value, x: f64, y: f64, margin: f64) -> bool {
         && y >= n("y") - margin
         && y <= n("y") + n("h") + margin
 }
-pub fn height_at(arena: &Arena, x: f64, y: f64) -> f64 {
-    field_height(arena, x, y, false)
+pub fn height_at(court: &Court, x: f64, y: f64) -> f64 {
+    field_height(court, x, y, false)
 }
-fn field_height(arena: &Arena, x: f64, y: f64, airborne: bool) -> f64 {
-    let substrate = y.min(arena.height - y).max(0.0) * arena.floor_slope_deg.to_radians().tan();
+fn field_height(court: &Court, x: f64, y: f64, airborne: bool) -> f64 {
+    let substrate = y.min(court.height - y).max(0.0) * court.floor_slope_deg.to_radians().tan();
     substrate
-        + arena
+        + court
             .terrain
             .iter()
             .filter(|t| contains(x, y, t) && !(airborne && t.kind == "helipad"))
@@ -990,13 +990,14 @@ impl Engine {
         if !duration.is_finite() || !(1.0..=420.0).contains(&duration) {
             return Err("duration must be in [1,420]; rulebook matches use 420".into());
         }
-        let mut arena = conf.maps.get(map).ok_or("Unknown map")?.clone();
-        if player_terrain {
-            if arena.name != "rmuc2027" || arena.layout_revision != "chapter4-2027-v2" {
+        let mut court = conf.maps.get(map).ok_or("Unknown map")?.clone();
+        // All RMUC 2027 sessions share the terrain used by the STEP mesh.
+        // A saved or omitted player_terrain flag cannot select another map.
+        if court.name == "rmuc2027" || player_terrain {
+            if court.name != "rmuc2027" || court.layout_revision != "chapter4-2027-v2" {
                 return Err("Measured player terrain requires RMUC 2027 chapter 4 v2".into());
             }
             // Publish the identical geometry to all clients before static snapshots are cached.
-            // Legacy replays and policy matches never opt in.
             #[derive(Deserialize)]
             struct Patch {
                 terrain: Vec<Terrain>,
@@ -1004,11 +1005,11 @@ impl Engine {
             }
             let patch: Patch = serde_json::from_str(include_str!("../../config/player_terrain_2027.json"))
                 .map_err(|e| e.to_string())?;
-            arena.terrain = patch.terrain;
-            arena.obstacles = patch.obstacles;
-            arena.field_geometry["player_terrain"] = Value::Bool(true);
+            court.terrain = patch.terrain;
+            court.obstacles = patch.obstacles;
+            court.field_geometry["player_terrain"] = Value::Bool(true);
         }
-        let season_key = arena.season.clone();
+        let season_key = court.season.clone();
         let season: u32 = season_key.parse().map_err(|_| "Unknown rules season")?;
         let season_conf = conf.seasons.get(&season_key).cloned().unwrap_or(Value::Null);
         // Every deployed model must pass this season's construction inspection.
@@ -1078,6 +1079,9 @@ impl Engine {
                         })
                         .collect()
                 });
+            if deployments.iter().any(|item| !conf.robot_designs.contains_key(&item.model.to_string())) {
+                return Err(format!("No supported default lineup for season {season_key}"));
+            }
             let (mut ground, mut air) = (0usize, 0usize);
             let ground_count=deployments.iter().filter(|d|conf.robot_designs[&d.model.to_string()]["role"]!="aerial").count();
             let air_count=deployments.len()-ground_count;
@@ -1087,33 +1091,33 @@ impl Engine {
                 let role = d["role"].as_str().ok_or("Model role missing")?;
                 let spec = specs.get(role).ok_or("Role has no spec in this season")?;
                 let pos = if fixed_slots {
-                    arena.spawn_points[team][&slot.to_string()]
+                    court.spawn_points[team][&slot.to_string()]
                 } else if role == "aerial" && season == 2027 {
-                    let h = &arena.hangars[team];
+                    let h = &court.hangars[team];
                     [h["x"].as_f64().unwrap_or(14.0), h["y"].as_f64().unwrap_or(7.5)]
                 } else if role == "aerial" {
                     let columns=(air_count as f64).sqrt().ceil().max(1.0) as usize;
-                    let x = 1.4 + (air%columns) as f64 * (0.9f64).min((arena.width/2.0-2.5)/columns as f64);
-                    let y = 1.85 + (air/columns) as f64 * (0.9f64).min((arena.height-3.7)/columns as f64);
+                    let x = 1.4 + (air%columns) as f64 * (0.9f64).min((court.width/2.0-2.5)/columns as f64);
+                    let y = 1.85 + (air/columns) as f64 * (0.9f64).min((court.height-3.7)/columns as f64);
                     air += 1;
                     if team == "red" {
                         [x, y]
                     } else {
-                        [arena.width - x, arena.height - y]
+                        [court.width - x, court.height - y]
                     }
                 } else {
                     let (x,y)=if ground_count<=12 {([0.9,1.9,3.5][ground%3],[5.3,6.3,8.7,9.7][ground/3])}
                     else {
                         let columns=(ground_count as f64).sqrt().ceil() as usize;
                         let rows=ground_count.div_ceil(columns);
-                        (0.9+(ground%columns) as f64*(1.05f64).min((arena.width/2.0-1.8)/(columns-1).max(1) as f64),
-                         5.3+(ground/columns) as f64*(1.05f64).min((arena.height-6.2)/(rows-1).max(1) as f64))
+                        (0.9+(ground%columns) as f64*(1.05f64).min((court.width/2.0-1.8)/(columns-1).max(1) as f64),
+                         5.3+(ground/columns) as f64*(1.05f64).min((court.height-6.2)/(rows-1).max(1) as f64))
                     };
                     ground += 1;
                     if team == "red" {
                         [x, y]
                     } else {
-                        [arena.width - x, arena.height - y]
+                        [court.width - x, court.height - y]
                     }
                 };
                 let size: [f64; 3] = serde_json::from_value(d["chassis_size_m"].clone()).unwrap();
@@ -1126,9 +1130,9 @@ impl Engine {
                     x: pos[0],
                     y: pos[1],
                     z: if season == 2027 && role == "aerial" {
-                        arena.hangars[team]["z"].as_f64().unwrap_or(1.6)
+                        court.hangars[team]["z"].as_f64().unwrap_or(1.6)
                     } else {
-                        height_at(&arena, pos[0], pos[1])
+                        height_at(&court, pos[0], pos[1])
                     },
                     vx: 0.0,
                     vy: 0.0,
@@ -1345,7 +1349,7 @@ impl Engine {
                     crossing_buffs: BTreeMap::new(),
                     drone_mode: if season == 2027 && role == "aerial" { "attack".into() } else { String::new() },
                     drones: if season == 2027 && role == "aerial" {
-                        season2027::make_drones(team, slot, d, &arena)
+                        season2027::make_drones(team, slot, d, &court)
                     } else {
                         Vec::new()
                     },
@@ -1357,14 +1361,14 @@ impl Engine {
         let base_hp = rules["structures"]["base_hp"].as_f64().unwrap_or(5000.0);
         let outpost_hp = rules["structures"]["outpost_hp"].as_f64().unwrap_or(1500.0);
         for team in ["red", "blue"] {
-            let b = arena.bases[team];
-            let o = arena.outposts[team];
+            let b = court.bases[team];
+            let o = court.outposts[team];
             bases.insert(
                 team.into(),
                 Base {
                     x: b[0],
                     y: b[1],
-                    z: height_at(&arena, b[0], b[1]),
+                    z: height_at(&court, b[0], b[1]),
                     hp: base_hp,
                     max_hp: base_hp,
                     radius: 0.49,
@@ -1386,7 +1390,7 @@ impl Engine {
                 Base {
                     x: o[0],
                     y: o[1],
-                    z: height_at(&arena, o[0], o[1]) - arena.outpost_plinth_m,
+                    z: height_at(&court, o[0], o[1]) - court.outpost_plinth_m,
                     hp: outpost_hp,
                     max_hp: outpost_hp,
                     radius: 0.30,
@@ -1404,7 +1408,7 @@ impl Engine {
                 },
             );
         }
-        let zones = arena
+        let zones = court
             .zones
             .iter()
             .map(|z| (z.id.clone(), ZoneState::default()))
@@ -1443,7 +1447,7 @@ impl Engine {
             status: "ready".into(),
             winner: None,
             reason: None,
-            arena,
+            court,
             robots,
             bases,
             outposts,
@@ -1533,7 +1537,7 @@ impl Engine {
             engine.update_rulebook_buffs();
         }
         engine.physics = Some(physics::PhysicsWorld::new(
-            &engine.arena,
+            &engine.court,
             &engine.robots,
             &conf.robot_designs,
         ));
@@ -1554,9 +1558,9 @@ impl Engine {
     }
     pub fn rules_profile(&self) -> &'static str {
         if self.season == 2027 {
-            "rmuc-2027-v1.0.0-arena-v1"
+            "rmuc-2027-v1.0.0-soul-v1"
         } else {
-            "rmuc-2026-v1.0.0-arena-v3"
+            "rmuc-2026-v1.0.0-soul-v3"
         }
     }
     pub fn snapshot(&self) -> Value {
@@ -1569,7 +1573,7 @@ impl Engine {
     /// Frame fields that never change during a match.
     pub fn static_snapshot(&self) -> [(&'static str, Value); 4] {
         [
-            ("arena", json!(self.arena)),
+            ("court", json!(self.court)),
             ("robot_models", json!(self.robot_models)),
             ("rulebook_rules", self.public_rule_summary()),
             ("simulation_assumptions", self.sim.clone()),
@@ -1803,7 +1807,7 @@ impl Engine {
                 .any(|p| self.point_in_camera(a,p) && world.visible(i, j, eye, p));
         }
         if !Self::sight_points(b).into_iter().any(|p|self.point_in_camera(a,p)){return false;}
-        self.arena.obstacles.iter().all(|w| {
+        self.court.obstacles.iter().all(|w| {
             segment_box(a.x, a.y, b.x - a.x, b.y - a.y, w)
                 .map(|t| {
                     let z = a.z + 1.05 + (b.z + 0.65 - a.z - 1.05) * t;
@@ -1813,12 +1817,12 @@ impl Engine {
         })
     }
     pub fn observation(&self, team: &str, slots: Option<&[u32]>) -> Value {
-        let mut observation = self.observation_without_arena(team, slots);
-        observation["arena"] = json!(self.arena);
+        let mut observation = self.observation_without_court(team, slots);
+        observation["court"] = json!(self.court);
         observation
     }
-    /// `observation` minus the static arena map, which a transport can encode once per match.
-    pub fn observation_without_arena(&self, team: &str, slots: Option<&[u32]>) -> Value {
+    /// `observation` minus the static court map, which a transport can encode once per match.
+    pub fn observation_without_court(&self, team: &str, slots: Option<&[u32]>) -> Value {
         let friends: Vec<&Robot> = self.robots.iter().filter(|r| r.team == team).collect();
         let observers: Vec<&Robot> = friends
             .iter()
@@ -1954,13 +1958,13 @@ impl Engine {
     #[cfg(test)]
     fn blocked(&self, x: f64, y: f64, radius: f64) -> bool {
         if x < radius
-            || x > self.arena.width - radius
+            || x > self.court.width - radius
             || y < radius
-            || y > self.arena.height - radius
+            || y > self.court.height - radius
         {
             return true;
         }
-        self.arena
+        self.court
             .obstacles
             .iter()
             .filter(|w| !w.id.contains("roof"))
@@ -2126,7 +2130,7 @@ impl Engine {
             let world = self.physics.as_mut().expect("physics initialized");
             world.enable_player_drive(&mut self.robots);
             world.set_jump_pilots(commands);
-            if self.season == 2027 { world.align_player_deck(&self.arena); }
+            if self.season == 2027 { world.align_player_deck(&self.court); }
         }
         let mut actions = Vec::with_capacity(self.robots.len());
         for i in 0..self.robots.len() {
@@ -2146,7 +2150,7 @@ impl Engine {
         let world = self.physics.as_mut().expect("physics initialized");
         for k in 1..=6 {
             let now = (6 * self.countdown_ticks + k) as f64 * physics::PHYSICS_DT;
-            world.step(&self.arena, &mut self.robots, &actions, &goals, now, &self.sim);
+            world.step(&self.court, &mut self.robots, &actions, &goals, now, &self.sim);
             for (i, farthest) in &mut pilots {
                 let r = &self.robots[*i];
                 let base = &self.bases[&r.team];
@@ -2228,7 +2232,7 @@ impl Engine {
                 self.step_base_armor = self.player_field && commands["step_base_armor"] == true;
                 self.player_pickup_lift = self.player_field && commands["player_pickup_lift"] == true;
                 if self.player_field {
-                    self.physics.as_mut().expect("physics initialized").align_player_deck(&self.arena);
+                    self.physics.as_mut().expect("physics initialized").align_player_deck(&self.court);
                 }
             }
             self.armor_orders(commands);
@@ -2253,10 +2257,10 @@ impl Engine {
         let turn = self.rune_angle - rune_start;
         let shaft_step = turn.sin().atan2(turn.cos()) / 6.;
         for substep in 0..6 {
-            world.turn_rune(&self.arena, rune_start + shaft_step * (substep + 1) as f64);
+            world.turn_rune(&self.court, rune_start + shaft_step * (substep + 1) as f64);
             self.micro_time = (substep + 1) as f64 * physics::PHYSICS_DT;
             let now = self.time();
-            world.step(&self.arena, &mut self.robots, &actions, &goals, now, &self.sim);
+            world.step(&self.court, &mut self.robots, &actions, &goals, now, &self.sim);
             self.physics = Some(world);
             if self.season == 2027 {
                 self.fire_2027(&actions);
@@ -2315,7 +2319,7 @@ impl Engine {
         // of once per shot per substep: the wall rotations (`cos`/`sin` per wall would otherwise be
         // recomputed for every sweep), the base shells, the armour plates and the drone radius.
         let walls: Vec<(f64, f64)> = self
-            .arena
+            .court
             .obstacles
             .iter()
             .map(|w| (w.rotation.cos(), w.rotation.sin()))
@@ -2383,7 +2387,7 @@ impl Engine {
                 }
                 first = Some((t, kind, index, normal));
             };
-            for (w, (c, s)) in self.arena.obstacles.iter().zip(walls.iter()) {
+            for (w, (c, s)) in self.court.obstacles.iter().zip(walls.iter()) {
                 if let Some((t, normal)) = segment_box_3d_rot(p.x, p.y, p.z, p.radius, dx, dy, dz, w, *c, *s) {
                     contact(t, 0, 0, normal);
                 }
@@ -2470,9 +2474,9 @@ impl Engine {
             let n = (length / 0.2).ceil().max(1.0) as u32;
             for i in 1..=n {
                 let t = i as f64 / n as f64;
-                if p.z + dz * t <= height_at(&self.arena, p.x + dx * t, p.y + dy * t) {
+                if p.z + dz * t <= height_at(&self.court, p.x + dx * t, p.y + dy * t) {
                     let (x, y, h) = (p.x + dx * t, p.y + dy * t, p.radius.max(1e-4));
-                    let floor = |x, y| height_at(&self.arena, x, y);
+                    let floor = |x, y| height_at(&self.court, x, y);
                     contact(t, 0, 0, [floor(x-h, y)-floor(x+h, y), floor(x, y-h)-floor(x, y+h), 2.0*h]);
                     break;
                 }
@@ -2516,9 +2520,9 @@ impl Engine {
             p.remaining -= length;
             p.remaining > 0.0
                 && p.x >= 0.0
-                && p.x <= self.arena.width
+                && p.x <= self.court.width
                 && p.y >= 0.0
-                && p.y <= self.arena.height
+                && p.y <= self.court.height
         });
         self.projectiles = projectiles;
     }

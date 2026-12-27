@@ -1,7 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
 import {Check,Maximize2,Minimize2,Volume2,VolumeX,X} from 'lucide-react';
+import {touch} from '../mobile/device';
+import {TouchHelp} from '../mobile/TouchControls';
 import {roleTitle} from './formation';
 import {runeOperator} from '../pilotRune';
+import {balanceInfantry} from '../pilotHud';
 import type {RobotHardware} from '../types';
 
 export type MenuKind='help'|'settings';
@@ -37,7 +40,7 @@ export function MenuDialog({kind,model,close,onSound,sound,effects,setEffects,hu
       <div className="bay-dialog-head"><div><div className="bay-overline"><i/>{help?'CONTROLS':'SETTINGS'}</div>
         <h2 id="bay-dialog-title">{help?(model.role==='aerial'?'指挥手操作':'驾驶操作'):'游戏设置'}</h2></div><button aria-label="关闭" onClick={close}><X size={19}/></button></div>
       {help?<><div className="bay-caption">{model.name}　/　{roleTitle(model)}</div>
-        {model.role==='aerial'?<>
+        {touch?<TouchHelp air={model.role==='aerial'}/>:model.role==='aerial'?<>
           <div className="bay-bindings">
             <span><kbd>V / 右键</kbd>指挥菜单</span><span><kbd>Q / E</kbd>三侧云台与四分屏轮切</span>
             <span><kbd>按住 Tab</kbd>双方战况与雷达情报</span>
@@ -62,8 +65,8 @@ export function MenuDialog({kind,model,close,onSound,sound,effects,setEffects,hu
           {(model.slot===2734||model.slot===2735)&&model.transform_allowed&&<span><kbd>E</kbd>降姿过洞 / 复位</span>}
           {(model.slot===2733||model.slot===2773||model.slot===2774)&&model.transform_allowed&&<span><kbd>E</kbd>折叠 / 展开云台</span>}
           {model.leg_type&&<span><kbd>空格</kbd>跳跃</span>}
-          {model.slot===305&&<span><kbd>Z</kbd>大跳 · 松开可再跳</span>}
-          {model.slot===305&&<span><kbd>U</kbd>显示 / 隐藏起跳线</span>}
+          {balanceInfantry(model.slot)&&<span><kbd>Z</kbd>大跳 · 松开可再跳</span>}
+          {balanceInfantry(model.slot)&&<span><kbd>U</kbd>显示 / 隐藏起跳线</span>}
           {model.role==='sentry'&&<span><kbd>Y</kbd>姿态选择与强化</span>}
           {model.role==='heavy'&&<>
             <span><kbd>按住 I</kbd>在矿区取矿</span><span><kbd>I</kbd>装配区选级</span>
@@ -81,7 +84,7 @@ export function MenuDialog({kind,model,close,onSound,sound,effects,setEffects,hu
             value={Math.round(effects*100)} onChange={e=>setEffects(e.currentTarget.valueAsNumber/100)}/>
           <output>{Math.round(effects*100)}%</output>
         </label>
-        {document.fullscreenEnabled&&<div className="bay-setting"><strong>显示模式</strong>
+        {!touch&&document.fullscreenEnabled&&<div className="bay-setting"><strong>显示模式</strong>
           <button onClick={()=>void toggleFull()}>{full?<Minimize2 size={17}/>:<Maximize2 size={17}/>}{full?'退出全屏':'进入全屏'}</button></div>}
         <div className="bay-setting"><strong>驾驶仪表大小</strong>
           <div>{[.85,1,1.1].map((size,index)=><button key={size} aria-pressed={hud===size} onClick={()=>setHud(size)}>

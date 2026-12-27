@@ -1,58 +1,24 @@
-# ARTINX-Soul 云端训练房
+# ARTINX-Soul 云房部署
 
-一台 Linux 主机运行一间房。仿真、AI、命中、比分、机位和回放都在服务端。玩家使用与服务器同版的完整客户端，地图、模型、声音和画面在本机加载。[局域网开房](LAN.md)仍使用原来的启动器。
+一台 Linux 主机运行一间训练房。Rust 程序 `artinx-player --room` 在同一个进程中提供仿真、AI、主持与玩家服务。游戏页、在线客户端和队内完整版要使用同一个前端构建。
 
-## 两个入口
-
-| 用途 | 监听地址 | 权限 |
-| --- | --- | --- |
-| 玩家与观众 | `ARTINX_ROOM_IP` 指定的 IPv4，TCP 62717 | HTTPS 和 WSS。要求双向 TLS、房间口令和同源校验。只传房间和对局数据。 |
-| 主持与裁判 | `127.0.0.1:62717` | 仅允许服务器本机回环连接。主持人通过 SSH 端口转发使用，不能入座或驾驶。 |
-
-这套入口要求服务器网卡可以直接绑定玩家连接的 IPv4，证书中的 IP、客户端预设地址与之相同。不能使用通配地址。不要将回环管理端口转发至公网，不在前面挂反向代理。玩家接口不提供静态资源、完整回放、代码上传或主持权限。没有房间证书的浏览器直接访问公网地址会失败。
-
-## 准备发布目录
-
-解压本分支构建的 `ARTINX-Soul-LAN.tar.gz`，使用稳定版 Rust 和 C 编译工具。玩家包和服务器必须使用同一次前端构建的 `frontend/dist` 与其中的 `build.txt`。
-
-```sh
-cd ARTINX-Soul-LAN
-cargo build --locked --release --jobs 1 --manifest-path player/Cargo.toml
-install -m 755 player/target/release/artinx-player ./artinx-player
-```
-
-将完整目录放在服务用户可以读取的固定位置，例如 `/opt/artinx/releases/` 下按版本分别存放。准备名为 `artinx` 的无特权用户和同名组，发布目录由管理账户维护。另建 `/var/lib/artinx/room` 供服务用户读写，回放保存在 `native/` 下。
-
-## 证书和邀请
-
-管理员单独管理下列文件，放在服务器的 `/etc/artinx/` 中。模板通过 systemd 的 `LoadCredential` 传入。限制源文件仅管理员可读。不要将这些文件或玩家邀请提交到 Git。
-
-| 文件 | 用途 |
+| 地址 | 服务 |
 | --- | --- |
-| `server.crt` 和 `server.key` | 服务端证书链和配套私钥。客户端只随附信任用的公开证书。 |
-| `players.crt` | 用于验证玩家证书的签发机构公开证书。签发私钥留在管理端。 |
-| `room` | 与团队通行证首行一致的 8 位随机数字邀请码。保留前导零。玩家还必须持有有效客户端证书。 |
+| 服务器 IPv4 的 62719 端口 | 浏览器和手机使用 HTTPS 与 WSS。下载页位于 `/soul/`。玩家输入房间密码，管理页另有账号和来源网段限制。 |
+| 服务器 IPv4 的 62717 端口 | 队内完整版通过双向 TLS 连接。另需输入房间密码。 |
+| 127.0.0.1 的 62717 端口 | 主持与裁判的本地管理接口。仅用于服务器本机，不对外转发。 |
 
-全队使用同一份[完整联机包](CLOUD_CLIENT.md)，其中包含一份团队玩家邀请。只把 ZIP 发给队友。每次加入都建立独立会话，分别选择机位或观战。分享此包即授予玩家和观众入场权限，不包含云房主持或裁判权限。若更换服务端证书、房间口令或玩家签发机构，需同步更新联机包。服务重启会让旧的房间会话失效。
+## 构建与发布目录
 
-## 启动与更新
+从同一份 main 源码执行 `bun install --frozen-lockfile`、`bun run build` 和 `bun run build:phone`。服务器程序用 `cargo build --locked --release --manifest-path player/Cargo.toml` 在 Linux 上构建。网站见[介绍与下载](../website/README.md)。将以下内容放进新的发布目录。
 
-使用 [systemd 模板](../scripts/artinx-room.service.in)，把全部 `@RELEASE@` 替换为新发布目录的绝对路径，把 `@ROOM_IP@` 替换为本机对外 IPv4，保存为 `/etc/systemd/system/artinx-room.service`。在服务器上以管理权限核对后首次启动。
+- 根目录放可执行文件 `artinx-player`、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`。
+- `frontend/dist` 放完整桌面构建，包括同一次生成的 build.txt 和 release.json。手机构建放在 `frontend/phone`。
+- 将网站构建输出放入 `frontend/website`。只发布下载页使用的文件。按 files.json 核对三个公开安装包，下载文件存放在 `/opt/artinx/downloads/`，文件名为 SHA-256 前 14 位、连字符和原文件名。队内包和邀请文件不得放入公开下载区。
+- `scripts` 放 cloud-start.js、cloud-cache.js、android-release.json 和签名后的 desktop-release.json。
 
-```sh
-systemd-analyze verify /etc/systemd/system/artinx-room.service
-systemctl daemon-reload
-systemctl enable --now artinx-room.service
-systemctl is-active artinx-room.service
-curl --noproxy '*' --fail http://127.0.0.1:62717/api/host/state
-```
+## 运行和验证
 
-主持电脑连接 SSH 时只绑定本机回环，例如在配置好 `SSH_DESTINATION` 为实际 SSH 目标后执行以下命令，保留窗口。
+按 [systemd 模板](../scripts/artinx-room.service.in) 配置发布目录、服务端 IPv4 和允许管理的 IPv4 CIDR 网段。多个网段用逗号隔开。保留原有凭据文件的权限和路径。server.key、server.crt、players.crt、room 和 host 由 systemd 注入。room 存放玩家密码，host 分两行存放管理账号和密码。密钥、邀请文件和口令不进入源码或公开包。
 
-```sh
-ssh -N -T -o ExitOnForwardFailure=yes -L 127.0.0.1:62717:127.0.0.1:62717 "$SSH_DESTINATION"
-```
-
-打开[本机主持台](http://127.0.0.1:62717/)。玩家入座并准备后，由主持人开赛。未入座的人可以在比赛中加入观战。管理端可以选择观众或裁判。服务器上能访问该回环端口的本地用户也能主持，请只给可信管理员系统登录权限。
-
-更新时先构建新版本并保存旧服务配置。待房间回到备战且没有玩家，确认回放已保存，再切换模板中的发布目录，执行 `systemctl daemon-reload` 和 `systemctl restart artinx-room.service`。保留用户数据目录、证书、房间口令和旧发布目录。检查本机主持状态、匹配版本的客户端进房、开赛和回放。失败时恢复旧配置，重新加载并重启，玩家改用匹配的旧客户端。
+切换前核对本机 `/api/host/state` 中的比赛、机位、观战和错误状态。等房间空闲再切换。保留原服务配置以备回退。重启后检查下载页、安装包分段下载、桌面和安卓版本清单、玩家登录、资源哈希和队内双向 TLS。回退时恢复原配置并重新加载和启动服务。

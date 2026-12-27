@@ -12,7 +12,7 @@ const dist = path.resolve(game || '.', 'frontend/dist');
 fs.mkdirSync('build', {recursive: true});
 const root = fs.mkdtempSync(path.resolve('build/history-test-'));
 const old = path.join(root,'cup-data');
-const journal = path.join(old,'arena.sqlite3');
+const journal = path.join(old,'soul.sqlite3');
 const native = path.join(root,'native');
 const id = '0123456789abcdef';
 const current = id.repeat(2);

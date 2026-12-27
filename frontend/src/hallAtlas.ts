@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import type {Arena} from './types';
+import type {Court} from './types';
 
 // Single static atlas for the entire building. No second render of the
 // match and no live enemy positions on the overhead screens.
-export function hallAtlas(year:string,arena?:Arena){
+export function hallAtlas(year:string,court?:Court){
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=2048;
   const c=canvas.getContext('2d')!;
@@ -27,7 +27,7 @@ export function hallAtlas(year:string,arena?:Arena){
   }
   fill(0,0,2048,2048,'#12121a');
   // Seat backs, risers, aisle lights and the audience are viewed from
-  // across the arena. Keep their detail in mipmaps rather than thousands of boxes.
+  // across the court. Keep their detail in mipmaps rather than thousands of boxes.
   for(let row=0;row<12;row++){
     const y=row*42+5;
     fill(0,y,2048,42,fade(y,42,'#0c0b11','#272027'));
@@ -49,7 +49,13 @@ export function hallAtlas(year:string,arena?:Arena){
       }
     }
   }
-  fill(0,0,2048,512,fade(0,512,'#08061594','#190e201f'));
+  fill(0,0,2048,512,fade(0,512,'#080610ba','#170c1930'));
+  // The seating banks are dim between the lit aisles. Bake this into
+  // the atlas so it stays still under a moving broadcast camera.
+  const aisle=c.createLinearGradient(0,0,2048,0);
+  for(const [x,a] of [[0,.05],[.22,.58],[.5,.09],[.7,.48],[.83,.38],[1,.05]])
+    aisle.addColorStop(x,'rgba(6,5,13,'+a+')');
+  fill(0,0,2048,512,aisle);
   // Glazed concourse, doorways and glass rail.
   fill(0,512,2048,256,fade(512,256,'#453c41','#151319'));
   for(let i=0;i<8;i++){
@@ -64,6 +70,7 @@ export function hallAtlas(year:string,arena?:Arena){
   }
   for(const y of [668,706,737])fill(0,y,2048,5,'#625f69');
   for(let x=0;x<2048;x+=64)fill(x,668,3,79,'#29252b');
+  fill(0,512,2048,256,fade(512,256,'#ffe2b82c','#09091657'));
   // Midnight blue and gold in the supplied finals photograph.
   fill(0,768,2048,128,fade(768,128,'#5d5186','#272856'));
   for(const y of [775,885])fill(0,y,2048,4,'#ffda95');
@@ -82,24 +89,24 @@ export function hallAtlas(year:string,arena?:Arena){
   fill(0,0,513,66,'#b43037');fill(512,0,512,66,'#215bab');
   label('RED',105,36,35,'#fff7f1',true);label('BLUE',918,36,35,'#f4f9ff',true);
   fill(281,0,462,66,'#181927');label('ROBOMASTER  '+year,512,36,31,'#f8deb3',true);
-  if(arena){
-  c.save();c.translate(99,77);c.scale(826/arena.width,422/arena.height);
-  fill(0,0,arena.width,arena.height,'#4e5469');
+  if(court){
+  c.save();c.translate(99,77);c.scale(826/court.width,422/court.height);
+  fill(0,0,court.width,court.height,'#4e5469');
   c.lineWidth=.042;c.strokeStyle='#f2ebe1';
-  for(const t of arena.terrain){
+  for(const t of court.terrain){
     if(t.elevation<=0)continue;
     c.fillStyle=t.kind==='ramp'?'#828496':'#a0a3b0';c.beginPath();
     if(t.polygon)t.polygon.forEach(([x,y])=>c.lineTo(x,y));
     else c.rect(t.x,t.y,t.w,t.h);
     c.closePath();c.fill();c.stroke();
   }
-  for(const w of arena.obstacles){
+  for(const w of court.obstacles){
     c.save();c.translate(w.x+w.w/2,w.y+w.h/2);c.rotate(w.rotation||0);
     fill(-w.w/2,-w.h/2,w.w,w.h,'#24293a');c.strokeRect(-w.w/2,-w.h/2,w.w,w.h);c.restore();
   }
-  for(const z of arena.zones){
+  for(const z of court.zones){
     if(!z.radius||z.radius>3)continue;
-    c.strokeStyle=z.x<arena.width/2?'#ff9481':'#94caff';
+    c.strokeStyle=z.x<court.width/2?'#ff9481':'#94caff';
     c.lineWidth=.1;c.beginPath();c.arc(z.x,z.y,z.radius,0,Math.PI*2);c.stroke();
   }
   c.restore();
@@ -130,6 +137,25 @@ export function hallAtlas(year:string,arena?:Arena){
   }
   label('RM',430,1801,174,'#ffc762',true);label('THE FINALS',430,1910,52,'#fff0bf',true);
   fill(1670,1700,360,332,'#ffffff');
+  // Work lane under the court skirt. Five atlas pixels per metre. The
+  // partition lights face inwards, the desks cut off the overhead pools.
+  c.save();c.translate(1792,1220);c.scale(5,-5);
+  fill(-47,-39,94,78,'#0d0d14');
+  function pool(x:number,z:number,w:number,d:number,color:string){
+    c.save();c.translate(x,z);c.scale(w,d);
+    const g=c.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,color);g.addColorStop(1,'transparent');
+    fill(-1,-1,2,2,g);c.restore();
+  }
+  for(const s of [-1,1]){
+    for(const x of [-11,0,11])pool(x,s*8,8,6,'#b09d895c');
+    for(const x of [-10.8,10.8])pool(x,s*11.8,4,1.9,'#42d4ed36');
+    pool(s*15,0,6,13,'#a8969466');
+    pool(s*19,0,2.1,6,'#42d4ed32');
+    for(const x of [-6,6])pool(x,s*10.32,3,1.35,'#02030aff');
+    for(const x of [-10,0,10])pool(x,s*8.5,1.6,1.3,'#05040ce8');
+  }
+  c.restore();
   const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;
   map.anisotropy=4;
   return map;

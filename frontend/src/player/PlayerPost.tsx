@@ -3,19 +3,20 @@ import {HighlightHud,Highlights,MvpCard,Results,Victory} from '../ceremony';
 import {CLIP_SECONDS,highlightReel} from '../highlights';
 import {mvp,type MatchStats} from '../matchStats';
 import {audibleEvents} from '../audioPlaylist';
-import type {ArenaAudio} from '../media';
+import type {SoulAudio} from '../media';
 import type {Frame,MatchEvent,RenderFeed,ServerState} from '../types';
 import {robotImage} from '../thumbnails';
 import {clipView,completedMatch,loadHighlights} from './postMatch';
 import {applySkins} from '../customModels';
 import {applyPlayerModels} from './formation';
+import {offline} from '../mobile/device';
 
 type Phase='victory'|'results'|'highlight'|'mvp'|null;
 
 // PlayerMatch is keyed by the room id. Keep the final score, MVP and cut list
 // independent of the replay feed: seeking a clip must never re-count a hit.
 export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:MatchEvent[],stats:MatchStats,
-                              images:Record<string,string>,audio:ArenaAudio){
+                              images:Record<string,string>,audio:SoulAudio){
   const [step,setStep]=useState<Phase>('victory');
   const phase=completedMatch(live,ending)?step:null;
   const finished=!!phase;
@@ -47,7 +48,7 @@ export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:M
       }).catch(()=>{});
     }
     // Preload just the measured clips during the victory and results screens.
-    if(id&&clips.length)void loadHighlights(id,clips,signal).then(parts=>{
+    if(!offline&&id&&clips.length)void loadHighlights(id,clips,signal).then(parts=>{
       if(signal.aborted)return;
       for(const frames of parts)for(const f of frames){
         applySkins(f,metadata);

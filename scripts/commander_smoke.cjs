@@ -78,11 +78,11 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    await press('开始比赛');
    await page.locator('.cer-skip').waitFor();
    // The station has its own top camera until the first rendered lineup frame.
-   await page.waitForFunction(()=>window.arenaDebug?.camera?.up.y===1);
-   assert.deepEqual(await page.evaluate(()=>window.arenaDebug.camera.up.toArray()),[0,1,0],
+   await page.waitForFunction(()=>window.soulDebug?.camera?.up.y===1);
+   assert.deepEqual(await page.evaluate(()=>window.soulDebug.camera.up.toArray()),[0,1,0],
      'The lineup camera must be upright after loading the command station');
    const station=()=>page.evaluate(()=>{
-     const scene=window.arenaScene;
+     const scene=window.courtScene;
      return ['red','blue'].map(team=>{
        const bay=scene.getObjectByName('DartStation_'+team);
        const rack=bay.getObjectByName('DartLauncher_'+team);
@@ -98,7 +98,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    await page.locator('.drive-inspection').waitFor();
    await key('Enter');
    await page.locator('.command-station').waitFor();
-   await page.waitForFunction(()=>window.arenaDiagnostics().tick>130);
+   await page.waitForFunction(()=>window.soulDiagnostics().tick>130);
    assert.equal(await page.evaluate(()=>!!document.pointerLockElement),false);
    if(fallback){
      const gimbal=page.getByRole('region',{name:'机库二轴云台'});
@@ -169,11 +169,11 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      assert.deepEqual(await order(()=>key('2')),{drone_order:{index:2,mode:'scout'}});
      await key('v');
      await page.waitForFunction(()=>{
-       const pad=window.arenaScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1');
+       const pad=window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1');
        return pad.position.y>.12&&pad.position.y<.193;
      });
      await snap('raising');
-     await page.waitForFunction(()=>window.arenaScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y>=.19599);
+     await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y>=.19599);
      await snap('ready');
      await page.locator('.command-health>div').nth(1).locator('span').filter({hasText:/^起飞 [1-3]s$/}).waitFor();
      await page.waitForTimeout(450);await snap('launch');
@@ -193,9 +193,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      assert.deepEqual(await order(()=>key('4')),{drone_order:{index:2,mode:'dock'}});
      await key('v');
      await page.locator('.command-health>div').nth(1).filter({hasText:'返航'}).waitFor();
-     await page.waitForFunction(()=>window.arenaScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.185);
+     await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.185);
      await snap('lowering');
-     await page.waitForFunction(()=>window.arenaScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.08801);
+     await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.08801);
      assert.equal(crew()[1].state,'docked');
      if(crew()[3].state==='docked')await page.locator('.command-health>div').nth(3).locator('span').filter({hasText:/^起飞 [1-3]s$/}).waitFor();
      assert.equal(crew()[3].state,'flying');
@@ -351,19 +351,19 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    await dart.waitFor({state:'hidden'});
    await key('i');await dart.waitFor();
    await page.waitForFunction(()=>{
-     const gate=window.arenaScene.getObjectByName('DartStation_red').getObjectByName('StationGate');
+     const gate=window.courtScene.getObjectByName('DartStation_red').getObjectByName('StationGate');
      return gate.position.length()>.1&&gate.position.length()<1.1;
    });
    await page.locator('.command-fire').waitFor();
    assert.equal(await dart.locator('button[aria-pressed]:enabled').count(),0);
-   await page.waitForFunction(()=>window.arenaScene.getObjectByName('DartStation_red').getObjectByName('StationGate').position.length()===0);
+   await page.waitForFunction(()=>window.courtScene.getObjectByName('DartStation_red').getObjectByName('StationGate').position.length()===0);
    const [opened,opponent]=await station();
    assert.ok(opened.visible);
    assert.equal(opponent.visible,frame.darts.blue.gate>0);
    assert.deepEqual(opened.rounds,[1,2,3,4]);
    assert.equal(frame.darts.red.phase,'open');
    assert.deepEqual(await order(()=>page.locator('.command-fire').click()),{dart_fire:true});
-   await page.waitForFunction(()=>window.arenaDiagnostics().tick>820);
+   await page.waitForFunction(()=>window.soulDiagnostics().tick>820);
 
    // A swept contact is possible even on approach. Check the actual
    // referee decision and the HUD, independent of the selected mission.
@@ -380,10 +380,10 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    }
    assert.equal(frame.darts.red.remaining,3);
    assert.deepEqual((await station())[0].rounds,[2,3,4]);
-   await page.waitForFunction(()=>window.arenaScene.getObjectByName('DartStation_red').getObjectByName('StationGate').position.length()>.35,null,{timeout:100000});
+   await page.waitForFunction(()=>window.courtScene.getObjectByName('DartStation_red').getObjectByName('StationGate').position.length()>.35,null,{timeout:100000});
    const [closing]=await station();
    assert.ok(closing.visible&&closing.lift<1);
-   await page.waitForFunction(()=>!window.arenaScene.getObjectByName('DartLauncher_red').visible);
+   await page.waitForFunction(()=>!window.courtScene.getObjectByName('DartLauncher_red').visible);
    const [shut]=await station();
    assert.ok(Math.abs(shut.lift)<1e-6);
    assert.deepEqual(shut.rounds,[2,3,4]);

@@ -83,7 +83,7 @@ impl Upstream {
             let root = if FilePath::new("scripts/cloud-address.txt").is_file() {
                 FilePath::new(".")
             } else {
-                FilePath::new(".arena_data/cloud")
+                FilePath::new(".soul_data/cloud")
             };
             let url = fs::read_to_string(root.join("scripts/cloud-address.txt"))?;
             let addr = url
@@ -93,16 +93,12 @@ impl Upstream {
                 .ok_or("地址无效")?
                 .parse::<SocketAddrV4>()?;
             let invitation = fs::read(root.join("room.artinx"))?;
-            let code = std::str::from_utf8(&invitation)?
-                .lines()
-                .next()
-                .and_then(|s| s.strip_prefix("ARTINX-ROOM-1 "))
-                .ok_or("邀请无效")?;
-            if code.len() != 8
-                || !code.bytes().all(|b| b.is_ascii_digit())
-                || (!q["code"].is_null() && q["code"] != code)
-            {
-                return Err("邀请无效".into());
+            if !invitation.starts_with(b"ARTINX-ROOM-2\n") {
+                return Err("请更新队内联机包".into());
+            }
+            let code = q["code"].as_str().unwrap_or("");
+            if !q.is_null() && (code.is_empty() || code.chars().count() > 64) {
+                return Err("请输入房间密码".into());
             }
             let mut roots = RootCertStore::empty();
             roots.add(CertificateDer::from_pem_file(
@@ -137,13 +133,10 @@ impl Upstream {
             cookie: String::new(),
             config: V::Null,
         };
-        if let Some(code) = code {
-            let (status, h, _) = dest
-                .http(
-                    "/api/room/access",
-                    Some(format!("code={code}").into_bytes()),
-                )
-                .await?;
+        if let Some(code) = code.filter(|s| !s.is_empty()) {
+            let encoded = form_urlencoded::Serializer::new(String::new())
+                .append_pair("code",&code).finish().into_bytes();
+            let (status,h,_) = dest.http("/api/room/access", Some(encoded)).await?;
             if status != 303 {
                 return Err("房间准入失败".into());
             }
@@ -164,6 +157,10 @@ impl Upstream {
         {
             return Err("房间已更换".into());
         }
+        if cloud && q.is_null() {
+            dest.config = json!({"room":room});
+            return Ok(dest);
+        }
         let (status, _, data) = dest.http("/api/lan/client", None).await?;
         dest.config = serde_json::from_slice(&data)?;
         if status != 200 || dest.config["build"] != build()? {
@@ -173,7 +170,7 @@ impl Upstream {
         Ok(dest)
     }
 }
-fn build() -> ResultNet<String> {
+pub(super) fn build() -> ResultNet<String> {
     Ok(fs::read_to_string("frontend/dist/build.txt")?
         .trim()
         .to_string())
@@ -245,6 +242,7 @@ pub async fn connect(q: V, cloud: bool) -> ResultNet<u16> {
     tokio::spawn(async move {
         let _ = axum::serve(listener, r).await;
     });
+    announce("player", addr.port());
     Ok(addr.port())
 }
 async fn forward(
@@ -259,6 +257,8 @@ async fn forward(
             | "lan/leave"
             | "lan/state"
             | "lan/start"
+            | "lan/desk"
+            | "lan/ruling"
             | "drive/input"
             | "drive/control"
             | "drive/armor"
@@ -318,7 +318,8 @@ pub async fn local(Path(path): Path<String>, Json(q): Json<V>) -> Response {
                     .await
                     .is_ok()
                 {
-                    return Json(json!({"ok":true})).into_response();
+                    announce("host", 62717);
+                    return Json(json!({"ok":true,"port":62717})).into_response();
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await
             }
@@ -352,7 +353,7 @@ pub async fn status(Path(path): Path<String>) -> Response {
     match path.as_str(){
  "hosting"=>Json(json!({"addresses":addresses(),"running":tokio::net::TcpStream::connect(("127.0.0.1",62717)).await.is_ok()})).into_response(),
  "rooms"=>Json(json!({"available":true,"rooms":rooms()})).into_response(),
- "cloud"=>{let enabled=FilePath::new("scripts/cloud-address.txt").is_file()||FilePath::new(".arena_data/cloud/scripts/cloud-address.txt").is_file();
+ "cloud"=>{let enabled=FilePath::new("scripts/cloud-address.txt").is_file()||FilePath::new(".soul_data/cloud/scripts/cloud-address.txt").is_file();
  let mut v=json!({"enabled":enabled,"online":false});
  if enabled{if let Ok(Ok(d))=tokio::time::timeout(Duration::from_secs(4),Upstream::join(&V::Null,true)).await{v=d.config["room"].clone();v["enabled"]=json!(true);v["online"]=json!(true)}}
  Json(v).into_response()},
@@ -440,95 +441,40 @@ pub fn client() -> V {
 pub async fn secure(
     listener: tokio::net::TcpListener,
     router: Router,
-    addr: std::net::SocketAddr,
+    home: &FilePath,
+    web: bool,
 ) -> ResultNet<()> {
-    let home = std::path::PathBuf::from(std::env::var("CREDENTIALS_DIRECTORY")?);
-    let code = fs::read_to_string(home.join("room"))?.trim().to_string();
-    if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_digit()) {
-        return Err("Invalid invitation".into());
-    }
-    let mut roots = RootCertStore::empty();
-    for cert in CertificateDer::pem_file_iter(home.join("players.crt"))? {
-        roots.add(cert?)?;
-    }
-    let auth = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots)).build()?;
-    let cfg = rustls::ServerConfig::builder()
-        .with_client_cert_verifier(auth)
-        .with_single_cert(
-            vec![CertificateDer::from_pem_file(home.join("server.crt"))?],
-            PrivateKeyDer::from_pem_file(home.join("server.key"))?,
-        )?;
+    let builder = rustls::ServerConfig::builder();
+    let builder = if web {
+        builder.with_no_client_auth()
+    } else {
+        let mut roots = RootCertStore::empty();
+        for cert in CertificateDer::pem_file_iter(home.join("players.crt"))? {
+            roots.add(cert?)?;
+        }
+        builder.with_client_cert_verifier(
+            rustls::server::WebPkiClientVerifier::builder(Arc::new(roots)).build()?,
+        )
+    };
+    let cfg = builder.with_single_cert(
+        CertificateDer::pem_file_iter(home.join("server.crt"))?.collect::<Result<Vec<_>, _>>()?,
+        PrivateKeyDer::from_pem_file(home.join("server.key"))?,
+    )?;
     let accept = TlsAcceptor::from(Arc::new(cfg));
-    let ticket = format!("__Host-artinx-{}={}{}", addr.port(), uid(), uid());
-    let router = router.layer(axum::middleware::from_fn(
-        move |req: axum::extract::Request, next: axum::middleware::Next| {
-            let token = ticket.clone();
-            let expected = format!("code={code}");
-            async move {
-                let forbidden = StatusCode::FORBIDDEN.into_response();
-                if !valid(&req, addr, true) {
-                    return forbidden;
-                }
-                let path = req.uri().path();
-                let method = req.method().as_str();
-                if method == "POST" && path == "/api/room/access" {
-                    if !axum::body::to_bytes(req.into_body(), 256)
-                        .await
-                        .is_ok_and(|b| b.as_ref() == expected.as_bytes())
-                    {
-                        return forbidden;
-                    }
-                    return (
-                        StatusCode::SEE_OTHER,
-                        [
-                            (
-                                "set-cookie",
-                                format!("{token}; Path=/; Secure; HttpOnly; SameSite=Strict"),
-                            ),
-                            ("location", "/".to_string()),
-                        ],
-                    )
-                        .into_response();
-                }
-                if !req.headers().get("cookie").is_some_and(|h| *h == token) {
-                    return forbidden;
-                }
-                if !matches!(
-                    (method, path),
-                    (
-                        "GET",
-                        "/api/lan/room"
-                            | "/api/lan/client"
-                            | "/api/drive/ws"
-                            | "/api/drive/input"
-                            | "/api/lan/watch"
-                    ) | (
-                        "POST",
-                        "/api/lan/state"
-                            | "/api/lan/join"
-                            | "/api/lan/ready"
-                            | "/api/lan/leave"
-                            | "/api/drive/input"
-                            | "/api/drive/control"
-                            | "/api/drive/armor"
-                            | "/api/commander"
-                            | "/api/highlights"
-                    )
-                ) {
-                    return forbidden;
-                }
-                next.run(req).await
-            }
-        },
-    ));
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
     loop {
-        let (tcp, _) = listener.accept().await?;
+        let (tcp, peer) = listener.accept().await?;
+        let std::net::IpAddr::V4(ip) = peer.ip() else {
+            continue;
+        };
+        tcp.set_nodelay(true)?;
         let Ok(guard) = limit.clone().try_acquire_owned() else {
             continue;
         };
         let accept = accept.clone();
-        let service = hyper_util::service::TowerToHyperService::new(router.clone());
+        let service = hyper_util::service::TowerToHyperService::new(
+            router.clone().layer(axum::Extension(ip)),
+        );
         tokio::spawn(async move {
             let _guard = guard;
             if let Ok(Ok(stream)) =

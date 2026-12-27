@@ -225,7 +225,7 @@ export function batchMeasuredFloor(root:THREE.Object3D){
   const groups=new Map<THREE.Material,THREE.Mesh[]>();
   root.updateWorldMatrix(true,true);
   root.traverseVisible(o=>{
-    if(!(o instanceof THREE.Mesh)||o.parent?.name!=='ArenaChapter4'||o.children.length||
+    if(!(o instanceof THREE.Mesh)||o.parent?.name!=='CourtChapter4'||o.children.length||
       !(o.material instanceof THREE.MeshStandardMaterial))return;
     if(o.material.name==='MeasuredField'){
       if(!floorNames.has(o.name)||!o.geometry.attributes.uv)return;

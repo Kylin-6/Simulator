@@ -1,5 +1,5 @@
 // The lobbed-fire sight a 2027 heavy can flip up with R. The cockpit owns the toggle and the sight
-// line while the camera lives in `ArenaScene`, so both are shared through this one object:
+// line while the camera lives in `CourtScene`, so both are shared through this one object:
 // `active` is the request to swing the sight up, `sight` is the swing itself (0 stowed, 1 on the
 // eye) and `yaw`/`pitch` are the direction the reticle points — which is *not* the gun, because the
 // launcher carries its own drop solution underneath the line of sight.

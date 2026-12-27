@@ -1,5 +1,5 @@
 //! RMUC 2027 §5.7.3 and table 5-2. Times are game seconds. The target trajectory,
-//! guidance, spread and closing speed are Arena approximations, not referee data.
+//! guidance, spread and closing speed are Court approximations, not referee data.
 use super::*;
 
 const OPEN: f64 = 7.0;
@@ -187,7 +187,7 @@ impl Darts {
 impl Engine {
     fn dart_arc(&self, team: &str, outpost: bool) -> DartArc {
         let id = format!("{team}_dart_station");
-        let pad = self.arena.obstacles.iter().find(|w| w.id == id).expect("2027 dart station");
+        let pad = self.court.obstacles.iter().find(|w| w.id == id).expect("2027 dart station");
         let enemy = opponent(team);
         let b = if outpost { &self.outposts[enemy] } else { &self.bases[enemy] };
         // DartGuideLight bounding-box centres, local X/Y/Z in Three.js metres,
@@ -230,7 +230,7 @@ impl Engine {
                     // Stagger patrols around an ellipse confined to the opposing half.
                     let angle = std::f64::consts::TAU * (now/30. + k as f64/r.drones.len() as f64);
                     let cx = if enemy=="blue" { 0.75 } else { 0.25 };
-                    [(cx + 0.18*angle.cos())*self.arena.width, (0.5 + 0.38*angle.sin())*self.arena.height, 2.0]
+                    [(cx + 0.18*angle.cos())*self.court.width, (0.5 + 0.38*angle.sin())*self.court.height, 2.0]
                 } else {
                     // Cover separate points along the approach. Move across the
                     // line only on detection. A late order can miss a fast dart.
@@ -783,7 +783,7 @@ mod tests {
         m.step(&order("patrol","scout"));
         assert!(m.robots[i].drones.iter().all(|d|d.state=="docked"));
         for _ in 0..220 {m.step(&json!({}));}
-        assert!(m.robots[i].drones.iter().any(|d|d.state=="flying" && d.x<m.arena.width/2.));
+        assert!(m.robots[i].drones.iter().any(|d|d.state=="flying" && d.x<m.court.width/2.));
         // Start a fresh flight for the 37 s dart. The patrol above would
         // already be on its mandatory return by launch time.
         let mut m = game();
@@ -848,7 +848,7 @@ mod tests {
         assert_eq!(m.outposts["blue"].hp, hp - 1000.);
         assert_eq!(m.darts["red"].hits, 1);
         assert!(!m.dart_zone_enabled(
-            m.arena
+            m.court
                 .zones
                 .iter()
                 .find(|z| z.kind == "outpost" && z.owner.as_deref() == Some("blue"))

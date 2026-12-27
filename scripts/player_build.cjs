@@ -42,10 +42,15 @@ if (process.argv.includes('--rust')) {
       if (!key.endsWith('.bin')) queue.push(key);
     }
   }
-  const sha=createHash('sha256');
+  const sha=createHash('sha256'), entries={};
   for(const key of files.sort()) {
     sha.update(key+'\0');
-    sha.update(createHash('sha256').update(fs.readFileSync(path.join(root,key))).digest());
+    const bytes=fs.readFileSync(path.join(root,key));
+    const digest=createHash('sha256').update(bytes).digest();
+    sha.update(digest);
+    if (key==='index.html'||(key.startsWith('assets/')&&!key.endsWith('.html'))) entries[key]=[digest.toString('hex'),bytes.length];
   }
-  fs.writeFileSync(path.join(root,'build.txt'),sha.digest('hex')+'\n');
+  const build=sha.digest('hex');
+  fs.writeFileSync(path.join(root,'build.txt'),build+'\n');
+  fs.writeFileSync(path.join(root,'release.json'),JSON.stringify({build,files:entries})+'\n');
 }
