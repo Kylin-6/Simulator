@@ -17,6 +17,14 @@ const h=await api('health');assert.equal(h.lan,lan);
 const lineup=h.seasons['2027'].default_lineup;
 const auth=[];
 if(lan){
+const catalog=await api('drive/models');
+const infantry=Object.values(catalog.models).filter(m=>m.role==='infantry').map(m=>m.slot);
+assert.deepEqual(infantry,[305,2733,2734,2735]);
+for(const slot of [3,4]) for(const model of infantry){
+  const seat=await api('lan/join',{team:'red',slot,model,name:'test'});
+  assert.equal(seat.you.model,model);
+  await api('lan/leave',{player_id:seat.player_id});
+}
 for(const team of ['red','blue']){
 const {player_id}=await api('lan/join',{team,slot:7,model:2771,name:team});
 await api('lan/ready',{player_id,ready:true});auth.push({player_id,team,slot:7,sequence:0});

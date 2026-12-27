@@ -37,7 +37,7 @@ def main():
     output.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         pending = Path(temp) / output.name
-        with tarfile.open(pending, "w:gz", compresslevel=2) as archive:
+        with tarfile.open(pending, "w:gz", compresslevel=7) as archive:
             for name, path in entries.items():
                 archive.add(path, arcname="ARTINX-Soul-LAN/" + name, recursive=False)
         pending.replace(output)
@@ -51,7 +51,7 @@ def main():
             for name in ("Play-ARTINX-Soul.cmd", "Host-ARTINX-Soul.cmd"):
                 entries[name] = root / name
             entries["artinx-player.exe"] = args.windows_exe
-            with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=2) as archive:
+            with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as archive:
                 for name, path in entries.items():
                     archive.write(path, arcname="ARTINX-Soul-Host/" + name)
             pending.replace(output)

@@ -25,6 +25,7 @@ if (process.argv.includes('--rust')) {
   }
   execFileSync('cargo',args,{stdio:'inherit',env:{...process.env}});
 } else {
+  require('./compact_assets.cjs').compactAssets(root);
   const files = ['client.html','host.html','index.html'].filter(p=>fs.existsSync(path.join(root,p)));
   const queue = [...files], chunks = new Set();
   for (const p of fs.readdirSync(path.join(root,'assets'),{recursive:true,withFileTypes:true})) {

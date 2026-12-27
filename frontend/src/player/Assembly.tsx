@@ -100,6 +100,11 @@ export function Assembly({catalog,plan,setPlan,seatStep,focus,next,team,setEditi
       <div className="bay-caption"><i/>{teamTitle(team)} {PLAYER_TEAM_NAMES[team]}　/　{focus} 号{title}</div>
       <h2>{shortName(model)}</h2>
       <p>{model.focus}</p>
+      {seatStep&&!command&&variants.length>1&&<label className="bay-skin">可选型号 · {variants.length}
+        <select data-model-picker="" aria-label={title+'型号'} value={model.slot} onChange={e=>update({lineup:{...lineup,[focus]:Number(e.target.value)}})}>
+          {variants.map(item=><option key={item.slot} value={item.slot}>{item.name}</option>)}
+        </select>
+      </label>}
       {command&&<label className="bay-skin">无人机库
         <select data-model-picker="" aria-label="无人机库" value={model.slot} onChange={e=>update({lineup:{...lineup,[focus]:Number(e.target.value)}})}>
           {variants.map(item=><option key={item.slot} value={item.slot}>{item.name} · {item.drone_count} 架</option>)}

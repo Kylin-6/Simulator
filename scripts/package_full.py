@@ -37,7 +37,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     assemble(args.dist.resolve(), args.engine.resolve(), args.output.resolve())
-    with zipfile.ZipFile(args.output.with_suffix(".zip"), "x", zipfile.ZIP_DEFLATED, compresslevel=4) as package:
+    with zipfile.ZipFile(args.output.with_suffix(".zip"), "x", zipfile.ZIP_DEFLATED, compresslevel=7) as package:
         for path in sorted(args.output.rglob("*")):
             if path.is_file():
                 package.write(path, path.relative_to(args.output.parent))

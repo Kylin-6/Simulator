@@ -63,7 +63,7 @@ test('2027 recordings carry both control degrees, which decide timeouts, and 202
 });
 const state={page:'arena',hangar:false,prematch:null,post:null,status:'ready'};
 
-test('every cue ships a real theme file, with the MP3 twin as its fallback',()=>{
+test('every cue ships a real theme file, with a single encoding for dual-format themes',()=>{
  const exists=url=>fs.existsSync(path.join(__dirname,'../frontend/public',url));
  const listed=value=>Array.isArray(value)?value:value?[value]:[];
  assert.equal(new Set(Object.values(MUSIC).map(t=>t.url)).size,12);
@@ -79,13 +79,12 @@ test('every cue ships a real theme file, with the MP3 twin as its fallback',()=>
   if(cue==='match'){
    assert.equal(MUSIC.match.url,'/assets/audio/match-bgm.mp3');
    assert.ok(chain.includes('/assets/audio/match-bgm.mp3'));
-   assert.ok(chain.includes('/assets/audio/summoning-glory.m4a'),'the old sting is the last resort');
+   assert.ok(chain.includes('/assets/audio/summoning-glory.mp3'),'the old sting is the last resort');
   }
   if(cue==='pick')assert.equal(MUSIC.pick.url,'/assets/audio/pick-bgm.mp3');
   if(cue!=='match')assert.notEqual(MUSIC[cue].url,MUSIC.match.url);
-  // Both encodings ship for the cues the player can hand off or loop, so a browser without AAC is
-  // never silent where a theme exists.
-  if(MUSIC[cue].override)assert.ok(chain.some(url=>url.endsWith('-theme.mp3')),cue+' ships no MP3 twin');
+  assert.ok(!chain.some(url=>url.endsWith('-theme.m4a')));
+  if(MUSIC[cue].override)assert.ok(chain.some(url=>url.endsWith('-theme.mp3')),cue+' ships no MP3 theme');
  }
  assert.ok(MUSIC.match_alt.url.includes('summoning-glory'),'the looping hand-off is the repository sting');
 });
@@ -220,7 +219,7 @@ test('the end of a match plays one recorded cue, not the old theme over it',asyn
  end.onended();end.ended();assert.equal(results,1);
  cancel();
  a.bgm(broadcastMusicCue({...state,page:'arena',status:'finished',post:'results'}),'game-1');await flush();
- assert.equal(a.diagnostics.track,'/assets/audio/results-theme.m4a');
+ assert.equal(a.diagnostics.track,'/assets/audio/results-theme.mp3');
 });
 test('the killing blow on a base does not also play the structure hit under the explosion',()=>{
  const hit={type:'base_hit',tick:9000,team:'red',target_team:'blue',x:20,y:7,z:.5,damage:400};
@@ -463,12 +462,12 @@ test('every cue shares one level trim, and cue changes crossfade',async()=>{
 });
 test('home and match setup swap music while match, post-match and archive tracks stay original',async()=>{
  const a=harness();a.bgm(broadcastMusicCue({...state,page:'home',post:'mvp',status:'finished'}),'preview');await a.enable();await flush();
- assert.equal(a.diagnostics.track,'/assets/audio/arena-theme.m4a');
+ assert.equal(a.diagnostics.track,'/assets/audio/arena-theme.mp3');
  a.bgm(broadcastMusicCue(state),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/home.mp3');
- a.bgm(broadcastMusicCue({...state,page:'history'}),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/arena-theme.m4a');
+ a.bgm(broadcastMusicCue({...state,page:'history'}),'preview');await flush();assert.equal(a.diagnostics.track,'/assets/audio/arena-theme.mp3');
  // The victory card has no theme of its own any more: the recorded match-end cue scores it, and the
  // data panel's theme takes over from there.
- for(const [post,url] of [[null,MUSIC.match.url],['victory',null],['results','/assets/audio/results-theme.m4a'],['mvp','/assets/audio/mvp-theme.m4a']]){
+ for(const [post,url] of [[null,MUSIC.match.url],['victory',null],['results','/assets/audio/results-theme.mp3'],['mvp','/assets/audio/mvp-theme.mp3']]){
   a.bgm(broadcastMusicCue({...state,page:'arena',status:'running',post}),'preview');await flush();assert.equal(a.diagnostics.track,url);
  }
 });

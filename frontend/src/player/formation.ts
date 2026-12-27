@@ -28,7 +28,7 @@ export function playerHardware(hardware:Hardware):Hardware{
   const dual=hardware.builtin_skins?.find(s=>s.base_model===2712&&s.id==='heavy-dual');
   if(!heavy)throw new Error('缺少六轴快换重装内置外观');
   const models=Object.fromEntries(Object.entries(hardware.models).filter(([,m])=>
-    m.role==='infantry'?m.slot===305||m.slot===2733||m.slot===2734||m.slot===2735:m.role==='sentry'?m.slot===2771||m.slot===2773||m.slot===2774:m.role!=='heavy'||m.slot===heavy.base_model||m.slot===dual?.base_model));
+    identities[m.slot]&&(m.role!=='heavy'||m.slot===heavy.base_model||m.slot===dual?.base_model)));
   const base=models[heavy.base_model];
   if(!base)throw new Error('缺少六轴快换重装机体');
   models[heavy.base_model]={...base,asset:heavy.asset};
