@@ -418,8 +418,8 @@ def export(name,pcm,out,preview=None):
         # afconvert's priming metadata decodes sample-exact in Chrome, so the Web Audio loop has no gap.
         target,encoder=out/(name+'.m4a'),ffmpeg()
         if shutil.which('afconvert'):subprocess.run(['afconvert','-f','m4af','-d','aac','-b','192000','-q','127','-s','2',str(wav),str(target)],check=True)
-        else:subprocess.run([encoder or 'ffmpeg','-v','error','-y','-i',str(wav),'-c:a','aac','-b:a','192k','-movflags','+faststart','-metadata','title=ARTINX-Soul '+name,str(target)],check=True)
-        if encoder:subprocess.run([encoder,'-v','error','-y','-i',str(wav),'-c:a','libmp3lame','-b:a','192k','-metadata','title=ARTINX-Soul '+name,str(out/(name+'.mp3'))],check=True)
+        else:subprocess.run([encoder or 'ffmpeg','-v','error','-y','-i',str(wav),'-c:a','aac','-b:a','192k','-movflags','+faststart','-metadata','title=ARTINX-Soul Menu' if name=='arena-theme' else 'title=ARTINX-Soul '+name,str(target)],check=True)
+        if encoder:subprocess.run([encoder,'-v','error','-y','-i',str(wav),'-c:a','libmp3lame','-b:a','192k','-metadata','title=ARTINX-Soul Menu' if name=='arena-theme' else 'title=ARTINX-Soul '+name,str(out/(name+'.mp3'))],check=True)
         else:print('No ffmpeg: skipped the MP3 twin of',name,flush=True)
 
 if __name__=='__main__':

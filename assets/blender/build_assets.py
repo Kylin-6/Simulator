@@ -295,5 +295,5 @@ if 'map' in PARTS:
         if data.get('season')=='2027':chapter4_2027_arena(data)
         elif data.get('layout_revision'):chapter4_arena(data)
         else:arena(name,data)
-manifest={'author':'RMUC Arena procedural Blender source','units':'meters','forward':'+X','format':'glTF 2.0 GLB','assets':sorted(p.name for p in OUT.glob('*.glb'))}
+manifest={'author':'Procedural Blender source','units':'meters','forward':'+X','format':'glTF 2.0 GLB','assets':sorted(p.name for p in OUT.glob('*.glb'))}
 (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2))

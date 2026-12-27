@@ -32,9 +32,6 @@ STYLE_KEYS = ("aggression", "defense", "economy", "objective", "teamwork", "adap
 PHASE_FOCUS = ("attack", "defense", "economy", "objective", "support")
 TACTICS = ("balanced", "assault", "siege", "guard", "economy")
 TAGS = ("rune", "assembly", "rescue", "aerial", "sniping", "mobility", "comms", "focus_fire", "outpost_rush", "base_rush")
-# The bundled examples and the online library (github.com/RM-Arena/Arena-Strategies) are uploaded by the
-# project's own account; a strategy someone else contributes names its uploader in profile.json.
-LIBRARY_UPLOADER = "RM-Arena"
 _GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 
 # Ordered: the first matching provider wins, so specific product names come before generic company words.
@@ -189,7 +186,7 @@ def github_login(value):
     url = re.fullmatch(r"(?:https?://)?(?:www\.)?github\.com/([^/?#\s]+)/?", text, re.IGNORECASE)
     login = url.group(1) if url else text
     if not _GITHUB_LOGIN.fullmatch(login):
-        raise ValueError("github must be a GitHub username such as RM-Arena")
+        raise ValueError("github must be a GitHub username")
     return login
 
 
@@ -264,8 +261,6 @@ def load_profile(path, bundled=None):
         profile = validate_profile({"agent": reported or (example_agent(season) if bundled else {"provider": "unknown"})})
     if bundled and canonical_key(Path(path).name).startswith(CLAUDE_PREFIX):
         profile["agent"] = dict(CLAUDE_AGENT)
-    if bundled:
-        profile.setdefault("github", LIBRARY_UPLOADER)
     return profile
 
 

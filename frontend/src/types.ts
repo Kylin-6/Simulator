@@ -115,7 +115,7 @@ export interface StrategySummary extends CatalogEntry{key:string;bundled:boolean
 export interface StrategyDetail extends Omit<StrategySummary,'showcase'>{showcase:Showcase|null;files:{name:string;bytes:number;lines:number;sha256:string}[]}
 // An uploaded robot appearance: a GLB shown in place of its hardware model, which keeps the physics.
 export interface RobotSkin{id:string;name:string;base_model:number;forward:'+x'|'-x'|'+z'|'-z';asset:string;author?:string;bytes?:number;created_at?:number}
-export interface MatchRecord{has_video?:boolean;video_bytes?:number;video_status?:string|null;video_error?:string|null;id:string;created_at:string;status:string;metadata:Metadata;result:Replay['result']|null;has_replay:boolean;replay_bytes?:number;error:string|null}
+export interface MatchRecord{read_only?:boolean;has_video?:boolean;video_bytes?:number;video_status?:string|null;video_error?:string|null;id:string;created_at:string;status:string;metadata:Metadata;result:Replay['result']|null;has_replay:boolean;replay_bytes?:number;error:string|null}
 export interface Standing{identity:string;name:string;version:string;mode:ControlMode;rating:number;games:number;wins:number;losses:number;draws:number}
 export type CameraMode='orbit'|'top'|'follow'|'fpv'|'cinematic'|'ghost';
 // A pilot's live view angles; the scene reads them every frame instead of the frame data,

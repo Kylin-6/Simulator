@@ -127,6 +127,6 @@ sh scripts/serve_lan.sh
 
 ## 来源与许可
 
-基于 [RM-Arena/Arena-1](https://github.com/RM-Arena/Arena-1) 的单人驾驶版本独立整理。主要改动包括 RMUC 2027 单人入口、机体与地形、驾驶与自检、内置自动控制、本地回放、机库动画和菜单视觉。界面参考 [ARTINX 2025 赛季公开的视觉识别系统（VIS）](https://bbs.robomaster.com/article/763726?source=4) 的紫色渐变、荧光绿、手写字标和经纬线球体。游戏内的字标和图形由本项目以 SVG 绘制。
+基于 [上游项目](https://github.com/RM-Arena/Arena-1) 的单人驾驶版本独立整理。主要改动包括 RMUC 2027 单人入口、机体与地形、驾驶与自检、内置自动控制、本地回放、机库动画和菜单视觉。界面参考 [ARTINX 2025 赛季公开的视觉识别系统（VIS）](https://bbs.robomaster.com/article/763726?source=4) 的紫色渐变、荧光绿、手写字标和经纬线球体。游戏内的字标和图形由本项目以 SVG 绘制。
 
 仅供非商业个人学习和非商业教学使用。保留原作者版权和许可，详见 [LICENSE](LICENSE) 及 [第三方声明](THIRD_PARTY_NOTICES.md)。第三方素材及商标权利归各自权利人所有。

@@ -1,5 +1,7 @@
 //! Standalone player. A single simulation thread owns the engine and the
 //! scheduler. Socket writers only retain the most recent published state.
+#[path = "player/history.rs"]
+mod history;
 #[path = "player/intel.rs"]
 mod intel;
 mod navigation;
@@ -964,29 +966,21 @@ async fn info(State(app): State<Shared>, Path(path): Path<String>) -> Response {
         "lan/client" if app.lan => Json(net::client()).into_response(),
         "drive/models" | "custom-models" => Json(DATA[&path].clone()).into_response(),
         "arena-preview" => Json(app.preview.clone()).into_response(),
-        "matches" | "replays" if !app.lan => {
-            let mut list = fs::read_dir(&*ARCHIVE)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|e| e.path().extension().is_some_and(|s| s == "record"))
-                .filter_map(|e| serde_json::from_slice::<V>(&fs::read(e.path()).ok()?).ok())
-                .collect::<Vec<_>>();
-            list.sort_by(|a, b| {
-                b["created"]
-                    .as_f64()
-                    .partial_cmp(&a["created"].as_f64())
-                    .unwrap()
-            });
-            Json(list).into_response()
-        }
+        "matches" | "replays" if !app.lan => history::list(path == "replays").await,
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 fn safe(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
-async fn replay(State(a): State<Shared>, Path(id): Path<String>) -> Response {
+async fn replay(
+    State(a): State<Shared>,
+    Path(id): Path<String>,
+    req: axum::extract::Request,
+) -> Response {
+    if !a.lan && !safe(&id) {
+        return history::media(id, false, req).await;
+    }
     if !a.lan && safe(&id) {
         if let Ok(file) = tokio::fs::File::open(format!("{}/{id}.json", *ARCHIVE)).await {
             return (
@@ -1221,7 +1215,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }),
         )
         .route("/api/replays/{id}", get(replay))
-        .route("/api/matches/{id}", axum::routing::delete(remove))
+        .route("/api/matches/{id}", get(history::detail).delete(remove))
+        .route("/api/matches/{id}/video", get(history::video))
         .route("/api/{*path}", get(info).post(api))
         .fallback_service(tower_http::services::ServeDir::new(root))
         .layer(axum::middleware::from_fn(

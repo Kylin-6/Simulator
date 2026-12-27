@@ -12,6 +12,7 @@
     "lan": "player/target/release/artinx-player --dedicated --open",
     "setup": "bun install --frozen-lockfile && bun run build:player && bun run build",
     "build:player": "bun scripts/player_build.cjs --rust",
+    "test:history": "bun scripts/test_native_history.cjs",
     "test:player": "node scripts/test_native_player.cjs"
   },
   "dependencies": {

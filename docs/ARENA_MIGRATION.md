@@ -138,7 +138,8 @@ Windows 发布版共用 `artinx-player.exe`。同一进程托管前端文件、H
 - 用 `bun run setup` 构建服务端和前端。Windows GNU 可用 MinGW-w64 或将 `ARTINX_ZIG` 指向 Zig 0.13.0。资源指纹写入 `frontend/dist/build.txt`。
 - 用 `bun run start` 或 `Play-ARTINX-Soul.cmd` 启动。专职主持可从主菜单选网卡，或通过 `Host-ARTINX-Soul.cmd --host <本机局域网 IPv4>` 启动。玩家和主持台使用独立监听地址。
 - Linux 联机包提供 Rust 源码和前端。执行 `sh scripts/serve_lan.sh` 后直接启动 Rust 服务。云房用 `artinx-player --room`，读取 systemd 凭据目录，校验客户端证书和八位邀请码。玩家只能通过安装包中预设的云房地址使用邀请。
-- 新存档保存在 `.arena_data/native` 或 `RMUC_USER_DATA` 下的 `native` 子目录。旧版 SQLite 历史库未自动迁入。回放仍使用 v4，保存实际指令，并用帧偏移索引截取高光。
+- 新存档保存在 `.arena_data/native` 或 `RMUC_USER_DATA` 下的 `native` 子目录。Rust 只读加载同一数据目录下的 `cup-data/arena.sqlite3`，旧回放和视频分别从 `cup-data/replays` 和 `cup-data/videos` 读取。搬家时保留整个 `cup-data` 目录。旧记录只在本机可见，不能在游戏内删除。回放仍使用 v4，保存实际指令，并用帧偏移索引截取高光。
+- 运行 `bun run test:history` 验证新旧存档合并、旧库损坏、搬家、分段播放和联机隔离。
 - 原 Python 服务、打包工具、Blender 脚本和测试保留在开发仓库。构建回放校验器后运行 `bun run test:player`，也可用 `node scripts/test_native_player.cjs <解压后的游戏目录>` 验证成品。用 `node scripts/test_native_cloud.cjs <本机私网 IPv4> <OpenSSL 可执行文件路径>` 验证临时证书下的云房。
 
 ```powershell

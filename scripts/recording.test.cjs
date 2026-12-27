@@ -64,7 +64,7 @@ test('a clip uploads, shows transcode progress, downloads the MP4 and frees the 
   assert.equal(saving.stage,'transcoding');assert.ok(saving.progress>0&&saving.progress<1);
   assert.match(h.uploads[0].url,/^\/api\/video-export\?duration=\d+\.\d{3}&job=rec-/);assert.equal(await h.uploads[0].blob.text(),'first-last');
   h.release();await until(()=>h.session.getSnapshot().jobs[0].stage==='done');
-  assert.equal(h.downloads.length,1);assert.match(h.downloads[0].name,/^rmuc-arena-.*\.mp4$/);assert.equal(h.downloads[0].blob.type,'video/mp4');
+  assert.equal(h.downloads.length,1);assert.match(h.downloads[0].name,/^ARTINX-Soul-.*\.mp4$/);assert.equal(h.downloads[0].blob.type,'video/mp4');
   assert.equal(h.saved[0].id,job.id);assert.equal(h.session.hasOriginal(h.session.getSnapshot().jobs[0]),false);assert.equal(h.session.busy,false);
 });
 

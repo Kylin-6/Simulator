@@ -1,6 +1,6 @@
 import type {MatchRecord} from './types';
 
-export function canDeleteMatch(match:MatchRecord){return match.status!=='running'&&match.status!=='initializing'&&match.video_status!=='processing';}
+export function canDeleteMatch(match:MatchRecord){return !match.read_only&&match.status!=='running'&&match.status!=='initializing'&&match.video_status!=='processing';}
 export function reconcileSelection(ids:Set<string>,matches:MatchRecord[]){
   const eligible=new Set(matches.filter(canDeleteMatch).map(m=>m.id));
   return new Set([...ids].filter(id=>eligible.has(id)));
