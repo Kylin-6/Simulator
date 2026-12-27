@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const version = '0.8.2';
+const version = '0.8.3';
 const publicKey = fs.readFileSync(path.join(__dirname,'public.pem'));
 const product = 'ARTINX-Soul Online';
 

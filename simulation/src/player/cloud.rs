@@ -224,7 +224,6 @@ impl Gateway {
                 | "game0.png"
                 | "game1.png"
                 | "game2.png"
-                | "license.txt"
                 | "notices.txt"
                 | "files.json"
         ) {

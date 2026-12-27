@@ -15,6 +15,8 @@ fs.symlinkSync(path.join(root,'frontend/phone'),'frontend/phone','junction');
 fs.mkdirSync("frontend/website");
 fs.writeFileSync("frontend/website/files.json",'{}');
 fs.writeFileSync("frontend/website/index.html",'ok');
+fs.writeFileSync("frontend/website/license.txt",'stale');
+fs.copyFileSync(path.join(root,'THIRD_PARTY_NOTICES.md'),'frontend/website/notices.txt');
 for(const file of ['desktop-release.json','android-release.json','cloud-cache.js','cloud-start.js'])
  fs.copyFileSync(path.join(root,'scripts',file),'scripts/'+file);
 function web(route,{cookie,form,body,headers={}}={}){
@@ -43,6 +45,8 @@ const denied=await post(url+'api/local/cloud/connect',{code:'00000000'});assert.
 const status=await(await fetch(url+'api/local/cloud')).json();console.log(status);assert(status.online);
 const entry=await(await post(url+'api/local/cloud/connect',{code})).json();assert(entry.port);
 assert.equal((await web('/soul/')).value,'ok');
+assert.equal((await web('/soul/license.txt')).status,404);
+assert.equal((await web('/soul/notices.txt')).value,fs.readFileSync(path.join(root,'THIRD_PARTY_NOTICES.md'),'utf8'));
 assert.equal((await web('/soul/download/room.artinx')).status,404);
 assert.equal((await web('/api/health')).status,401);
 assert.equal((await web('/api/room/access',{form:{code:'bad'}})).status,403);

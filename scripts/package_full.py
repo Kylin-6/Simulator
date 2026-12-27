@@ -14,7 +14,7 @@ def assemble(dist, engine, dest):
         if not (dist / page).is_file():
             raise ValueError(f"Missing {page}, run bun run build")
     dest.mkdir(parents=True, exist_ok=False)
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "Host-ARTINX-Soul.cmd", "Play-ARTINX-Soul.cmd"):
+    for name in ("THIRD_PARTY_NOTICES.md", "Host-ARTINX-Soul.cmd", "Play-ARTINX-Soul.cmd"):
         shutil.copyfile(root / name, dest / name)
     shutil.copyfile(engine, dest / engine.name)
     (dest / "docs").mkdir()

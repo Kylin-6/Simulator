@@ -13,6 +13,7 @@ entry = dict(name='artinx-soul',productName='ARTINX-Soul',version='0.8.0',main='
 with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
     for file in ('choose.cjs','main.cjs','preload.cjs','update.cjs','public.pem'):
         archive.write(src/file,'online/'+file)
+    archive.write(src.parents[1]/'THIRD_PARTY_NOTICES.md','online/THIRD_PARTY_NOTICES.md')
     archive.writestr('online/room.json',json.dumps(config))
     archive.writestr('package.json',json.dumps(entry))
     archive.writestr('package.original.json',json.dumps(dict(entry,main='main.cjs')))

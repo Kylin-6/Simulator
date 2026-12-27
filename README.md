@@ -133,12 +133,12 @@ sh scripts/serve_lan.sh
 - `bun run build` 执行 TypeScript 检查并构建前端。
 - `bun run test:js` 运行前端专项测试。
 - `bun run test:player` 测试独立播放器的单人和双人驾驶，需要先构建 release 版 rmuc-sim 校验器。
-- `bun run test` 运行 Python 驾驶、回放、导航、取矿和地形测试，需先完成引擎构建。
+- `bun run test` 依次检查前端、Rust 玩家端和回放记录，需先完成引擎构建。
 - `bun run test:rust` 运行 Rust 引擎测试。
 - 独立启动一个无进行中比赛的本地实例，运行 `node scripts/single_player_smoke.cjs http://127.0.0.1:62716` 进行浏览器测试。可在地址后指定 Chromium 或 Edge 可执行文件路径。默认测试跳过展示，在浏览器路径后追加 `--full-intro` 可检查完整登场流程。测试会创建一条短局记录。
 
-## 来源与许可
+## 项目来源与第三方声明
 
-基于 [原项目许可](LICENSE) 的单人驾驶版本独立整理。主要改动包括 RMUC 2027 单人入口、机体与地形、驾驶与自检、内置自动控制、本地回放、机库动画和菜单视觉。界面参考 [ARTINX 2025 赛季公开的视觉识别系统（VIS）](https://bbs.robomaster.com/article/763726?source=4) 的紫色渐变、荧光绿、手写字标和经纬线球体。游戏内的字标和图形由本项目以 SVG 绘制。
+界面参考 [ARTINX 2025 赛季公开的视觉识别系统（VIS）](https://bbs.robomaster.com/article/763726?source=4) 的紫色渐变、荧光绿、手写字标和经纬线球体。游戏内的字标和图形由本项目以 SVG 绘制。
 
-仅供非商业个人学习和非商业教学使用。保留原作者版权和许可，详见 [LICENSE](LICENSE) 及 [第三方声明](THIRD_PARTY_NOTICES.md)。第三方素材及商标权利归各自权利人所有。
+ARTINX_Soul 使用的开源组件、比赛资料、模型和声音素材见[第三方声明](THIRD_PARTY_NOTICES.md)。
