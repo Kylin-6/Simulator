@@ -67,17 +67,20 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
   },[asset]);
   useEffect(()=>applyArmorNumber(asset,String(slot)),[asset,slot]);
   useEffect(()=>()=>{asset.traverse(node=>{if(node instanceof THREE.Mesh)(Array.isArray(node.material)?node.material:[node.material]).forEach(m=>m.dispose());});},[asset]);
-  const shot=useRef<THREE.Mesh>(null);
+  const shot=useRef<THREE.Mesh>(null),step=useRef<THREE.Mesh>(null);
+  const bounds=useMemo(()=>new THREE.Box3(),[]);
+  const cadPitch=useMemo(()=>asset.getObjectByName('GunPitch_CAD'),[asset]);
   const muzzle=useMemo(()=>asset.getObjectByName('Bore'),[asset]);
   const elapsed=useRef(0);
   useFrame((_,dt)=>{
     elapsed.current=demo?elapsed.current+Math.min(dt,.05):0;const t=clock?.current??elapsed.current;
     const p=clock?.phase??0,action=clock?.action,drive=action==='底盘行驶';
     const wave=Math.sin(p*Math.PI*2),cycle=(1-Math.cos(p*Math.PI*2))/2;
-    dual?.preview(drive?0:action==='发射'?12.5:t);
+    if(action==='双臂取矿'||action==='协同兑矿')dual?.transfer(p,action==='协同兑矿');
+    else dual?.preview(drive?0:action==='发射'?12.5:t);
     if(clock){
       for(const wheel of rig.wheels)wheel.rotation.z=drive?-8*Math.PI*p:0;
-      const gun=rig.pitch??dual?.module;
+      const gun=cadPitch??rig.pitch??dual?.module;
       if(shot.current&&gun){
         const age=(p*4)%1;
         shot.current.visible=action==='发射'&&age<.65;
@@ -85,7 +88,7 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
           const v=shot.current.position;
           gun.updateWorldMatrix(true,false);
           if(muzzle)muzzle.getWorldPosition(v);
-          else v.set(model.muzzle_reach_m!,0,0).applyMatrix4(gun.matrixWorld);
+          else v.set(model.muzzle_reach_m??0,model.slot===2774?.01:0,0).applyMatrix4(gun.matrixWorld);
           v.addScaledVector(shot.current.up.set(1,0,0).transformDirection(gun.matrixWorld),age*1.4);
           body.current!.worldToLocal(v);
         }
@@ -112,6 +115,11 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
     if(motion){
       ({length,hip,lift}=motion);
       asset.rotation.z=motion.tilt;
+      if(step.current){
+        step.current.visible=action==='登阶';
+        step.current.position.x=.5-.46*THREE.MathUtils.smoothstep(p,.38,.65);
+        step.current.position.y=sizing.floor-lift+(model.step_climb_m??0)/2;
+      }
     }else if(clock)lift=0;
     else if(demo&&rig.legs?.kind==='serial'){
       // Serial legs, 8 s cycle: the legs pump for 5 s, then tuck while the hips make one full turn.
@@ -120,10 +128,21 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
         const p=Math.max(0,Math.min(1,(s-.12)/.76));hip=-Math.PI*2*p*p*(3-2*p);lift=0;}
     }
     if(rig.legs)poseLegs(rig.legs,[length,length],rig.wheels,hip);
+    if(motion&&action==='自行翻正'){
+      const parent=body.current!;
+      parent.updateWorldMatrix(true,false);
+      const floor=bounds.setFromObject(asset).min.y;
+      const matrix=parent.matrixWorld.elements;
+      lift=sizing.floor+(matrix[13]-floor)/matrix[5];
+    }
     for(const rotor of rig.rotors)if(demo)rotor.rotation.y+=dt*24;
     if(body.current){const scale=THREE.MathUtils.damp(body.current.scale.x,sizing.scale,5,dt);body.current.scale.setScalar(scale);body.current.position.set(-sizing.center.x*scale,(-sizing.floor+(rig.legs||motion?lift:0))*scale+(model.role==='aerial'&&demo?.08+.035*Math.sin(t):0),-sizing.center.z*scale);}
   });
-  return <group ref={body} scale={initialScale.current} position={[-sizing.center.x*sizing.scale,-sizing.floor*sizing.scale,-sizing.center.z*sizing.scale]}><primitive object={asset}/>{clock&&<mesh ref={shot} visible={false}><sphereGeometry args={[dual?.021:.0085,12,8]}/><meshBasicMaterial color="#ffcc79"/></mesh>}</group>;
+  return <group ref={body} scale={initialScale.current} position={[-sizing.center.x*sizing.scale,-sizing.floor*sizing.scale,-sizing.center.z*sizing.scale]}><primitive object={asset}/>
+    {clock&&!!model.step_climb_m&&<mesh ref={step} visible={false} receiveShadow>
+      <boxGeometry args={[.56,model.step_climb_m,.64]}/><meshStandardMaterial color="#504267"/>
+    </mesh>}
+    {clock&&<mesh ref={shot} visible={false}><sphereGeometry args={[dual?.021:.0085,12,8]}/><meshBasicMaterial color="#ffcc79"/></mesh>}</group>;
 }
 
 function CameraRig({rotate,reset,framing=1,side=false}:{rotate:boolean;reset:number;framing?:number;side?:boolean}){

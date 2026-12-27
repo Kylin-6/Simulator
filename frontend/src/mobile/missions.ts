@@ -1,7 +1,7 @@
 import type {Frame,Robot,TeamId} from '../types';
 import {unitsOnBoard} from '../types';
 import {Patrol} from './patrol';
-import {Navigator,dist,xy,local,zone,other,tunnelFit,rm26,type Point} from './routes';
+import {Navigator,course,dist,xy,local,zone,other,tunnelFit,rm26,type Point} from './routes';
 
 type Station={team:TeamId;kind:'resource';units:number;pick_point:number[];pick_dir:number[]}
   |{team:TeamId;kind:'workbench';dock_point:Point};
@@ -68,6 +68,21 @@ export class Mission{
       if(this.nav.crossing&&this.goal)return this.goal;
       if(job!==this.job||!this.goal){
         this.job=job;this.index=0;this.since=now;this.arrived=undefined;
+        // A useful flank can be on this side of the next tunnel. Count the
+        // route to each objective, including both transitions for every roof.
+        if(rm26(r)&&tunnel&&(job==='flank'||job==='relieve')){
+          const graph=course(f,r),start=xy(r),speed=r.speed_reference_mps!;
+          let best=Infinity;
+          points.forEach((p,i)=>{
+            const path=graph.plan(r,local(a,team,p),f.robots);
+            if(!path.length)return;
+            const time=path.reduce((sum,leg,k)=>{
+              const from=k?path[k-1].to:start;
+              return sum+graph.cost(from,leg.to)/speed+(leg.link==='tunnel'?2*tunnel.seconds:0);
+            },0);
+            if(time<best){best=time;this.index=i;}
+          });
+        }
       }else{
         if(dist(xy(r),this.goal)<.4)this.arrived??=now;
         if(points.length>1&&(now-(this.arrived??now)>4.8||now-this.since>19)){
@@ -82,7 +97,9 @@ export class Mission{
     else if(guard&&rm26(r)&&tunnel&&!contest&&covered&&attack.active.includes(team))
       goal=captured&&f.bases[enemy].armor_open?choose('siege',siege):choose('support',support);
     else if(guard)goal=choose('defend',home);
-    else if(contest&&r!==lead&&!covered)goal=choose('relieve',home);
+    // A sentry may move in and out of the zone while it is contested.
+    // Finish an assigned relief before leaving for the far side again.
+    else if(contest&&r!==lead&&(!covered||rm26(r)&&this.job==='relieve'))goal=choose('relieve',home);
     else if(captured&&f.bases[enemy].armor_open&&r!==lead)goal=choose('siege',siege);
     else if(r===lead)goal=choose(captured?'hold':'capture',away);
     else if(tunnel){

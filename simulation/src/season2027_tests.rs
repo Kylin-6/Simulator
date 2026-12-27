@@ -1928,10 +1928,10 @@ fn tdt_folded_axis_follows_the_left_side_of_the_rig() {
     r.transform_progress = 1.;
     let (origin, axis) = physics::muzzle(&r);
     // GLB rolls the 176 mm yoke towards Three -Z, beside the left armour.
-    let tilt = (-9_f64).to_radians();
+    let tilt = (-10_f64).to_radians();
     assert!((origin[1]-r.y+0.176 + r.muzzle_reach_m*tilt.sin() + 0.010*tilt.cos()).abs() < 1e-9);
     assert!((axis[1]+tilt.sin()).abs()<1e-9);
-    assert!((axis[2]-3_f64.to_radians().sin()*tilt.cos()).abs()<1e-9);
+    assert!((axis[2]-13_f64.to_radians().sin()*tilt.cos()).abs()<1e-9);
 }
 
 #[test]
@@ -1950,7 +1950,7 @@ fn tdt_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
         m.step(&json!({"player_drive":true,"red":{"7":{"transform":true,"heading":yaw}}}));
     }
     let r = &m.robots[i];
-    assert!(r.transform_progress > 0.999 && r.pitch.abs()<1e-7);
+    assert!(r.transform_progress > 0.999 && (r.pitch.to_degrees()+10.).abs()<1e-7);
     assert!((r.muzzle_height_m - 0.186).abs()<1e-7);
     let mut under_roof = false;
     for _ in 0..400 {

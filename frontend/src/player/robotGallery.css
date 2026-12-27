@@ -19,7 +19,7 @@
 .atlas nav,.atlas aside,.atlas-play{background:linear-gradient(115deg,#231638ed,var(--glass));border:1px solid var(--edge)}
 .atlas nav,.atlas aside>div,.atlas-play{overflow:auto;scrollbar-width:thin;scrollbar-color:#80669f transparent}
 .atlas nav{padding:.35em .45em}
-.atlas nav button{display:flex;width:100%;align-items:baseline;gap:.55em;text-align:left;font-size:.94em}
+.atlas nav button{display:flex;width:100%;align-items:baseline;justify-content:flex-start;gap:.55em;text-align:left;font-size:.94em}
 .atlas nav small{min-width:3em;font-variant-numeric:tabular-nums}
 .atlas nav h3{padding:.65em .65em .25em}
 .atlas aside,.atlas main{display:flex;flex-direction:column}
@@ -30,7 +30,7 @@
 .atlas a{display:inline-flex;align-items:center;color:#ceb7ff;font-size:.92em;text-underline-offset:3px}
 .atlas dl{display:flex;justify-content:space-between;margin:.7em 0}
 .atlas dd{font-weight:700}
-.atlas footer{padding:1em;border-top:1px solid var(--edge)}
+.atlas footer{height:auto;font-size:inherit;padding:1em;border-top:1px solid var(--edge)}
 .atlas footer button{flex:1;background:var(--signal);color:#100922;padding:.75em .25em}
 .atlas footer button:hover{background:#d2ff70}
 .atlas footer button:disabled{opacity:.5;cursor:default}
@@ -38,6 +38,8 @@
 .atlas-view button,.atlas-play button,.atlas-options button{display:grid;place-items:center;border-color:var(--edge);background:#160d2ccd}
 .atlas-view button{position:relative;padding:.55em}
 .atlas-view small{position:absolute;bottom:2%;width:100%;text-align:center;pointer-events:none;text-shadow:0 1px 5px #000}
+.atlas-view .atlas-zoom{position:absolute;right:0;top:.5em;display:flex;gap:.3em}
+.atlas-view .atlas-zoom button{padding:.4em .7em}
 .atlas-play{padding:1em;max-height:46%}
 .atlas-play>div:first-child{justify-content:space-between;font-variant-numeric:tabular-nums}
 .atlas-play>div+div{margin-top:.65em}

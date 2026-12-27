@@ -12,6 +12,16 @@
 
 WASD 行驶，Q 和 R 转向，方向键调云台。E 收放，P 自动过洞，Tab 复位。F 切换模型查看，G 标示云台和供弹路径，J 查看正面附件，V 切换视角。华农两车按 K 透视双 Pitch，拖动滑条看下级连杆收折，完全展开后用上下方向键看上级连杆调节俯仰。拖动滑条可停在中间姿态。原图标注可切回未描线的实拍画面。
 
+## 在正式游戏里驾驶和编队
+
+从仓库根目录的 [Play-ARTINX-Soul.cmd](../../Play-ARTINX-Soul.cmd) 启动。进「单人游戏」后可以直接从「可选型号」换车。要为双方选车，进「编辑阵容与外观」，分别设定我方和对手。RMUC 2027 的 3、4 号位可选三款步兵，7 号位可选两款哨兵。保留原来的默认阵容和已保存选车。
+
+选中的驾驶位由玩家控制。按默认键 E 切换收展，嘉庚四腿会降姿，北理工会降台并展开车架，另外三款向后折叠。驾驶位以外选「AI 接管」，机器人会自己决定过洞时机。P 在正式游戏中是暂停键。
+
+- 两车混编时，步兵先按能否通过最矮洞口分工。有新步兵时，可过洞车型依次比较收折时间、余量、机位。领车争夺对方前哨，另一车承担侧翼和回防。
+- 哨兵执行指挥标记，平时守前哨并响应基地威胁。己方安全、队友已接防且前方需要支援时可前移。
+- 按车型宽度、车长和当前偏角校正入洞方向。收折到位再进洞，发现前车刹停后等待或低姿倒出。过洞及收展期间停止射击。驶出后恢复姿态，重新进入战斗。
+
 ## 参考资料和建模取舍
 
 - 华南农业大学 Taurus 的[研发文档](https://bbs.robomaster.com/article/1970152?source=11)第 27–28、35–36 页和[兵种展示](https://www.bilibili.com/video/BV1xQtf6SEkN/)的 20.0、39.5 秒用于核对车身包络、灯条、侧舱和快拆底板。未取得华农整车 CAD。分舱、盖板和连杆按照片拟合。按本项目要求，步兵仅保留一级偏航，哨兵小 Yaw 的轴心前移 106 mm。
@@ -36,6 +46,16 @@ node scripts/rm26/pack.mjs --check --shots
 
 试车场独立打包，不依赖网络。若有本地参考帧，在打包前运行 `node scripts/rm26/draw.mjs`，它从 `build/rm26-study/refs/` 读取 `references.mjs` 列出的帧，生成标注页和图片数据。没有参考帧时可以直接生成纯模型试车场。
 
-接入正式游戏还需重建前端及原生玩家端。仿真测试 `rm26_folded_vehicles_clear_tunnel_and_recover` 覆盖收车、驶入、洞内尝试展开、驶出获得过洞增益及展开复位。
+改动模型或仿真配置之后，需重建前端、原生玩家端和用于决策测试的仿真程序。下面的命令在已配置 Rust 链接器和项目编译工具的环境中运行。
+
+```sh
+bun run build:player
+bun run build
+cargo build --locked --release --manifest-path simulation/Cargo.toml --bin rmuc-sim
+bun test --timeout 120000 ./scripts/rm26.test.cjs ./scripts/rm26_frontend.test.cjs ./scripts/mobile_tunnels.test.cjs
+node scripts/test_rm26_decisions.cjs --full
+```
+
+仿真测试 `rm26_folded_vehicles_clear_tunnel_and_recover` 覆盖收车、驶入、洞内尝试展开、驶出获得过洞增益及展开复位。决策脚本调用正式 Rust 调度器，覆盖五款车红蓝两侧的自动过洞、蓝方偏置入洞和中途重新下令，再跑混编 5 对 5。默认只跑开局 45 秒，`--full` 跑至裁判结束比赛。Android 离线网页构建完成后，运行 `bun scripts/mobile_traffic.ts build/android/web` 验证指挥标记、堵口绕行和出洞复位。
 
 网格检查以离散动画姿态为准。试车场的平地净高、游戏中的简化碰撞体和真实机械的加工装配公差是三种不同的测量条件。功率、比赛属性与变形时间沿用或适配项目现有车型设定，不能用作实车性能数据。

@@ -68,7 +68,8 @@ test('TDT annotated low lens, physical bore and self-occlusion before the pilot 
     assert.ok(fixed&&moving);
   }
   for(let i=0;i<=48;i++){
-    turret.rotation.y=0;pitch.rotation.z=0;fold(i/48);
+    turret.rotation.y=0;pitch.rotation.z=d.pitch_limits_rad[1];fold(i/48);
+    if(i/48>=.33)assert.ok(Math.abs(pitch.rotation.z-d.pitch_limits_rad[0])<1e-8);
     assert.ok(Math.abs(input.rotation.x-2*roll.rotation.x)<1e-8);
   }
   fold(1);

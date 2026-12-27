@@ -55,6 +55,35 @@ test('mobile mixed infantry select the quicker fold, then clearance and seat',()
   }
 });
 
+test('a flank reaches support through one tunnel and reinforces until control is restored',()=>{
+  for(const team of ['blue','red']){
+    const wing=robot(2737,team,4),guard=robot(2776,team),lead=robot(2738,team);
+    const f=frame(wing,guard,lead),m=new Mission(),post=f.positions[team+'_outpost'];
+    const opponent=team==='blue'?'red':'blue';
+    m.decide(f,wing);
+    assert.equal(m.job,'flank');
+    assert.deepEqual(m.goal,local(court,team,[15.35,10.1]));
+    assert.equal(m.nav.path.filter(leg=>leg.link==='tunnel').length,1);
+    [wing.x,wing.y]=m.goal;
+    post.active=[opponent];
+    m.decide(f,wing);
+    assert.equal(m.job,'relieve');
+    assert.ok(!m.nav.path.some(leg=>leg.link==='tunnel'));
+    const objective=m.goal;
+    post.controller=opponent;post.control='temporary';
+    for(const zones of [post.zones,[],post.zones]){
+      guard.last_raw_zones=zones;
+      f.time+=1;
+      m.decide(f,wing);
+      assert.equal(m.job,'relieve');
+      assert.deepEqual(m.goal,objective);
+    }
+    post.controller=team;post.control='full';post.active=[team];
+    m.decide(f,wing);
+    assert.equal(m.job,'flank');
+  }
+});
+
 test('mobile sentries support only with cover, then protect the outpost or base',()=>{
   for(const model of [2775,2776]){
     const r=robot(model),ally=robot(2736),f=frame(r,ally),m=new Mission();

@@ -41,9 +41,9 @@ export function tdtAxes(y:number,elevation:number,p:number,fine=0){
   const trim=Math.atan2(Math.sin(fine),Math.cos(fine));
   return {
     major:(yaw-trim)*track,
-    trim:trim*track-3*deg*smooth((p-.22)/.78),
+    trim:trim*track-13*deg*smooth((p-.22)/.68),
     roll:-Math.PI/2*smooth(knots[j]+(knots[j+1]-knots[j])*(u-j)),
-    pitch:-10*deg+pitch*track+deg*smooth((p-.65)/.35)
+    pitch:-10*deg+pitch*track
   };
 }
 
@@ -67,7 +67,7 @@ export function tdtOptics(r:Robot,old=r,t=1){
   q.multiply(rot.setFromAxisAngle(Y,axis.major));
   const eye=tdtEye.clone().applyQuaternion(q);
   q.multiply(rot.setFromAxisAngle(X,axis.roll));
-  muzzle.add(new Vector3(.176,.176,0).applyQuaternion(q));
+  muzzle.add(new Vector3(.136,.176,0).applyQuaternion(q));
   q.multiply(rot.setFromAxisAngle(Y,axis.trim)).multiply(rot.setFromAxisAngle(Z,axis.pitch));
   const direction=X.clone().applyQuaternion(q);
   muzzle.add(new Vector3(0,.010,0).applyQuaternion(q)).addScaledVector(direction,r.muzzle_reach_m??0);
