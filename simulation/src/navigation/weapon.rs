@@ -1,4 +1,4 @@
-//! 17 mm aiming for the built-in infantry and sentry controllers.
+//! Ballistics for ground robots, including the offset 2712 launcher.
 use super::routes::*;
 use serde_json::{json, Value as V};
 use std::f64::consts::PI;
@@ -41,7 +41,7 @@ fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> XYZ {
     };
     let plates: Vec<_> = list(&e["armor_plates"])
         .iter()
-        .filter(|p| !yes(&p["heavy_only"]))
+        .filter(|p| r["role"] == "heavy" || !yes(&p["heavy_only"]))
         .collect();
     let weak = yes(&e["armor_open"]) && !post && plates.iter().any(|p| yes(&p["weakspot"]));
     if !plates.is_empty() {
@@ -89,19 +89,38 @@ fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> XYZ {
     best.map_or([x, y, z + h], |(_, p)| p)
 }
 fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
-    let delta = sub([x, y], xy(r));
+    let q = &r["quaternion"];
+    let (origin, base, reach) = if !r["dual_launcher"].is_null() {
+        let [dx, dy, dz] = rotate(q, [0.117, 0., 0.373 + 0.286]);
+        let pivot = plus(xy(r), 1., [dx, dy]);
+        let [nx, ny, nz] = rotate(q, [0., 0., 1.]);
+        let axis = sub([x, y], pivot);
+        let az = if nz.abs() > 1e-8 {
+            -dot(axis, [nx, ny]) / nz
+        } else {
+            0.
+        };
+        let k = 0.087 / len(axis).hypot(az).max(1e-8);
+        (plus(pivot, k, axis), n(&r["z"]) + dz + az * k, 0.304)
+    } else {
+        (
+            xy(r),
+            n(&r["z"]) + rotate(q, [0., 0., r["muzzle_height_m"].as_f64().unwrap_or(0.55)])[2],
+            r["muzzle_reach_m"].as_f64().unwrap_or(0.3),
+        )
+    };
+    let delta = sub([x, y], origin);
     let d = len(delta);
     let [u, v] = plus(delta, -d / speed, vel(r));
     let aim = v.atan2(u);
     let d = d.max(0.01);
-    let base = n(&r["z"])
-        + rotate(
-            &r["quaternion"],
-            [0., 0., r["muzzle_height_m"].as_f64().unwrap_or(0.55)],
-        )[2];
-    let reach = r["muzzle_reach_m"].as_f64().unwrap_or(0.3);
     let inherited = dot(vel(r), delta.map(|x| x / d));
-    let drag = 0.5 * 1.225 * 0.47 * PI * 0.0084 * 0.0084 / 0.0032;
+    let (radius, mass) = if r["role"] == "heavy" {
+        (0.02125, 0.0445)
+    } else {
+        (0.0084, 0.0032)
+    };
+    let drag = 0.5 * 1.225 * 0.47 * PI * radius * radius / mass;
     let dt = 1. / 120.;
     let reaches = |angle: f64| {
         let (s, c) = angle.sin_cos();
@@ -222,4 +241,71 @@ pub(super) fn track(
     out["pitch"] = json!(pitch);
     out["fire"] = json!(fire);
     true
+}
+
+pub(super) fn heavy(o: &V, r: &V, speed: f64, other: &str, vulnerable: bool, out: &mut V) {
+    let d = |e: &V| dist(xy(r), xy(e));
+    let mut targets: Vec<_> = list(&o["enemies"])
+        .iter()
+        .filter(|e| {
+            yes(&e["alive"]) && yes(&e["targetable"]) && !yes(&e["invulnerable"]) && d(e) <= 12.
+        })
+        .collect();
+    targets.sort_by(|a, b| {
+        d(a).total_cmp(&d(b))
+            .then(n(&a["hp"]).total_cmp(&n(&b["hp"])))
+    });
+    let mut solution = None;
+    for e in targets {
+        if solve(r, target_point(r, e, xy(e), false, false), speed).2 {
+            solution = Some(solve(
+                r,
+                target_point(r, e, plus(xy(e), d(e) / speed, vel(e)), false, false),
+                speed,
+            ));
+            break;
+        }
+    }
+    if solution.is_none() {
+        for side in [other, r["team"].as_str().unwrap()] {
+            let e = &o["outposts"][side];
+            if n(&e["hp"]) > 0. && e["owner"] != r["team"] {
+                let s = solve(r, target_point(r, e, xy(e), false, true), speed);
+                if s.2 {
+                    solution = Some(s);
+                }
+                break;
+            }
+        }
+    }
+    if solution.is_none() && vulnerable {
+        let e = &o["bases"][other];
+        let s = solve(r, target_point(r, e, xy(e), false, false), speed);
+        if s.2 {
+            solution = Some(s);
+        }
+    }
+    if let Some((aim, pitch, _)) = solution {
+        let locked = [
+            "weak",
+            "overheated",
+            "heat_permanent_lock",
+            "overspeed_locked",
+            "overspeed_permanent_lock",
+            "launcher_fault",
+            "red_card",
+        ]
+        .iter()
+        .any(|&k| yes(&r[k]));
+        out["aim"] = json!(aim);
+        out["pitch"] = json!(pitch);
+        out["fire"] = json!(
+            !locked
+                && matches!(r["launcher"].as_str(), Some("installed" | "fitted"))
+                && n(&r["ammo"]) > 0.
+                && n(&r["heat"]) + 100. <= n(&r["max_heat"]) + 1e-8
+                && wrap(aim - n(&r["aim"])).abs() < 0.08
+                && (pitch - n(&r["pitch"])).abs() < 0.075
+        );
+    }
 }

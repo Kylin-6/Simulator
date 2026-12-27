@@ -125,14 +125,22 @@ pub(super) struct Field {
     bumps: Vec<[P; 2]>,
     links: Vec<(P, P, Leg)>,
     edges: Vec<Vec<(usize, f64, Leg)>>,
+    approach: bool,
+    approach_costs: Option<(P, bool, Vec<f64>)>,
     width: f64,
     radius: f64,
 }
 
 impl Field {
     pub fn new(a: &V, r: &V) -> Self {
+        Self::build(a, r, false)
+    }
+    pub fn approach(a: &V, r: &V) -> Self {
+        Self::build(a, r, true)
+    }
+    fn build(a: &V, r: &V, approach: bool) -> Self {
         let radius = n(&r["radius"]);
-        let margin = radius + 0.025;
+        let margin = if approach { 0.36 } else { radius + 0.025 };
         let mut boxes = vec![];
         for w in list(&a["obstacles"])
             .iter()
@@ -174,37 +182,58 @@ impl Field {
         let mut nodes: Vec<P> = list(&a["navigation"]["nodes"]).iter().map(point).collect();
         let mut links = vec![];
         let mut turns = vec![];
-        for side in ["red", "blue"] {
-            let p = |x, y| local(a, side, [x, y]);
-            nodes.extend(TURNS.map(|[x, y]| p(x, y)));
-            let mut link = |x, y, k| {
-                links.push((x, y, k));
-                links.push((y, x, if k == Tunnel { Tunnel } else { Drop }));
-            };
-            if r["model_slot"] == 305 || r["model_slot"] == 2771 || n(&r["step_climb_m"]) >= 0.2 {
-                let y = if r["model_slot"] == 305 { 7.65 } else { 7.08 };
-                link(p(8.13, y), p(10.76, y), Steps);
-                link(p(8.25, 11.82), p(8.25, 13.65), Road);
+        if approach {
+            // Public waypoints plus short detours around the wall ends at the rack.
+            for &[cx, cy, w, h, c, s] in &boxes {
+                if w > 2. {
+                    continue;
+                }
+                for x in [-w - 0.04, w + 0.04] {
+                    for y in [-h - 0.04, h + 0.04] {
+                        let p = [cx + x * c - y * s, cy + x * s + y * c];
+                        if p[0] > 0.37 && p[0] < 27.63 && p[1] > 0.37 && p[1] < 14.63 {
+                            nodes.push(p);
+                        }
+                    }
+                }
             }
-            if yes(&r["transform_allowed"]) {
-                for (name, before, after) in [
-                    ("road_tunnel", 0.93, 0.44),
-                    ("near_tunnel", 1.75, 0.66),
-                    ("far_tunnel", 1.65, 1.55),
-                ] {
-                    let start = zone(a, &format!("{side}_{name}_0"));
-                    let end = zone(a, &format!("{side}_{name}_2"));
-                    let axis = unit(start, end);
-                    link(plus(start, -before, axis), plus(end, after, axis), Tunnel);
-                    if name == "far_tunnel" {
-                        let ramp = if side == "red" {
-                            "blue_trapezoid_23"
-                        } else {
-                            "red_trapezoid_23"
-                        };
-                        let tip = terrain.iter().find(|t| t["id"] == ramp).unwrap();
-                        let x = local(a, side, point(&tip["ramp_end"]))[0];
-                        turns.push(p(x + 2. * radius, local(a, side, end)[1]));
+        } else {
+            for side in ["red", "blue"] {
+                let p = |x, y| local(a, side, [x, y]);
+                nodes.extend(TURNS.map(|[x, y]| p(x, y)));
+                let mut link = |x, y, k| {
+                    links.push((x, y, k));
+                    links.push((y, x, if k == Tunnel { Tunnel } else { Drop }));
+                };
+                if r["model_slot"] == 305
+                    || r["model_slot"] == 2771
+                    || r["model_slot"] == 2711
+                    || n(&r["step_climb_m"]) >= 0.2
+                {
+                    let y = if r["model_slot"] == 305 { 7.65 } else { 7.08 };
+                    link(p(8.13, y), p(10.76, y), Steps);
+                    link(p(8.25, 11.82), p(8.25, 13.65), Road);
+                }
+                if yes(&r["transform_allowed"]) {
+                    for (name, before, after) in [
+                        ("road_tunnel", 0.93, 0.44),
+                        ("near_tunnel", 1.75, 0.66),
+                        ("far_tunnel", 1.65, 1.55),
+                    ] {
+                        let start = zone(a, &format!("{side}_{name}_0"));
+                        let end = zone(a, &format!("{side}_{name}_2"));
+                        let axis = unit(start, end);
+                        link(plus(start, -before, axis), plus(end, after, axis), Tunnel);
+                        if name == "far_tunnel" {
+                            let ramp = if side == "red" {
+                                "blue_trapezoid_23"
+                            } else {
+                                "red_trapezoid_23"
+                            };
+                            let tip = terrain.iter().find(|t| t["id"] == ramp).unwrap();
+                            let x = local(a, side, point(&tip["ramp_end"]))[0];
+                            turns.push(p(x + 2. * radius, local(a, side, end)[1]));
+                        }
                     }
                 }
             }
@@ -232,14 +261,23 @@ impl Field {
             samples: Samples::default(),
             bumps,
             links,
+            approach,
+            approach_costs: None,
             width: n(&a["width"]),
             radius,
         };
+        // Static arcs cannot leave an inflated obstacle. Reject those
+        // endpoints once, before the pairwise swept-footprint checks.
+        let free: Vec<_> = f.input.nodes.iter().map(|&p| !f.inside(p)).collect();
         for i in 0..f.input.nodes.len() {
+            if !free[i] {
+                continue;
+            }
             let p = f.input.nodes[i];
             for j in 0..i {
                 let q = f.input.nodes[j];
-                if dist(p, q) < 7. && f.clear(p, q, 0, true) {
+                let delta = sub(p, q);
+                if free[j] && dot(delta, delta) < 49. && f.clear(p, q, 0, true) {
                     f.connect(i, j);
                 }
             }
@@ -273,7 +311,11 @@ impl Field {
         f
     }
     fn connect(&mut self, i: usize, j: usize) {
-        let cost = self.cost(self.input.nodes[i], self.input.nodes[j]);
+        let cost = if self.approach {
+            dist(self.input.nodes[i], self.input.nodes[j])
+        } else {
+            self.cost(self.input.nodes[i], self.input.nodes[j])
+        };
         self.edges[i].push((j, cost, Drive));
         self.edges[j].push((i, cost, Drive));
     }
@@ -302,14 +344,14 @@ impl Field {
     // Escape modes: 0 normal, 1 maintain clearance, 2 ignore containing walls.
     fn clear(&mut self, a: P, b: P, escape: u8, strict: bool) -> bool {
         for w in &self.walls {
-            if !w.blocks(a, b) {
+            if !w.blocks(a, b) || (escape >= 3 && Self::gap(b, w.wall) < 0.) {
                 continue;
             }
             let gap = Self::gap(a, w.wall);
             if escape == 0 || gap >= 0. {
                 return false;
             }
-            if escape == 1 && gap + self.input.margin > 0.01 {
+            if matches!(escape, 1 | 3) && gap + self.input.margin > 0.01 {
                 let mut wall = w.wall;
                 wall[2] += gap - 0.01;
                 wall[3] += gap - 0.01;
@@ -553,8 +595,11 @@ impl Nav {
         if k == Tunnel {
             out["transform"] = json!(true);
         }
+        // On a step edge a heavy chassis can lose the traction needed to
+        // turn in place. Keep steering while rolling off the edge.
+        let rolling_drop = k == Drop && r["role"] == "heavy" && along >= 0.25;
         if k == Tunnel && n(&r["transform_progress"]) < 0.999
-            || (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
+            || !rolling_drop && (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
         {
             return Some(out);
         }
@@ -706,6 +751,27 @@ impl Nav {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heavy_can_leave_step_edge_before_yaw_settles() {
+        let mut nav = Nav::default();
+        let a = [10.76, 7.08];
+        let b = [8.13, 7.08];
+        let mut r = json!({"role":"heavy","grounded":true,"heading":1.44,"x":10.76,"y":7.34});
+        nav.enter((Drop, a, b), 0.);
+        assert_eq!(point(&nav.traverse(&r, 0.).unwrap()["move"]), [0.; 2]);
+        r["x"] = json!(10.06);
+        let action = nav.traverse(&r, 1.).unwrap();
+        assert!(point(&action["move"])[0] < 0.);
+        assert_eq!(n(&action["heading"]), PI);
+        nav.enter((Steps, b, a), 2.);
+        assert_eq!(point(&nav.traverse(&r, 2.).unwrap()["move"]), [0.; 2]);
+    }
+}
+
 // A patrol is confined to the mark. Never use the global planner's reversing
 // manoeuvre when a vehicle blocks this short leg.
 #[derive(Default)]
@@ -780,5 +846,125 @@ impl Patrol {
         }
         let scale = 0.85_f64.min(d * 2.) / (d * n(&r["speed_reference_mps"]));
         json!({"move":sub(target,start).map(|x|x*scale),"brake":false})
+    }
+}
+
+// Work backwards from a fixed rack or workbench once, then only test
+// the start connectors as the carrier moves.
+impl Field {
+    fn approach_corner(&mut self, start: P, goal: P) -> Option<P> {
+        for strict in [true, false] {
+            for escape in [1, 2] {
+                if self.clear(start, goal, escape + 2, strict) {
+                    return Some(goal);
+                }
+                if !matches!(&self.approach_costs,Some((g,s,_)) if *g==goal&&*s==strict) {
+                    let count = self.edges.len();
+                    let mut costs = vec![f64::INFINITY; count];
+                    let mut done = vec![false; count];
+                    for (i, cost) in costs.iter_mut().enumerate() {
+                        let p = self.input.nodes[i];
+                        if self.clear(goal, p, 2, strict) {
+                            *cost = dist(p, goal);
+                        }
+                    }
+                    while let Some(i) = (0..count)
+                        .filter(|&i| !done[i] && costs[i].is_finite())
+                        .min_by(|&i, &j| costs[i].total_cmp(&costs[j]))
+                    {
+                        done[i] = true;
+                        for &(j, d, _) in &self.edges[i] {
+                            costs[j] = costs[j].min(costs[i] + d);
+                        }
+                    }
+                    self.approach_costs = Some((goal, strict, costs));
+                }
+                let mut options: Vec<_> = self
+                    .approach_costs
+                    .as_ref()
+                    .unwrap()
+                    .2
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, d)| d.is_finite())
+                    .map(|(i, &d)| (d + dist(start, self.input.nodes[i]), i, d))
+                    .collect();
+                options.sort_unstable_by(|x, y| x.partial_cmp(y).unwrap());
+                let mut best = None;
+                let mut limit = f64::INFINITY;
+                let mut remaining = f64::INFINITY;
+                for (cost, i, d) in options {
+                    if cost > limit {
+                        break;
+                    }
+                    let p = self.input.nodes[i];
+                    if d >= remaining || !self.clear(start, p, escape, strict) {
+                        continue;
+                    }
+                    if dist(start, p) >= 0.3 {
+                        return Some(p);
+                    }
+                    if best.is_none() {
+                        limit = cost + 0.6;
+                    }
+                    best = Some(p);
+                    remaining = d;
+                }
+                if best.is_some() {
+                    return best;
+                }
+                if !self.inside(start) {
+                    break;
+                }
+            }
+        }
+        None
+    }
+    pub fn approach_move(&mut self, r: &V, goal: P) -> P {
+        let start = xy(r);
+        let speed = len(vel(r));
+        if speed > 0.35 && dist(start, goal) < 0.35 + speed * speed / 6. {
+            return [0.; 2];
+        }
+        let Some(p) = self.approach_corner(start, goal) else {
+            return [0.; 2];
+        };
+        let delta = sub(p, start);
+        let d = len(delta);
+        if d < 1e-6 {
+            return [0.; 2];
+        }
+        let axis = delta.map(|x| x / d);
+        for &bounds in &self.bumps {
+            let [x, y] = start;
+            let [[l, h], [b, t]] = bounds;
+            let away = [x - x.clamp(l, h), y - y.clamp(b, t)];
+            let gap = len(away);
+            if gap == 0. {
+                if p[0] < l || p[0] > h || p[1] < b || p[1] > t {
+                    return axis;
+                }
+                break;
+            }
+            if intersects(start, plus(start, d.min(0.75), axis), bounds)
+                && wrap(axis[1].atan2(axis[0]) - n(&r["heading"])).abs() > PI / 15.
+            {
+                if gap < self.radius {
+                    return away.map(|x| x / gap * 0.6);
+                }
+                return axis.map(|x| x * 0.02);
+            }
+        }
+        let scale = (d * 2. / n(&r["speed_reference_mps"])).min(1.);
+        axis.map(|x| x * scale)
+    }
+    pub fn climbs(&mut self, p: P, m: P) -> bool {
+        let d = len(m);
+        if d < 0.05 {
+            return false;
+        }
+        let q = plus(p, 0.55 / d, m);
+        self.samples.height(&self.input, q[0], q[1]) - self.samples.height(&self.input, p[0], p[1])
+            > 0.06
     }
 }

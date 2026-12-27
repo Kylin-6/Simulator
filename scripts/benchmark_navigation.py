@@ -42,9 +42,12 @@ def measure(native, baseline_root, baseline_engine):
             elapsed = time.perf_counter() - start
             if battle.match.tick != 120 or battle.diagnostics:
                 raise RuntimeError((battle.match.tick, battle.diagnostics[:1]))
-            print(json.dumps(dict(setup_s=start-started, first_s=steps[0], total_s=elapsed,
-                                  p95_ms=sorted(steps[1:])[112]*1000,
-                                  over_50ms=sum(t > .05 for t in steps[1:]))), flush=True)
+            metrics = dict(setup_s=start-started, first_s=steps[0], total_s=elapsed,
+                           ready_s=start-started+steps[0], p95_ms=sorted(steps[1:])[113]*1000,
+                           over_50ms=sum(t > .05 for t in steps[1:]))
+            if hasattr(battle, "graph_ms"):
+                metrics["graph_ms"] = battle.graph_ms
+            print(json.dumps(metrics), flush=True)
             # Keep the tree alive until the parent has sampled its memory.
             sys.stdin.readline()
             battle.save(path)

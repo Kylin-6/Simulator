@@ -65,9 +65,10 @@ class Match:
                                         stderr=subprocess.DEVNULL)
         self.closed = False
         self._responses = queue.Queue()
+        self._tick_ready = threading.Event()
         # The reader must not retain Match itself: callers also use temporary
         # Match().observation(...) instances whose destructor closes the engine.
-        self._reader = threading.Thread(target=self._read_output, args=(self.process.stdout, self._responses), daemon=True)
+        self._reader = threading.Thread(target=self._read_output, args=(self.process.stdout, self._responses, self._tick_ready), daemon=True)
         self._reader.start()
         try:
             self._frame = self._request({"op": "init", "seed": int(seed), "duration": duration, "map": map_name,
@@ -111,10 +112,13 @@ class Match:
             return (value, line) if raw else value
 
     @staticmethod
-    def _read_output(stream, responses):
+    def _read_output(stream, responses, tick_ready):
         try:
             while True:
                 line = stream.readline(4 * 1024 * 1024)
+                if line == b"tick-ready\n":
+                    tick_ready.set()
+                    continue
                 responses.put(line)
                 if not line:
                     return
@@ -143,6 +147,24 @@ class Match:
 
     def step(self, commands):
         frame, line = self._request({"op": "step", "commands": commands, "static": False}, raw=True)
+        return self._accept_frame(frame, line)
+
+    def builtin_step(self, commands, manual, patrols, speed):
+        # Both lines belong to the same tick. No other reader may consume
+        # the replay commands between the snapshot and its acknowledgement.
+        with self.lock:
+            self._tick_ready.clear()
+            frame, line = self._request(dict(op="builtin_step", commands=commands, speed=speed,
+                                             manual={t: dict.fromkeys(slots) for t, slots in manual.items()},
+                                             patrols=list(patrols)), raw=True)
+            applied = json.loads(self._read_line())
+            return self._accept_frame(frame, line), applied
+
+    def wait_for_input(self):
+        if not self._tick_ready.wait(timeout=10):
+            raise RuntimeError("Rust simulation clock timed out")
+
+    def _accept_frame(self, frame, line):
         if any(key in frame for key in STATIC_FRAME_KEYS):
             # Engines without compact steps (legacy v2) still send whole frames.
             self._frame, self.raw_frame = frame, None

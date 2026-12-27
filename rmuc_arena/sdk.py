@@ -588,10 +588,6 @@ def _native_graph(engine, nodes, boxes, margin, terrain, height, slope, heights)
     import subprocess
 
     request = dict(nodes=nodes, boxes=boxes, margin=margin, terrain=terrain, height=height, slope=slope)
-    if callable(engine):
-        graph = engine(dict(op="approach_graph", **request))
-        heights.update((struct.pack("<ii", x, y), z) for x, y, z in graph["heights"])
-        return _graph_edges(nodes, graph["links"])
     try:
         result = subprocess.run([engine, "--navigation-graph"],
                                 input=json.dumps(request, allow_nan=False, separators=(",", ":")).encode(),

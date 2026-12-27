@@ -149,7 +149,7 @@ impl Barrier {
 }
 
 #[derive(Default)]
-struct Samples(HashMap<(i32, i32), f64>);
+struct Samples(HashMap<(i32, i32), f64>, Vec<Vec<usize>>);
 
 impl Samples {
     fn height(&mut self, input: &Input, x: f64, y: f64) -> f64 {
@@ -162,7 +162,32 @@ impl Samples {
         }
         let floor = y.min(input.height - y) * input.slope;
         let mut h = 0.0_f64;
-        for t in &input.terrain {
+        // Populate each metre tile once. Static graph construction probes the
+        // same tiles thousands of times, mostly outside any raised surface.
+        const W: usize = 32;
+        if self.1.is_empty() {
+            self.1.resize_with(W * W, Vec::new);
+            for (i, t) in input.terrain.iter().enumerate() {
+                for row in
+                    ((t.y - 1e-8).floor() as usize)..=((t.y + t.h + 1e-8) as usize).min(W - 1)
+                {
+                    for col in
+                        ((t.x - 1e-8).floor() as usize)..=((t.x + t.w + 1e-8) as usize).min(W - 1)
+                    {
+                        self.1[row * W + col].push(i);
+                    }
+                }
+            }
+        }
+        let all;
+        let nearby = if x >= 0. && y >= 0. && x < W as f64 && y < W as f64 {
+            &self.1[y as usize * W + x as usize]
+        } else {
+            all = (0..input.terrain.len()).collect::<Vec<_>>();
+            &all
+        };
+        for &index in nearby {
+            let t = &input.terrain[index];
             if t.contains(x, y) {
                 h = h.max(t.level(x, y, floor));
             }
@@ -224,8 +249,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 mod ground;
+mod heavy;
 mod routes;
 mod scheduler;
+mod traffic;
 mod weapon;
 pub(crate) use scheduler::Scheduler;
 
@@ -255,13 +282,4 @@ fn graph(input: Input) -> Result<(Links, Samples), String> {
         }
     }
     Ok((links, samples))
-}
-
-// The in-process heavy SDK can reuse the current simulation instead of
-// starting a second executable to build its approach graph.
-pub(crate) fn approach_graph(request: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let input: Input = serde_json::from_value(request.clone()).map_err(|e| e.to_string())?;
-    let (links, samples) = graph(input)?;
-    let heights: Vec<_> = samples.0.into_iter().map(|((x, y), z)| (x, y, z)).collect();
-    Ok(serde_json::json!({"links":links,"heights":heights}))
 }

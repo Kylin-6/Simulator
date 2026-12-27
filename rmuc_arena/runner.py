@@ -540,54 +540,13 @@ class BuiltinSeat:
     errors = consecutive_timeouts = 0
     logs = ()
 
-    def __init__(self, path, digest, match):
-        import builtins
-        import importlib.util
-
-        source = path.read_bytes()
-        if digest not in NATIVE_NAVIGATION or hashlib.sha256(source).hexdigest() != digest:
+    def __init__(self, path, digest):
+        if digest not in NATIVE_NAVIGATION or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError("Submitted strategy changed before staging")
         self.kind = "ground" if digest in GROUND_ADAPTERS else "heavy"
-        if self.kind == "ground":
-            return
-
-        # The two shipped carriers have distinct assembly programs. Bind a
-        # private SDK per seat without changing sys.path or sys.modules.
-        spec = importlib.util.spec_from_file_location("rmuc_arena.sdk", Path(__file__).with_name("sdk.py"))
-        sdk = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(sdk)
-        sdk._navigation_engine = match._request
-
-        def seat_import(name, *args, **kwargs):
-            if name == "sdk":
-                return sdk
-            return builtins.__import__(name, *args, **kwargs)
-
-        scope = {"__builtins__": {**vars(builtins), "__import__": seat_import}}
-        exec(compile(source, str(path), "exec"), scope)
-        scope["terrain_drive"] = self.drive
-        self.act = scope["act"]
-        self.match = match
-        self.state = {}
-
-    def drive(self, robot, goal, arena, nav, now, allies):
-        result = self.match._request(dict(op="builtin_route", id=robot["id"], goal=goal,
-                                          reset=not nav, commander=False))
-        nav.clear()
-        nav["active"] = True
-        if result["cross"]:
-            nav["cross"] = True
-        return result["motion"]
-
-    def heavy_action(self, obs):
-        obs["arena"] = self.match.arena
-        actions, self.state = self.act(obs, self.state)
-        return validate_actions(json.loads(json.dumps(actions, allow_nan=False)), obs["controlled_ids"])
 
     def close(self):
-        if self.kind == "heavy":
-            self.act = self.match = None
-            self.state.clear()
+        pass
 
 
 @dataclass(frozen=True)
@@ -678,7 +637,7 @@ class Battle:
             self.metadata["player_terrain"] = True
         self.record = record
         self.frames = (FrameLog if record else LatestFrameLog)(self.match.snapshot())
-        self.navigation = PlayerNavigation(self.frames.static) if self.driver_slot else None
+        self.navigation = None
         self.native_clock = measured and sandbox == "trusted-local"
         # Native patrols share the seat's graph with the simulation.
         self.sentry_routes = {}
@@ -753,7 +712,7 @@ class Battle:
                         if self.driver_slot and sandbox == "trusted-local":
                             if self.native_clock and digest in NATIVE_NAVIGATION:
                                 job = Future()
-                                job.set_result(BuiltinSeat(path, digest, self.match))
+                                job.set_result(BuiltinSeat(path, digest))
                             else:
                                 job = self.pool.submit(Policy, path, worker_seed, sandbox, timeout,
                                                        expected_digest=digest, deadline=deadline,
@@ -791,9 +750,13 @@ class Battle:
                     orders.setdefault(team, {})[slot] = order
                 for team, slot in self.idle_slots:
                     orders.setdefault(team, {})[slot] = {"move": [0., 0.], "fire": False, "brake": True}
-                self.match._request(dict(op="builtin_setup", interval=POLICY_INTERVAL, orders=orders,
-                                         seats=[dict(team=t, slot=int(k), kind=p.kind)
-                                                for (t, k), p in self.builtins.items()]))
+                seats = [dict(team=t, slot=int(k), kind=p.kind) for (t, k), p in self.builtins.items()]
+                setup = self.match._request(dict(op="builtin_setup", interval=POLICY_INTERVAL,
+                                                 orders=orders, seats=seats))
+                self.graph_ms = setup["graph_ms"]
+            self.native_loop = self.native_clock and len(self.policies) == len(self.builtins)
+            if self.driver_slot and not self.native_loop:
+                self.navigation = PlayerNavigation(self.frames.static)
         except BaseException:
             # Close successful siblings too if a worker failed to initialise.
             for team, slots, job in starting[len(self.policies):]:
@@ -1146,16 +1109,11 @@ class Battle:
     def _plan_builtin(self):
         if self._native_plan is None:
             plan = self.match._request({"op": "builtin_plan"})
-            for team, seats in plan["vision"].items():
+            vision = (plan["vision"] or {}) if self.navigation else {}
+            for team, seats in vision.items():
                 for slot, ids in seats.items():
                     self.navigation.seen[team, slot] = self.match.tick, [
                         r for r in self.match.robots if r["role"] != "aerial" and r["id"] in (ids or ())]
-            if plan["heavy"]:
-                actions = {}
-                for obs in plan["heavy"]:
-                    team, slot = obs["team"], obs["controlled_ids"][0]
-                    actions.setdefault(team, {}).update(self.builtins[team, slot].heavy_action(obs))
-                plan["actions"] = self.match._request(dict(op="builtin_hold", actions=actions))["actions"]
             self._native_plan = plan
         return self._native_plan
 
@@ -1181,7 +1139,7 @@ class Battle:
                 futures.append((team, slots, p, future, time.monotonic()))
         return futures
 
-    def step(self, budget: float | None = None):
+    def step(self, budget: float | None = None, *, speed=None):
         """Advance one engine tick.
 
         `budget` bounds how long a policy decision may hold this tick. Left unset, a decision is
@@ -1196,7 +1154,10 @@ class Battle:
             self.match.finish(None, "stopped")
             self.frames[-1] = self.match.snapshot()
             return self.frames[-1]
-        plan = self._plan_builtin() if self.native_clock else None
+        # Only commander markers and external workers need a host-side
+        # policy sample. Regular play sends just the current pilot inputs.
+        direct = self.native_loop and not self.command_seat
+        plan = self._plan_builtin() if self.native_clock and not direct else None
         self._native_plan = None
         policy_tick = bool(self.policies) and (plan["due"] if plan else self.match.tick % POLICY_INTERVAL == 0)
         futures, self._prepared_decisions = self._prepared_decisions, None
@@ -1247,7 +1208,7 @@ class Battle:
         if plan:
             for team, orders in plan["orders"].items():
                 manual.setdefault(team, {}).update(orders)
-        else:
+        elif not direct:
             for (team, slot), order in self.flight_orders.items():
                 manual.setdefault(team, {})[slot] = order
             for team, slot in self.idle_slots:
@@ -1281,7 +1242,10 @@ class Battle:
             self.apply_driver_setup(commands)
         if self.countdown_actions and self.match.tick == 0:
             commands = {**commands, "countdown_actions": self.countdown_actions}
-        frame = self.match.step(commands)
+        if self.native_loop:
+            frame, commands = self.match.builtin_step(commands, manual, self.sentry_patrols, speed)
+        else:
+            frame = self.match.step(commands)
         if sampled:
             self.applied_inputs = {**self.applied_inputs, **{
                 key: {"sequence": seq, "tick": frame["tick"]} for key, seq in sampled.items()}}

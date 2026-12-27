@@ -564,11 +564,15 @@ class MatchSession:
                     # delay a pilot's control request. Publishing the frame stays atomic.
                     # `budget` keeps the match clock honest when an agent overruns: the team keeps its
                     # previous command for this tick instead of holding the whole field still.
-                    frame = battle.step(budget=DT/max(.1,speed))
+                    frame = battle.step(speed=speed) if battle.native_loop else battle.step(budget=DT/max(.1,speed))
                     with self.lock:
                         if self.match_id == match_id:
                             self._publish(frame)
                         self.advance_revision()
+                    if battle.native_loop:
+                        if not self.stopping and battle.match.status != "finished":
+                            battle.match.wait_for_input()
+                        continue
                     # At 1x the held-action tick usually finishes early. Start
                     # the next policy batch now, outside the room lock, so the
                     # 10 Hz decision cost does not alternate long and short frames.

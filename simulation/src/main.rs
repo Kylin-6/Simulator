@@ -146,6 +146,7 @@ fn main() {
         };
         // Raw observation lines that follow the response, for the batched "observations" op.
         let mut extra: Vec<Vec<u8>> = Vec::new();
+        let mut realtime = false;
         let response = (|| -> Result<Value, String> {
             let request: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
             let op = request["op"].as_str().ok_or("missing op")?;
@@ -166,10 +167,14 @@ fn main() {
             }
             let e = engine.as_mut().ok_or("engine not initialized")?;
             match op {
-                "approach_graph" => navigation::approach_graph(&request),
                 "builtin_setup" => scheduler.setup(e, &request),
+                "builtin_step" => {
+                    let (frame, commands) = scheduler.step(e, workers, &request)?;
+                    extra.push(serde_json::to_vec(&commands).map_err(|err| err.to_string())?);
+                    realtime = request["speed"].is_number() && e.status != "finished";
+                    Ok(frame)
+                }
                 "builtin_plan" => scheduler.plan(e, workers),
-                "builtin_hold" => scheduler.hold(&request),
                 "builtin_route" => scheduler.route(e, &request),
                 // "static":false omits the match-constant fields; the client keeps them from init.
                 "step" if request["static"] == false => {
@@ -235,6 +240,17 @@ fn main() {
         }
         if stdout.flush().is_err() {
             break;
+        }
+        // Wake the input adapter only when a fresh pilot sample is due.
+        // No next frame is simulated without an explicit input boundary.
+        if realtime {
+            if let Err(err) = scheduler.wait(engine.as_ref().unwrap(), workers) {
+                eprintln!("Real-time scheduler failed: {err}");
+                break;
+            }
+            if stdout.write_all(b"tick-ready\n").and_then(|_| stdout.flush()).is_err() {
+                break;
+            }
         }
     }
 }

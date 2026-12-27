@@ -1,25 +1,34 @@
 //! Match-local scheduling. Observations and routes never cross match boundaries.
-use super::{ground::Ground, routes::*};
-use rmuc_sim::Engine;
+use super::traffic::Traffic;
+use super::{ground::Ground, heavy::Heavy, routes::*};
+use rmuc_sim::{Engine, DT};
 use serde_json::{json, Value as V};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
+enum Controller {
+    Ground(Ground),
+    Heavy(Box<Heavy>),
+}
 struct Seat {
     team: String,
     slot: u32,
-    ground: Option<Ground>,
+    controller: Controller,
 }
 #[derive(Default)]
 pub(crate) struct Scheduler {
     arena: V,
     rules: V,
-    speeds: HashMap<String, f64>,
+    approaches: HashMap<String, Field>,
     seats: Vec<Seat>,
     patrols: HashMap<String, Patrol>,
     fields: HashMap<(String, u64, u64, bool, bool), Field>,
     routes: HashMap<(String, bool), Nav>,
+    traffic: Traffic,
+    deadline: Option<Instant>,
     interval: u64,
     last: Option<u64>,
+    vision: V,
     held: V,
     orders: V,
 }
@@ -28,7 +37,7 @@ fn key(r: &V) -> (String, u64, u64, bool, bool) {
         r["team"].as_str().unwrap().into(),
         r["model_slot"].as_u64().unwrap(),
         n(&r["radius"]).to_bits(),
-        n(&r["step_climb_m"]) >= 0.2,
+        r["model_slot"] == 2771 || r["model_slot"] == 2711 || n(&r["step_climb_m"]) >= 0.2,
         yes(&r["transform_allowed"]),
     )
 }
@@ -49,42 +58,100 @@ impl Scheduler {
                 .iter()
                 .find(|r| s["team"] == r.team && s["slot"] == r.slot)
                 .ok_or("unknown seat")?;
-            let ground = match robot.role.as_str() {
-                "sentry" | "infantry" if s["kind"] == "ground" => Some(Ground::default()),
-                "heavy" if s["kind"] == "heavy" => None,
+            let controller = match robot.role.as_str() {
+                "sentry" | "infantry" if s["kind"] == "ground" => {
+                    Controller::Ground(Ground::default())
+                }
+                "heavy" if s["kind"] == "heavy" => Controller::Heavy(Box::default()),
                 _ => return Err("unsupported seat".into()),
             };
             seats.push(Seat {
                 team: robot.team.clone(),
                 slot: robot.slot,
-                ground,
+                controller,
             });
         }
         let config = rmuc_sim::config();
-        let speeds = config
-            .robot_designs
-            .into_iter()
-            .map(|(id, d)| (id, d["muzzle_speed_mps"].as_f64().unwrap_or(25.)))
+        // Build independent graphs in bounded batches before the first live input.
+        let build_start = Instant::now();
+        let mut fields = HashMap::new();
+        let mut approaches = HashMap::new();
+        let robots: Vec<_> = seats
+            .iter()
+            .map(|s| {
+                json!(e
+                    .robots
+                    .iter()
+                    .find(|r| r.team == s.team && r.slot == s.slot)
+                    .unwrap())
+            })
             .collect();
+        let mut tasks = Vec::new();
+        for r in &robots {
+            // 2712 uses the rack graph throughout. 2711 also needs a
+            // step graph when the player drive engages after tick zero.
+            if r["role"] == "heavy" {
+                tasks.push((r, true));
+            }
+            if r["role"] != "heavy" || key(r).3 {
+                tasks.push((r, false));
+            }
+        }
+        let build = |(r, approach): (&V, bool)| {
+            if approach {
+                Field::approach(&arena, r)
+            } else {
+                Field::new(&arena, r)
+            }
+        };
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+        for group in tasks.chunks(workers) {
+            std::thread::scope(|scope| -> Result<(), String> {
+                let jobs: Vec<_> = group[1..]
+                    .iter()
+                    .map(|&task| {
+                        std::thread::Builder::new().spawn_scoped(scope, move || build(task))
+                    })
+                    .collect();
+                let mut jobs = jobs.into_iter();
+                for (index, &task) in group.iter().enumerate() {
+                    let (r, approach) = task;
+                    let graph = if index == 0 {
+                        build(task)
+                    } else if let Some(Ok(job)) = jobs.next() {
+                        job.join().map_err(|_| "graph worker failed")?
+                    } else {
+                        build(task)
+                    };
+                    if approach {
+                        approaches.insert(r["team"].as_str().unwrap().to_owned(), graph);
+                    } else {
+                        fields.insert(key(r), graph);
+                    }
+                }
+                Ok(())
+            })?;
+        }
         *self = Self {
             interval,
+            traffic: Traffic::new(&arena),
             arena,
             rules: config.rulebook_2027,
-            speeds,
+            fields,
+            approaches,
             seats,
             orders: q["orders"].clone(),
             held: json!({"red":{},"blue":{}}),
             ..Self::default()
         };
-        Ok(json!({"ready":true}))
+        Ok(json!({"ready":true,"graph_ms":build_start.elapsed().as_secs_f64()*1000.}))
     }
-    pub fn plan(&mut self, e: &Engine, workers: usize) -> Result<V, String> {
+    fn decide(&mut self, e: &Engine, workers: usize) -> Result<(), String> {
         if self.interval == 0 {
             return Err("built-in scheduler not initialized".into());
         }
         let due = e.tick % self.interval == 0 && self.last != Some(e.tick);
-        let mut vision = json!({});
-        let mut heavy = vec![];
+
         if due {
             // Sample independent cameras from a single immutable tick. Retain
             // ordering so each state transition uses its own observation.
@@ -115,66 +182,120 @@ impl Scheduler {
                     views
                 })
             };
-            for (seat, mut o) in self.seats.iter_mut().zip(views) {
+            for (seat, o) in self.seats.iter_mut().zip(views) {
                 let team = seat.team.as_str();
                 let slot = seat.slot.to_string();
 
-                vision[team][&slot] = o["vision"][&slot]["enemies"].clone();
-                if let Some(g) = &mut seat.ground {
-                    let r = list(&o["robots"])
-                        .iter()
-                        .find(|r| r["slot"] == seat.slot)
-                        .ok_or("missing controlled robot")?;
-                    let field = self
-                        .fields
-                        .entry(key(r))
-                        .or_insert_with(|| Field::new(&self.arena, r));
-                    let speed = self
-                        .speeds
-                        .get(&r["model_slot"].to_string())
-                        .copied()
-                        .unwrap_or(25.);
-                    self.held[team][&slot] =
-                        g.decide(field, &o, r, &self.arena, &self.rules, speed);
+                let r = list(&o["robots"])
+                    .iter()
+                    .find(|r| r["slot"] == seat.slot)
+                    .ok_or("missing controlled robot")?;
+                self.traffic
+                    .sample(e, r["id"].as_str().unwrap(), &o["vision"][&slot]["enemies"]);
+                self.vision[team][&slot] = o["vision"][&slot]["enemies"].clone();
+                let field = if r["role"] != "heavy" || key(r).3 {
+                    Some(
+                        self.fields
+                            .entry(key(r))
+                            .or_insert_with(|| Field::new(&self.arena, r)),
+                    )
                 } else {
-                    // Only forward the carrier inputs. Exclude static rule/model data,
-                    // telemetry and the other seats' camera results from the host pipe.
-                    o.as_object_mut().unwrap().retain(|k, _| {
-                        matches!(
-                            k.as_str(),
-                            "team"
-                                | "time"
-                                | "controlled_ids"
-                                | "robots"
-                                | "teams"
-                                | "positions"
-                                | "bases"
-                                | "outposts"
-                                | "enemies"
-                                | "assemblies"
-                        )
-                    });
-                    heavy.push(o);
-                }
+                    None
+                };
+                let design = &e.robot_models[&r["model_slot"].to_string()];
+                self.held[team][&slot] = match &mut seat.controller {
+                    Controller::Ground(g) => g.decide(
+                        field.unwrap(),
+                        &o,
+                        r,
+                        &self.arena,
+                        &self.rules,
+                        design["muzzle_speed_mps"].as_f64().unwrap_or(25.),
+                    ),
+                    Controller::Heavy(h) => h.decide(
+                        r,
+                        &o,
+                        &self.arena,
+                        design,
+                        &self.rules,
+                        field,
+                        self.approaches.get_mut(team).unwrap(),
+                    ),
+                };
             }
             self.last = Some(e.tick);
         }
-        let mut result = json!({"due":due,"actions":self.held,"orders":self.orders});
-        result["vision"] = vision;
-        result["heavy"] = V::Array(heavy);
-        Ok(result)
+        Ok(())
     }
-    pub fn hold(&mut self, q: &V) -> Result<V, String> {
-        for s in self.seats.iter().filter(|s| s.ground.is_none()) {
-            let team = s.team.as_str();
-            let slot = s.slot.to_string();
-            let action = &q["actions"][team][&slot];
-            if !action.is_object() {
-                return Err("missing heavy command".into());
+
+    pub fn plan(&mut self, e: &Engine, workers: usize) -> Result<V, String> {
+        self.decide(e, workers)?;
+        let due = e.tick % self.interval == 0;
+        Ok(
+            json!({"due":due,"actions":self.held,"orders":self.orders,"vision":if due{&self.vision}else{&V::Null}}),
+        )
+    }
+
+    // The host delivers new inputs only. The clock, held policy samples,
+    // per-tick steering and final replay command are all owned here.
+    pub fn step(&mut self, e: &mut Engine, workers: usize, q: &V) -> Result<(V, V), String> {
+        let now = Instant::now();
+        if let Some(speed) = q["speed"].as_f64() {
+            if ![0.5, 1., 2., 4., 8.].contains(&speed) {
+                return Err("unsupported playback speed".into());
             }
-            self.held[team][&slot] = action.clone();
+            let period = Duration::from_secs_f64(DT / speed);
+            let start = self
+                .deadline
+                .filter(|&d| now.saturating_duration_since(d) < period)
+                .unwrap_or(now);
+            self.deadline = Some(start + period);
+        } else {
+            self.deadline = None;
         }
-        Ok(json!({"actions":self.held}))
+        self.decide(e, workers)?;
+        let mut commands = q["commands"].clone();
+        for team in ["red", "blue"] {
+            let actions = commands[team]
+                .as_object_mut()
+                .ok_or("missing team commands")?;
+            for (slot, action) in self.held[team].as_object().unwrap() {
+                if !actions.contains_key(slot) {
+                    actions.insert(slot.clone(), action.clone());
+                }
+            }
+            if let Some(orders) = self.orders[team].as_object() {
+                for (slot, order) in orders {
+                    if !actions.contains_key(slot) {
+                        actions.insert(slot.clone(), order.clone());
+                    }
+                }
+            }
+        }
+        self.traffic.apply(
+            e,
+            &mut commands,
+            &q["manual"],
+            &self.orders,
+            &q["patrols"],
+            self.interval,
+        );
+        e.advance(&commands);
+        let frame = e.dynamic_snapshot();
+        self.traffic.resources(&frame);
+        Ok((frame, commands))
+    }
+
+    // Publish first. Use the remaining frame time for the next camera
+    // sample, never for speculative physics or manual input.
+    pub fn wait(&mut self, e: &Engine, workers: usize) -> Result<(), String> {
+        if let Some(deadline) = self.deadline {
+            if e.status != "finished" && Instant::now() < deadline {
+                self.decide(e, workers)?;
+            }
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        }
+        Ok(())
     }
     pub fn route(&mut self, e: &Engine, q: &V) -> Result<V, String> {
         let robot = e

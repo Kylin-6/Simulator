@@ -93,4 +93,51 @@ class ArenaMigrationTests(unittest.TestCase):
             new = run()
             self.assertEqual(launches.call_count, 1)
         self.assertEqual((old[0], new[0]), (7, 0))
-        self.assertEqual(old[1:], new[1:])
+        # Steering uses the platform math library. Check every operation
+        # and its value at each tick without requiring identical last bits.
+        def same(left, right):
+            if isinstance(left, dict):
+                self.assertEqual(left.keys(), right.keys())
+                for key, value in left.items():
+                    same(value, right[key])
+            elif isinstance(left, (tuple, list)):
+                self.assertEqual(len(left), len(right))
+                for x, y in zip(left, right):
+                    same(x, y)
+            elif isinstance(left, float):
+                self.assertAlmostEqual(left, right, delta=1e-9)
+            else:
+                self.assertEqual(left, right)
+
+        same(old[1], new[1])
+
+    def test_native_clock_drives_both_carriers_and_records_applied_commands(self):
+        rules = roster_rules()["2027"]
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        _, driver = deployment(DriveStart(
+            season="2027", team="blue", slot=7,
+            lineup={**rules["default_lineup"], "1": 2712},
+            opponent_lineup={**rules["default_lineup"], "1": 2711}))
+        decks = {team: [examples / preset_key(n, "balanced", "2027") for n in lineup.values()]
+                 for team, lineup in driver["lineups"].items()}
+        with patch.object(runner, "PlayerNavigation", side_effect=AssertionError("host steering")), \
+                patch.object(runner.Battle, "_plan_builtin", side_effect=AssertionError("host planning")), \
+                runner.Battle(None, None, map_name=rules["map"], decks=decks, driver=driver,
+                              sandbox="trusted-local") as battle:
+            self.assertTrue(battle.native_loop)
+            for speed in (1, 2, .5, 4, 8):
+                frame = battle.step(speed=speed)
+                battle.match.wait_for_input()
+                self.assertEqual(frame["tick"], battle.match.tick)
+                self.assertEqual(battle.match.tick, len(battle.actions))
+                self.assertTrue(battle.actions[-1]["blue"]["7"]["brake"])
+                self.assertIn("drones", battle.actions[-1]["red"]["6"])
+            # Run the rest without wall-clock pacing. The exact same Rust
+            # step must drive both models into the rack and keep grabbing.
+            for _ in range(495):
+                frame = battle.step()
+            self.assertEqual({r["model_slot"] for r in frame["robots"]
+                              if r["role"] == "heavy" and r["carried_units"] > 0}, {2711, 2712})
+            self.assertFalse(battle.diagnostics)
+            battle.save(self.path)
+        replays.verify_replay(self.path)
