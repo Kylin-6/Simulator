@@ -1949,8 +1949,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         <small>{touch?'点暂停打开驾驶菜单':'按 P 打开驾驶菜单'}</small>
       </div>
     </div>}
-    {!preparing&&!card&&<>
-      {lob&&!dead&&<div className="pilot-scope" aria-label="吊射机械瞄具">
+    {(!preparing||countdown!==null)&&!card&&<>
+      {!preparing&&lob&&!dead&&<div className="pilot-scope" aria-label="吊射机械瞄具">
         {/* The tube is modelled in 3D and the lens pass in `sight.tsx` magnifies its bore; the cross
             itself is UI, so it stays a one-pixel hairline at any resolution and any magnification. */}
         <div className="pilot-lob-cross" aria-hidden="true">
@@ -1975,12 +1975,12 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         {!lob&&!modal&&<RoleInstruments robot={piloted} frame={frame} legs={!!legsFor} climb={climbMode}
           spinning={spinning} climbing={climbing} boost={boostActive} jumping={jumping} landing={jump.current.stage==='land'}
           high={jump.current.mode==='high'} marks={!!jumpMarks?.current} units={unitsOnBoard(piloted)} canBuy={canBuy} assembly={!!assembling}/>}
-        <AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
+        {!preparing&&<AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
           {runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
             {!touch&&<kbd>{keyLabel('KeyQ')}</kbd>}{runeMode?tr('能量机关自瞄','能量機關自瞄','Rune aim','ルーン照準'):tr('装甲板自瞄','裝甲板自瞄','Armor aim','装甲照準')}
             {runeMode&&<em>{!spinKeys.has('MouseRight')?(touch?'开启自瞄 · 点按开火':'右键追踪 · 左键单发'):touch&&!triggerHeld?'自瞄待命 · 点按开火':runeLock.current?'预测追踪中':'等待亮靶'}</em>}
           </div>}
-        </AimRing>
+        </AimRing>}
         <DriveStrip robot={piloted} capNominal={supercapNominal} boost={boostActive} headingRef={headingRef} disengage={disengage}/>
       </>}
       {mask==='heat'&&<VideoInterruption title="热量超限"/>}

@@ -251,7 +251,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const dead=robot&&frame&&!robot.alive&&assemblyExitLeft(robot,frame.time)<=0;
   const result=live?.error?'对局中断':frame?.reason==='stopped'?'已结束驾驶':!frame?.winner?'平局':frame.winner===config.team?'胜利':'落败';
   return <div id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
-    className={'viewport drive-view '+(commander?'operator-air ':'operator-ground ')+(finished?'watch-active'+(post.phase==='highlight'?' highlight-reel':''):watching?'watch-active':stage?'prematch intro-active':'pilot-active pilot-team-'+config.team)+(open||paused||finished?' pilot-panel-open':commander?'':' pilot-aiming')+( !commander&&!finished&&!watching&&!stage&&dead?' pilot-dead':'')}>
+    className={'viewport drive-view '+(commander?'operator-air ':'operator-ground ')+(finished?'watch-active'+(post.phase==='highlight'?' highlight-reel':''):watching?'watch-active':stage&&countdown===null?'prematch intro-active':'pilot-active pilot-team-'+config.team)+(open||paused||finished?' pilot-panel-open':commander?'':' pilot-aiming')+( !commander&&!finished&&!watching&&!stage&&dead?' pilot-dead':'')}>
     {frame&&robot&&(!finished||post.phase)&&
       <CourtScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} mode={post.shot?.view.mode??(finished||walk?'orbit':watching?camera:'fpv')}
         shot={shot} selected={post.shot?.view.selected??(watching&&focus?focus:robot.id)} pilot={finished||watching||walk?null:robot.id} jumpMarks={jumpMarks}
@@ -290,7 +290,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
           onResume={()=>menu(false)} onWatch={()=>{setWatching(true);setFocus(robot.id);}}
           confirming={confirming} onConfirm={setConfirming} onExit={stop}/>}
       </>}
-      {drawn&&!stage&&!watching&&!robot.red_card&&
+      {drawn&&(!stage||countdown!==null)&&!watching&&!robot.red_card&&
         <BroadcastHud frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
           images={images} selected={robot.id} onSelect={noop} round="Round 1/1" pilot={robot.team} player={robot.id} pin={pin}/>}
       {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||stage?.sample!==undefined)&&<PlayerCockpit lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
