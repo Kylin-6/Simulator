@@ -57,7 +57,7 @@ fs.mkdirSync(out,{recursive:true});
     const {models,seasons}=await page.evaluate(async()=>(await fetch('/api/drive/models')).json());
     assert.ok(seasons['2027'].legal_models.includes(+model));
     assert.equal(models[model].role,seasons['2027'].roles[slot]);
-    await tap('单人训练');
+    await tap('单人游戏');
     await page.locator('[data-team="red"] [data-slot="'+slot+'"]').tap();
     const pick=page.locator('[data-model-picker]');
     await pick.selectOption(model);

@@ -94,17 +94,12 @@ export const SeatOptions=createContext<{
 
 function SeatSlider({label,value,max=100,min=0,change}:{label:string;value:number;max?:number;min?:number;change:(n:number)=>void}){
   return <label className="seat-slider"><span>{label}</span><output>{value}{min?'%':''}</output>
-    <input type="range" min={min} max={max} value={value} aria-label={min?'云台灵敏度（仅鼠标）':label}
+    <input type="range" min={min} max={max} value={value} aria-label={min?(touch?'云台灵敏度（滑动）':'云台灵敏度（仅鼠标）'):label}
       style={{backgroundSize:((value-min)/(max-min)*100)+'% 100%'}} onChange={e=>change(e.currentTarget.valueAsNumber)}/>
   </label>;
 }
 
 export type SeatControls={portrait?:string;lan?:boolean;sound:boolean;onSound:()=>void;fullscreen:boolean;onFullscreen:()=>void};
-
-function SeatControlsPanel({sound,onSound}:{sound:boolean;onSound:()=>void}){
-  const {volume,instruments}=useSeatControls(sound,onSound);
-  return <>{volume}{instruments}</>;
-}
 
 function useSeatControls(sound:boolean,onSound:()=>void){
   const options=useContext(SeatOptions);
@@ -119,20 +114,29 @@ function useSeatControls(sound:boolean,onSound:()=>void){
   return {options,volume,instruments};
 }
 
-export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,editor,status,children}:SeatControls&{
+export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,editor,status,children,gold,atSupply,legs}:SeatControls&{
+  gold?:number;atSupply?:boolean;legs?:boolean;
   robot:Robot;sensitivity:GimbalSetting;paused:boolean;masked?:boolean;close:()=>void;
   editor?:Editor;status?:ReactNode;children:ReactNode;
 }){
   const {options,volume,instruments}=useSeatControls(sound,onSound);
   const pre=status!==undefined;
   return <div className="seat-settings">
-        <header><Settings/>设置面板<button onClick={close}>{pre?'P / Esc　收起':'P / Esc　关闭'}</button></header>
+        <header><Settings/>设置面板
+          {touch&&<button data-sound="none" onClick={onSound} aria-pressed={sound}>{sound?'关闭声音':'开启声音'}</button>}
+          <button onClick={close}>{!touch&&'P / Esc　'}{pre?'收起':'关闭'}</button></header>
         <div className="seat-columns">
           <section>
             <h3><Monitor/>驾驶席</h3>
             <div className="seat-identity"><TeamCrest team={robot.team} size={47}/>{PLAYER_TEAM_NAMES[robot.team]}　{String(robot.slot).padStart(2,'0')}</div>
             <div className="seat-machine">{portrait?<img src={portrait} alt={roleName(robot)}/>:roleName(robot)}</div>
             <div className="seat-state">{lan?'联机驾驶':'单人驾驶'}　·　{pre?robot.design_name:paused?'已暂停':lan?'比赛进行中':'驾驶中'}</div>
+            {touch&&!pre&&!masked&&<div className="seat-telemetry">
+              <span>HP {Math.max(0,Math.ceil(robot.hp))} / {robot.max_hp}</span><span>弹量 {robot.ammo}</span>
+              <span>热量 {Math.round(robot.heat)} / {robot.max_heat}</span><span>速度 {Math.hypot(robot.vx,robot.vy).toFixed(1)} m/s</span>
+              {gold!==undefined&&<span>金币 {Math.round(gold)}</span>}<span>位置 {atSupply?'补给区':'野外'}</span>
+              {legs&&<span>腿长 {(robot.legs?.[0]??0).toFixed(2)} m</span>}
+            </div>}
           </section>
           <section>
             <PerformanceSettings robot={robot} season={options?.season} selection={options?.selection} editor={editor}/>
@@ -150,12 +154,14 @@ export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFull
           <section className={robot.dual_launcher?'seat-dual':undefined}>
             <h3><Keyboard/>界面与操作</h3>
             {instruments}
-            {robot.dual_launcher&&<div className="seat-row">起身 / 收起<b>{keyLabel('KeyE')}</b></div>}
-            <button className="seat-row" onClick={onFullscreen} aria-pressed={fullscreen}>全屏<b>{fullscreen?'开启':'关闭'}</b></button>
-            <div className="seat-row">战况<b>Tab</b></div>
-            <div className="seat-row">远程补给<b>{keyLabel('KeyH')}</b></div>
+            {robot.dual_launcher&&<div className="seat-row">起身 / 收起<b>{touch?'点按':keyLabel('KeyE')}</b></div>}
+            {!touch||document.fullscreenEnabled?<button className="seat-row" onClick={onFullscreen} aria-pressed={fullscreen}>全屏<b>{fullscreen?'开启':'关闭'}</b></button>:
+              <div className="seat-row">全屏<b>系统控制</b></div>}
+            <div className="seat-row">战况<b>{touch?'长按战况':'Tab'}</b></div>
+            <div className="seat-row">远程补给<b>{touch?'更多':keyLabel('KeyH')}</b></div>
           </section>
         </div>
+        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp air={robot.role==='aerial'} heavy={robot.role==='heavy'}/></details>}
         <footer>
           {pre?status:<><Signal/>{masked?'图传中断':'图传正常'}</>}
           <button aria-label="恢复默认云台灵敏度" title="恢复默认云台灵敏度" onClick={()=>sensitivity.change(100)}>恢复默认</button>
@@ -179,7 +185,7 @@ export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs
   const close=()=>confirming?onConfirm(false):onResume(false);
   return <>
     <div className="pilot-backdrop drive-menu-shade" onClick={close}/>
-    <div ref={panel} className="pilot-panel drive-menu" data-settings={!!options&&!touch&&!confirming} role={confirming?'alertdialog':'dialog'} aria-modal="true"
+    <div ref={panel} className="pilot-panel drive-menu" data-settings={!!options&&!confirming} role={confirming?'alertdialog':'dialog'} aria-modal="true"
       aria-label={confirming?lan?tr('确认退出驾驶','確認退出駕駛','Leave','退席'):tr('确认结束比赛','確認結束比賽','End match','試合終了'):'驾驶菜单'} onKeyDown={event=>{
         if(event.key!=='Tab')return;
         const items=event.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled');
@@ -187,7 +193,7 @@ export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs
         if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }}>
-      {options&&!touch&&!confirming?<SeatSettings {...{robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close}}>
+      {options&&!confirming?<SeatSettings {...{robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,gold,atSupply,legs}}>
           {clearing&&!masked&&<button disabled={gold<reviveCost} onClick={()=>onResume(true)}>立即复活 · {reviveCost} 金币</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}>退出驾驶</button>
           {!lan&&<button disabled={!paused} onClick={onWatch}>观战模式</button>}
@@ -223,7 +229,6 @@ export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs
           {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>{tr('退出驾驶','退出駕駛','Leave seat','操縦終了')}</button>
         </div>
-        {touch&&options&&<div className="touch-settings"><SeatControlsPanel sound={sound} onSound={onSound}/></div>}
         {touch?<TouchHelp air={robot.role==='aerial'} heavy={robot.role==='heavy'}/>:robot.role==='aerial'?<div className="pilot-keys">
           <span><kbd>Q / E</kbd>三侧云台与四分屏</span><span><kbd>V / 右键</kbd>指挥菜单</span>
           <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>

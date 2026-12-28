@@ -262,3 +262,61 @@
 .handset #viewport.operator-ground .operator-critical::after{left:auto;right:0;transform:scaleX(-1)}
 .handset #viewport.operator-ground .pilot-hit{inset:auto;left:50%;top:50%;width:190px;height:190px;transform:translate(-50%,-50%);background:radial-gradient(circle,transparent 54%,#f71c1077 63%,transparent 70%)}
 @media(prefers-reduced-motion:reduce){.handset #viewport.operator-ground .pilot-hit{background:none}}
+
+/* The same four groups as the desktop seat, with native touch targets. */
+@media(orientation:landscape) and (min-width:700px){
+  .handset .bay-top .bay-tools button span{display:inline;font-size:13px}
+}
+@media(orientation:landscape) and (min-height:420px){
+  .handset .bay-title>.bay-overline{display:flex;font-size:11px;margin-bottom:6px}
+  .handset .bay-title h1{margin-bottom:4px}
+  .handset .bay-title>p{display:block;margin:0 0 10px;font-size:13px}
+}
+.handset #viewport.drive-view .pilot-panel.drive-menu[data-settings=true],
+.handset #viewport .soul-brief.seat-brief.expanded{
+  width:min(96vw,1080px);max-width:96vw;height:auto;max-height:94dvh;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;zoom:1}
+.handset #viewport .seat-brief .drive-check{padding:0;overflow:visible;max-height:none;display:block}
+.handset #viewport .seat-settings{padding:0 12px;font-size:14px}
+.handset #viewport .seat-settings header{height:42px;font-size:16px;gap:8px}
+.handset #viewport .seat-settings header button{font-size:14px;min-height:40px;padding:0 6px}
+.handset #viewport .seat-settings header button+button{margin-left:6px}
+.handset .seat-columns{grid-template-columns:repeat(2,minmax(0,1fr));height:auto;gap:8px;margin:8px 0}
+.handset .seat-columns section{min-width:0;padding:6px 12px}
+.handset .seat-columns h3,.handset .seat-columns .seat-performance+h3{margin:2px 0 6px;height:22px;font-size:15px;gap:6px}
+.handset .seat-columns h3 svg,.handset .seat-settings footer svg{width:16px;height:16px}
+.handset .seat-identity{margin:0;gap:6px;font-size:15px}
+.handset .seat-identity svg{width:32px;height:32px}
+.handset .seat-state{font-size:13px;margin:6px 0;text-align:left}
+.handset .seat-machine,.handset .seat-machine img{height:64px;max-width:100%}
+.handset .seat-columns:has(.seat-telemetry) .seat-machine{display:none}
+.handset .seat-telemetry{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px}
+.handset #viewport .seat-settings .seat-row{height:auto;min-height:36px;font-size:13px}
+.handset .seat-settings :is(.seat-row b,.seat-slider output){font-size:14px}
+.handset .seat-settings .seat-slider{height:52px;padding-bottom:28px;font-size:13px}
+.handset .seat-settings .seat-slider input{bottom:0;height:30px;appearance:auto;background:none;accent-color:#70dfc2;touch-action:pan-y}
+.handset .seat-brief .seat-performance fieldset{margin:0;min-width:0;gap:4px}
+.handset #viewport .seat-performance fieldset button small{white-space:normal}
+.handset .seat-brief .seat-performance legend{font-size:13px}
+.handset .seat-help{padding:0 6px 8px}
+.handset .seat-help summary{line-height:36px;color:var(--mint)}
+.handset #viewport .seat-settings footer{position:sticky;bottom:0;z-index:2;background:#171a1d;min-height:48px;height:auto;gap:6px;padding:4px 0;flex-wrap:wrap}
+.handset #viewport .seat-settings footer,.handset #viewport .seat-settings footer span{font-size:12px}
+.handset #viewport .seat-settings footer button:first-of-type{margin:0 auto 0 0;min-height:38px;padding:0 6px}
+.handset #viewport .seat-settings footer button:not(:first-of-type),
+.handset #viewport .seat-brief .seat-settings footer button.pilot-act-resume{font-size:14px;min-width:0;width:auto;height:38px;padding:0 9px}
+.handset #viewport:has(.seat-settings) .drive-latency{top:2px;right:2%;width:96%;display:flex;flex-wrap:wrap;justify-content:center;font-size:11px}
+.handset #viewport.drive-view:has(.drive-latency) :is(.pilot-panel.drive-menu[data-settings=true],.soul-brief.seat-brief.expanded){top:calc(50% + 21px);max-height:calc(96dvh - 44px)}
+@media(min-width:1000px){
+  .handset .seat-columns{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:520px){
+  .handset .seat-columns{grid-template-columns:minmax(0,1fr)}
+}
+.training-history{display:grid;place-items:center;min-height:100dvh;background:#0a1018;color:#eef6fa}
+.training-history section{padding:20px;width:min(560px,90vw);border-left:3px solid #70dfc2;background:#121f29}
+.training-history p{color:#bbc6cd;font-size:14px;line-height:1.6}
+.training-history nav{display:flex;gap:8px;flex-wrap:wrap}
+.training-history button,.training-replay .soul-transport :is(button,select){padding:0 12px;min-height:38px;font-size:14px;color:#eef6fa;background:#1e303d;border:1px solid #b2c6d252}
+.training-history button:last-child{background:#245864;border-color:#66dac9}
+.handset .training-replay .soul-transport{gap:6px;padding:5px 1vw;justify-content:center}
+.handset .training-replay .soul-transport :is(button,select){padding:0 6px}

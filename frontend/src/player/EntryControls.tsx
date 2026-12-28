@@ -4,9 +4,9 @@ import type {Robot,Season,Prematch} from '../types';
 import type {DriverConnection,PerformanceProfile} from './transport';
 import {touch} from '../mobile/device';
 import {SeatSettings,type SeatControls} from '../DriveHud';
-import {performanceProfile,PerformanceSettings} from './PerformanceSettings';
+import {performanceProfile} from './PerformanceSettings';
 import {CHECKS} from '../inspection';
-import {GimbalSensitivity,type GimbalSetting} from '../GimbalSensitivity';
+import type {GimbalSetting} from '../GimbalSensitivity';
 export function EntryControls({robot,season,seat,onSelection,stage,check,paused,connection,report,sensitivity}:{
   seat:SeatControls;sensitivity:GimbalSetting;onSelection:(value:PerformanceProfile)=>void;
   robot:Robot;season:Season;check:Prematch;stage:'self_check'|'countdown';paused:boolean;connection:DriverConnection;report:(e:Error)=>void;
@@ -72,7 +72,7 @@ function SelfCheck({robot,season,seat,onSelection,check,connection,paused,report
     {check.confirmed!==undefined?tr('确认准备','確認準備','Ready','準備完了'):tr('进入倒计时','進入倒數','Start countdown','カウント開始')}<kbd>Enter</kbd>
   </button>;
   const progress=1-check.remaining/check.duration;
-  return <div className={'soul-brief side-'+robot.team+(panel?' expanded':'')+(touch?'':' seat-brief')}>
+  return <div className={'soul-brief seat-brief side-'+robot.team+(panel?' expanded':'')}>
     <div className="drive-inspection">
       <header><span>{tr('裁判系统自检','裁判系統自檢','System check','システム確認')}</span><strong>{Math.ceil(check.remaining)} <small>s</small></strong></header>
       <progress aria-label={tr('裁判系统自检','裁判系統自檢','System check','システム確認')} max={check.duration} value={check.duration-check.remaining}/>
@@ -80,14 +80,8 @@ function SelfCheck({robot,season,seat,onSelection,check,connection,paused,report
       {!panel&&<button onClick={()=>setPanel(true)}>{tr('打开性能设置','開啟效能設定','Loadout','性能設定')}　<kbd>P</kbd></button>}
     </div>
     {panel&&<section className="drive-check" aria-label={tr('裁判系统自检','裁判系統自檢','System check','システム確認')}>
-      {touch?<>
-        <header><small>{robot.team==='red'?'红方':'蓝方'}　/　{robot.slot} 号　{robot.design_name}</small>
-          <button onClick={()=>setPanel(false)}>{tr('收起','收合','Hide','閉じる')}</button></header>
-        <PerformanceSettings robot={robot} season={season} editor={editor}/>
-        <GimbalSensitivity {...sensitivity}/>
-        <footer>{status}{confirm}</footer>
-      </>:<SeatSettings {...seat} robot={robot} sensitivity={sensitivity} paused={paused} close={()=>setPanel(false)}
-        editor={editor} status={status}>{confirm}</SeatSettings>}
+      <SeatSettings {...seat} robot={robot} sensitivity={sensitivity} paused={paused} close={()=>setPanel(false)}
+        editor={editor} status={status}>{confirm}</SeatSettings>
     </section>}
   </div>;
 }

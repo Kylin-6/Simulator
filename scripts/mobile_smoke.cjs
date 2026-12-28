@@ -44,7 +44,7 @@ fs.mkdirSync(out,{recursive:true});
     await page.locator('.soul-arrival').waitFor({state:'hidden'});
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     await snap('menu');
-    await tap('单人训练');
+    await tap('单人游戏');
     await page.setViewportSize({width:640,height:320});
     await snap('compact-seat');
     for(const team of await page.locator('.bay-rail').all()){

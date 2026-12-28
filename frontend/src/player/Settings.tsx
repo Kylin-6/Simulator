@@ -64,8 +64,9 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
             'Low reduces smoke, sparks and lighting. Tracers and hit indicators stay visible.',
             '軽量では煙、火花、動的な光を減らします。弾道と命中表示は維持します。'))}
         <p>{tr('以上设置在下场比赛生效。','以上設定於下一場比賽生效。','These settings apply from the next match.','上記の設定は次の試合から反映されます。')}</p>
-        {!touch&&document.fullscreenEnabled&&<div className="bay-setting"><strong>{tr('显示模式','顯示模式','Display','表示')}</strong>
-          <button onClick={toggleFull}>{full?<Minimize2 size={17}/>:<Maximize2 size={17}/>}{full?tr('退出全屏','退出全螢幕','Exit fullscreen','全画面解除'):tr('进入全屏','進入全螢幕','Fullscreen','全画面')}</button></div>}
+        {(touch||document.fullscreenEnabled)&&<div className="bay-setting"><strong>{tr('显示模式','顯示模式','Display','表示')}</strong>
+          {!document.fullscreenEnabled?<span>全屏 · 系统控制</span>:
+          <button onClick={toggleFull}>{full?<Minimize2 size={17}/>:<Maximize2 size={17}/>}{full?tr('退出全屏','退出全螢幕','Exit fullscreen','全画面解除'):tr('进入全屏','進入全螢幕','Fullscreen','全画面')}</button>}</div>}
         <div className="bay-setting"><strong>{tr('界面大小','介面大小','UI size','UI サイズ')}</strong>
           <div>{[.85,1,1.1].map((size,i)=><button key={size} aria-pressed={hud===size} onClick={()=>setHud(size)}>
             {hud===size&&<Check size={15}/>}{[tr('紧凑','精簡','Small','小'),tr('标准','標準','Normal','中'),tr('大','大','Large','大')][i]}</button>)}</div></div>
