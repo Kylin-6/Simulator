@@ -1,6 +1,7 @@
 import {installFeedLight} from './feedLight';
 import {options} from './player/options';
 import {touch,webBuild} from './mobile/device';
+import {MobileFrames} from './mobile/frameBudget';
 import {bindBalanceDrive} from './balancePitch';
 import {bindLauncherRollers} from './robotRig';
 import {bindDogleg} from './dogleg';
@@ -735,9 +736,15 @@ function introCamera(shot:IntroShot,u:number,frame:Frame,camera:THREE.Camera,loo
   camera.up.set(0,1,0);
   camera.lookAt(look);
 }
-function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:SoulAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|null;pilot?:string|null}){
+function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:SoulAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|null;pilot?:string|null;mobile:MobileFrames|null}){
   const {camera,gl,size}=useThree(),controls=useRef<Controls>(null),target=useMemo(()=>new THREE.Vector3(),[]);const previousMode=useRef('');
   const renderSight=useSightRenderer();
+  useEffect(()=>{
+    if(!mobile)return;
+    const reset=()=>mobile.reset();
+    gl.domElement.addEventListener('webglcontextlost',reset);
+    return()=>{gl.domElement.removeEventListener('webglcontextlost',reset);reset();};
+  },[gl,mobile]);
   const ghost=useMemo(()=>new GhostCamera(),[]);
   useEffect(()=>{
     if(mode==='ghost'&&!pilot&&!shot)return ghost.attach(gl.domElement);
@@ -1015,7 +1022,10 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     else if(options.quality==='balanced'&&!touch)p.ceiling=Math.min(p.ceiling,mode==='fpv'?1:1.0625);
     if(touch){
       // Bound the drawing buffer on tablets and leave HUD text at native resolution.
-      p.ceiling=Math.min(p.ceiling,window.devicePixelRatio,Math.sqrt(1250000/Math.max(1,size.width*size.height)));
+      mobile?.sample(dt,document.hidden);
+      const pixels=mobile?.overloaded?400000:1250000;
+      p.ceiling=Math.min(p.ceiling,window.devicePixelRatio,Math.sqrt(pixels/Math.max(1,size.width*size.height)));
+      if(mobile?.overloaded)p.ceiling=Math.min(p.ceiling,.8);
     }
     if(p.ratio>p.ceiling)p.ratio=p.ceiling;
     const applied=p.ratio*link;
@@ -1136,11 +1146,12 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
   useFrame(()=>{if(!audio?.enabled)return;const focus=mode==='orbit'?controls.current?.target||origin:mode==='follow'?target:origin;ear.copy(camera.position).sub(focus);ear.setLength(Math.min(ear.length(),9)).add(focus);camera.getWorldDirection(ahead);up.set(0,1,0).applyQuaternion(camera.quaternion);audio.listen(ear,ahead,up,feed.current.frame?.court);});
   useFrame(()=>{audio?.drones(feed.current.frame);},-2);
   // A fixed directional light does not need new shadows for camera motion, only for moving casters.
+    if(mobile&&!mobile.begin(gl.getContext()))return;
   // At 144 Hz refresh moving shadows at 48 Hz, with full-rate pose interpolation.
   // Still refresh on generation, pause and seek, even when the camera is static.
   useFrame(({gl,scene,camera})=>{
     const f=feed.current,s=shadow.current;
-    const slot=(s.slot+1)%perf.current.shadow;
+    const slot=(s.slot+1)%(mobile?.overloaded?12:perf.current.shadow);
     if(f.generation!==s.generation||f.paused!==s.paused||(f.paused?f.frame!==s.frame:slot===0)){
       gl.shadowMap.needsUpdate=true;s.frame=f.frame;s.generation=f.generation;s.paused=f.paused;
     }
@@ -1152,6 +1163,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot}:{mode:
     alignBillboards(camera,size);
     // The frame is drawn either straight to the canvas or, with the lobbed-fire sight on the eye,
     // through the lens pass that magnifies the aperture and keeps the rest of the field plain.
+    mobile?.submitted(gl.getContext());
     const hangar=station&&f.frame?.robots.find(r=>r.id===pilot);
     if(station&&hangar&&f.frame)station.draw(gl,scene,f.frame,hangar,size.width,size.height,f.hangarGimbal);
     else renderSight(scene as THREE.Scene,camera as THREE.PerspectiveCamera,size.width,size.height,FPV_FOV,mode==='fpv');
@@ -1203,7 +1215,8 @@ function sceneSignature(frame:Frame){
 // started. `compileAsync` walks the tree and compiles every program through the parallel shader
 // compiler, so the work happens off the critical path during the pre-match countdown instead of
 // dropping a one-second frame on the first rendered tick.
-function Prewarm({feed,onReady}:{feed:MutableRefObject<RenderFeed>;onReady?:()=>void}){
+function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onReady?:()=>void;mobile:MobileFrames|null}){
+    if(mobile)mobile.prepared=generation;
   const {gl,scene,camera}=useThree(),done=useRef('');
   useFrame(()=>{
     const generation=feed.current.generation;
@@ -1219,6 +1232,7 @@ function Prewarm({feed,onReady}:{feed:MutableRefObject<RenderFeed>;onReady?:()=>
   // Suspense mounts this component together with all the GLBs. Wait until the director
   // has actually drawn them (priority 1) before allowing the player clock to start.
   const shown=useRef('');
+    if(mobile&&mobile.completed!==generation)return;
   useFrame(()=>{
     const {generation,frame}=feed.current;
     if(!onReady||!frame||!generation||shown.current===generation||gl.getContext().isContextLost())return;
@@ -1252,6 +1266,7 @@ function DartFlights({feed}:{feed:MutableRefObject<RenderFeed>}){
     updateDartFlights(fleet,frame,previous,liveAlpha(feed.current),feed.current.hangarGimbal?.dartCamera);
   });
   return <primitive object={fleet}/>;
+  const mobile=useMemo(()=>touch?new MobileFrames():null,[]);
 }
 
 function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRender,onReady,shot,pilot,jumpMarks}:CourtSceneProps){
@@ -1300,7 +1315,7 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
     <Venue season={frameSeason(frame)} court={frame.court}/>
     {!shot&&jumpMarks&&isJumpView(frame,mode,selected,pilot)&&
       <JumpApproach court={frame.court} feed={feed} pilot={selected} enabled={jumpMarks}/>}
-    <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm feed={feed} onReady={onReady}/><CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.court.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
+    <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/><CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.court.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
       ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} groundView={mode==='fpv'&&!commander&&!shot}/>
       :<RobotModel lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}</Suspense>
     {/* The world-space plates are DOM overlays (drei `Html`): a pilot has none of them, so they
@@ -1314,7 +1329,7 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
         third-person view still sees the base-armour countdown on the enemy plateau, and the first
         person lens (or an intro shot) hides it. */}
     {(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
-    {frame.darts&&<DartFlights feed={feed}/>}<SightRig/><group name="command-effects"><Effects feed={feed}/></group><Director mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}/>
+    {frame.darts&&<DartFlights feed={feed}/>}<SightRig/><group name="command-effects"><Effects feed={feed}/></group><Director mobile={mobile} mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}/>
   </Canvas></SceneBoundary>;
 }
 // The scene only needs a new React pass when its structure changes (match, lineup, camera mode);

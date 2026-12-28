@@ -89,9 +89,13 @@ if(lan){
   await new Promise(resolve=>setTimeout(resolve,1350));
   assert(received<=3,'A slow LAN receiver should not accumulate snapshots');
   const revision=latest.revision;
-  withhold=false;
   acknowledge();
   await wait(s=>s.revision>revision);
+  const afterSlowAck=received;
+  await new Promise(resolve=>setTimeout(resolve,450));
+  assert.equal(received,afterSlowAck,'A lagging receiver should have only one unacknowledged snapshot');
+  withhold=false;
+  acknowledge();
 }
 await control('ready');await control('skip_prematch');
 await wait(s=>s.prematch?.lineup===false);await control('confirm_profile');

@@ -1,3 +1,4 @@
+import {touch} from '../mobile/device';
 import {advance,type ShowClock} from './showMotion';
 import {Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Canvas,useFrame,useThree} from '@react-three/fiber';
@@ -162,7 +163,7 @@ function Machine({model,team,slot,reduced,onInspect,clock}:{clock?:ShowClock;mod
   useEffect(()=>{
     if(clock)clock.invalidate=invalidate;
     invalidate();if(clock?!clock.playing:reduced)return;
-    const timer=window.setInterval(()=>{if(!document.hidden)invalidate();},1000/30);
+    const timer=window.setInterval(()=>{if(!document.hidden)invalidate();},1000/(touch?18:30));
     return()=>clearInterval(timer);
   },[invalidate,reduced,clock,clock?.playing]);
   useEffect(()=>{
@@ -207,7 +208,7 @@ export function Hangar({model,slot,team,wide,onInspect,clock}:{clock?:ShowClock;
   const [attempt,setAttempt]=useState(0);
   return <div className="bay-stage" aria-label={model.name+' · 拖动旋转机体'}>
     <PreviewBoundary key={attempt} onRetry={()=>{useGLTF.clear(model.asset);setAttempt(a=>a+1);}}>
-      <Canvas frameloop="demand" shadows dpr={[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:true,alpha:true}}>
+      <Canvas frameloop="demand" shadows dpr={touch?1:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch,alpha:true}}>
         <Lens wide={wide} studio={clock} reduced={!!clock||reduced} model={model}/>
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>

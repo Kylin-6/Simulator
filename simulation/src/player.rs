@@ -1090,6 +1090,10 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
     let flow = auth.as_ref().is_some_and(|q| q["flow"] == true);
     const WINDOW: usize = 3;
     let mut pending = std::collections::VecDeque::with_capacity(WINDOW);
+    // Three delayed snapshots can consume the entire seven-tick input budget.
+    // Coalesce at the sender until this particular receiver catches up again.
+    let mut window = WINDOW;
+    let mut quick_acks = 0;
     loop {
         let packet = rx.borrow_and_update().clone();
         if let Some(p) = packet {
@@ -1153,7 +1157,7 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                 return;
             }
             if flow {
-                pending.push_back(p.revision);
+                pending.push_back((p.revision, Instant::now()));
             }
         }
         // A client acknowledges each snapshot. Consuming that acknowledgement
@@ -1166,11 +1170,11 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
         tokio::pin!(probe);
         loop {
             tokio::select! {
-                res = rx.changed(), if pending.len() < WINDOW => match res {
+                res = rx.changed(), if pending.len() < window => match res {
                     Ok(()) => break,
                     Err(_) => return,
                 },
-                _ = &mut probe, if pending.len() == WINDOW => {
+                _ = &mut probe, if pending.len() >= window => {
                     if !matches!(
                         tokio::time::timeout(Duration::from_secs(2), ws.send(Message::Ping(Default::default()))).await,
                         Ok(Ok(()))
@@ -1200,7 +1204,19 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                     Some(Ok(Message::Text(body))) if flow => {
                         if let Ok(ack) = serde_json::from_str::<V>(&body) {
                             if let Some(seen) = ack["seen"].as_u64().or_else(|| ack.as_u64()) {
-                                if let Some(i) = pending.iter().position(|&rev| rev == seen) {
+                                if let Some(i) = pending.iter().position(|&(rev, _)| rev == seen) {
+                                    let age = pending[i].1.elapsed();
+                                    if age > Duration::from_millis(150) {
+                                        window = 1;
+                                        quick_acks = 0;
+                                    } else if age < Duration::from_millis(75) {
+                                        quick_acks = (quick_acks + 1).min(20);
+                                        if quick_acks == 20 {
+                                            window = WINDOW;
+                                        }
+                                    } else {
+                                        quick_acks = 0;
+                                    }
                                     pending.drain(..=i);
                                 }
                             }
