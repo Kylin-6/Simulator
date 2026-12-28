@@ -44,7 +44,7 @@ function Command({value}:{value:string}){
 
 export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'legacy'|'local'|'host';close:()=>void}){
   const {location}=playerWindow();
-  const tabs=[tr('加入房间','加入房間','Join room','参加'),tr('本机开房','本機開房','Host room','部屋作成'),tr('Linux 部署','Linux 部署','Linux setup','Linux 設定')];
+  const tabs=[tr('加入房间','加入房間','Join room','参加'),offline?tr('创建房间','建立房間','Create room','部屋作成'):tr('本机开房','本機開房','Host room','部屋作成'),tr('Linux 部署','Linux 部署','Linux setup','Linux 設定')];
   const dialog=useRef<HTMLDialogElement>(null);
   const [tab,setTab]=useState(0),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[options,setOptions]=useState<Options>(),[ip,setIp]=useState('');
@@ -73,9 +73,14 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
     <div>
       <div className="bay-dialog-head"><div><div className="bay-overline"><i/>ARTINX　/　SOUL</div>
         <h2 id="room-title">{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</h2></div><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close} disabled={busy}><X size={19}/></button></div>
-      <nav aria-label="联机方式">{(offline?tabs.slice(0,1):tabs).map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
+      <nav aria-label="联机方式">{tabs.map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
         onClick={()=>{setTab(i);setError('');}}>{label}</button>)}</nav>
-      {tab===0?<RoomFinder discovery={discovery} installed={discovery} parse={roomAddress}/>:tab===1?<section>
+      {tab===0?<RoomFinder discovery={discovery} installed={discovery} parse={roomAddress}/>:tab===1&&offline?<section>
+        <strong>创建云房间</strong>
+        <p>输入房间密码后，选择玩家机位、裁判席或观众席创建房间。服务器负责仿真和 AI。已有对局时可以排队。</p>
+        <button className="bay-action" onClick={()=>location.assign('https://111.170.46.186:62719/')}>进入云房间<ArrowRight size={18}/></button>
+        <p>局域网开房请在 Windows 电脑选择「本机开房」，手机连接同一 Wi-Fi 后在「加入房间」填写玩家地址。</p>
+      </section>:tab===1?<section>
         <strong>{tr('本机专职主持','本機專職主持','Dedicated host','専用ホスト')}</strong>
         <p>本机负责仿真和开赛，可选观众或裁判。其他电脑通过玩家地址入座，本机不能驾驶。仅在可信局域网开房，比赛期间请保留主持窗口。</p>
         {mode==='host'?options?.running?<a className="room-panel" href={panelUrl(options.port)}>返回正在运行的主持台 →</a>:<>
@@ -97,7 +102,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
         <button className="bay-action" onClick={()=>setTab(0)}>{tr('输入房间地址','輸入房間位址','Enter address','アドレス入力')}<ArrowRight size={20}/></button>
       </section>}
       {error&&<p role="alert">{error}</p>}
-      <footer>{mode==='legacy'?'旧版单人服务 · 可加入房间，开房请使用新版启动器':mode==='host'?'本机单人模式 · 尚未进入房间':'本机单人模式 · 专职开房请使用主持脚本'}</footer>
+      <footer>{offline?'手机可创建云房间，也可加入局域网房间':mode==='legacy'?'旧版单人服务 · 可加入房间，开房请使用新版启动器':mode==='host'?'本机单人模式 · 尚未进入房间':'本机单人模式 · 专职开房请使用主持脚本'}</footer>
     </div>
   </dialog>;
 }

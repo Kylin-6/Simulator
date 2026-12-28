@@ -5,14 +5,19 @@ import {balanceInfantry} from '../pilotHud';
 import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
 import {opposingDarts,trainingSetup} from './training';
-import {gameUrl} from './device';
+import {gameUrl,webBuild} from './device';
 import {TrainingClock} from './trainingClock';
 
 type Order={team:TeamId;slot:number;request_id:string;action:unknown};
 type Reply=Frame&{countdown_distance?:number;error?:string};
+type Step={op:'countdown_drive'|'step';commands:object;extraSteps?:number;held?:object};
+export type TrainingRecord={start:object;metadata:ReturnType<typeof trainingSetup>['metadata'];steps:Step[];duration:number};
+export let lastTraining:TrainingRecord|undefined;
 
 export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverConnection>{
   const {metadata,init}=trainingSetup(plan,catalog);
+  const record:TrainingRecord={start:{...init,modes:plan.modes},metadata,steps:[],duration:0};
+  let pendingStep:Step|undefined;
   const profiles:Prematch['profiles']=await fetch(gameUrl('/profiles.json')).then(r=>r.json());
   const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
   let frame:Frame;
@@ -24,7 +29,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
         clearTimeout(timer);
         if(data.error)reject(new Error(data.error));else resolve(data);
       };
-      worker.postMessage({...init,modes:plan.modes});
+      worker.postMessage(record.start);
     });
   }catch(e){worker.terminate();throw e;}
   const {team,slot}=plan;
@@ -100,9 +105,10 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       ...(outside?{referee:[{kind:'red',robot:robot.id,reason:'倒计时距己方基地超过 5 米'}]}:{})}:{};
     pending=true;
     sent=count;
-    worker.postMessage({op:stage?'countdown_drive':'step',commands:{...commands,...setup,player_drive:true,
+    pendingStep={op:stage?'countdown_drive':'step',commands:{...commands,...setup,player_drive:true,
       ...(orders.length?{commander:orders.splice(0)}:{})},
-      ...(count>1?{extraSteps:count-1,held:{...held,player_drive:true}}:{})});
+      ...(count>1?{extraSteps:count-1,held:{...held,player_drive:true}}:{})};
+    worker.postMessage(pendingStep);
   }
   worker.onerror=e=>close(e.message||'本地仿真中断');
   worker.onmessage=({data}:MessageEvent<Reply>)=>{
@@ -110,6 +116,12 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     pending=false;
     if(data.error){close(data.error);return;}
     frame={...frame,...data};
+    // Keep acknowledged inputs only. Retaining full world snapshots exhausts a phone's heap.
+    if(!webBuild&&pendingStep){
+      record.steps.push(pendingStep);
+      if(frame.tick>0){record.duration=frame.time;lastTraining=record;}
+    }
+    pendingStep=undefined;
     if(stage?.stage==='countdown'){
       outside||=(data.countdown_distance??0)>5;
       stage.outside=outside;

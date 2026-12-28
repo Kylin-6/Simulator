@@ -22,6 +22,7 @@ import './player/assembly.css';
 
 const LanLobby=lazy(()=>import('./player/LanLobby'));
 const HistoryPage=lazy(()=>import('./player/HistoryPage'));
+const TrainingHistory=lazy(()=>import('./mobile/TrainingHistory'));
 const PlayerMatch=lazy(()=>import('./player/PlayerMatch'));
 type Route='home'|'seat'|'history';
 type Session={connection:DriverConnection;config:Formation};
@@ -30,7 +31,7 @@ const {location,history}=playerWindow();
 const entry=():Route=>location.hash==='#drive'?'seat':location.hash==='#history'?'history':'home';
 
 export function Launcher(){
-  const [route,setRoute]=useState<Route>(()=>offline&&entry()==='history'?'home':entry()),[catalog,setCatalog]=useState<Catalog>(),[plan,setPlan]=useState<Plan>();
+  const [route,setRoute]=useState<Route>(()=>webBuild&&entry()==='history'?'home':entry()),[catalog,setCatalog]=useState<Catalog>(),[plan,setPlan]=useState<Plan>();
   const [lan,setLan]=useState(false);
   const [cloud,setCloud]=useState<'browser'|'client'>();
   const [discovery,setDiscovery]=useState(false);
@@ -191,7 +192,8 @@ export function Launcher(){
   });
 
   if(inHistory&&catalog)return <Suspense fallback={<Loading message="打开比赛回放"/>}>
-    <HistoryPage lan={lan} onHome={home} onBattle={lan?home:()=>navigate('seat')} sound={sound} audio={audio}/>
+    {offline?<TrainingHistory onHome={home} onBattle={()=>navigate('seat')} audio={audio} sound={sound}/>:
+      <HistoryPage lan={lan} onHome={home} onBattle={lan?home:()=>navigate('seat')} sound={sound} audio={audio}/>}
   </Suspense>;
   if(session)return <Suspense fallback={<Loading message="正在加载比赛场地" step={1}/>}>
     <PlayerMatch effects={effects} setEffects={setEffects} onMusic={adjustMusic} key={session.connection.matchId} {...session} audio={audio} sound={sound} onSound={toggleSound} hud={hud}
@@ -252,10 +254,10 @@ export function Launcher(){
         <h1 aria-label="A-SOUL"><Wordmark/></h1>
         <p>{tr('机器人对抗模拟器','機器人對抗模擬器','Robot combat simulator','ロボット対戦シミュレーター')}</p>
       <nav className="bay-modes" aria-label={tr('主菜单','主選單','Main menu','メインメニュー')}>
-        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{offline?tr('单人训练','單人訓練','Practice','練習'):tr('单人游戏','單人遊戲','Single player','シングルプレイ')}</strong><kbd>ENTER</kbd><ArrowRight/></button>
+        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{webBuild?tr('单人训练','單人訓練','Practice','練習'):tr('单人游戏','單人遊戲','Single player','シングルプレイ')}</strong><kbd>ENTER</kbd><ArrowRight/></button>
           {!webBuild&&<button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>}
           {webBuild&&<button className="bay-action bay-network" onClick={()=>location.assign('https://111.170.46.186:62719/')}><Network/><strong>{tr('线上房间','線上房間','Online room','オンライン対戦')}</strong><ArrowRight/></button>}
-          {!offline&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}
+          {!webBuild&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}
           <button onClick={()=>setInspect(true)}><ScanLine/><strong>{tr('机体档案','機體資料','Robots','機体情報')}</strong><ChevronRight/></button>
           {webBuild&&<button onClick={backToSite}><ArrowLeft/><strong>{siteLabel}</strong></button>}
       </nav>
