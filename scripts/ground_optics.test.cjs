@@ -83,13 +83,14 @@ for(const id of [2773,2774])test('Dual yaw follows, reverses and seeks with a st
   turret.rotation.y=.4;head.rotation.z=0;fold(1,undefined,undefined,.12);
   assert.ok(Math.abs(minor.rotation.y+(id===2773?10:13)*Math.PI/180)<1e-8);
 });
-test('TDT low sight rides major yaw and steers once while trim and bore move independently',async()=>{
+test('TDT low sight is rigid on major yaw while trim and bore move independently',async()=>{
   const d=designs[2774],asset=await load(d.asset),root=new T.Group();
   root.add(asset);
   const get=n=>asset.getObjectByName(n),optic=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
   const turret=get('Turret'),pitch=get('GunPitch'),aim=.48,major=.25;
   assert.ok(turret.getObjectByName('RearBay')&&turret.getObjectByName('Dome'));
   assert.equal(get('TdtSightYaw').parent,turret);
+  const lensOffset=get('VT03').worldToLocal(get('OpticalCenter').getWorldPosition(v()));
   for(const h of [-6,-3.13,-1,0,.7,3.13,6,12])for(const t of [0,.12,.6,1])for(const p of [...d.pitch_limits_rad,0]){
     root.rotation.y=-h;turret.rotation.y=h-aim;pitch.rotation.z=p;
     fold(t,undefined,undefined,major-aim);optic.steer(h-aim,p);
@@ -98,7 +99,9 @@ test('TDT low sight rides major yaw and steers once while trim and bore move ind
     check(pose,get('OpticalCenter'));close(pose.position,reference.eye);
     close(pose.direction,reference.direction);close(pose.muzzle,reference.muzzle);
     assert.equal(get('TdtSightPitch').rotation.z,0);
-    close(pose.forward,v(Math.cos(aim),0,Math.sin(aim)));
+    assert.equal(get('TdtSightYaw').rotation.y,0);
+    close(pose.forward,v(1,0,0).transformDirection(turret.matrixWorld));
+    check(pose,get('VT03'),lensOffset.clone());
     if(!t){
       // With world yaw held, a full chassis spin must not drag the eye around.
       close(pose.position,tdtEye.clone().applyAxisAngle(v(0,1,0),-major));
@@ -126,7 +129,7 @@ test('TDT offsets turn about the bearing, including legacy assets and a moving, 
       const pose=lens.sample({},total,.14);
       close(turret.getWorldPosition(v()),center);
       close(pose.position,neutral.clone().applyAxisAngle(up,yaw).add(center));
-      close(pose.forward,v(1,0,0).applyAxisAngle(v(0,1,0),total).applyQuaternion(asset.quaternion));
+      close(pose.forward,v(1,0,0).applyAxisAngle(v(0,1,0),yaw).applyQuaternion(asset.quaternion));
     }
   }
 });

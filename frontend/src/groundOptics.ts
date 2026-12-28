@@ -26,7 +26,8 @@ export function bindGroundOptics(asset:T.Object3D){
   const offset=new T.Vector3(),local=new T.Quaternion(),delta=new T.Quaternion();
   let mount=optical;
   // Earlier TDT exports either lacked the lens or parented it to the chassis.
-  const legacyTdt=major&&(!optical||pan?.parent===chassis);
+  if(major&&pan&&pan.parent===chassis)major.attach(pan);
+  const legacyTdt=major&&!optical;
   if(legacyTdt){
     mount=major;
     offset.copy(tdtEye).sub(chassis!.position).sub(major.position);
@@ -57,12 +58,10 @@ export function bindGroundOptics(asset:T.Object3D){
   const base=new T.Vector3();
   const pose={base,position,rotation,forward,muzzle,direction,reference};
   // VT03 is level relative to the large yaw stage. Only GunPitch elevates.
-  const sightPitch=(elevation:number)=>kind==='TDT'?0:elevation;
   function steer(yaw:number,elevation:number){
-    if(pan&&tilt){
-      // The parent already supplied the large yaw, including its fold motion.
-      pan.rotation.y=yaw-(major?.rotation.y??0);
-      tilt.rotation.z=sightPitch(elevation);
+    if(kind!=='TDT'&&pan&&tilt){
+      pan.rotation.y=yaw;
+      tilt.rotation.z=elevation;
     }
   }
   function sample(r:Robot,yaw:number,elevation:number){
@@ -85,8 +84,8 @@ export function bindGroundOptics(asset:T.Object3D){
     base.setFromMatrixPosition((asset.parent??asset).matrixWorld);
     position.applyMatrix4(node.matrixWorld);
     rotation.setFromRotationMatrix(localMatrix.extractRotation(node.matrixWorld)).normalize();
-    if(legacyTdt||!optical&&(!mount&&!arm||kind==='TDT')){
-      rotation.multiply(local.setFromAxisAngle(Y,yaw-(major?.rotation.y??0))).multiply(delta.setFromAxisAngle(Z,sightPitch(elevation)));
+    if(kind!=='TDT'&&!optical&&!mount&&!arm){
+      rotation.multiply(local.setFromAxisAngle(Y,yaw)).multiply(delta.setFromAxisAngle(Z,elevation));
     }
     forward.copy(X).applyQuaternion(rotation);
     const gun=cad??pitch??connector;
