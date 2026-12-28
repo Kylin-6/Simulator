@@ -132,7 +132,7 @@ test('the judged plate hit replaces the generic contact, without hiding other im
 const mediaModule=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity});
 test('every match event recording ships with the app',()=>{
  const dir=path.join(__dirname,'../frontend/public');
- assert.equal(Object.keys(mediaModule.MATCH_CUES).length,19);
+ assert.equal(Object.keys(mediaModule.MATCH_CUES).length,20);
  for(const [cue,def] of Object.entries(mediaModule.MATCH_CUES)){
   assert.ok(def.url.startsWith('/assets/audio/match/'),cue+' is outside the match folder: '+def.url);
   assert.ok(fs.existsSync(path.join(dir,def.url)),cue+' has no shipped file: '+def.url);
@@ -682,6 +682,7 @@ test('selection, launch, loading and self-check use one source until the first r
  assert.equal(signals(a,880).length,2);assert.equal(signals(a,1320).length,3);
  c.advance(1);a.countdown(0);a.bgm('match','live:1',420,1,0);await flush();
  assert.equal(a.diagnostics.file,MUSIC.match.url);assert.equal(a.diagnostics.startOffset,playlist.MATCH_BODY.start);
+ assert.equal(c.sources.filter(s=>s.buffer?.url===mediaModule.MATCH_CUES['match-start'].url).length,1);
  const digits=c.sources.filter(s=>s.buffer?.url===mediaModule.MATCH_CUES['start-countdown'].url);
  assert.deepEqual(digits.map(s=>[s.started.offset,s.span]),[[0,1],[1,1],[2,1],[3,1],[4,1]]);
  assert.equal(a.diagnostics.starts,3);assert.equal(a.resolved.has('pick'),false);

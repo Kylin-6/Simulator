@@ -17,9 +17,10 @@ const rand=(a:number,b:number)=>a+Math.random()*(b-a);
 // cues — played in place of the synthesised voice for the event, with synthesis kept as the fallback
 // until the file has decoded. The launcher and drone events share the launch/hit pair. Full control of a position
 // plays the resource-island capture, and buying ammo or a remote heal plays the ore exchange.
-export type MatchCue='start-countdown'|'robot-destroyed'|'base-destroyed'|'game-finish'|'dead'|'base-open'|'base-shield-off'|'outpost-destroyed'|'rune-activated'|'outpost-captured'
+export type MatchCue='match-start'|'start-countdown'|'robot-destroyed'|'base-destroyed'|'game-finish'|'dead'|'base-open'|'base-shield-off'|'outpost-destroyed'|'rune-activated'|'outpost-captured'
   |'dart-launch'|'dart-hit'|'airsupport'|'ore-exchange'|'kill-1'|'kill-2'|'kill-3'|'kill-4'|'kill-5';
 export const MATCH_CUES:Record<MatchCue,{url:string;gain:number;send:number;gap:number;trim?:{offset?:number;play:number;fade:number};then?:{cue:MatchCue;after:number}}>={
+  'match-start':{url:'/assets/audio/match/match-start.wav',gain:1.14,send:0,gap:1},
   'start-countdown':{url:'/assets/audio/match/start-countdown.mp3',gain:1.2,send:0,gap:1},
   'robot-destroyed':{url:'/assets/audio/match/robot-destroyed.mp3',gain:1.05,send:.24,gap:.4},
   // The base explosion owns the moment; the end sting follows it instead of stacking on the boom.
@@ -663,18 +664,19 @@ export class SoulAudio {
   countdown(n:number){
     if(!this.enabled||!this.context||this.paused||this.context.state!=='running')return;const c=this.context,t=c.currentTime+.005,o=c.createGain();o.gain.value=.5;o.connect(this.stageGain);window.setTimeout(()=>o.disconnect(),2500);
     this.stopCountdownVoice();
-    const buffer=this.matchBuffers.get('start-countdown');
-    if(buffer&&n>=1&&n<=5){
+    const cue=n===0?'match-start':'start-countdown';
+    const buffer=this.matchBuffers.get(cue);
+    if(buffer&&n>=0&&n<=5){
       const voice=this.countdownVoice=c.createBufferSource(),level=c.createGain();
       voice.buffer=buffer;
-      level.gain.value=MATCH_CUES['start-countdown'].gain;
+      level.gain.value=MATCH_CUES[cue].gain;
       voice.connect(level).connect(this.stageGain);
       voice.onended=()=>{
         if(this.countdownVoice===voice)this.countdownVoice=null;
         voice.disconnect();level.disconnect();
       };
-      voice.start(t,5-n,1);
-      o.gain.value=.2;
+      if(n===0)voice.start(t);else voice.start(t,5-n,1);
+      o.gain.value=n===0?.06:.2;
     }
     if(n>0){this.tone(o,t,'sine',n<=3?1320:880,n<=3?1320:880,.16,.5,.004);this.tone(o,t,'triangle',n<=3?2640:1760,n<=3?2640:1760,.08,.12,.002);}
     else{for(const f of [523.25,659.25,783.99,1046.5])this.tone(o,t,'sawtooth',f,f,.9,.07,.02);this.tone(o,t,'sine',130,65,.7,.6,.004);this.hiss(o,t,'bandpass',2600,5200,.5,.18,1,.01);}
