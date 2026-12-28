@@ -30,9 +30,8 @@ function client(touch=false){
   const conn=api.localConnection(credentials,seat,{sequence:1,expired:()=>assert.fail('unexpected release')});
   const states=[],wireModels=[];
   conn.watch(s=>{states.push(s);wireModels.push(s.frame.robots[0].model_asset);s.frame.robots[0].model_asset='skin';},()=>{});
-  const snapshot=(revision,frame,extra={},input_ack)=>sockets.at(-2)?.url.endsWith('/ws')?
-    sockets.at(-2).recv({type:'snapshot',input_ack,state:{match_id:'room',busy:true,revision,frame,...extra}}):
-    sockets.at(-1).recv({type:'snapshot',input_ack,state:{match_id:'room',busy:true,revision,frame,...extra}});
+  const snapshot=(revision,frame,extra={},input_ack)=>sockets.findLast(s=>s.url.endsWith('/ws'))
+    .recv({type:'snapshot',input_ack,state:{match_id:'room',busy:true,revision,frame,...extra}});
   function connect(){
     const ws=sockets.at(-1);
     ws.onopen();
@@ -53,13 +52,13 @@ test('input ACK timeout recovers independently of snapshots without replaying or
   const first=sockets[1];
   const purchase=conn.input({...seat,action:{buy_ammo:true}});
   const failed=assert.rejects(purchase,/驾驶指令未确认/);
-  at(350);
-  [...timers].find(([,ms])=>ms===350)[0]();
+  at(900);
+  [...timers].find(([,ms])=>ms===900)[0]();
   await failed;
-  at(1349);await motion(1);
+  at(1899);snapshot(3,{tick:35,status:'running',robots:[{}]});await motion(1);
   assert.equal(sockets.length,2);
   assert.equal(posts.length,1);
-  at(1350);
+  at(1900);
   const moved=motion(2),second=sockets[2];
   assert.equal(second.url,first.url);
   assert.equal(sockets[0].readyState,1);
@@ -70,7 +69,7 @@ test('input ACK timeout recovers independently of snapshots without replaying or
   second.recv({sequence:second.sent[0].sequence,status:200});
   await moved;
   second.close();
-  at(2350);
+  at(2900);snapshot(4,{tick:56,status:'running',robots:[{}]});
   const next=motion(3),third=sockets[3];
   third.recv({sequence:third.sent[0].sequence,status:200});
   await next;
@@ -117,7 +116,7 @@ test('two in flight, latest continuous sample retained, edges bypass stale level
 test('stalled open socket is replaced without waiting for TCP close and late frames are ignored',()=>{
   const {conn,sockets,states,timers,connect,snapshot}=client();
   const old=sockets[0],watch=[...timers.keys()][0];
-  assert.equal(timers.get(watch),650);
+  assert.equal(timers.get(watch),1200);
   timers.delete(watch);
   watch();
   assert.equal(conn.network.read().reconnects,1);
@@ -132,6 +131,45 @@ test('stalled open socket is replaced without waiting for TCP close and late fra
   assert.equal(timers.size,1);
   conn.dispose();
   assert.equal(timers.size,0);
+});
+
+test('snapshot confirms only its exact sampled input and a late receipt still consumes its own slot',async()=>{
+  const {conn,sockets,snapshot,motion,seat,at}=client(true);
+  await conn.control('ready');
+  snapshot(2,{tick:2,status:'running',robots:[{}]});
+  const ws=sockets[1],a=motion(1);
+  const b=conn.input({...seat,action:{jump:1}});
+  const [first,second]=ws.sent;
+  at(150);
+  snapshot(3,{tick:5,status:'running',robots:[{}]}, {},{sequence:second.sequence,tick:5});
+  await b;
+  assert.equal(conn.network.read().appliedReceipts,1);
+  const rejected=assert.rejects(a,/驾驶画面已过期/);
+  at(450);
+  ws.recv({sequence:first.sequence,status:409,detail:'驾驶画面已过期'});
+  ws.recv({sequence:second.sequence,status:200});
+  await rejected;
+  assert.equal(ws.readyState,1);
+  assert.equal(conn.network.read().staleInputs,1);
+  assert.equal(conn.network.read().inputTimeouts,0);
+  conn.dispose();
+});
+
+test('stale samples are discarded while releases stay ordered and the next frame resumes movement',async()=>{
+  const {conn,sockets,snapshot,motion,seat,at}=client(true);
+  await conn.control('ready');
+  snapshot(2,{tick:2,status:'running',robots:[{}]});
+  const ws=sockets[1];
+  at(320);await motion(1);
+  await conn.input({...seat,action:{move:[1,0]}},undefined,true);
+  assert.equal(ws.sent.length,0);
+  const release=conn.input({...seat,action:{fire:false}});
+  ws.recv({sequence:ws.sent[0].sequence,status:200});await release;
+  snapshot(3,{tick:9,status:'running',robots:[{}]});
+  const next=motion(2);
+  assert.equal(ws.sent[1].tick,9);
+  ws.recv({sequence:ws.sent[1].sequence,status:200});await next;
+  conn.dispose();
 });
 
 test('invalid baseline closes, reconnect restarts with static and full data',()=>{

@@ -33,6 +33,7 @@ import stationSeats from '../../../config/resource_units_2027.json';
 import {Loading} from './Identity';
 import {touch} from '../mobile/device';
 import './match.css';
+import {DriveLatency} from './Latency';
 import '../operatorHud.css';
 
 // Tick zero precedes the referee's first player_field command. Use the same
@@ -272,6 +273,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
         shot={shot} selected={post.shot?.view.selected??(watching&&focus?focus:robot.id)} pilot={finished||watching||walk?null:robot.id} jumpMarks={jumpMarks}
         audio={audio} onSelect={watching&&!finished?setFocus:noop} onCanvas={noop} onRender={connection.network?.draw??noop} onReady={onReady}/>}
     {post.overlay}
+    {lan&&connection.network&&!finished&&<DriveLatency network={connection.network} seat={connection.pingSeat} offline={online===false} open={open}/>}
     {frame&&robot&&!finished&&<SeatOptions.Provider value={{season:config.season,selection:countdown!==null?stage?.selection??selection:undefined,effects,setEffects,music,setMusic:n=>{changeMusic(n);onMusic(n);},aim,setAim,map,setMap}}>
       {drawn&&stage&&<>
         {walk&&cut&&<WalkOn stage={stage} cut={cut.cut} robots={frame.robots} config={config} images={images} paused={paused}

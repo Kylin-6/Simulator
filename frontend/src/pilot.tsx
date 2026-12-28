@@ -526,7 +526,7 @@ type CockpitProps={
   open:boolean;onOpen:(open:boolean)=>void;paused:boolean;onError:(message:string)=>void;
   fullscreen:boolean;onFullscreen:()=>void;portrait?:string;countdown:number|null;countdownSample?:number;broadcastCountdown?:boolean;
   lan?:boolean;matchId:string;onExit:()=>void;onWatch:()=>void;sound:boolean;onSound:()=>void;
-  sendInput:(body:{team:TeamId;slot:number;action:unknown;assist?:string},onOrdered?:()=>void)=>Promise<unknown>;
+  sendInput:(body:{team:TeamId;slot:number;action:unknown;assist?:string},onOrdered?:()=>void,refresh?:boolean)=>Promise<unknown>;
 };
 
 // The room owns the transport and credentials. A new match gets a fresh seat,
@@ -976,7 +976,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         inFlight.current=false;
       }:undefined;
       try{
-        await callbacks.current.sendInput({team,slot,action,...(assist?{assist}:{})},ordered);
+        await callbacks.current.sendInput({team,slot,action,...(assist?{assist}:{})},ordered,packet.refresh);
         if(impulse)impulse.accepted=true;
       }catch(error){
         if(!isLive()||!packet.failed())return;

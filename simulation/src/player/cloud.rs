@@ -429,7 +429,7 @@ impl Gateway {
         if ws
             && matches!(
                 path,
-                "/api/drive/ws" | "/api/drive/input" | "/api/lan/watch" | "/api/host/watch"
+                "/api/drive/ws" | "/api/drive/input" | "/api/lan/watch" | "/api/lan/ping" | "/api/host/watch"
             )
         {
             req.extensions_mut().insert(user);
@@ -538,6 +538,7 @@ pub(super) async fn serve(
 }
 
 struct Desk {
+    ping: ping::Samples,
     role: String,
     name: String,
     seen: Instant,
@@ -554,6 +555,11 @@ pub(super) struct Lobby {
     claim: Option<(String, Instant)>,
 }
 impl Lobby {
+    pub(super) fn note_ping(&mut self, id: &str, now: Instant, ms: u64) {
+        if let Some(d) = self.desks.get_mut(id) {
+            d.ping.push(now, ms);
+        }
+    }
     fn leave(&mut self, id: &str) {
         if self.creator.as_deref() == Some(id) {
             self.creator = None;
@@ -713,6 +719,7 @@ fn lobby(app: &Shared, id: &str, path: &str, q: &V) -> Result<V, String> {
                 r.cloud.desks.insert(
                     id.into(),
                     Desk {
+                        ping: Default::default(),
                         role: role.into(),
                         name: name.into(),
                         seen: now,
@@ -761,6 +768,10 @@ fn lobby(app: &Shared, id: &str, path: &str, q: &V) -> Result<V, String> {
     }
     let state = &r.cloud;
     let d = state.desks.get(id);
+    v["desk_links"] = V::Array(state.desks.iter().map(|(key, desk)| {
+        json!({"name":desk.name,"role":desk.role,"host":state.creator.as_ref()==Some(key),
+               "ping":desk.ping.summary(now)})
+    }).collect());
     let watching = (4 - app.watchers.available_permits() + state.watching()).min(4);
     let pos = state
         .queue

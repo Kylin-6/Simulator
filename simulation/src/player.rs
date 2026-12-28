@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 mod net;
 #[path = "player/panel.rs"]
 mod panel;
+#[path = "player/ping.rs"]
+mod ping;
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -51,6 +53,7 @@ fn legal(team: &str, slot: &str, model: &V) -> bool {
         && DATA["drive/models"]["models"][model.to_string()]["role"] == rules()["roles"][slot]
 }
 struct Seat {
+    ping: ping::Samples,
     session: String,
     token: String,
     public: V,
@@ -69,6 +72,7 @@ struct Seat {
 impl Seat {
     fn new(public: V) -> Self {
         Self {
+            ping: Default::default(),
             session: String::new(),
             token: uid(),
             public,
@@ -224,6 +228,9 @@ impl Room {
     }
     fn lobby(&self, i: Option<usize>) -> V {
         let mut result = json!({"busy":self.busy,"dedicated":self.dedicated,"you":i.map(|k|&self.players[k].public),"players":self.players.iter().enumerate().map(|(j,p)|{let mut v=p.public.clone();v["ready"]=json!(p.ready);v["host"]=json!(j==0);v}).collect::<Vec<_>>()});
+        for (row, seat) in result["players"].as_array_mut().unwrap().iter_mut().zip(&self.players) {
+            row["ping"] = seat.ping.summary(Instant::now());
+        }
         if i.is_none() && self.busy {
             result["watch_match"] = json!(self.id);
             result["watch_free"] = json!(4)
@@ -1139,8 +1146,11 @@ async fn stream(ws: WebSocket, app: Shared, mode: u8) {
 }
 // Count only acknowledgements for packets still in flight. A brief congestion
 // spike must not leave a healthy 80-140 ms link in stop-and-wait for the match.
-fn snapshot_window(window: &mut usize, quick: &mut usize, age: Duration) {
-    let target = if age > Duration::from_millis(150) {
+fn snapshot_window(window: &mut usize, quick: &mut usize, age: Duration, binary: bool) {
+    // At 200 ms RTT, stop-and-wait can leave the next input referencing
+    // a 400 ms old frame. Keep two compressed updates in flight on such
+    // links, but still shed load if the queue continues to grow.
+    let target = if age > Duration::from_millis(if binary { 240 } else { 150 }) {
         1
     } else if age < Duration::from_millis(75) {
         3
@@ -1169,7 +1179,13 @@ fn snapshot_window_recovers_on_mobile_links() {
         (55, 19, 2), (90, 1, 2), (55, 20, 3), (200, 1, 1),
     ] {
         for _ in 0..count {
-            snapshot_window(&mut window, &mut quick, Duration::from_millis(ms));
+            snapshot_window(&mut window, &mut quick, Duration::from_millis(ms), false);
+        }
+        assert_eq!(window, expected);
+    }
+    for (ms, count, expected) in [(200, 1, 2), (245, 1, 1), (200, 6, 2), (65, 20, 3)] {
+        for _ in 0..count {
+            snapshot_window(&mut window, &mut quick, Duration::from_millis(ms), true);
         }
         assert_eq!(window, expected);
     }
@@ -1352,7 +1368,7 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                             if let Some(seen) = ack["seen"].as_u64().or_else(|| ack.as_u64()) {
                                 if let Some(i) = pending.iter().position(|&(rev, _)| rev == seen) {
                                     let age = pending[i].1.elapsed();
-                                    snapshot_window(&mut window, &mut quick_acks, age);
+                                    snapshot_window(&mut window, &mut quick_acks, age, binary);
                                     pending.drain(..=i);
                                 }
                             }
@@ -1469,6 +1485,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         router
     };
     let router = router
+        .route(
+            "/api/lan/ping",
+            get(
+                |State(a): State<Shared>,
+                 user: Option<axum::Extension<cloud::Login>>,
+                 ws: WebSocketUpgrade| async move {
+                    let login = user.map(|u| u.0);
+                    let id = login.as_ref().map(|u| u.key.clone());
+                    ws.max_message_size(512).on_upgrade(move |socket| {
+                        cloud::guarded(login, ping::serve(socket, a, id))
+                    })
+                },
+            ),
+        )
         .route(
             "/api/lan/watch",
             get(

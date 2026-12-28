@@ -26,11 +26,12 @@ type Command='ready'|'pause'|'resume'|'stop'|'skip_prematch'|'confirm_profile'|'
 export interface DriverConnection {
   readonly matchId:string;
   readonly network?:ReturnType<typeof networkStats>;
+  readonly pingSeat?:()=>string;
   commandEnvelope:(()=>Credentials&{sequence:number})&{
     submit?:(command:{team:TeamId;slot:number;request_id:string;action:unknown})=>void;
   };
   watch:(accept:(state:ServerState)=>void,status:(online:boolean)=>void)=>()=>void;
-  input:(body:Input,onOrdered?:()=>void)=>Promise<unknown>;
+  input:(body:Input,onOrdered?:()=>void,refresh?:boolean)=>Promise<unknown>;
   control:(command:Command,profile?:PerformanceProfile)=>Promise<void>;
   dispose:()=>void;
 }
@@ -68,7 +69,7 @@ function packLevels(action:unknown){
 }
 function steeringStream(network?:ReturnType<typeof networkStats>,onAck?:()=>void){
   const socket=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/drive/input`);
-  type Receipt={sequence:number;timer:number;resolve:()=>void;reject:(error:Error)=>void};
+  type Receipt={sequence:number;timer:number;resolve:()=>void;reject:(error:Error)=>void;applied?:boolean};
   const waiting:Receipt[]=[];
   let closed=false,short=false,levels=false,closedAt=Infinity;
   let queued:{message:SteeringMessage;resolve:()=>void;reject:(e:Error)=>void;since:number}|undefined;
@@ -84,7 +85,7 @@ function steeringStream(network?:ReturnType<typeof networkStats>,onAck?:()=>void
     socket.close();
     for(const item of waiting.splice(0)){
       window.clearTimeout(item.timer);
-      item.reject(new Error('驾驶指令未确认，已切换至普通连接'));
+      if(!item.applied)item.reject(new Error('驾驶指令未确认，已切换至普通连接'));
     }
   };
   socket.onclose=socket.onerror=close;
@@ -107,12 +108,15 @@ function steeringStream(network?:ReturnType<typeof networkStats>,onAck?:()=>void
     else item.reject(Object.assign(new Error(reply.detail||'请求未通过校验'),{status:reply.status}));
     if(queued&&waiting.length<2){
       const next=queued;queued=undefined;
-      if(performance.now()-next.since>140){network?.coalesce();next.resolve();}
+      if(performance.now()-next.since>140||network?.staleLevel(next.message.tick)){network?.coalesce();next.resolve();}
       else write(next.message,next.resolve,next.reject);
     }
   };
   function write(message:SteeringMessage,resolve:()=>void,reject:(error:Error)=>void){
-    waiting.push({sequence:message.sequence,timer:window.setTimeout(close,350),resolve,reject});
+    // A receipt can arrive after the seven-tick input deadline. Only the
+    // server decides if an action arrived in time, not the return trip.
+    const expire=()=>{if(!closed){network?.timeout();close();}};
+    waiting.push({sequence:message.sequence,timer:window.setTimeout(expire,network?900:350),resolve,reject});
     try{
       let body:unknown=message;
       if(short){
@@ -126,6 +130,15 @@ function steeringStream(network?:ReturnType<typeof networkStats>,onAck?:()=>void
     }catch{close();}
   }
   return {close,cancel,canRetry:(delay:number)=>closed&&performance.now()-closedAt>=delay,
+    applied(sequence:number){
+      // The simulation reports just the last sampled sequence. This is
+      // not cumulative. Keep its FIFO slot for the later socket reply.
+      const item=waiting.find(row=>row.sequence===sequence);
+      if(!item||item.applied)return;
+      item.applied=true;
+      network?.sampled();
+      item.resolve();
+    },
     send(message:SteeringMessage,onOrdered?:()=>void){
     if(closed||socket.readyState!==WebSocket.OPEN)return;
     return new Promise<void>((resolve,reject)=>{
@@ -161,7 +174,7 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
     pending=new AbortController();
   };
   return {
-    matchId:credentials.match_id,network,
+    matchId:credentials.match_id,network,pingSeat:lan?()=>credentials.player_id:undefined,
     commandEnvelope:envelope,
     watch(accept,status){
       unwatch?.();
@@ -169,6 +182,7 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
         if(disposed||state.match_id!==credentials.match_id)return;
         latest=state.frame;
         network?.snapshot(state);
+        if(state.input_ack)steering?.applied(state.input_ack.sequence);
         if(sample!==undefined&&(state.prematch?.sample===undefined||state.paused)){
           pending.abort();pending=new AbortController();
         }
@@ -192,11 +206,18 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
       };
       return unwatch;
     },
-    async input(body,onOrdered){
+    async input(body,onOrdered,refresh){
       const countdown=sample;
       if(disposed||held||!online||!latest)return;
       if(countdown===undefined&&(!enabled||latest.status!=='running'))return;
       if(body.team!==seat.team||body.slot!==seat.slot)throw new Error('驾驶机位不符');
+      // Drop only replaceable samples. The pilot samples the current
+      // controls again every 50 ms. Releases and orders keep their lane.
+      if(network&&countdown===undefined&&(onOrdered||refresh)&&network.staleLevel()){
+        steering?.cancel();
+        network.coalesce();
+        return;
+      }
       const signal=pending.signal;
       try{
         const message={...body,...envelope(),tick:latest.tick,countdown};
@@ -210,13 +231,31 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
         const receipt=steering?.send(message,onOrdered);
         if(receipt)return await receipt;
         network?.sent(message.sequence);
-        const res=await sendRequest('/api/drive/input',message,signal);
+        const fallback=lan?new AbortController():undefined;
+        const abort=()=>fallback?.abort();
+        const timer=fallback?window.setTimeout(abort,1200):undefined;
+        if(fallback)signal.addEventListener('abort',abort,{once:true});
+        let res:Response;
+        try{
+          res=await sendRequest('/api/drive/input',message,fallback?.signal??signal);
+          if(!res.ok)return await readResponse(res);
+        }catch(error){
+          if(fallback?.signal.aborted&&!signal.aborted){network?.timeout();throw new Error('驾驶指令未确认');}
+          throw error;
+        }finally{
+          window.clearTimeout(timer);
+          signal.removeEventListener('abort',abort);
+        }
         // The route sets the action and sequence under the room lock *before* returning
         // success. No drive consumer uses the echoed player. Drain it off the input path.
-        if(!res.ok)return await readResponse(res);
         network?.accepted(message.sequence);
         void res.text().catch(()=>{});
-      }catch(error){if(!signal.aborted)throw error;}
+      }catch(error){
+        if(!signal.aborted){
+          if(error instanceof Error)network?.rejected(error.message);
+          throw error;
+        }
+      }
     },
     async control(command,profile){
       if(disposed||closed)return;

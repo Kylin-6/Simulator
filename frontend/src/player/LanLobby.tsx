@@ -9,11 +9,13 @@ import {DOGLEG_THREE,THREE_GIMBAL,modelsFor,roleTitle,shortName,sides,teamTitle,
 import {Backdrop,TeamLogo} from './Identity';
 import {localConnection,request,type DriverConnection,type Formation,type LanPlayer} from './transport';
 import './lan.css';
+import {RoomLatency,type LinkSample} from './Latency';
 
 const KEY='court.lan.seat.v1';
 const Watch=lazy(()=>import('../HostWatch'));
-type Member=LanPlayer&{host:boolean;ready:boolean};
+type Member=LanPlayer&{host:boolean;ready:boolean;ping?:LinkSample};
 type Lobby={busy:boolean;dedicated:boolean;players:Member[];you:LanPlayer|null;player_id?:string;
+  desk_links?:{name:string;role:'referee'|'observer';host:boolean;ping:LinkSample}[];
   creation?:{relay?:boolean;phone?:boolean;available?:boolean;hosting?:boolean;assigned?:boolean;number:number;free:boolean;position:number;count:number;seconds:number;
     creator:string|null;owner:boolean;role:'referee'|'observer'|null;referee:string|null;referee_open:boolean;
     watching:number;limit:number;live?:Live;grant?:string;sequence?:number};
@@ -85,8 +87,10 @@ export default function LanLobby({catalog,cloud,sound,onSound,settings,onHistory
     const id=++requestNo.current;
     const changing=action!=='state'||'queue' in body;
     if(changing){locked.current=true;setPending(true);setError('');}
+    const poll=changing?undefined:new AbortController();
+    const timeout=poll?window.setTimeout(()=>poll.abort(),4500):undefined;
     try{
-      const data=await request<Lobby>('/api/lan/'+action,action==='desk'?body:{...body,player_id:token.current??undefined});
+      const data=await request<Lobby>('/api/lan/'+action,action==='desk'?body:{...body,player_id:token.current??undefined},poll?.signal);
       if(id!==requestNo.current)return;
       if(data.player_id)remember(data.player_id);
       if(action==='leave')remember(null);
@@ -117,6 +121,7 @@ export default function LanLobby({catalog,cloud,sound,onSound,settings,onHistory
       else if(action==='state')setOffline(true);
       else setError(reason.message);
     }finally{
+      window.clearTimeout(timeout);
       if(id===requestNo.current&&changing){locked.current=false;setPending(false);}
     }
   }
@@ -135,9 +140,9 @@ export default function LanLobby({catalog,cloud,sound,onSound,settings,onHistory
     void sync('join',{team,slot,model,...(three?{friction_wheels:3}:{}),name:name.trim()||teamTitle(team)+slot+' 号',
       ...(creation?{create:creation.free,room_number:creation.number}:{})});
   }
-  if(watch)return <Suspense fallback={<p>正在加载战场…</p>}>
+  if(watch)return <><RoomLatency token={token} hidden/><Suspense fallback={<p>正在加载战场…</p>}>
     <Watch match={watch} onExit={()=>{setRoom(undefined);setWatch('');}}/>
-  </Suspense>;
+  </Suspense></>;
   return <div className="bay lan"><Backdrop/><main>
     <header className="lan-head">
       <TeamLogo/>
@@ -158,6 +163,10 @@ export default function LanLobby({catalog,cloud,sound,onSound,settings,onHistory
       <label>玩家昵称<input maxLength={16} value={name} onChange={e=>{setName(e.target.value);setError('');}}
         disabled={!!me||!!role||pending} placeholder="选填，默认用席位名" autoComplete="off"/></label>
     </div>
+    <RoomLatency token={token} offline={offline} links={[
+      ...(room?.players??[]).map(p=>({...p,label:teamTitle(p.team)+p.slot+' 号'})),
+      ...(room?.desk_links??[]).map(p=>({...p,label:p.role==='referee'?'裁判':'观众'}))
+    ]}/>
     {creation&&!me&&!role&&<div className="lan-queue" role="status">
       <div><strong>{available?(queuing?'轮到你创建房间 · '+creation.seconds+' 秒':'可以创建房间'):
         creation.free?'等待队员创建房间':room?.busy?'比赛进行中':'房主 · '+(creation.creator??room?.players.find(p=>p.host)?.name)}</strong>
