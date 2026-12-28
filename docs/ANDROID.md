@@ -4,13 +4,17 @@
 
 1. 只需把 [ARTINX-Soul.apk](../build/android/ARTINX-Soul.apk) 传到安卓手机。在文件管理器中点 APK，按系统提示允许该来源安装应用，然后点「安装」。安装完成后可关闭这个来源的安装权限。
 2. 从桌面打开 ARTINX-Soul，横持手机。包名为 `org.artinx.soul`，最低系统版本为 Android 8.0（API 26），需要支持 WebGL 2 和 WebAssembly 的新版 Android System WebView 以及 OpenGL ES 3.0。最低版本是安装条件，未逐一验证各系统与硬件组合。
-3. 本地测试包 `0.8.7-mobile.32`（版本号 32）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
+3. 本地测试包 `0.8.8-mobile.33`（版本号 33）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
 
 ## 画质和联机
 
 手机首次运行默认使用流畅画质。设置中的「机器人细节」控制机体内构和线束，「战斗特效」控制烟尘、火花和动态光。两项可以分别调整，下场比赛生效。精简模式保留机械动作、装甲灯、弹道和命中提示。
 
-联机双方都更新后，手机和电脑都能接收首帧和后续变化量。遇到旧版房主或数据基线失配时仍可使用完整快照。协议不改变房主的裁判逻辑或输入时效检查。正常驾驶时，如果连续 650 毫秒没有收到比赛快照，客户端会重新连接并取回最新状态。此机制不用于加载、赛前展示或暂停期间。
+进入联机大厅后，点「实时 Ping」查看本机、房主、各玩家、裁判和观众到服务器的往返延迟。服务器每秒发起一次独立的 WebSocket 探测，客户端立即回送。统计包含客户端处理时间。抖动取近 30 秒相邻采样差的绝对值均值，峰值取同一时间段的最高值。4 秒没有有效结果时显示超时。未入座的访客只查看自己的测量和已入席的成员。
+
+驾驶时显示实时 Ping，打开菜单或出现异常时显示更多数据。Ping 平稳但快照等待时间升高时，检查对局快照传输和处理。指令延迟取输入通道的确认时间，确认超时与快照重连分别计数。Ping 超时只重连测速通道。
+
+联机双方都更新后，手机和电脑都能接收首帧和后续变化量。遇到旧版房主或数据基线失配时仍可使用完整快照。正常驾驶时，连续 1200 毫秒没有收到比赛快照会重新连接。联机输入回执等待 900 毫秒，比赛快照已明确采样的同一序号可提前确认。服务端仍按七个仿真步检查指令时效。压缩快照在往返延迟 150 至 240 毫秒时保留最多两份在途数据，超过 240 毫秒降为一份。
 
 手机驾驶保留音效方向和播报，关闭场馆卷积混响。游戏内录制音轨在开始录制时创建。
 
@@ -24,7 +28,7 @@
 
 ```powershell
 Start-Process emulator.exe -WindowStyle Hidden -ArgumentList '-avd SoulCapture -port 5576 -no-window -no-audio -no-snapshot -no-boot-anim -read-only -gpu host -feature Vulkan -feature VulkanBatchedDescriptorSetUpdate -feature AsyncComposeSupport -cores 8 -memory 4096'
-adb -s emulator-5576 install -r build/android/ARTINX-Soul-mobile.32.apk
+adb -s emulator-5576 install -r build/android/ARTINX-Soul-mobile.33.apk
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1 -Serial emulator-5576
 ```
 

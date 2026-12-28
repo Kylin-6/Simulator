@@ -9,7 +9,19 @@ export function networkStats(){
   let appliedTick:number|null=null,appliedMs:number|null=null,rttMs:number|null=null;
   let snapshots=0,deltaSnapshots=0,inputCount=0,coalesced=0,snapshotChars=0,reconnects=0;
   let jitterMs=0;
+  let inputTimeouts=0,staleInputs=0,appliedReceipts=0;
+  let lastIssue:string|null=null,issueAt=-Infinity;
+  function issue(reason:string){lastIssue=reason;issueAt=performance.now();}
   return {
+    // Budget one round trip for delivery of the snapshot and the return
+    // input. Keep a tick in reserve. Never extrapolate a server tick.
+    staleLevel(tick?:number){
+      return last===null||(tick!==undefined&&lastTick-tick>2)||
+        performance.now()-last>=Math.max(70,300-Math.min(230,rttMs??80));
+    },
+    timeout(){inputTimeouts++;issue('指令确认超时');},
+    rejected(reason:string){if(reason==='驾驶画面已过期'){staleInputs++;issue('画面过期');}},
+    sampled(){appliedReceipts++;},
     draw(){
       const now=performance.now();
       lastDraw=now;
@@ -31,6 +43,7 @@ export function networkStats(){
     },
     coalesce(){coalesced++;},
     disconnected(){
+      issue('快照重连');
       reconnects++;ticks.length=0;sent.clear();lastTick=-1;last=null;
       tickHz=snapshotGapMs=rttMs=appliedMs=null;
       jitterMs=0;
@@ -65,7 +78,8 @@ export function networkStats(){
       return {rttMs,appliedMs,inputSequence,acceptedSequence,appliedSequence,appliedTick,
         snapshotAgeMs:last===null?null:now-last,snapshotGapMs,jitterMs,
         tickHz:last!==null&&now-last>1500?0:tickHz,fps:lastDraw!==null&&now-lastDraw>1500?0:fps,
-        snapshots,deltaSnapshots,snapshotChars,inputCount,coalesced,reconnects};
+        snapshots,deltaSnapshots,snapshotChars,inputCount,coalesced,reconnects,
+        inputTimeouts,staleInputs,appliedReceipts,lastIssue,issueAgeMs:now-issueAt};
     },
   };
 }

@@ -15,7 +15,7 @@ async function drive(){
     reply(sequence,status=200,detail=''){this.onmessage({data:JSON.stringify({sequence,status,detail})});}
     close(){this.readyState=3;this.onclose();}
   }
-  const scope={exports:{},AbortController,WebSocket:Socket,location:{protocol:'http:',host:'localhost'},
+  const scope={exports:{},performance,AbortController,WebSocket:Socket,location:{protocol:'http:',host:'localhost'},
     window:{setTimeout(fn){timers.add(fn);return fn;},clearTimeout(fn){timers.delete(fn);}},
     fetch:async(path,init)=>{posts.push([path,JSON.parse(init.body)]);return {ok:true,json:async()=>({}),text:async()=>''};},
     require:()=>({subscribeSnapshots(path,a,b){accept=a;online=b;return ()=>{};}})};

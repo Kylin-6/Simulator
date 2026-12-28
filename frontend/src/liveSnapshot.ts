@@ -191,7 +191,6 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
   subscription?:{hello:object;expired:()=>void;mobileDelta?:boolean}):()=>void{
   let socket:WebSocket|undefined,retry:number|undefined,disposed=false;
   let watchdog:number|undefined;
-  let recovering=false;
   let mobileDelta=subscription?.mobileDelta===true;
   let binary=mobileDelta;
   let decode:ReturnType<typeof binarySnapshots>|undefined;
@@ -208,13 +207,12 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       watchdog=window.setTimeout(()=>{
         if(disposed||socket!==stream)return;
         socket=undefined;
-        recovering=true;
         onConnection(false);
         stream.close();
         connect();
       },delay);
     }
-    if(subscription&&recovering)arm(5000);
+    if(subscription?.mobileDelta)arm(5000);
     let cached:{match_id:string|null;frame:Partial<Frame>}|undefined;
     let online=false,base:ServerState|undefined,offered=false,packed=false;
     let fullPacket:string|undefined,deltaStream=false;
@@ -291,9 +289,8 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
         state.frame={...state.frame,...cached.frame};
       }
       if(subscription){
-        recovering=false;
         window.clearTimeout(watchdog);
-        if(state.busy&&!state.paused&&!state.loading&&!state.prematch&&state.frame.status==='running')arm(650);
+        if(state.busy&&!state.paused&&!state.loading&&!state.prematch&&state.frame.status==='running')arm(1200);
       }
       // The wire baseline is complete. Release the sender's slot before
       // React, audio or scene updates can occupy this WebView turn.
@@ -314,7 +311,6 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       if(disposed||stream!==socket)return;
       window.clearTimeout(watchdog);
       if(subscription&&event.code===1008){subscription.expired();return;}
-      if(binary&&online&&!deltaStream)binary=false;
       onConnection(false);
       retry=window.setTimeout(connect,subscription&&online?180:1500);
     };

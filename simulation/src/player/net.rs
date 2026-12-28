@@ -333,7 +333,7 @@ async fn connect(q: V, endpoint: Endpoint, home: String) -> ResultNet<u16> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let addr = listener.local_addr()?;
     let mut r = Router::new();
-    for path in ["drive/ws", "drive/input", "lan/watch"] {
+    for path in ["drive/ws", "drive/input", "lan/watch", "lan/ping"] {
         r = r.route(
             &format!("/api/{path}"),
             get(

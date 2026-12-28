@@ -111,7 +111,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
       // Exceed the input timeout on blue only. The snapshot socket stays
       // live, so recovery cannot rely on a reconnect of the whole match.
       const before=await blue.evaluate(()=>{
-        window.testFrameMin=0;window.testLag=450;
+        window.testFrameMin=0;window.testLag=1100;
         return {count:window.inputSockets.size,stats:window.soulDiagnostics().network};
       });
       await blue.keyboard.down('w');
@@ -122,7 +122,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
       const after=(await read(blue)).network;
       assert.equal(after.reconnects,before.stats.reconnects);
       assert.ok(after.acceptedSequence>before.stats.acceptedSequence);
-      console.log('input socket recovered after 450 ms delay');
+      console.log('input socket recovered after 1100 ms delay');
     }
     await blue.reload({waitUntil:'domcontentloaded'});
     await blue.waitForFunction(n=>window.soulDiagnostics?.().connected&&window.soulDiagnostics().tick>n,b.tick);
