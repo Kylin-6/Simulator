@@ -22,10 +22,9 @@ const encoder=new TextEncoder(),decoder=new TextDecoder();
 function execute(wasm:ModuleAPI,data:MessageEvent['data']){
   if(data.op==='init'){
     modes=data.modes;
-    delete data.modes;
   }else if(data.op==='step'){
     for(const r of frame.robots){
-      if(modes[r.team][r.slot]!=='ai')continue;
+      if(r.role==='aerial'||modes[r.team][r.slot]!=='ai')continue;
       if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory));
       data.commands[r.team][r.slot]=bots.get(r.id);
     }

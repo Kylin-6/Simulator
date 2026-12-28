@@ -12,6 +12,7 @@ struct Training {
     court: Value,
     wave: Value,
     seat: Option<(String, u32)>,
+    modes: Value,
 }
 
 thread_local! {
@@ -28,7 +29,7 @@ pub extern "C" fn prepare(len: usize) -> *mut u8 {
     })
 }
 
-fn run(state: &mut Option<Training>, request: Value) -> Result<Value, String> {
+fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String> {
     if request["op"] == "init" {
         let lineups = serde_json::from_value(request["lineups"].clone()).map_err(|e| e.to_string())?;
         let mut engine = Engine::new_with_terrain(
@@ -42,12 +43,16 @@ fn run(state: &mut Option<Training>, request: Value) -> Result<Value, String> {
         let frame = engine.snapshot();
         let seat = request["driver"]["team"].as_str().zip(request["driver"]["slot"].as_u64())
             .map(|(team, slot)| (team.to_owned(), slot as u32));
-        *state = Some(Training { engine, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null, seat });
+        *state = Some(Training { engine, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
+            seat, modes:request["modes"].take() });
         return Ok(frame);
     }
-    let Training { engine, court, wave, seat } = state.as_mut().ok_or("engine not initialized")?;
+    let Training { engine, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
     match request["op"].as_str() {
-        Some("step") => engine.advance(&request["commands"]),
+        Some("step") => {
+            engine.command_ai_hangars(modes, &mut request["commands"]);
+            engine.advance(&request["commands"]);
+        }
         Some("countdown_drive") => {
             let distance = engine.countdown_drive(&request["commands"]);
             let mut frame = engine.dynamic_snapshot();

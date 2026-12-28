@@ -25,16 +25,6 @@ export function trainingSetup(plan:Formation,catalog:Catalog){
   return {metadata,init:{op:'init',map,seed,duration,lineups,sentry_modes,skins:metadata.skins}};
 }
 
-// Same opposing hangar policy as the desktop command seat (runner._opposing_darts).
-export function opposingDarts(f:Frame,team:TeamId){
-  const d=f.darts?.[team];
-  if(!d?.remaining)return;
-  const order={team,slot:8,request_id:'cpu-'+team+'-'+f.tick};
-  if(d.phase==='closed'&&d.credits)return {...order,action:{dart_open:'fixed'}};
-  if(d.phase==='open'&&!d.flights.length&&f.time>=d.blocked_until&&(f.time>=240||d.remaining>2))
-    return {...order,action:{dart_fire:true}};
-}
-
 // Low arc for the training bots and touch assist. Same integration interval, drag
 // and launch point as the simulator. The referee still decides every hit.
 export function trainingAim(frame:Frame,r:Robot,point:number[]){
@@ -112,7 +102,7 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
     }
     return {};
   }
-  if(r.role==='aerial')return {drone_mode:'attack'};
+  if(r.role==='aerial')return {};
   if(!memory.has(r.id))memory.set(r.id,new Mission());
   const infantry=r.role==='infantry';
   const mission=memory.get(r.id)!,defense=mission.defense;

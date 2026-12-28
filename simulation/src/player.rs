@@ -351,17 +351,6 @@ impl Room {
         }
         e.configure_dogleg_gimbals(&skins);
         e.configure_sentries_2027(Some(&sentry), None)?;
-        for r in &e.robots {
-            if r.role == "aerial" && modes[&r.team][r.slot.to_string()] != "idle" {
-                let mut drones = json!({});
-                if modes[&r.team][r.slot.to_string()] == "ai" {
-                    for d in &r.drones {
-                        drones[d.index.to_string()] = json!({"attack":true})
-                    }
-                }
-                orders[&r.team][r.slot.to_string()] = json!({"drones":drones});
-            }
-        }
         let mut sched = navigation::Scheduler::default();
         sched.setup(&e, &json!({"interval":2,"orders":orders,"seats":seats}))?;
         self.id = uid();
@@ -658,6 +647,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             cmd["commander"] = json!(std::mem::take(&mut room.orders))
         }
         drop(room);
+        e.command_ai_hangars(&meta["driver"]["modes"], &mut cmd);
         let mut patrols = vec![];
         if !destinations.is_empty() {
             if let Ok(plan) = scheduler.plan(&e, workers) {

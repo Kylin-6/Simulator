@@ -423,6 +423,39 @@ impl Engine {
         }
     }
 
+    /// Put AI orders on the same one-shot channel as a human commander.
+    /// Only the host and offline worker call this, never the replay reader.
+    pub fn command_ai_hangars(&self, modes: &Value, commands: &mut Value) {
+        if self.season != 2027 { return; }
+        let now = self.time();
+        for r in &self.robots {
+            if r.role != "aerial" || !r.alive || r.red_card || modes[&r.team][r.slot.to_string()] != "ai" {
+                continue;
+            }
+            let team = &r.team;
+            let mut submit = |slot: u32, action: Value| {
+                if commands.get("commander").is_none() { commands["commander"] = json!([]); }
+                let Some(orders) = commands["commander"].as_array_mut() else { return };
+                if orders.iter().any(|o| o["team"] == *team && o["slot"] == slot) { return; }
+                orders.push(json!({"team":team,"slot":slot,"request_id":format!("cpu-{team}-{slot}-{}",self.tick),"action":action}));
+            };
+            // A fleet assignment persists across physics steps and lift queues.
+            // Do not reissue it every tick or disturb a returning aircraft.
+            if self.tick % 20 == 0 && r.drones.iter().any(|d|
+                d.assignment.is_none() && d.state != "disabled" && d.battery_wh > 0.) {
+                submit(r.slot, json!({"drone_mode":"attack"}));
+            }
+            let d = &self.darts[team];
+            if d.disabled || d.fired >= 4 || (now < 240. && d.fired >= 2) { continue; }
+            match d.phase(now).0 {
+                "closed" if d.credits(now) > 0 => submit(8, json!({"dart_open":"fixed"})),
+                "open" if d.flights.is_empty() && now >= d.blocked[(d.target == Target::Outpost) as usize] =>
+                    submit(8, json!({"dart_fire":true})),
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn dart_frame(&self) -> Value {
         let now = self.time();
         let mut result = json!({});
@@ -766,6 +799,32 @@ mod tests {
         let d = m.darts.get_mut("red").unwrap();
         d.flights.last_mut().unwrap().error = [0., 0.];
     }
+    #[test]
+    fn ai_hangar_flies_and_uses_both_gate_windows_without_taking_a_player_seat() {
+        let mut m = game();
+        let modes = json!({"red":{"6":"ai"},"blue":{"6":"player"}});
+        let step = |m: &mut Engine| {
+            let mut command = json!({});
+            m.command_ai_hangars(&modes, &mut command);
+            m.advance(&command);
+        };
+        for _ in 0..220 { step(&mut m); }
+        let fleet = |team:&str| m.robots.iter().find(|r| r.role=="aerial" && r.team==team).unwrap();
+        assert!(fleet("red").drones.iter().any(|d| d.state=="flying"));
+        assert!(fleet("blue").drones.iter().all(|d| d.assignment.is_none()));
+        for (start, fired) in [(30.,2),(240.,4)] {
+            at(&mut m,start);
+            step(&mut m);
+            assert_eq!(m.dart_frame()["red"]["phase"],"opening");
+            for _ in 0..720 { step(&mut m); }
+            assert_eq!(m.darts["red"].fired, fired);
+            assert_eq!(m.darts["blue"].used, 0);
+        }
+        let mut idle = json!({});
+        m.command_ai_hangars(&json!({"red":{"6":"idle"},"blue":{"6":"off"}}), &mut idle);
+        assert_eq!(idle, json!({}));
+    }
+
     #[test]
     fn dart_single_shot_accuracy_by_target() {
         let mut m = game();
