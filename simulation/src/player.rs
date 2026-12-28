@@ -116,6 +116,7 @@ struct App {
 }
 struct Packet {
     id: String,
+    revision: u64,
     base: Arc<String>,
     live: String,
     player_views: [Option<String>; 2],
@@ -520,6 +521,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         };
         app.tx.send_replace(Some(Arc::new(Packet {
             id: room.id.clone(),
+            revision: room.rev,
             base: fixed.clone(),
             player_views,
             receiving,
@@ -1085,6 +1087,9 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
     } else {
         None
     };
+    let flow = auth.as_ref().is_some_and(|q| q["flow"] == true);
+    const WINDOW: usize = 3;
+    let mut pending = std::collections::VecDeque::with_capacity(WINDOW);
     loop {
         let packet = rx.borrow_and_update().clone();
         if let Some(p) = packet {
@@ -1147,8 +1152,65 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
             ) {
                 return;
             }
+            if flow {
+                pending.push_back(p.revision);
+            }
         }
-        tokio::select! {res=rx.changed()=>if res.is_err(){return},msg=ws.recv()=>if !matches!(msg,Some(Ok(Message::Ping(_)|Message::Pong(_)|Message::Text(_)))){return}}
+        // A client acknowledges each snapshot. Consuming that acknowledgement
+        // must not publish the same revision again and trigger another ACK.
+        // A slow WebView can stall while loading the field. Keep at most
+        // three snapshots in flight and coalesce updates in the watch channel.
+        // Probe the socket without queuing more frames on a stalled renderer.
+        let blocked_since = Instant::now();
+        let probe = tokio::time::sleep(Duration::from_secs(5));
+        tokio::pin!(probe);
+        loop {
+            tokio::select! {
+                res = rx.changed(), if pending.len() < WINDOW => match res {
+                    Ok(()) => break,
+                    Err(_) => return,
+                },
+                _ = &mut probe, if pending.len() == WINDOW => {
+                    if !matches!(
+                        tokio::time::timeout(Duration::from_secs(2), ws.send(Message::Ping(Default::default()))).await,
+                        Ok(Ok(()))
+                    ) {
+                        return;
+                    }
+                    probe.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(5));
+                    // Shader compilation can also block Android's Pong callback.
+                    // Only extend the initial load while its socket is writable.
+                    // Once loaded, the normal 45-second seat expiry still applies.
+                    if let Some(q) = auth.as_ref() {
+                        let mut room = app.room.lock().unwrap();
+                        if !room.busy || q["match_id"] != room.id {
+                            return;
+                        }
+                        if mode == 0 {
+                            let Ok(i) = room.find(q) else { return };
+                            if room.stage == 0 && !room.players[i].loaded
+                                && blocked_since.elapsed() < Duration::from_secs(135)
+                            {
+                                room.players[i].seen = Instant::now();
+                            }
+                        }
+                    }
+                }
+                msg = ws.recv() => match msg {
+                    Some(Ok(Message::Text(body))) if flow => {
+                        if let Ok(ack) = serde_json::from_str::<V>(&body) {
+                            if let Some(seen) = ack["seen"].as_u64().or_else(|| ack.as_u64()) {
+                                if let Some(i) = pending.iter().position(|&rev| rev == seen) {
+                                    pending.drain(..=i);
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Text(_))) => {}
+                    _ => return,
+                },
+            }
+        }
     }
 }
 fn announce(role: &str, port: u16) {

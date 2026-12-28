@@ -65,11 +65,35 @@ auth.push({player_id:data.player_id,match_id:data.match_id,team:'blue',slot:7,se
 }
 let latest;const ws=new WebSocket(url.replace('http:','ws:')+'api/drive/ws');
 if(lan)ws.onopen=()=>ws.send(JSON.stringify({player_id:auth[0].player_id,match_id:auth[0].match_id,compact:true,flow:true}));
-ws.onmessage=e=>{const data=JSON.parse(e.data);if(data.type==='snapshot')latest=data.state};
+let acknowledged=0,duplicates=0,received=0,withhold=lan;
+function acknowledge(){
+  if(lan&&latest.busy&&ws.readyState===WebSocket.OPEN){
+    ws.send(JSON.stringify({seen:latest.revision}));
+    acknowledged++;
+  }
+}
+ws.onmessage=e=>{
+  const data=JSON.parse(e.data);
+  if(data.type!=='snapshot')return;
+  if(lan&&latest?.revision===data.state.revision)duplicates++;
+  latest=data.state;
+  received++;
+  if(!withhold)acknowledge();
+};
 const delay=()=>new Promise(resolve=>setTimeout(resolve,30));
 async function wait(fn){for(let i=0;i<520;i++){if(latest&&fn(latest))return;await delay()}throw Error('timeout '+JSON.stringify(latest?.prematch)+' '+latest?.error)}
 const control=async(command)=>{for(const a of auth){a.sequence++;await api('drive/control',{player_id:a.player_id,match_id:a.match_id,sequence:a.sequence,command})}};
-await wait(s=>s.prematch?.lineup);await control('ready');await control('skip_prematch');
+await wait(s=>s.prematch?.lineup);
+if(lan){
+  // Hold acknowledgements while the room advances, like a phone compiling its shaders.
+  await new Promise(resolve=>setTimeout(resolve,1350));
+  assert(received<=3,'A slow LAN receiver should not accumulate snapshots');
+  const revision=latest.revision;
+  withhold=false;
+  acknowledge();
+  await wait(s=>s.revision>revision);
+}
+await control('ready');await control('skip_prematch');
 await wait(s=>s.prematch?.lineup===false);await control('confirm_profile');
 await wait(s=>s.frame.tick>=2);
 assert.equal(latest.radar_side,auth[0].team);
@@ -80,6 +104,10 @@ const q={...a,sequence:++a.sequence,tick:latest.frame.tick,action:{move:[1,0],fi
 await api('drive/input',q);await api('drive/input',q,409)
 }
 await wait(s=>s.frame.tick>=9);await control('pause');if(!lan)await wait(s=>s.paused);await control('resume');if(lan)auth.reverse();await control('stop');await wait(s=>!s.busy);ws.close();
+if(lan){
+  assert(acknowledged>1,'LAN stream must advance after acknowledgements');
+  assert.equal(duplicates,0,'Acknowledging a snapshot must not repeat the same revision');
+}
 const file=path.join(cwd,'.soul_data/native',auth[0].match_id+'.json');
 for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
