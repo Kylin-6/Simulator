@@ -1146,10 +1146,10 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
   useFrame(()=>{if(!audio?.enabled)return;const focus=mode==='orbit'?controls.current?.target||origin:mode==='follow'?target:origin;ear.copy(camera.position).sub(focus);ear.setLength(Math.min(ear.length(),9)).add(focus);camera.getWorldDirection(ahead);up.set(0,1,0).applyQuaternion(camera.quaternion);audio.listen(ear,ahead,up,feed.current.frame?.court);});
   useFrame(()=>{audio?.drones(feed.current.frame);},-2);
   // A fixed directional light does not need new shadows for camera motion, only for moving casters.
-    if(mobile&&!mobile.begin(gl.getContext()))return;
   // At 144 Hz refresh moving shadows at 48 Hz, with full-rate pose interpolation.
   // Still refresh on generation, pause and seek, even when the camera is static.
   useFrame(({gl,scene,camera})=>{
+    if(mobile&&!mobile.begin(gl.getContext()))return;
     const f=feed.current,s=shadow.current;
     const slot=(s.slot+1)%(mobile?.overloaded?12:perf.current.shadow);
     if(f.generation!==s.generation||f.paused!==s.paused||(f.paused?f.frame!==s.frame:slot===0)){
@@ -1163,10 +1163,10 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
     alignBillboards(camera,size);
     // The frame is drawn either straight to the canvas or, with the lobbed-fire sight on the eye,
     // through the lens pass that magnifies the aperture and keeps the rest of the field plain.
-    mobile?.submitted(gl.getContext());
     const hangar=station&&f.frame?.robots.find(r=>r.id===pilot);
     if(station&&hangar&&f.frame)station.draw(gl,scene,f.frame,hangar,size.width,size.height,f.hangarGimbal);
     else renderSight(scene as THREE.Scene,camera as THREE.PerspectiveCamera,size.width,size.height,FPV_FOV,mode==='fpv');
+    mobile?.submitted(gl.getContext());
     // Draw-call accounting for the diagnostics panel: it is the cheapest way to tell an aliasing
     // bound frame from a geometry bound one without a profiler. The scene census (how many meshes,
     // materials and textures the court is built from) is what says whether a frame is bound by draw
@@ -1216,10 +1216,10 @@ function sceneSignature(frame:Frame){
 // compiler, so the work happens off the critical path during the pre-match countdown instead of
 // dropping a one-second frame on the first rendered tick.
 function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onReady?:()=>void;mobile:MobileFrames|null}){
-    if(mobile)mobile.prepared=generation;
   const {gl,scene,camera}=useThree(),done=useRef('');
   useFrame(()=>{
     const generation=feed.current.generation;
+    if(mobile)mobile.prepared=generation;
     if(!generation||generation===done.current)return;
     done.current=generation;
     // WebView can implement compileAsync synchronously. Only compile visible
@@ -1232,10 +1232,10 @@ function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onRead
   // Suspense mounts this component together with all the GLBs. Wait until the director
   // has actually drawn them (priority 1) before allowing the player clock to start.
   const shown=useRef('');
-    if(mobile&&mobile.completed!==generation)return;
   useFrame(()=>{
     const {generation,frame}=feed.current;
     if(!onReady||!frame||!generation||shown.current===generation||gl.getContext().isContextLost())return;
+    if(mobile&&mobile.completed!==generation)return;
     shown.current=generation;
     onReady();
   },3);
@@ -1266,10 +1266,10 @@ function DartFlights({feed}:{feed:MutableRefObject<RenderFeed>}){
     updateDartFlights(fleet,frame,previous,liveAlpha(feed.current),feed.current.hangarGimbal?.dartCamera);
   });
   return <primitive object={fleet}/>;
-  const mobile=useMemo(()=>touch?new MobileFrames():null,[]);
 }
 
 function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRender,onReady,shot,pilot,jumpMarks}:CourtSceneProps){
+  const mobile=useMemo(()=>touch?new MobileFrames():null,[]);
   // A pilot sees the field through a first-person HUD, so the broadcast plates — enemy health bars,
   // structure bars, mechanism prompts — are switched off with the same flag.
   const hud=!pilot;
