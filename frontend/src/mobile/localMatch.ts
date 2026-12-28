@@ -4,7 +4,7 @@ import type {DriverConnection,Formation,PerformanceProfile} from '../player/tran
 import {balanceInfantry} from '../pilotHud';
 import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
-import {opposingDarts,trainingSetup} from './training';
+import {trainingSetup} from './training';
 import {gameUrl,webBuild} from './device';
 import {TrainingClock} from './trainingClock';
 
@@ -92,13 +92,6 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       if(frame.tick===0&&profile)Object.assign(action,{profile});
       commands[team][slot]=action;
       tap=false;jump=undefined;
-    }
-    if(!stage&&!driving){
-      const opponent=team==='red'?'blue':'red';
-      if(frame.robots.some(r=>r.team===opponent&&r.role==='aerial'&&plan.modes[opponent][r.slot]==='ai')){
-        const order=opposingDarts(frame,opponent);
-        if(order)orders.push(order);
-      }
     }
     const setup=frame.tick===0?{player_field:true,player_pickup_lift:true,step_base_armor:true,player_armor:team,
       ...(balanceInfantry(robot.model_slot)?{jump_pilot:robot.id}:{}),
