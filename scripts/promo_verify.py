@@ -7,11 +7,14 @@ import av
 from promo_release import FF, OUT, TITLE, WORK, MONTAGE, PARTS, SIZES
 from promo_master import BATTLE, BUILD, frame, read, edits, beat
 from promo_players import LAN
-gameplay='gameplay' in sys.argv
+story='story' in sys.argv
+gameplay=story or 'gameplay' in sys.argv
 if gameplay:
     from promo_gameplay import OUT,edits,SPECIAL,FIGHTS,START,ANGLES
+if story:
+    from promo_story import OUT, CUTS, CACHE
 movie=OUT/(TITLE+'.mp4')
-review=WORK/('gameplay_proof' if gameplay else 'proof300')
+review=CACHE/'proof' if story else WORK/('gameplay_proof' if gameplay else 'proof300')
 review.mkdir(exist_ok=True)
 cv.setNumThreads(1)
 
@@ -39,6 +42,13 @@ def shots():
                 i+=shot['n']
         assert i==beat(208)+480*(k+1)
     for t,n,_,_ in LAN:cuts[frame(t)]=n
+    if story:
+        cuts={t:n for t,n in cuts.items() if t>=1320}
+        from promo_online import VIEWS
+        cuts={t:n for t,n in cuts.items() if (t<14232 or t>=17376) and t not in (13392,12249)}
+        cuts.update(CUTS)
+        cuts.update({frame(t):mode for t,mode,_,_ in VIEWS})
+        cuts.update({frame(t):n for t,n in [(274,'cloud'),(277.8,'lan'),(281.6,'platforms')]})
     return sorted(cuts.items())
 
 def audio():
@@ -47,6 +57,14 @@ def audio():
     report=run.stderr.decode(errors='replace').split('Summary:')[-1]
     (review/'audio.txt').write_text(report,'utf8')
     print(report,flush=True)
+
+def check_report(report):
+    # Six-frame tail of the diagonal wipe, and black fades around the two questions.
+    ranges=[(1026,1031),(13389,13412),(13639,13672)] if story else []
+    unexpected=[i for i in report['blank'] if not any(a<=i<=b for a,b in ranges)]
+    assert not unexpected,unexpected
+    assert report['frames']==18000
+    assert len(report['qr'])==3 and set(report['qr'].values())=={'https://snowstain.github.io/Simulator/'}
 
 def video():
     cuts=shots()
@@ -91,7 +109,7 @@ def video():
         report=dict(frames=i+1,shots=len(cuts),sampled=len(pts),blank=blank,still=frozen,qr=qr)
         print(report,flush=True)
         (review/'result.json').write_text(json.dumps(report,indent=1))
-        assert not blank and set(qr.values())=={'https://snowstain.github.io/Simulator/'}
+        check_report(report)
 
 if __name__=='__main__':
     with ThreadPoolExecutor(2) as pool:

@@ -30,7 +30,7 @@ def edits():
 if __name__=='__main__' and 'return' in sys.argv:
     encode('return',master_frames(edits()[20:-2]),SIZES[2])
 
-def soundtrack():
+def soundtrack(story=False):
     path=Path(os.getenv('PROMO_MUSIC',Path.home()/'Desktop/闪电音频格式转换器/Rynn - Good Times.mp3'))
     r=48000
     src=np.frombuffer(sp.check_output([old.FF,'-v','error','-i',path,'-ar','48000',
@@ -43,17 +43,21 @@ def soundtrack():
         '-ar','48000','-ac','2','-f','f32le','-']),'<f4').reshape(-1,2)
     assert len(first)==cut
     # Original playhead runs through the isolated call. Leave the call unobscured.
-    out[:cut]=first*10**((-15.8-c.loudness(first))/20)
+    start=round(17.2*r) if story else 0
+    out[start:cut]=first[:cut-start]*10**((-15.8-c.loudness(first))/20)
     out[24*r:33*r]*=np.interp(np.arange(9*r)/r,[0,1.18,7.75,8.12,9],[1,0,0,.76,1])[:,None]
-    out[cut-2*r:cut]*=np.cos(np.linspace(0,np.pi/2,2*r))[:,None]**2
+    stop=round(223.4*r) if story else cut
+    out[stop:cut]=0
+    out[stop-2*r:stop]*=np.cos(np.linspace(0,np.pi/2,2*r))[:,None]**2
     # The second verse enters on the host screen and plays through the original ending.
     last=src[cut-len(out):]
     out[cut:]=last*10**((-15.8-c.loudness(last))/20)
-    out[cut:cut+9600]*=np.linspace(0,1,9600)[:,None]
+    fade=round(1.08*r) if story else 9600
+    out[cut:cut+fade]*=np.sin(np.linspace(0,np.pi/2,fade))[:,None]**2
     return c.limit(out,.76)
 
-def render_mix():
-    score=soundtrack()
+def render_mix(story=False):
+    score=soundtrack(story)
     r=48000
     assert score.shape==(r*300,2)
     fx=np.zeros_like(score)
@@ -109,6 +113,21 @@ def render_mix():
         effect(t-.055,'robot',-22)
     for t in [253.22,253.47,253.72,254.02,254.28,258.7,259,259.3,259.6,260,266.6,266.93,267.26,267.59,267.92,268.25]:
         effect(t,'shot',-20)
+    if story:
+        fx[:22*r]=0
+        fx[round(237.2*r):round(289.6*r)]=0
+        for t in [237.2,240.6,243.6,246.6,249.8,251.6,253.1,254.8,256.3,269.8,271.6,274,277.8,281.6]:
+            effect(t-.04,'robot',-23)
+        for start,count in [(251.63,4),(255.02,5),(258.03,5),(260.24,4),(263.72,6),(266.15,8),(271.89,5)]:
+            for j in range(count):effect(start+.29*j,'shot',-21)
+        for t in [22.8,49.55,66.283,75.717,90.867,105.15,130.65,143.25,194.45,204.05,219.25,289.6]:
+            effect(t-.105,'team',-25)
+        fx[round(223.4*r):round(227.6*r)]=0
+        for t,k,g in [(1.35,'robot',-17),(2.5,'team',-25),(3.5,'team',-25),(4.5,'team',-25),
+                      (6.3,'robot',-21),(8.85,'team',-23),(10.32,'robot',-24),(13.54,'robot',-16),(13.71,'robot',-16),
+                      (13.95,'team',-15),(16.15,'robot',-17),(16.84,'team',-15),(17.2,'open',-16),(18.8,'team',-21),(21.2,'robot',-21),
+                      (223.4,'team',-19),(224.45,'team',-19),(225.63,'robot',-16)]:
+            effect(t,k,g)
     z=c.limit(score+fx,.765)
     write(WORK/'gameplay_mix.wav',r,np.int16(z*32767))
     sp.run([old.FF,'-y','-v','error','-ss','22','-i',WORK/'gameplay_mix.wav','-t','26',
@@ -158,7 +177,7 @@ CHAPTERS=old.CHAPTERS[:9]+[
     (153.15,'四场实战 · 交叉火力'),(185.15,'回到主赛 · 蓝方回防'),
     (204.15,'基地攻防与贴身拦截')]+old.CHAPTERS[12:]
 
-def deliver():
+def deliver(story=False):
     for name,count in zip(PARTS,SIZES):
         with av.open(str(WORK/(name+'.mp4'))) as f:
             v=f.streams.video[0]
@@ -184,6 +203,16 @@ def deliver():
 '''+source[source.index('03:47 换到联机'):source.index('00:00')]
     credit=source[source.index('机型与设计来源'):source.index('主赛、堡垒专项')]
     notes='画面取自模拟器对局与专项演示。无人机和飞镖视角按回放离线渲染。两场局域网演示由脚本操作 Windows 客户端和安卓模拟器中的 APK，双屏按可见局钟对齐。音乐选用 Timecop1983《Moments in Time》和 Rynn《Good Times》，开赛口令从对战音轨单独提取。'
+    if story:
+        intro='翻完 RMUC 2027 的比赛规则，想和队友先打一场。我们把赛场搬进了 ARTINX-Soul。\n\n'+intro[intro.index('02:01'):]
+        intro=intro.replace('03:47 换到联机。','03:47 换到联机。安卓端仍在优化中。')
+        intro=intro.replace('04:28 切到另一局，步兵等待复活，哨兵继续接战。','04:14 看两端配合，步兵锁定前哨，哨兵开火。')
+        notes=notes.replace('两场局域网演示','0.8.8 局域网演示').replace('安卓模拟器中的 APK','安卓模拟器中的 mobile.33 APK')
+        notes+=' 片头的桌面和游戏加载进度按剪辑节奏演示。'
+        notes+=' 片头取自 RoboMaster 官方资料中心《RMUC 2027 比赛规则手册》V1.0.0。'
+        sp.run([old.FF,'-y','-v','error','-i',OUT/(TITLE+'.mp4'),'-t','22','-c:v','libx264',
+                '-preset','veryfast','-vf','scale=1280:720','-crf','19','-c:a','copy','-movflags','+faststart',
+                OUT/'片头预览.mp4'],check=True)
     (OUT/'B站视频简介.txt').write_text(intro+'\n'.join(f'{int(t)//60:02}:{int(t)%60:02}  {s}' for t,s in CHAPTERS)+'\n\n'+credit+notes+'\n','utf8')
 
 if __name__=='__main__' and 'deliver' in sys.argv:deliver()

@@ -55,3 +55,23 @@ python scripts/promo_verify.py gameplay
 ~~~
 
 默认只从原对战录音中提取口令，之前的电子变奏不进入双曲版。Timecop1983《Moments in Time》从片头起连续走时，口令期间压到静音。03:47.60 电脑建房时切至 Rynn《Good Times》原曲最后 72.4 秒，保持原速直到片尾。联机换歌预览覆盖 03:38–04:08。核查输出在 build/recut/gameplay_proof。
+
+## 官网规则片头与联机转场版
+
+使用 [RoboMaster 官方资料中心](https://bbs.robomaster.com/wiki/20204847/1969149?source=7) 的 RMUC 2027 中文规则手册，下载后核对 config/rules.json 中的 SHA-256。核对截图中标题和附件位置后再渲染。手册镜头选用封面及第 31、55、59 页。桌面用打包脚本指定的 favicon.svg，加载过程用项目 Loading 组件分段渲染。加载进度和时间按剪辑编排。00:17.20 正式标题出现时起《Moments in Time》。03:43.40 依次出现两个联机问题与英文回应。03:47.60 建房画面与《Good Times》同步淡入。建房、加入、平台说明均标注安卓端仍在优化中。
+
+~~~powershell
+$env:PROMO_STORY='D:/ARTINXSoul-story'
+$env:STORY_OUTPUT='D:/ARTINXSoul-Online-088'
+node scripts/promo_rules.cjs
+node scripts/promo_loader.cjs
+python scripts/promo_story.py render
+python scripts/promo_online.py players finish
+python scripts/promo_fx.py first last
+python scripts/promo_story.py assemble
+python scripts/promo_verify.py story
+~~~
+
+依赖前版主赛、四个专项、开赛人声和本地实录缓存。联机画面取自 0.8.8 的 Windows 房间与安卓模拟器内 mobile.33，脚本操作。lan 下首局用于建房、安卓菜单和赛前自检，lan/D 下同局双端素材用于双屏准备、倒计时和驾驶。D/sync.json 记录屏幕局钟的跳秒位置。按原时间戳选取实帧，没有用插帧模拟游戏性能。开赛后安卓端前十秒录屏每秒约 11 个变化帧，电脑还击段约 48 帧。安卓端自瞄锁定前哨时弹量为零，实际射击来自电脑端。云房间仅展示入口。
+
+画面以帧为单位对齐。斜切、旋转、缩放、圆形遮罩在切点前后几帧内完成，单独保留双击图标、六边形展开、加载和文字转场。验收脚本保留设计内的渐黑记录，检查其他位置的暗帧、全片时间戳、音频和片尾二维码。成片与音乐仅保存在本地。
