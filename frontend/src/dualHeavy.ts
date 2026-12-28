@@ -1,8 +1,8 @@
 import * as T from 'three';
 import type {Frame,Robot,TeamId} from './types';
 import {dualLights} from './dualLights';
-import {blendArm,feedPointAt,feedCapacity,yawLinks,yawPin} from './dualKinematics';
-import {armServo,heavyUnit,stationOrientation} from './heavyConcept';
+import {blendArm,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin} from './dualKinematics';
+import {armServo,heavyUnit,stationOrientation,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
 import {axis,bay,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
 
 const {lerp,clamp,degToRad}=T.MathUtils;
@@ -60,15 +60,26 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   driveYaw(0);
   const pitchInput=get('DualPitchInput'),pitchLink=get('DualPitchLink'),carrier=get('DualPitchSeat');
   const rounds=Array.from({length:feedCapacity},(_,i)=>get('DualBall_'+i));
-  let previousCount=-1,previousShift=0,previousFold=0;
-  function feed(count=feedCapacity,shift=0){
-    count=clamp(count,0,feedCapacity);
-    const fold=spine.rotation.z;
-    if(count===previousCount&&shift===previousShift&&fold===previousFold)return;
-    previousCount=count;previousShift=shift;previousFold=fold;
+  // The GLB stops half a pitch short of the socket. Extend the same row
+  // through the two extra pockets in the fitted launcher, counting ammo once.
+  const extension=HEAVY_BREECH/feedStep+.5;
+  for(let i=0;i<Math.floor(extension);i++){
+    const key='DualBall_'+rounds.length;
+    const extra=root.getObjectByName(key)??rounds[0].clone();
+    extra.name=key;
+    if(!extra.parent)waist.add(extra);
+    rounds.push(extra);
+  }
+  let previousCount=-1,previousShift=0,previousFold=0,previousPitch=0;
+  function feed(count=rounds.length,engaged=false,age=Infinity){
+    count=clamp(count,0,rounds.length);
+    const fold=spine.rotation.z,pitch=module.rotation.z;
+    const shift=engaged?1-heavyFeedTravel(age)-extension:0;
+    if(count===previousCount&&shift===previousShift&&fold===previousFold&&pitch===previousPitch)return;
+    previousCount=count;previousShift=shift;previousFold=fold;previousPitch=pitch;
     rounds.forEach((ball,i)=>{
       ball.visible=i<count&&i+shift<=feedCapacity-.65;
-      if(ball.visible)feedPointAt(i,shift,fold,ball.position);
+      if(ball.visible)feedPointAt(i,shift,fold,ball.position,pitch);
     });
   }
   function elevate(angle:number){
@@ -82,7 +93,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   let sampleTime=0,continuousSample=false;
   const arms=sides.map(s=>{
     const n=name(s),joints=axis.map((_,i)=>get(n+'J'+(i+1))),pads=[get(n+'Pad0'),get(n+'Pad1')];
-    const tcp=get(n+'TCP'),unit=get(n+'Unit');
+    const tcp=get(n+'TCP'),unit=get(n+'Unit'),pinion=get(n+'WristPinion');
     // Keep the two chassis slots separate from the two moving grip frames.
     // Replace the early demo cylinder once. The axis from bore to cap follows
     // the pin's +X axis, which is +Y in the two jaw frames.
@@ -105,6 +116,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       // IK separates the pads from the mineral during a fast flip.
       q=follow(q,sampleTime,continuousSample,constrained);
       joints.forEach((j,k)=>j.quaternion.setFromAxisAngle(axis[k],q[k]));
+      pinion.rotation.z=-q[5];
       pads[0].position.z=gap;pads[1].position.z=-gap;
     }
     return {s,k:s<0?0:1,set,tcp,unit,parked,grip};
@@ -113,7 +125,6 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     driveYaw(yaw);
     elevate(0);
     waist.rotation.y=yaw;spine.rotation.z=fold;yoke.rotation.z=-fold;
-    feed(previousCount<0?feedCapacity:previousCount,previousShift);
   }
   function attach(t:number,fold=0){
     const state=mount(t,fold);
@@ -125,7 +136,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const t=unload?progress:1-progress;
     const raise=ease(t,.2,.37),reach=ease(t,.39,.75);
     const held=t>=.2&&t<.8;
-    module.visible=false;posture(0);
+    module.visible=false;posture(0);feed();
     light(t,true,0);
     for(const arm of arms){
       const {s}=arm;
@@ -143,9 +154,8 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     }
   }
   function demonstrateAxis(index:number,cycle:number){
-    feed();
     module.visible=false;
-    posture(0);light(0,true,0);
+    posture(0);feed();light(0,true,0);
     for(const arm of arms){
       arm.unit.visible=arm.parked.visible=false;
       const q=openPose(arm.s);
@@ -156,8 +166,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       arm.set(q,index===axis.length?lerp(.043,.009,cycle):.019);
     }
   }
-  function preview(seconds:number,isolated?:{yaw:number;pitch:number}){
-    feed();
+  function preview(seconds:number,isolated?:{yaw:number;pitch:number;age?:number}){
     for(const arm of arms)arm.unit.visible=arm.parked.visible=false;
     // Keep the same rig at both ends of the loop. No physics clock in the garage.
     const t=seconds%16;
@@ -165,7 +174,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     module.visible=false;
     const unfold=clamp(Math.min(t-.35,15.65-t),0,2.4);
     posture(folded*(1-ease(unfold,.66,1.96)));
-    if(t>=5.8&&t<11.8){attach(t-5.8);return;}
+    if(t>=5.8&&t<11.8){attach(t-5.8);feed();return Infinity;}
     arms.forEach(({s,set},i)=>{
       let q=deploy(unfold,s);
       if(t>=2.75&&t<5.8){
@@ -176,10 +185,16 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     });
     if(t>=11.8&&t<13.25){
       module.position.set(dock,0,0);module.visible=true;
-      const u=(t-11.8)/1.45;
+      const local=t-11.8,age=isolated?isolated.age??Infinity:heavyDemoShot(local).age;
+      // Keep the automatic waist sweep, holding aim while the round is in flight.
+      const u=(local-(age===Infinity?0:Math.min(age,HEAVY_DEMO_FLIGHT)))/(1.45-HEAVY_DEMO_FLIGHT);
       posture(0,isolated?.yaw??.08*Math.sin(2*Math.PI*u));
       elevate(isolated?.pitch??.18*Math.sin(Math.PI*u));
+      feed(rounds.length,true,age);
+      return age;
     }
+    feed();
+    return Infinity;
   }
   // Blend a released hand back to its own waiting pose. Discard the
   // transition on a seek, a camera model reset or a gap in playback.
@@ -218,9 +233,9 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       a.parked.visible=cargo?cargo.bays[a.k]!=null:i<stock-Number(!!pick?.from_bay);
     }
     if(installing){
-      feed(r.ammo);
       posture(folded);
       attach(6*lerp(install(old),install(r),t),folded);
+      feed(r.ammo);
       return;
     }
     // Camera yaw and pitch never drive the chest. Interpolate only the
@@ -228,8 +243,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const gun=fitted?r.dual_launcher:null;
     const last=old.dual_launcher??gun;
     // Seekable from the frame alone, including after rewinding a replay.
-    const elapsed=lerp(previous?.time??f.time,f.time,t)-(r.last_shot_time??-Infinity);
-    feed(r.ammo,gun&&elapsed>=0&&elapsed<.14?1-ease(elapsed,0,.14):0);
+    const elapsed=sampleTime-(r.last_shot_time??-Infinity);
     const phaseGun=gun?.ready&&r.last_shot_time!==old.last_shot_time?1:t;
     const rise=gun&&last?ease(lerp(last.rise,gun.rise,phaseGun),0,1):0;
     if((!working&&amount===0)||rise>0){
@@ -241,6 +255,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       }
       posture(folded*(1-rise),turn);
       elevate(elevation);
+      feed(elapsed<0?old.ammo:r.ammo,fitted,gun?elapsed:Infinity);
       arms.forEach((a,i)=>a.set(rise?mix(stowed[i],braced[i],rise):stowed[i],a.unit.visible?closed:.009));
       return;
     }
@@ -349,6 +364,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const requested=lerp(folded,touching.length===1?reachPitch(touching[0],lean):lean,amount);
     const fold=lerp(releasePitch,requested,ease(time-releaseTime,0,.32));
     posture(fold);
+    feed(r.ammo,fitted);
     arms.forEach((a,i)=>{
       const goal=targets[i];
       const m=motion[i];

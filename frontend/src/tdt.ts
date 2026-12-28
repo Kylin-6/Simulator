@@ -1,5 +1,6 @@
 import {Mesh,MeshStandardMaterial,Quaternion,Vector3,type Object3D} from 'three';
 import type {Robot} from './types';
+import {tdtFine} from './sentryYaw';
 
 // Coordinates in metres in the approved rig (+X nose, +Y up, +Z right).
 // In the 852 x 532 hangar image the centre hits the bevel of the left armour.
@@ -57,10 +58,10 @@ const angle=(a:number,b:number,t:number)=>a+t*Math.atan2(Math.sin(b-a),Math.cos(
 // The bearing is on the vertical centreline. Only the bore follows roll and trim.
 // Position offsets and direction in the Three world axes, relative to robotWorld.
 export function tdtOptics(r:Robot,old=r,t=1){
-  const aim=angle(old.aim,r.aim,t),major=angle(old.tdt_major_yaw??old.aim,r.tdt_major_yaw??r.aim,t);
+  const aim=angle(old.aim,r.aim,t);
   const start=old.transform_progress??0;
   const axis=tdtAxes(angle(old.heading,r.heading,t)-aim,
-    old.pitch+(r.pitch-old.pitch)*t,Math.max(0,Math.min(1,start+((r.transform_progress??0)-start)*t)),major-aim);
+    old.pitch+(r.pitch-old.pitch)*t,Math.max(0,Math.min(1,start+((r.transform_progress??0)-start)*t)),tdtFine(old,r,t));
   const q=attitude(old).slerp(attitude(r),t).normalize();
   const muzzle=new Vector3(0,.186,0).applyQuaternion(q);
   const rot=new Quaternion();

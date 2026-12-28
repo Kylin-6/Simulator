@@ -83,6 +83,8 @@
 .core-side .core-deadline{font-size:12px;color:var(--drive-dim)}
 .pilot-panel button.core-step{background:var(--drive-gold);border-color:var(--drive-gold);color:#091320;min-height:44px;font-weight:800;font-size:15px}
 .pilot-panel button.core-step:disabled{background:#342f25;color:#f5c96f;opacity:1}
+#viewport .seat-settings .seat-dual .seat-row{height:45px}
+.core-steps{display:contents}
 .core-controls button{flex:1;padding:6px 3px;font-size:13px}
 .drive-core p.core-warn,.drive-core p.core-note,.pilot-assembly .core-note{padding:7px;background:#44331c;color:#ffdc95}
 .core-settled{display:grid;padding:10px 12px;gap:3px;border-left:3px solid var(--drive-accent);background:#13303b}

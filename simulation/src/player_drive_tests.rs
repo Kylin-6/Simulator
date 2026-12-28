@@ -503,6 +503,43 @@ fn player_balance_continues_up_four_narrow_treads() {
 }
 
 #[test]
+fn origin_wheel_clearance_in_motion() {
+    use rapier3d::na::{Quaternion, UnitQuaternion, Vector3};
+    let mut m = balance_bench(2735);
+    let mut worst: f64 = 0.;
+    let mut gap: f64 = 0.;
+    let mut samples = 0;
+    for tick in 0..154 {
+        let speed = if tick<20 {1.} else if tick<32 {-1.} else {0.};
+        m.advance(&json!({"player_drive":true,"player_field":true,"jump_pilot":"red-4",
+            "red":{"4":{"move":[speed,0.],"heading":0.,"aim":0.,
+                "transform":(90..122).contains(&tick),
+                "jump":if tick==42 {0.5} else {0.}}}}));
+        let r = &m.robots[0];
+        let [x,y,z,w] = r.quaternion;
+        let q = UnitQuaternion::new_normalize(Quaternion::new(w,x,y,z));
+        let a = physics::folding_infantry::pose(2735, r.transform_progress);
+        let spin = r.hip_angle.unwrap();
+        for (i, side) in [-1.,1.].into_iter().enumerate() {
+            let l = r.legs[i];
+            let axle = if r.transform_progress == 0. {
+                Vector3::new(a[4]-l*spin.sin(),side*a[6],0.178-l*spin.cos())
+            } else {
+                Vector3::new(a[4],side*a[6],0.053)
+            };
+            let h = r.z + (q * axle).z - 0.053;
+            worst = worst.min(h);
+            if r.wheel_loads_n[i]>10. && r.transform_progress==0. && r.vz.abs()<0.4 {
+                gap = gap.max(h);
+                samples+=1;
+            }
+        }
+    }
+    assert!(samples>100 && worst > -0.003 && gap<0.003,
+        "min {worst} max {gap} samples {samples}");
+}
+
+#[test]
 fn origin_two_jump_heights_and_tunnel_interlock() {
     let mut m = balance_bench(2735);
     let start = m.robots[0].z;
@@ -743,6 +780,66 @@ fn drive_heavy(m: &mut Engine, yaw: f64, forward: f64, strafe: f64) -> &Robot {
     assert!(r.motor_power_w <= r.power_limit + 1e-7 && r.power_w <= r.power_limit + 1e-7,
         "{:?} at tick {}: motor {}, supply {}", r.model_slot, m.tick, r.motor_power_w, r.power_w);
     r
+}
+
+#[test]
+fn heavy_both_wrists_stop_at_a_thin_wall_and_back_out() {
+    for (model, hand) in [(2711,"arm"), (2712,"arm"), (2712,"arm2")] {
+        let mut m = heavy_pad(model,50.);
+        m.court.obstacles.push(Wall {
+            x:6.51, y:5.5, w:0.003, h:1., height:0.4, bottom:0.3,
+            rotation:0., kind:String::new(), id:String::new(), source_page:0,
+        });
+        m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+        let start = m.robots[0].x;
+        let mut nearest: f64 = 1.;
+        for tick in 0..55 {
+            let target = if tick<32 {json!({"joints":[0.,0.18,0.45,0.,0.,0.,1.]})}
+                else {json!({"stow":true})};
+            m.advance(&json!({"player_field":true, "player_drive":true,
+                "red":{"1":{"brake":true,"heading":0.,(hand):target}}}));
+            let r=&m.robots[0];
+            let tip=if hand=="arm" {r.arm_tip} else {r.arm2_tip};
+            nearest=nearest.min(6.51-tip[0]);
+            assert!((r.x-start).abs()<0.01,"{model} {hand} displaced {}",r.x-start);
+        }
+        assert!((0.016..0.022).contains(&nearest),"{model} {hand} gap {nearest}");
+        let r=&m.robots[0];
+        let after=if hand=="arm" {r.arm_joints} else {r.arm2_joints};
+        assert_eq!(after,physics::arm_stowed(&config().robot_designs[&model.to_string()][hand]));
+    }
+}
+
+#[test]
+fn heavy_collects_from_player_station_with_arm_collision_enabled() {
+    for model in [2711,2712] {
+        let list=vec![Deployment{slot:1,model}];
+        let teams=[("red".into(),list.clone()),("blue".into(),list)].into();
+        let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",Some(teams),None,true).unwrap();
+        let station=m.court.field_geometry["fixtures"].as_array().unwrap().iter()
+            .find(|s|s["kind"]=="resource" && s["team"]=="red").unwrap();
+        let [dx,dy]=std::array::from_fn(|k|station["pick_dir"][k].as_f64().unwrap());
+        let heading=dy.atan2(dx);
+        let reach=if model==2712 {0.48} else {0.60};
+        let r=&mut m.robots[0];
+        r.x=station["pick_point"][0].as_f64().unwrap()-dx*reach;
+        r.y=station["pick_point"][1].as_f64().unwrap()-dy*reach;
+        r.z=height_at(&m.court,r.x,r.y);
+        r.heading=heading;
+        r.aim=heading;
+        r.quaternion=[0.,0.,(heading/2.).sin(),(heading/2.).cos()];
+        m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+        let mut lifted=false;
+        for _ in 0..350 {
+            m.advance(&json!({"player_field":true,"player_drive":true,
+                "red":{"1":{"brake":true,"heading":heading,"pick_unit":true}}}));
+            lifted |= m.robots[0].unit_pickup.as_ref().is_some_and(|p|p.held && p.instance.is_some());
+            if m.robots[0].units_on_board()>0 && m.robots[0].unit_pickup.is_none(){break;}
+        }
+        let r=&m.robots[0];
+        assert!(lifted && r.units_on_board()==1 && r.unit_pickup.is_none(),
+            "{model} units {} stage {:?} tip {:?}",r.units_on_board(),r.unit_pickup.as_ref().map(|p|&p.stage),r.arm_tip);
+    }
 }
 
 #[test]

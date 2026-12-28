@@ -1780,7 +1780,7 @@ fn rm26_folded_vehicles_clear_tunnel_and_recover() {
 #[test]
 fn a234_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
     let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
-        lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2773)]), None, true).unwrap();
+        lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2773)]), None, true).unwrap();
     let i = robot(&m, "red-7");
     let x = 9.32;
     let yaw = std::f64::consts::FRAC_PI_2;
@@ -1979,6 +1979,47 @@ fn tdt_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
         m.step(&json!({"player_drive":true,"red":{"7":{"transform":false,"heading":yaw}}}));
     }
     assert!(m.robots[i].transform_progress<1e-7);
+}
+
+#[test]
+fn sentry_yaw_leads_reverses_and_recentres_without_moving_the_bore() {
+    for slot in [2773, 2774] {
+        let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+            lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, slot)]), None, true).unwrap();
+        let i = robot(&m, "red-7");
+        let limit = if slot == 2773 { 10_f64.to_radians() } else { 0.16 };
+        let wrap = |v:f64| v.sin().atan2(v.cos());
+        let mut command = |yaw:f64| {
+            let before = m.robots[i].aim;
+            m.step(&json!({"player_drive":true,"red":{"7":{"aim":yaw,"pitch":0.0}}}));
+            let r = &m.robots[i];
+            let trim = if slot == 2773 { r.a234_trim_yaw.unwrap() }
+                else { wrap(r.aim - r.tdt_major_yaw.unwrap()) };
+            assert!(trim.abs() <= limit + 1e-9);
+            assert!(wrap(r.aim-before).abs() <= 8.*DT+1e-6);
+            let mut flat = r.clone();
+            flat.quaternion = [0.,0.,0.,1.];
+            flat.heading = 0.;
+            let (o,axis) = physics::muzzle(&flat);
+            assert!(wrap(axis[1].atan2(axis[0])-r.aim).abs()<1e-8);
+            let mut centred=flat.clone();
+            centred.a234_trim_yaw=Some(0.);
+            centred.tdt_major_yaw=Some(r.aim);
+            let base = physics::muzzle(&centred).0;
+            let radius = if slot==2773 {0.030} else {0.136};
+            assert!(((o[0]-base[0]).hypot(o[1]-base[1])-2.*radius*(trim/2.).sin().abs()).abs()<1e-8);
+            trim
+        };
+        for _ in 0..30 { command(-0.04); }
+        let lead=command(0.06);
+        assert!(lead>0.065 && lead<0.1, "{slot} lead {lead}");
+        let follow=command(0.06);
+        assert!(follow>0. && follow<lead);
+        for _ in 0..21 { command(0.06); }
+        assert!(command(0.06).abs()<0.001);
+        assert!((command(1.8)-limit).abs()<1e-8);
+        assert!((command(-1.8)+limit).abs()<1e-8);
+    }
 }
 
 #[test]

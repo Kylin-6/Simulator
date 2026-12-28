@@ -1,4 +1,4 @@
-import {DEMO_STAGES,HEAVY_CONCEPT,HEAVY_DUAL} from '../heavyConcept';
+import {DEMO_STAGES,HEAVY_CONCEPT,HEAVY_DUAL,HEAVY_FIRE_DURATION} from '../heavyConcept';
 import type {Object3D,Vector3} from 'three';
 import type {RobotHardware} from '../types';
 
@@ -16,18 +16,19 @@ export function clipsFor(m:RobotHardware){
   if(m.asset===HEAVY_CONCEPT){
     add('悬挂压缩',4);add('云台偏航',5);add('云台俯仰',5);add('摩擦轮',4);
     heavyAxes.forEach(label=>add(label,3));
-    DEMO_STAGES.forEach(({label,at},i)=>add(label,(DEMO_STAGES[i+1]?.at??24)-at,at));
+    DEMO_STAGES.forEach(({label,at},i)=>add(label,DEMO_STAGES[i+1]?DEMO_STAGES[i+1].at-at:HEAVY_FIRE_DURATION,at));
   }else if(m.asset===HEAVY_DUAL){
     add('舵轮转向',4);add('展臂',2.75);
     dualAxes.forEach(label=>add(label,3));
     add('双臂前伸',3.05,2.75);add('双臂取矿',5);add('协同兑矿',5);add('安装模块',6,5.8);
-    add('腰部偏航',4);add('模块俯仰',4);add('摩擦轮',4);add('发射',3,12);add('收臂',2.75,13.25);
+    add('腰部偏航',4);add('模块俯仰',4);add('摩擦轮',4);add('发射',HEAVY_FIRE_DURATION);add('收臂',2.75,13.25);
   }else{
     add('云台偏航',5);
     if([2773,2774,2775].includes(m.slot))add('小轴微调',4);
     if(m.slot===2774)add('云台横滚',5);
     add('云台俯仰',5);
     add('摩擦轮',4);
+    if(m.slot===2733)add('弹链传动',6);
     if(m.leg_type)add('轮腿伸缩',4);
     if(m.slot===2771)add('四连杆悬挂',4);
     add('云台瞄准',5);

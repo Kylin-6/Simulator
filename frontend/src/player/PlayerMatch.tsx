@@ -3,7 +3,7 @@ import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSPr
 import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
 import {ControlScore} from '../ControlScore';
-import {DriveMenu} from '../DriveHud';
+import {DriveMenu,SeatOptions} from '../DriveHud';
 import {useGimbalSensitivity} from '../GimbalSensitivity';
 import {CourtScene} from '../CourtScene';
 import {EntryControls} from './EntryControls';
@@ -28,7 +28,7 @@ import type {SoulAudio} from '../media';
 import {PLAYER_TEAM_NAMES,type MatchEvent,type PilotView,type RenderFeed,type ServerState} from '../types';
 import {clock,teamTitle,applyPlayerModels} from './formation';
 import {robotImage} from '../thumbnails';
-import type {DriverConnection,Formation} from './transport';
+import type {DriverConnection,Formation,PerformanceProfile} from './transport';
 import stationSeats from '../../../config/resource_units_2027.json';
 import {Loading} from './Identity';
 import {touch} from '../mobile/device';
@@ -53,12 +53,13 @@ function openingField(frame:ServerState['frame']){
   }
 }
 
-type Props={connection:DriverConnection;config:Formation;audio:SoulAudio;sound:boolean;onSound:()=>void;hud:number;
+import {readMusic} from './options';
+type Props={effects:number;setEffects:(n:number)=>void;onMusic:(n:number)=>void;connection:DriverConnection;config:Formation;audio:SoulAudio;sound:boolean;onSound:()=>void;hud:number;
   pending:boolean;error:string;onHome:()=>void;onEdit:()=>void;onRetry:()=>void};
 const noop=()=>{};
 const zoom=()=>({panel:Math.max(.55,Math.min(1.25,innerWidth/1000,innerHeight/520)),operator:Math.min(innerWidth/1920,innerHeight/1020)});
 
-export default function PlayerMatch({connection,config,audio,sound,onSound,pending,error,onHome,onEdit,onRetry,hud}:Props){
+export default function PlayerMatch({effects,setEffects,onMusic,connection,config,audio,sound,onSound,pending,error,onHome,onEdit,onRetry,hud}:Props){
   const lan=!!config.players;
   const [live,setLive]=useState<ServerState>(),[online,setOnline]=useState<boolean>(),[drawn,setDrawn]=useState(false);
   const [open,setOpen]=useState(false),[notice,setNotice]=useState(''),[fullscreen,setFullscreen]=useState(!!document.fullscreenElement);
@@ -70,6 +71,9 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const watchRef=useRef<string|null>(null);
   const gimbal=useRef<import('../commandView').HangarGimbal>({yaw:0,pitch:-.17,mode:'hangar'});
   const sensitivity=useGimbalSensitivity();
+  // Until tick one the snapshot may still show defaults for a stationary seat.
+  const [selection,setSelection]=useState<PerformanceProfile>();
+  const [music,changeMusic]=useState(readMusic),[aim,setAim]=useState(true),[map,setMap]=useState(true);
   watchRef.current=watching?camera:null;
   const listeningTo=useRef<string|null>(null);
   listeningTo.current=watching&&camera==='follow'?focus:null;
@@ -250,19 +254,19 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const commander=robot?.role==='aerial';
   const dead=robot&&frame&&!robot.alive&&assemblyExitLeft(robot,frame.time)<=0;
   const result=live?.error?'对局中断':frame?.reason==='stopped'?'已结束驾驶':!frame?.winner?'平局':frame.winner===config.team?'胜利':'落败';
-  return <div id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
+  return <div data-hide-map={!map} data-hide-aim={!aim} id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
     className={'viewport drive-view '+(commander?'operator-air ':'operator-ground ')+(finished?'watch-active'+(post.phase==='highlight'?' highlight-reel':''):watching?'watch-active':stage&&countdown===null?'prematch intro-active':'pilot-active pilot-team-'+config.team)+(open||paused||finished?' pilot-panel-open':commander?'':' pilot-aiming')+( !commander&&!finished&&!watching&&!stage&&dead?' pilot-dead':'')}>
     {frame&&robot&&(!finished||post.phase)&&
       <CourtScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} mode={post.shot?.view.mode??(finished||walk?'orbit':watching?camera:'fpv')}
         shot={shot} selected={post.shot?.view.selected??(watching&&focus?focus:robot.id)} pilot={finished||watching||walk?null:robot.id} jumpMarks={jumpMarks}
         audio={audio} onSelect={watching&&!finished?setFocus:noop} onCanvas={noop} onRender={connection.network?.draw??noop} onReady={onReady}/>}
     {post.overlay}
-    {frame&&robot&&!finished&&<>
+    {frame&&robot&&!finished&&<SeatOptions.Provider value={{season:config.season,selection:countdown!==null?stage?.selection??selection:undefined,effects,setEffects,music,setMusic:n=>{changeMusic(n);onMusic(n);},aim,setAim,map,setMap}}>
       {drawn&&stage&&<>
         {walk&&cut&&<WalkOn stage={stage} cut={cut.cut} robots={frame.robots} config={config} images={images} paused={paused}
           onCut={sting} onSkip={()=>void connection.control('skip_prematch').catch(report)}/>}
         {stage.stage==='countdown'&&<LaunchCue stage={stage}/>}
-        {!walk&&<EntryControls robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report} sensitivity={sensitivity}/>}
+        {!walk&&<EntryControls onSelection={setSelection} seat={{lan,portrait,sound,onSound,fullscreen,onFullscreen:toggle}} robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report} sensitivity={sensitivity}/>}
         {paused&&<button className="drive-unpause" onClick={()=>menu(false)}>继续赛前流程</button>}
       </>}
       {drawn&&!stage&&!robot.red_card&&<KillAnnouncement director={director} frame={frame} images={images} paused={paused}/>}
@@ -296,7 +300,7 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
       {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||stage?.sample!==undefined)&&<PlayerCockpit lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
         paused={paused} onError={setNotice} fullscreen={fullscreen} onFullscreen={toggle} countdown={countdown} countdownSample={stage?.sample} broadcastCountdown={!!stage} portrait={portrait}
         matchId={connection.matchId} onExit={stop} sound={sound} onSound={onSound} sensitivity={sensitivity} sendInput={connection.input} jumpMarks={jumpMarks} feedback={audio}/>}
-    </>}
+    </SeatOptions.Provider>}
     {finished&&frame&&!post.phase&&<div className="drive-recap"><div>
       <div className="bay-caption">RMUC {config.season}　/　{PLAYER_TEAM_NAMES[config.team]} {config.slot} 号</div>
       <h2>{result}</h2>

@@ -151,7 +151,10 @@ test('30 Hz colour gimbal and four synchronized 15 Hz monochrome feeds keep fixe
       assert.deepEqual(target.viewport.toArray(),rect);
       if(wall)assert.deepEqual(target.scissor.toArray(),rect);
     });
-    const gimbal={mode:wall?'wall':'hangar',yaw:0,pitch:0,dartCamera:{draw(){darts++;}}};
+    const gimbal={mode:wall?'wall':'hangar',yaw:0,pitch:0,dartCamera:{draw(_gl,_scene,_frame,_hangar,ms){
+      assert.equal(ms,now);
+      darts++;
+    }}};
     for(let i=0;i<hz*2;i++){
       now=i*1000/hz;
       view.draw(gl,scene,{court},hangar,i<hz?2560:960,i<hz?1080:600,gimbal);

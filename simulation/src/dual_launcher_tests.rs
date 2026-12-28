@@ -53,6 +53,40 @@ fn free_look_and_short_release_stay_safe() {
 }
 
 #[test]
+fn stand_toggle_prepares_without_firing_and_holds_between_shots() {
+    let (mut m, i) = rig(2712);
+    let aim = m.robots[i].heading;
+    let last = m.robots[i].last_shot_time;
+    let command = |fire: bool| json!({"red":{"1":{
+        "track_launcher":true,"fire":fire,"aim":aim,"pitch":0.1,"brake":true
+    }}});
+    for _ in 0..40 {
+        m.step(&command(false));
+        let r = &m.robots[i];
+        assert_eq!((r.ammo, r.last_shot_time, r.launcher.as_str()), (4, last, "fitted"));
+    }
+    assert!(m.robots[i].dual_launcher.unwrap().ready);
+    m.step(&command(true));
+    assert_eq!(m.robots[i].ammo, 3);
+    for _ in 0..40 {
+        m.step(&command(false));
+        let r = &m.robots[i];
+        assert_eq!((r.dual_launcher.unwrap().rise, r.ammo), (1., 3));
+    }
+    m.robots[i].ammo = 0;
+    let last = m.robots[i].last_shot_time;
+    for tick in 0..40 {
+        m.step(&command(tick < 20));
+        let r = &m.robots[i];
+        assert_eq!((r.dual_launcher.unwrap().rise, r.ammo, r.last_shot_time), (1., 0, last));
+    }
+    for _ in 0..40 {
+        assert!(!step(&mut m, false, aim, 0.1));
+    }
+    assert_eq!(m.robots[i].dual_launcher.unwrap().rise, 0.);
+}
+
+#[test]
 fn held_fire_waits_for_pose_and_releases_without_tracking() {
     let (mut m, i) = rig(2712);
     let yaw = m.robots[i].heading - 1.35;

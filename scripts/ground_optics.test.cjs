@@ -2,12 +2,13 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const T=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
-const {bindGroundOptics,rideLens}=require('../frontend/src/groundOptics.ts');
+const {bindGroundOptics,groundNear,rideLens}=require('../frontend/src/groundOptics.ts');
 const {bindBalancePitch}=require('../frontend/src/balancePitch.ts');
 const {bindBalanceFall}=require('../frontend/src/balanceFall.ts');
 const {legRig,poseLegs}=require('../frontend/src/robotRig.ts');
 const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
 const {tdtOptics,tdtEye}=require('../frontend/src/tdt.ts');
+const {sentryFine,sentryTrack}=require('../frontend/src/sentryYaw.ts');
 const {bindHeavyConcept,heavyUnit,poseHeavyFrame}=require('../frontend/src/heavyConcept.ts');
 const {robot_designs:designs}=require('../config/rules.json');
 const v=(...xyz)=>new T.Vector3(...xyz);
@@ -53,6 +54,34 @@ test('305 CAD neck and camera stay on the same rigid body across a fall, rise an
     check(lens.sample(r,0,0),get('GunPitch_CAD'),v(.123662,.0475504,0));
     old=r;
   }
+});
+for(const id of [2773,2774])test('Dual yaw follows, reverses and seeks with a stable bore '+id,async()=>{
+  const d=designs[id],asset=await load(d.asset),fold=bindFoldingOmni(asset),optic=bindGroundOptics(asset);
+  const get=name=>asset.getObjectByName(name),turret=get('Turret'),head=get('GunPitch');
+  const minor=get(id===2773?'SmallYaw':'TrimYaw'),limit=id===2773?Math.PI/18:.16;
+  const at=seconds=>sentryTrack(id,seconds/5);
+  assert.ok(at(.18).fine>.06);
+  assert.ok(at(.74).fine>.1&&at(1.4).fine<.01&&at(1.56).fine<-.05);
+  const sample=seconds=>{
+    const {yaw,fine}=at(seconds);
+    turret.rotation.y=yaw;head.rotation.z=.1;
+    fold(0,undefined,undefined,fine);optic.steer(yaw,.1);
+    assert.ok(Math.abs(minor.rotation.y)<=limit+1e-9);
+    assert.ok(Math.abs(turret.rotation.y+minor.rotation.y-yaw)<1e-8);
+    const pose=optic.sample(d,yaw,.1);
+    close(pose.direction,v(Math.cos(yaw)*Math.cos(.1),Math.sin(.1),-Math.sin(yaw)*Math.cos(.1)));
+    return pose.position.clone();
+  };
+  const saved=sample(1.56);
+  for(let i=0;i<=100;i++)sample(i/20);
+  close(saved,sample(1.56));
+  const frame=(aim,fine)=>({model_slot:id,heading:0,aim,
+    ...id===2773?{a234_trim_yaw:fine}:{tdt_major_yaw:(aim-fine+2*Math.PI)%(2*Math.PI)}});
+  const a=frame(2*Math.PI-.04,.1),b=frame(.03,-.06);
+  assert.ok(Math.abs(sentryFine(a,b,.5)+.02)<1e-8);
+  assert.ok(Math.abs(sentryFine(a,b,.2)-sentryFine(b,a,.8))<1e-8);
+  turret.rotation.y=.4;head.rotation.z=0;fold(1,undefined,undefined,.12);
+  assert.ok(Math.abs(minor.rotation.y+(id===2773?10:13)*Math.PI/180)<1e-8);
 });
 test('TDT low sight rides major yaw and steers once while trim and bore move independently',async()=>{
   const d=designs[2774],asset=await load(d.asset),root=new T.Group();
@@ -134,6 +163,27 @@ test('ORIGIN gas springs stay extended throughout the tunnel track after death',
     }
   }
 });
+test('ORIGIN keeps the first visible barrel surface from the reticle to the bottom of the phone view',async()=>{
+  const asset=await load(designs[2735].asset),head=asset.getObjectByName('GunPitch');
+  const lens=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
+  const camera=new T.PerspectiveCamera(64,1280/582,groundNear({role:'infantry',model_slot:2735}),160);
+  assert.equal(groundNear({role:'sentry'}),.01);
+  assert.equal(groundNear({role:'infantry',model_slot:305}),.1);
+  assert.equal(groundNear(),.1);
+  for(const p of [0,.5,1,0])for(const angle of [0,...designs[2735].pitch_limits_rad]){
+    head.rotation.z=angle;fold(p);asset.updateMatrixWorld(true);
+    rideLens(camera,lens.sample({},0,angle));camera.updateMatrixWorld();
+    const ray=new T.Raycaster();
+    for(const y of [0,-.2,-.5,-.75,-.99]){
+      ray.setFromCamera(new T.Vector2(0,y),camera);
+      const hit=ray.intersectObject(head)[0];
+      if(y===0){assert.equal(hit,undefined);continue;}
+      assert.ok(hit);
+      const depth=-hit.point.applyMatrix4(camera.matrixWorldInverse).z;
+      assert.ok(depth>camera.near&&depth<.1,JSON.stringify({p,angle,y,depth}));
+    }
+  }
+});
 test('ORIGIN VT03 rides the roller deck and the pilot sees from its recessed glass',async()=>{
   const d=designs[2735],asset=await load(d.asset),get=n=>asset.getObjectByName(n);
   const head=get('GunPitch'),tx=get('VT03'),eye=get('OpticalCenter'),optic=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
@@ -201,6 +251,33 @@ test('heavy steering stops on the sight ray and horizon leveling preserves the l
       close(cam.getWorldDirection(v()),ray);
       assert.ok(Math.abs(v(1,0,0).applyQuaternion(cam.quaternion).y)<1e-6);
     }
+  }
+});
+test('H01 returns from the bay to the requested sight without snapping the VT03 or wrist',async()=>{
+  const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
+  const optics=bindGroundOptics(asset),end=asset.getObjectByName('HCEndPitch');
+  const frame=time=>({time,court:{width:28,height:15,terrain:[]},assemblies:{red:time===0
+    ?{stage:'unloading',operation_progress:.5,unload_step:1}:{stage:'idle'}}});
+  const job={role:'heavy',alive:true,team:'red',model_slot:2711,x:0,y:0,z:0,arm_mode:'assembly',
+    launcher:'locked',ammo:1,carried_units:1,last_raw_zones:['red_assembly']};
+  const free={...job,arm_mode:'stow',carried_units:0};
+  const angles=()=>[rig.yaw.rotation.y,rig.shoulder.rotation.z,end.rotation.z,
+    asset.getObjectByName('HCInputRoll').rotation.x,asset.getObjectByName('HCWristPitch').rotation.z,rig.tool.rotation.x];
+  for(const hz of [30,60,120]){
+    poseHeavyFrame(rig,frame(0),null,job,job,1,0,0,true);
+    let last=angles();
+    const aim=last[0]+2.91;
+    for(let i=1;i<=hz;i++){
+      poseHeavyFrame(rig,frame(i/hz),frame((i-1)/hz),free,i===1?job:free,1,aim,0,true);
+      const next=angles();
+      for(const [j,a] of next.entries()){
+        const d=a-last[j];
+        assert.ok(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))*hz<=.75*Math.PI/.32+1e-6);
+      }
+      last=next;
+      check(optics.sample(free,aim,0),end,v(.113,.063,0));
+    }
+    close(optics.sample(free,aim,0).forward,v(Math.cos(aim),0,-Math.sin(aim)));
   }
 });
 test('H01 quick connector carries the lens before and after fitting; 2712 mast moves independently',async()=>{

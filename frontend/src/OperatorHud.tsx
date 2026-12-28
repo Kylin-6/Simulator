@@ -1,4 +1,4 @@
-import {keyLabel,movement,tr} from './player/options';
+import {keyLabel,tr} from './player/options';
 import {memo} from 'react';
 import {cargoLabel,is42,type Frame,type MatchEvent,type Robot,type TeamId} from './types';
 import {balanceInfantry,lowersChassis,directFold,inBalanceStance,postureWindow} from './pilotHud';
@@ -102,9 +102,9 @@ function TerrainModes({mode}:{mode:number}){
 
 type Instruments={
   robot:Robot;frame:Frame;legs:boolean;climb:boolean;climbing:boolean;spinning:boolean;boost:boolean;
-  jumping:boolean;landing:boolean;high:boolean;marks:boolean;units:number;canBuy:boolean;assembly:boolean;
+  jumping:boolean;landing:boolean;high:boolean;marks:boolean;units:number;canBuy:boolean;assembly:boolean;standing:boolean;
 };
-export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbing,jumping,landing,high,marks,units,canBuy,assembly}:Instruments){
+export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbing,jumping,landing,high,marks,units,canBuy,assembly,standing}:Instruments){
   const heavy=r.role==='heavy',sentry=r.role==='sentry',balance=balanceInfantry(r.model_slot),fold=directFold(r);
   const ready=inBalanceStance(r);
   const rune=runeOperator(r)&&frame.runes?.[r.team],large=frame.time>=180;
@@ -143,12 +143,9 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       {heavy&&action('I',assembly?'操作核心':'取矿 / 装配',!!r.unit_pickup||assembly)}
       {heavy&&!launcher&&action('J','长按安装',r.launcher==='installing')}
       {heavy&&launcher&&action('R','吊射瞄具')}
+      {r.dual_launcher&&launcher&&action(keyLabel('KeyE'),standing?'收起':'保持起身',standing)}
       {sentry&&action('Y','姿态强化',!!r.posture_enhanced)}
     </aside>
     <div className="operator-keys">{canBuy&&<span><kbd>{keyLabel('KeyO')}</kbd>{tr('本地买弹','本地買彈','Ammo','弾薬')}</span>}<span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','補給')}</span><span><kbd>P</kbd>{tr('驾驶菜单','駕駛選單','Menu','メニュー')}</span><span><kbd>Tab</kbd>{tr('战况','戰況','Score','戦況')}</span></div>
-    <div className="operator-input">
-      <span>{tr('发射','發射','Fire','射撃')}</span><small>{heavy&&!launcher?'安装发射机构后开火':'左键  开火　　 右键  辅助瞄准'}</small>
-      <span>{tr('控制','控制','Drive','操作')}</span><small>{movement()} {tr('移动　 鼠标  转动云台','移動　 滑鼠  轉動雲台','Move · Mouse to aim','移動　マウスで照準')}</small>
-    </div>
   </>;
 }

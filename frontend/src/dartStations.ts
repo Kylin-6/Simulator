@@ -79,14 +79,22 @@ function finishRound(round:THREE.Mesh,team:TeamId){
 const tip=new THREE.Vector3(.11319704,-.02601793,-.00096889);
 const finCentre=new THREE.Vector3(-.10115193,.00376418,.00094432);
 const align=new THREE.Quaternion().setFromUnitVectors(tip.clone().sub(finCentre).normalize(),new THREE.Vector3(0,1,0));
+// Three updates even invisible descendants. Only the drawer and flight slots
+// own these trees. Their controllers write local poses, including on seek.
+// Explicit updateWorldMatrix queries (bounds and mounting checks) still work.
+function updateVisibleDart(this:THREE.Object3D,force?:boolean){
+  if(this.visible)THREE.Object3D.prototype.updateMatrixWorld.call(this,force);
+}
 function dartSlot(model:THREE.Mesh,team:TeamId){
   const slot=new THREE.Group();
+  slot.updateMatrixWorld=updateVisibleDart;
   slot.name=model.name;
   model.name='FixedDart';
   const trigger=finishRound(model,team);
   model.quaternion.copy(align);
   model.position.copy(tip).negate().applyQuaternion(align);
   const guided=createGuidedDart(carbon,trigger);
+  guided.updateMatrixWorld=updateVisibleDart;
   // Both variants use the same two retaining hooks from DartRound1.
   const hooks=new THREE.BufferGeometry();
   for(const [key,attr] of Object.entries(model.geometry.attributes))hooks.setAttribute(key,attr);
@@ -151,6 +159,7 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
   lights.material.metalness=0;
   lights.material.roughness=1;
   const rack=cloneForTeam(launcher);
+  rack.updateMatrixWorld=updateVisibleDart;
   rack.name='DartLauncher_'+team;
   root.add(rack);
   const sled=rack.getObjectByName('DartCarriage')!;

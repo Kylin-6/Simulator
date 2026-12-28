@@ -1,8 +1,8 @@
-// The chassis is a video fit. Only the nine goose-neck parts come from
+// The lift follows the V2 side drawing. The body is a photo fit. Only the nine goose-neck parts come from
 // the read-only ARTINX assembly. All dimensions below are in game millimetres.
 import * as T from 'three'
 import {toCreasedNormals} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {speed17,camera,group,geo,disc,box,ring,rod,wire,carbon,black,edge,silver,steel,rubber,sides,PI} from '../tunnel_trio/parts.mjs'
+import {speed17,camera,lightBar,blue,white,group,geo,disc,box,ring,rod,wire,carbon,black,edge,silver,steel,rubber,sides,PI} from '../tunnel_trio/parts.mjs'
 import {profile,truss,transmitter} from './fabrication.mjs'
 import {vt03Lens} from '../ground_parts.mjs'
 import parts from './gooseneck.json' with {type:'json'}
@@ -133,18 +133,179 @@ function launcher(head,m){
     for(const k of sides)disc(head,steel,x,k>0?29:-27.4,aimZ,2,1.6,'y',10)
   }
   // Feet down on two rails. Forward offset keeps the lens above the sloping lip.
-  const seatX=90,seatY=28.2
+  const seatX=126,seatY=28.2
   transmitter(head,[seatX+vt03Lens[0],seatY+vt03Lens[1],0],false)
   for(const side of sides){
-    box(head,edge,125,26.7,side*21,85,3,8,1)
-    for(const x of [104,156])disc(head,steel,x,29,side*25,1.8,2,'y',12)
+    box(head,edge,143,26.7,side*21,121,3,8,1)
+    for(const x of [132,192])disc(head,steel,x,29,side*25,1.8,2,'y',12)
   }
-  const sheath=new T.CatmullRomCurve3([[91,44,0],[71,42,9],[44,35,12],[6,33,15],[-9,25,21],[-22,6,22],[-21,-15,19]].map(v=>new T.Vector3(...v)))
+  const sheath=new T.CatmullRomCurve3([[127,44,0],[71,42,9],[44,35,12],[6,33,15],[-9,25,21],[-22,6,22],[-21,-15,19]].map(v=>new T.Vector3(...v)))
   geo(head,rubber,new T.TubeGeometry(sheath,32,2.7,10))
   for(const u of [.05,.54,.95]){
     const a=sheath.getPointAt(u),d=sheath.getTangentAt(u)
     rod(head,black,a.clone().addScaledVector(d,-2).toArray(),a.clone().addScaledVector(d,2).toArray(),3.6,12)
   }
+}
+
+// Cosmetic internals visible through the actual openings. Dimensions are
+// fitted to the game shell. The upper cassette travels with the pitch cover.
+function rearCovers(shell,crown,vents){
+  const board=black.clone(),brass=steel.clone(),lead=rubber.clone()
+  board.color.setHex(0x20766d);brass.color.setHex(0xe19a46);lead.color.setHex(0xc94329)
+  const hatch=group(shell,'YawRearHatch',-77,0,0)
+  hatch.rotation.y=-PI/2 // local axes across the back, up, out
+  const circle=(x,y,r,n=32)=>Array.from({length:n},(_,i)=>[x+r*Math.cos(i*2*PI/n),y+r*Math.sin(i*2*PI/n)])
+  const screw=(part,x,y,z)=>{
+    disc(part,silver,x,y,z,2.1,1.4,'z',12)
+    disc(part,black,x,y,z+.72,.94,.3,'z',6)
+  }
+  const holes=[circle(0,-9,18)]
+  for(const s of sides)holes.push(...vents(24,-23,3,5,8.8).map(loop=>loop.map(([x,y])=>[x*s,y])))
+  profile(hatch,carbon,0,0,0,[[-52,-24],[-41,-37],[41,-37],[52,-24],[52,16],[46,20],[-46,20],[-52,16]],2.6,holes,.55)
+  for(const s of sides){
+    box(hatch,black,s*48,-4,-3,5,43,4)
+    for(const [x,y] of [[47,13],[40,-30],[16,-31]])screw(hatch,s*x,y,1.8)
+    box(hatch,edge,38*s,-35,-6,8,4,12)
+  }
+  box(hatch,edge,0,-36,-5,84,3,9)
+  box(hatch,black,0,16,-6,33,4,10)
+  // Slotted return over the fan bay, relieved for both silver struts.
+  const top=group(hatch,'',0,21,-1)
+  top.rotation.x=-PI/2
+  const openings=vents(-8,8,3,3,8)
+  for(const s of sides){
+    openings.push([[15,5],[21,5],[21,29],[15,29]].map(([x,y])=>[s*x,y]))
+    openings.push(...vents(28,8,3,3,8).map(loop=>loop.map(([x,y])=>[s*x,y])))
+    for(const y of [4,30])screw(top,s*47,y,1.6)
+  }
+  profile(top,carbon,0,0,0,[[-49,-1],[49,-1],[50,28],[45,34],[-45,34],[-50,28]],2,openings,.55)
+  // Recessed fan, protective wire rings and a separate fin stack behind it.
+  const tray=group(shell,'YawElectronics',-62,-9,0)
+  tray.rotation.y=-PI/2
+  box(tray,board,0,0,-7,85,34,2)
+  for(let j=-4;j<=4;j++)box(tray,black,j*3.7,0,-4,1.6,29,4)
+  ring(tray,black,0,0,6,20,2.4,14)
+  for(let j=0;j<7;j++){
+    const blade=group(tray);blade.rotation.z=j*2*PI/7
+    profile(blade,silver,0,0,6,[[3,-2],[10,-5],[16,-5],[17,0],[14,3],[8,1],[4,2]],2,[],1)
+  }
+  disc(tray,black,0,0,7,6,8)
+  disc(tray,brass,0,0,11,3.6,1.4)
+  ring(hatch,black,0,-9,1.6,20.2,2.2,1.4)
+  for(const r of [8,13.5])ring(hatch,edge,0,-9,1.6,r,1.25,1.1)
+  for(const s of sides)rod(hatch,edge,[-14,-9-14*s,1.6],[14,-9+14*s,1.6],.8)
+  for(const s of sides){
+    box(tray,edge,30*s,2,-4,17,23,4)
+    for(let i=-2;i<=2;i++)box(tray,silver,(30+i*3)*s,2,2,1.45,23,8)
+    box(tray,brass,29*s,-13,-3,12,5,6,.6)
+    // Side cards sit behind the side honeycombs. Keep the cable ends
+    // above the yaw bearing and inside the moving turret.
+    const card=group(tray, '',s*41,0,-12)
+    card.rotation.y=s*PI/2
+    box(card,board,0,0,0,24,35,2)
+    box(card,black,1,4,2,14,12,2)
+    for(let i=-2;i<=2;i++)box(card,steel,i*2.8,4,4,1.3,13,3)
+    for(let i=-1;i<=1;i++)disc(card,brass,i*7,-11,3,2.5,4,'z',10)
+    for(const [i,mat] of [lead,rubber].entries()){
+      const y=-13+3*i
+      wire(tray,mat,[[s*30,-13,0],[s*37,y,6],[s*43,y,2],[s*46,y,-10],[s*45,y+5,-20],[s*43,y+9,-23]],1.35)
+    }
+    box(tray,silver,s*43,-4,-22,4,8,5)
+  }
+  const cap=group(crown,'PitchRearHatch',-21.5,0,0)
+  cap.rotation.y=-PI/2
+  const slots=[]
+  for(const s of sides)for(const y of [39,46,53]){
+    slots.push([[4,y-2.1],[28,y-2.1],[31,y+2.1],[7,y+2.1]].map(([x,y])=>[s*x,y]))
+  }
+  profile(cap,black,0,0,0,[[-40,36],[-35,31],[35,31],[40,36],[40,56],[34,62],[-34,62],[-40,56]],2.6,slots,1)
+  box(cap,edge,0,61,-2,67,3,4)
+  for(const s of sides){
+    for(const y of [37,55])screw(cap,s*35,y,1.8)
+    box(cap,edge,s*35,46,-3,6,24,4)
+  }
+  const pack=group(crown,'PitchElectronics')
+  box(pack,board,27,49,0,88,2,67)
+  for(const s of sides){
+    box(pack,edge,25,51,s*17,77,2,23)
+    for(let j=-2;j<=2;j++)box(pack,steel,25,56,s*17+4*j,76,8,1.6)
+    for(const x of [-12,66]){
+      box(pack,edge,x,50,s*35,7,8,5)
+      disc(pack,brass,x,55,s*32,2,9,'y',10)
+    }
+    for(let j=0;j<6;j++)box(pack,j%2?black:brass,j*11,44,s*30,7,8,5)
+    box(pack,silver,-13,43,s*18,8,10,16,1)
+    for(const [i,mat] of [lead,rubber].entries()){
+      const z=s*(14+5*i)
+      wire(pack,mat,[[-16,43,z],[-18,39,z],[-12,36,z],[-1,39,z],[12,44,z],[24,46,z]],1.5)
+    }
+  }
+  box(pack,black,26,52,0,64,4,8)
+  for(let x=0;x<=50;x+=10)box(pack,brass,x,54,0,4,1,5)
+}
+
+// Match the competition photo: dark open head, swept rear bracket,
+// white front shoulders and side returns. Keep the optical units separate.
+function headGuards(yaw,head,m){
+  const shell=group(yaw,'YawGuard',0,m.arm,0)
+  const crown=group(head,'HeadCover')
+  const vents=(x,y,n,rows,pitch)=>{
+    const loops=[]
+    for(let j=0;j<rows;j++)for(let i=0;i<n-j%2;i++){
+      const u=x+pitch*(i+j%2*.5),v=y+pitch*.866*j
+      loops.push(Array.from({length:6},(_,k)=>[u+pitch*.45*Math.sin(k*PI/3),v+pitch*.45*Math.cos(k*PI/3)]))
+    }
+    return loops
+  }
+  for(const s of sides){
+    const z=s*51
+    const holes=vents(-66,-29,7,5,10).filter(([p])=>p[0]<-14||p[1]<-17)
+    profile(shell,black,0,0,z,[[-77,-24],[-66,-39],[6,-39],[9,23],[-65,23],[-77,17]],3,holes,.6)
+    box(shell,edge,-31,-39,s*42,73,4,21,1)
+    disc(shell,steel,0,0,s*46,6,10,'z',20)
+    ring(shell,edge,0,0,s*53,10,4,3,'z',24)
+    disc(shell,silver,0,0,s*54,4,2,'z',12)
+    for(const x of [-69,-26])disc(shell,steel,x,16,s*53,2,2,'z',8)
+    // Twin rear struts clear the electronics hatch when the lift bottoms.
+    profile(shell,silver,0,0,s*18,[[-49,6],[-59,10],[-78,49],[-138,53],[-152,60],
+      [-129,58],[-73,54],[-51,22]],3,[],1)
+    box(shell,edge,-56,15,s*34,12,10,34,2)
+    disc(shell,steel,-56,15,s*53,2,2,'z',8)
+    // The cheek and roof above the rollers pivot with the camera.
+    profile(crown,black,0,0,s*39,[[-23,35],[-13,28],[74,28],[90,39],[86,59],[75,64],[-16,64],[-23,57]],3,
+      vents(-12,39,9,3,10),.65)
+    for(const x of [-17,80])disc(crown,steel,x,54,s*41,1.8,1.8,'z',10)
+    box(crown,edge,47,31,s*38,54,5,7,1)
+  }
+  box(shell,silver,-146,60,0,44,2.5,44,1)
+  box(shell,black,-148,63,0,32,4,34,2)
+  for(const z of [-16,16])disc(shell,edge,-129,62,z,2,2,'y',10)
+  rearCovers(shell,crown,vents)
+  const lid=group(crown,'',0,63.7,0);lid.rotation.x=PI/2
+  profile(lid,carbon,0,0,0,[[-18,-40],[78,-40],[88,-30],[88,30],[78,40],[-18,40]],
+    2.5,vents(-8,-28,9,7,10),.55)
+  for(const s of sides)for(const x of [-11,75])disc(lid,steel,x,s*37,-1.55,2,1,'z',8)
+}
+
+function sideTrim(deck){
+  // +Z is the driver's right. The LI01 is carried by the left plate frame.
+  const bar=lightBar(deck,blue,0,109,-255,PI,0)
+  for(const s of sides){
+    const trim=group(deck,s>0?'RightFairing':'LeftFairing',0,0,s*251)
+    profile(trim,white,0,0,0,[[73,-22],[83,-29],[98,-29],[108,-13],[120,18],[125,62],[119,74],[73,74]],4,
+      [[[91,-19],[95,-21],[101,-11],[96,-9]]],3)
+    for(const y of [-18,43]){
+      box(trim,edge,76,y,-s*12,19,7,22,1)
+      disc(trim,steel,83,y,s*2.5,2.5,2,'z',10)
+    }
+    const wrap=group(trim,'',119,18,0);wrap.rotation.y=s*PI/3
+    profile(wrap,white,0,0,0,[[0,0],[13,20],[19,43],[10,44]],4,[],2)
+    // Anchor the end caps to the left armour standoffs, outboard of the lidar.
+    box(deck,edge,s*62,76,-249,12,30,14,2)
+    box(deck,black,s*62,80,-252,18,4,26,1)
+    disc(deck,silver,s*62,77,-264,2.3,2,'z',10)
+  }
+  return bar
 }
 
 // The front tray terminates at x = 238 and z = ±156. The recess opens
@@ -188,7 +349,7 @@ function fillMagazine(bin,footprint){
     }
   }
 }
-function muzzleWell(deck,rearFrame,center){
+function muzzleWell(deck,rearFrame,center,low){
   const well=group(deck,'MuzzleWell'),bin=group(well,'FrontMagazine')
   const floor=group(bin,'SlotFloor'),front=group(bin,'MagazineFrontWall')
   const back=group(rearFrame,'MagazineRear')
@@ -202,10 +363,7 @@ function muzzleWell(deck,rearFrame,center){
     }
     return result
   }
-  // Use the same roof datum from front to rear. At maximum depression
-  // the underside of the head sweeps down to 228 mm within radius 149.
-  // At -12 degrees the full SM01 reaches Y=231.21 near radius 170.
-  // Lower only the rim sections under that sweep, leaving the corners at 233.
+  // Staggered lips leave the front sill lower than the two shoulders.
   const top=116.75,lip=122.25
   function sheet(p,x,y,z,u,v,plane){
     const plate=group(p,'',x,y,z)
@@ -234,9 +392,23 @@ function muzzleWell(deck,rearFrame,center){
       panel(side,[[0,base],[length,base],[length,116],[0,116]],
         holes(length,116-base).map(loop=>loop.map(([u,v])=>[u,v+base])))
       box(side,black,length/2,base+1,0,length,4,4,1)
-      box(side,black,length/2,114,0,length,4,4,1)
+      box(side,black,length/2,114,0,length,4,i===1||i===2?2.8:4,1)
       box(side,black,1,(116+base)/2,0,4,116-base,4,1)
     }
+    // White folded cap with an exposed mesh strip along the outer rim.
+    const fairing=group(wall,'',0,124,0)
+    fairing.rotation.x=PI/2
+    profile(fairing,white,0,0,0,reflect([[104,68],[104,144],[185,144],[228,111],[158,68]]),3,
+      [reflect([[123,79],[123,98],[142,98],[142,79]])],2)
+    for(const x of [113,166])for(const z of [89,137]){
+      disc(wall,edge,x,121,s*z,2.5,6,'y',10)
+      disc(wall,steel,x,126,s*z,1.8,1.5,'y',10)
+    }
+    const bevel=group(wall,'',196,0,s*155)
+    bevel.rotation.y=s*PI/4
+    profile(bevel,white,0,0,0,[[0,98],[54,105],[54,125],[0,126]],2.5,[],1)
+    for(const x of [6,49])disc(bevel,edge,x,115,s*1.6,1.7,1,'z',8)
+    profile(wall,white,0,0,s*154.75,[[102,116],[104,126],[196,126],[193,98],[157,100]],2.5,[],2)
     for(const [x,z] of [[107,71],[107,149],[193,149],[229,112]])disc(wall,steel,x,118,s*z,1.8,1.6,'y',10)
     // Step down to the existing tray inside the wheel relief.
     profile(wall,black,0,0,s*66,[[103,32],[218,32],[218,45],[177,45],[177,47],[103,47]],3)
@@ -244,16 +416,16 @@ function muzzleWell(deck,rearFrame,center){
     skirt.rotation.y=s*PI/4
     panel(skirt,[[0,36],[108,36],[108,47],[0,56]])
     box(wall,black,147,44,s*151,26,24,3)
-    box(wall,black,149,lip,s*154,94,9.5,4,1)
-    box(wall,black,216,lip,s*134,Math.hypot(40,40),9.5,4,1).rotation.y=s*PI/4
-    box(wall,black,236,lip,s*113.5,4,9.5,1,1)
+    box(wall,black,149,lip,s*152,94,9.5,3,1)
+    box(wall,black,215,lip,s*133,Math.hypot(40,40),9.5,3,1).rotation.y=s*PI/4
+    box(wall,black,236,lip,s*113.5,4,9.5,1,.4)
 
     // The side rails pass between the fixed aluminium guides and scanners.
     const flank=group(back,s<0?'MagazineLeft':'MagazineRight')
-    // Nested return sleeve bridges the 48 mm opening between the bins.
-    sheet(bin,44,111,s<0?-150:116,60,34,'top')
-    sheet(bin,44,60,s*150,60,50,'side')
-    sheet(bin,44,60,s*116,60,50,'side')
+    // Nested return sleeve bridges the 67.8 mm opening between the bins.
+    sheet(bin,24,111,s<0?-150:116,80,34,'top')
+    sheet(bin,24,60,s*150,80,50,'side')
+    sheet(bin,24,60,s*116,80,50,'side')
     sheet(flank,-136,top,s<0?-154:112,238,42,'top')
     sheet(flank,-136,56,s*154,238,60,'side')
     sheet(flank,-109,58,s*112,211,58,'side')
@@ -263,8 +435,8 @@ function muzzleWell(deck,rearFrame,center){
     for(const x of [-134,-104,100])box(flank,black,x,86,s*154,4,60,4,1)
     for(const x of [-128,-98,95])disc(flank,steel,x,118,s*117,1.8,1.6,'y',10)
   }
-  // Eight-sided rear cassette. Keep the unscaled LI01 just behind the aft lip.
-  const tail=group(back,'RearLightPocket')
+  // Eight-sided rear electronics cassette.
+  const tail=group(back,'RearElectronics')
   const red=black.clone(),amber=black.clone(),pcb=black.clone()
   red.color.setHex(0xb42c39);amber.color.setHex(0xe7ad3d);pcb.color.setHex(0x24514e)
   const outline=[[-222,-146],[-174,-192],[-132,-192],[-94,-154],[-94,154],[-132,192],[-174,192],[-222,146]]
@@ -331,17 +503,15 @@ function muzzleWell(deck,rearFrame,center){
   for(const x of [-213,-189])for(const z of [-31,31])disc(tail,steel,x,125,z,1.8,1.6,'y',8)
   for(let i=-3;i<=3;i++)box(tail,black,-201,125,i*7,19,1,2.8,.4)
   sheet(back,-109,58,-112,224,58,'end')
-  // Overlap the rear edge of the compact lift without enlarging the moving plate.
-  box(center,carbon,-91,111,0,36,2,126,1)
+  // Two returns flank the rear bracket of the lowered head.
+  for(const s of sides)box(center,carbon,-96,111,s*45,28,2,36,1)
   // Small fixed returns close the tapered gaps beside the moving cover.
   for(const side of sides){
     profile(bin,carbon,0,89,0,[[160,65],[201,65],[201,91]].map(([x,z])=>[x,z*side]),3,[],.6).rotation.x=PI/2
     for(const x of [181,195])disc(bin,steel,x,91,side*70,1.6,1,'y',8)
   }
-  // Put the solid bridge midway between the stowed speed module's top
-  // (191.2) and the VT03 casting's bottom (194.2). The entire camera stays
-  // exposed at the lower stop, without moving its optical centre.
-  const bridgeTop=(191.2+194.2)/2-106
+  // Midway between the stowed SM01 top and the bottom of the VT03.
+  const bridgeTop=low+(25.2+28.2)/2-106
   const cover=group(front,'',202,bridgeTop-1.25,0)
   cover.rotation.set(PI/2,0,-Math.atan(6/34),'ZXY')
   panel(cover,[[0,-86],[34,-113],[34,113],[0,86]],
@@ -363,20 +533,30 @@ function muzzleWell(deck,rearFrame,center){
   panel(step,[[-61,32],[61,32],[61,45],[-61,45]])
 }
 
-// Only the visible lead screw and its traveller are represented here.
-function liftScrew(deck,platform){
+// The V2 side view puts the screws on opposite ends of the fixed bridge.
+// Separate the rotating spindles from the bearing seats and the travelling nuts.
+function liftScrews(deck,platform){
   const brass=steel.clone();brass.color.setHex(0xd9a453)
-  const shaft=group(deck,'LiftScrew',72,0,-91)
-  disc(shaft,steel,0,38.5,0,3.2,134,'y',16)
-  const helix=Array.from({length:449},(_,i)=>new T.Vector3(3.4*Math.cos(i*PI/4),-28+i*132/448,3.4*Math.sin(i*PI/4)))
-  geo(shaft,silver,new T.TubeGeometry(new T.CatmullRomCurve3(helix),448,.63,4))
-  disc(shaft,edge,0,106,-4,10,2,'y',20)
-  const nut=group(platform,'LiftNut',72,-32,-91)
-  ring(nut,brass,0,0,0,7,2.8,13,'y',24)
-  ring(nut,brass,0,-3,0,8.5,1.8,3,'y',24)
-  const arm=group(nut,'',0,0,0);arm.rotation.x=PI/2
-  profile(arm,edge,0,0,0,[[-19,22],[-7,22],[-7,8],[-3,6],[4,6],[3,24],[-2,29],[-19,29]],6)
-  disc(arm,steel,-17,26,-3,2,2,'z',8)
+  const turns=62,pitch=132/56
+  for(const s of sides){
+    const shaft=group(deck,s>0?'LiftScrew':'RearLiftScrew',s*72,0,-s*91)
+    const points=Array.from({length:turns*8+1},(_,i)=>
+      new T.Vector3(3.5*Math.cos(i*PI/4),-29+i*pitch/8,3.5*Math.sin(i*PI/4)))
+    disc(shaft,brass,0,45,0,3.3,158,'y',16)
+    geo(shaft,brass,new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length-1,.7,5))
+    for(const y of [-32,122]){
+      disc(deck,edge,shaft.position.x,y,shaft.position.z,8.5,8,'y',16)
+      ring(deck,brass,shaft.position.x,y+4,shaft.position.z,7,3,2,'y',16)
+    }
+    const nut=group(platform,s>0?'LiftNut':'RearLiftNut',s*72,-44,-s*91)
+    nut.rotation.y=s>0?0:PI
+    ring(nut,brass,0,0,0,7,2.6,13,'y',24)
+    ring(nut,brass,0,-3,0,8.5,1.8,3,'y',24)
+    const arm=group(nut);arm.rotation.x=PI/2
+    profile(arm,edge,0,0,0,[[-24,22],[-7,22],[-7,5],[-3,4],[4,5],[3,24],[-2,29],[-24,29]],6)
+    box(nut,edge,-21,5,25,8,12,7,1)
+    disc(nut,steel,-21,11,25,2,2,'y',8)
+  }
 }
 
 // The laser windows remain fixed above the side armour.
@@ -415,52 +595,67 @@ function sideScanners(deck){
   }
 }
 
-// Opposed cam slots lead the descent and pull both axles in on reversal.
-const throwAt=(s,u)=>(s>0?32:16)*u*(1.6-.6*u)
-function camDrive(platform,frames,stroke){
-  const gold=steel.clone();gold.color.setHex(0xe5ac51)
-  for(const side of sides)for(const [i,s] of sides.entries()){
-    const id=(s>0?'Front':'Rear')+(side>0?'R':'L')
-    const cam=group(frames[i],'Cam'+id,0,0,side*91)
-    const path=Array.from({length:33},(_,j)=>[30-throwAt(s,j/32),98-stroke*j/32])
-    const strip=(r,cap)=>{
-      const edge=k=>[[s*(30+k*r),98+cap],...path.map(([x,y])=>[s*(x+k*r),y]),[s*(30-throwAt(s,1)+k*r),98-stroke-cap]]
-      return [...edge(1),...edge(-1).reverse()]
-    }
-    profile(cam,steel,0,0,0,strip(5.8,6),4,[strip(3.5,3.6)],.4)
-    box(cam,edge,s>0?19:-28.5,-32,0,s>0?54:35,6,6,1)
-    box(cam,steel,s*(30-throwAt(s,1)),-28,0,10,5,4)
-    const pin=group(platform,'Follower'+id,s*30,-32,side*91)
-    box(pin,edge,0,0,-side*13,7,12,16,1)
-    disc(pin,steel,0,0,-side*2,1.8,13,'z',16)
-    ring(pin,gold,0,0,0,3,1.8,5,'z',20)
-    disc(pin,gold,0,0,side*3.6,4,1.5,'z',20)
+// Solve the two endpoint triangles using the chord between the reference
+// positions. The lift is on the rear carriage. Relative travel at the
+// front pin equals the full change of wheelbase, not the half travel.
+function wheelbaseLink(deck,platform,front,stroke){
+  const length=170,travel=467.8-400
+  const h=Math.sqrt(length**2/(travel**2+stroke**2)-.25)
+  const run=stroke*h-travel/2,rise=travel*h+stroke/2
+  const x=29,y=-37.65,z=91.5
+  const gold=steel.clone();gold.color.setHex(0xc69145)
+  const link=group(platform,'WheelbaseLink',x,y,z)
+  const pin=group(front,'FrontLinkPin',x+run,platform.position.y+y-rise,z)
+  const hole=(x,r)=>Array.from({length:16},(_,i)=>[x+r*Math.cos(i*PI/8),r*Math.sin(i*PI/8)])
+  const windows=[hole(0,3.1),hole(length,3.1)]
+  for(let i=0;i<5;i++){
+    const a=12+i*30
+    windows.push([[a,-2.5],[a+25,-2.5],[a+25,2.5],[a,2.5]])
+  }
+  profile(link,edge,0,0,0,[[-6,-4],[-3,-6],[5,-6],[12,-5],[158,-5],[165,-6],[173,-6],[176,-4],
+    [176,4],[173,6],[165,6],[158,5],[12,5],[5,6],[-3,6],[-6,4]],3.5,windows,1)
+  for(const u of [0,length]){
+    ring(link,gold,u,0,0,5.7,2.7,4.4,'z',16)
+    ring(link,silver,u,0,2.9,4.3,1.3,1.2,'z',12)
+  }
+  box(platform,edge,x,y+3,77,10,14,21,1)
+  disc(platform,steel,x,y,85,2.65,18,'z',16)
+  box(pin,edge,0,-1,9,15,14,9,1)
+  disc(pin,steel,0,0,5,2.65,14,'z',16)
+  return descent=>{
+    const dy=rise-descent
+    const dx=Math.sqrt(length**2-dy**2)
+    link.rotation.z=-Math.atan2(dy,dx)
+    front.position.x=dx-run
+    deck.position.x=-front.position.x/2
   }
 }
+
 // Two overlapping rigid grille leaves retract behind the fixed well floor.
-function serviceCover(deck,platform){
-  const slide=group(deck,'LowerGrille',65,58,0)
+function serviceCover(deck,platform,low){
+  const slide=group(deck,'LowerGrille',65,72,0)
   const polymer=black.clone()
   polymer.color.setHex(0x373843)
   for(const leaf of [group(platform,'UpperGrille',61,-25,0),slide]){
     const screen=group(leaf,'')
     screen.rotation.y=PI/2
     const holes=[]
-    for(let j=0;j<6;j++)for(let i=-7;i<=7-j%2;i++){
+    for(let j=0;j<8;j++)for(let i=-7;i<=7-j%2;i++){
       const x=(i+.5*(j%2))*7.4,y=-10-j*6.41
       holes.push(Array.from({length:6},(_,k)=>[x+3.2*Math.sin(k*PI/3),y+3.2*Math.cos(k*PI/3)]))
     }
-    profile(screen,polymer,0,0,0,[[-58,-54],[58,-54],[58,0],[-58,0]],2,holes,0)
-    for(const y of [-2,-52])box(leaf,edge,0,y,0,3,4,116,.5)
-    for(const side of sides)box(leaf,black,0,-27,side*59,3,54,3,.5)
+    profile(screen,polymer,0,0,0,[[-58,-68],[58,-68],[58,0],[-58,0]],2,holes,0)
+    for(const y of [-2,-66])box(leaf,edge,0,y,0,3,4,116,.5)
+    for(const side of sides)box(leaf,black,0,-34,side*59,3,68,3,.5)
   }
   const cover=group(deck,'FrontServiceCover',0,21,0)
   box(cover,black,69,-15,0,3,30,120,1)
   box(cover,carbon,198,6,0,42,3,124,1)
   box(cover,edge,179,3,0,4,6,124,.5)
   // Rubber stop just below the folded SM01, clear of the board and leads.
-  box(cover,edge,179.5,12,0,5,9,26,.5)
-  box(cover,rubber,179.5,19.1,0,5,5.2,24,.5)
+  const stop=low-17.2-127-.1
+  box(cover,edge,179.5,(stop+2.3)/2,0,5,stop-12.7,26,.5)
+  box(cover,rubber,179.5,stop-2.6,0,5,5.2,24,.5)
   for(const s of sides){
     box(cover,black,132,10,s*62,102,20,2,.5)
     box(cover,edge,65,-7,s*61.25,6,54,1,.5)
@@ -493,16 +688,17 @@ function serviceCover(deck,platform){
   }
   return slide
 }
-export function bitLift(deck,m,poses,frames,bar){
+export function bitLift(deck,m,poses,frames){
+  const bar=sideTrim(deck)
   sideScanners(deck)
-  muzzleWell(frames[1],frames[0],deck)
+  muzzleWell(frames[1],frames[0],deck,m.low)
   // Four tee runners slide between the lips of the fixed C guides.
   // The transverse plate, yaw bearing, goose neck and camera move together.
   const platform=group(deck,'LiftTable',0,m.hinge-m.deck,0)
-  liftScrew(deck,platform)
-  const slide=serviceCover(deck,platform)
+  liftScrews(deck,platform)
+  const slide=serviceCover(deck,platform,m.low)
   const stroke=m.hinge+m.arm-m.low
-  camDrive(platform,frames,stroke)
+  const extend=wheelbaseLink(deck,platform,frames[1],stroke)
   const yaw=group(platform,'Turret')
   const head=group(yaw,'GunPitch',0,m.arm,0)
   for(const s of sides){
@@ -548,8 +744,8 @@ export function bitLift(deck,m,poses,frames,bar){
     for(const x of [-73,51])for(const z of [18,45])
       disc(lid,steel,x,k*z,-1.8,1.7,1,'z',8)
     // Inboard covers stop short of the belt, traveller and four linear guides.
-    box(deck,carbon,0,115,k*74,152,3,18,1)
-    for(const x of [-70,-47,0,47,70])disc(deck,steel,x,117,k*74,1.6,1,'y',8)
+    box(deck,carbon,0,135.5,k*74,152,3,18,1)
+    for(const x of [-70,-47,0,47,70])disc(deck,steel,x,137.5,k*74,1.6,1,'y',8)
   }
   const mount=group(platform,'Yaw4310',0,-10,0)
   const driven=group(yaw,'YawPulley',0,-10,0)
@@ -565,13 +761,13 @@ export function bitLift(deck,m,poses,frames,bar){
   for(let i=0;i<12;i++)disc(yaw,steel,32*Math.sin(i*PI/6),2,32*Math.cos(i*PI/6),2,2,'y',8)
   neck(yaw,head,m)
   launcher(head,m)
+  headGuards(yaw,head,m)
   poses.push(t=>{
     const v=Math.min(1,Math.max(0,(t-.13)/.87))
     const descend=v*v*(3-2*v)
-    slide.position.y=58-stroke*descend*.5
+    slide.position.y=72-stroke*descend*.5
     platform.position.y=m.hinge-m.deck-stroke*descend
-    frames[0].position.x=-throwAt(-1,descend)
-    frames[1].position.x=throwAt(1,descend)
+    extend(stroke*descend)
   })
   return {bar,yaw,head}
 }

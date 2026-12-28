@@ -6,6 +6,28 @@ fn ray(world: &PhysicsWorld, at: Point<Real>, dir: Vector<Real>) -> f64 {
 }
 
 #[test]
+fn origin_tread_meets_lip_and_side_before_hub() {
+    let mut game = Engine::new_with_terrain(42, 5., "rmuc2027", None, None, true).unwrap();
+    game.court.floor_slope_deg = 0.;
+    game.court.terrain.clear();
+    game.court.obstacles.clear();
+    let mut world = PhysicsWorld::new(&game.court, &[], &config().robot_designs);
+    world.colliders.insert(ColliderBuilder::cuboid(0.2,0.2,0.02)
+        .translation(vector![3.2,4.2,0.02]).build());
+    world.queries.update(&world.colliders);
+    let radius = 0.053;
+    let probe = |x,y| world.tread_contact(point![x,y,0.2],UnitQuaternion::identity(),
+        radius,folding_infantry::ORIGIN_HALF_TREAD,0.2).unwrap();
+    // The wheel axis is 30 mm behind the lip and still over the low floor.
+    let (l, p, normal) = probe(2.97,4.1);
+    let expected = 0.2 - 0.04 - (radius*radius-0.03_f64.powi(2)).sqrt();
+    assert!((l-expected).abs()<0.0002 && (p.x-3.).abs()<0.0002 && normal.z>0.7, "{l} {p:?} {normal:?}");
+    // Only the outer 3.65 mm of rubber are above the step.
+    assert!((probe(3.1,3.99).0-0.107).abs()<0.0002);
+    assert!((probe(3.1,3.98).0-0.147).abs()<0.0002);
+}
+
+#[test]
 fn player_terrain_profiles_treads_and_platforms() {
     let game = Engine::new_with_terrain(42, 5., "rmuc2027", None, None, true).unwrap();
     let court = &game.court;

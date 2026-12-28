@@ -25,6 +25,70 @@ function linkage(origin:THREE.Vector3,first:THREE.Object3D,second:THREE.Object3D
   };
 }
 
+export const omniFeedAngle=(rounds:number)=>rounds*(2*Math.PI/9);
+
+// Local to FoldArm. Part 308 turns at y=17 and 108 mm about z=-120 mm.
+// End the visible queue inside the two coaxial unions (parts 318 and 137).
+const bend=.017,arc=bend*Math.PI/2,lower=.120-.0887,upper=.120-.0877;
+const ballRadius=.0084,step=2*bend*Math.asin(ballRadius/bend);
+export function omniGuide(height:number){
+  const straight=height-2*bend,length=lower+2*arc+straight+upper;
+  return {length,step,point(s:number,v:THREE.Vector3){
+    if(s<lower)return v.set(0,0,-.0887-s);
+    s-=lower;
+    if(s<arc)return v.set(0,bend*(1-Math.cos(s/bend)),-.120-bend*Math.sin(s/bend));
+    s-=arc;
+    if(s<straight)return v.set(0,bend+s,-.120-bend);
+    s-=straight;
+    if(s<arc)return v.set(0,height-bend+bend*Math.sin(s/bend),-.120-bend*Math.cos(s/bend));
+    return v.set(0,height,-.120+s-arc);
+  }};
+}
+
+function inspectionRounds(asset:THREE.Object3D){
+  const guide=omniGuide(asset.getObjectByName('GunPitch')!.position.y);
+  const balls=new THREE.InstancedMesh(new THREE.SphereGeometry(ballRadius,16,10),
+    new THREE.MeshStandardMaterial({color:0xbaff52,roughness:.52}),Math.ceil(guide.length/step));
+  balls.name='OmniInspectionRounds';
+  balls.visible=false;
+  balls.frustumCulled=false;
+  asset.getObjectByName('FoldArm')!.add(balls);
+  const p=new THREE.Vector3(),m=new THREE.Matrix4();
+  return (turns:number)=>{
+    let count=0;
+    for(let s=(turns%1)*step;s<guide.length;s+=step){
+      balls.setMatrixAt(count++,m.makeTranslation(guide.point(s,p)));
+    }
+    balls.count=count;
+    balls.instanceMatrix.needsUpdate=true;
+    balls.visible=true;
+    return balls;
+  };
+}
+
+export function bindOmniInspection(asset:THREE.Object3D){
+  const rotor=asset.getObjectByName('OmniFeedRotor');
+  if(!rotor)return;
+  const chassis=asset.getObjectByName('Chassis')!,yaw=asset.getObjectByName('Turret')!;
+  const covers=[...chassis.children.filter(o=>o!==yaw),...yaw.children.filter(o=>
+    ['Turret_CAD','OmniFeedHousing','LightBarMain','LightBarHousing','LightBarAux','AntennaCarrier','AntennaLink','OmniYawOutput'].includes(o.name))];
+  const rest=covers.map(o=>o.visible);
+  let isolated=false,animate:ReturnType<typeof inspectionRounds>|undefined,queue:THREE.InstancedMesh|undefined;
+  return (inspect:boolean,firing:boolean,phase:number)=>{
+    if(isolated!==inspect){
+      covers.forEach((o,i)=>{o.visible=inspect?false:rest[i];});
+      isolated=inspect;
+    }
+    // One complete revolution for inspection, four rounds in the firing clip.
+    const rounds=phase*(inspect?9:firing?4:0);
+    rotor.rotation.y=omniFeedAngle(rounds);
+    if(inspect){
+      animate??=inspectionRounds(asset);
+      queue=animate(rounds);
+    }else if(queue)queue.visible=false;
+  };
+}
+
 export function bindFoldingOmni(asset:THREE.Object3D):(progress:number)=>void {
   if(asset.getObjectByName('Chassis')?.userData.rm27!=='omni')return ()=>{};
   const get=(name:string)=>{
@@ -42,17 +106,218 @@ export function bindFoldingOmni(asset:THREE.Object3D):(progress:number)=>void {
   const a=distance(motor,upper),b=distance(zero,driveOffset),reach=distance(motor,crank)+distance(crank,drive);
   // Tangency of the pitch crank and coupler is the last reachable forward angle.
   const maxRelative=angle(motor,upper)-angle(zero,driveOffset)-Math.acos((reach*reach-a*a-b*b)/(2*a*b));
+  const yaw=get('Turret'),input=asset.getObjectByName('OmniYawInput');
+  const harness=input?bindOmniHarness(arm,height):undefined;
   const travel:number=arm.userData.travel;
   return progress=>{
     const fold=-THREE.MathUtils.clamp(progress,0,1)*travel;
+    // Two 48-tooth pulleys. Only the output is carried by the turntable.
+    if(input)input.rotation.y=yaw.rotation.y;
     arm.rotation.z=fold;
     // Existing controls keep writing the requested world pitch. Compensate at
     // the child mesh so calling this twice at one replay time is idempotent.
     const aim=Math.min(pitch.rotation.z,maxRelative+fold);
     gun.rotation.z=aim-pitch.rotation.z-fold;
+    harness?.(fold,aim-fold);
     const upperNow=turn(upper,fold),lug=turn(driveOffset,aim);
     pitchLink(turn(motor,fold),[upperNow[0]+lug[0],upperNow[1]+lug[1]]);
     antenna(turn(carrier,fold),foot);
   };
 }
 
+
+// Display harness in mm. The moving runs use the fixed bearing bracket (314),
+// both cheeks (324 and 277) and the upper shroud (156).
+// Solve the free loop depth for constant length instead of stretching
+// either cable when the fold arm rotates relative to the other frames.
+function bindOmniHarness(arm:THREE.Object3D,height:number){
+  bridgeWiring(arm,true);bridgeWiring(arm,false);
+  const segments=36,sides=8,tracks=6;
+  const count=(segments+1)*sides*tracks;
+  const geometry=new THREE.BufferGeometry();
+  const position=new THREE.BufferAttribute(new Float32Array(count*3),3).setUsage(THREE.DynamicDrawUsage);
+  const normal=new THREE.BufferAttribute(new Float32Array(count*3),3).setUsage(THREE.DynamicDrawUsage);
+  const color=new THREE.BufferAttribute(new Float32Array(count*3),3);
+  geometry.setAttribute('position',position);geometry.setAttribute('normal',normal);geometry.setAttribute('color',color);
+  const indices:number[]=[];
+  const jacket=new THREE.Color(0x20232c),lead=new THREE.Color(0xd66b36),boot=new THREE.Color(0x141521);
+  const clamp=new THREE.Color(0xa7a8b2),tag=new THREE.Color(0xe6b55e);
+  for(let t=0;t<tracks;t++)for(let j=0;j<=segments;j++){
+    const end=Math.min(j,segments-j);
+    const tint=end===2?clamp:end<=3?boot:end===5?tag:t%2&&end<12?lead:jacket;
+    const start=(t*(segments+1)+j)*sides;
+    for(let k=0;k<sides;k++){
+      const a=start+k,b=start+(k+1)%sides;
+      color.setXYZ(a,tint.r,tint.g,tint.b);
+      if(j<segments)indices.push(a,b,a+sides,b,b+sides,a+sides);
+    }
+  }
+  geometry.setIndex(indices);
+  const loom=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.53,metalness:.17}));
+  loom.name='OmniLinkHarness';
+  const previous=arm.getObjectByName(loom.name);
+  previous?.removeFromParent();
+  arm.add(loom);
+  const path=Array.from({length:segments+1},()=>new THREE.Vector3());
+  const axis=new THREE.Vector3(),u=new THREE.Vector3(),v=new THREE.Vector3();
+  const start=new THREE.Vector3(),end=new THREE.Vector3();
+  const circle=Array.from({length:sides},(_,k)=>[Math.cos(2*Math.PI*k/sides),Math.sin(2*Math.PI*k/sides)]);
+  // Each segment is a fixed fraction of the terminal displacement plus
+  // a bend along Z. Only the final depth needs a full path of vectors.
+  const along=new Float64Array(segments+1),bend=new Float64Array(segments+1);
+  const step=new Float64Array(segments+1),rise=new Float64Array(segments+1);
+  for(let j=1;j<=segments;j++){
+    const t=j/segments;
+    along[j]=t*t*(3-2*t);bend[j]=4*t*(1-t);
+    step[j]=along[j]-along[j-1];rise[j]=bend[j]-bend[j-1];
+  }
+  function pair(first:number,length:number,outward=1){
+    const x=end.x-start.x,y=end.y-start.y,z=end.z-start.z,xy=x*x+y*y;
+    u.set(-y,x,0).normalize();
+    // Both terminals point out from the plate. Short straight boots at
+    // the ends and two silver collars keep the bend away from the panel.
+    let lo=0,hi=length,depth=0;
+    for(let pass=0;pass<14;pass++){
+      depth=(lo+hi)/2;
+      let sum=0;
+      for(let j=1;j<=segments;j++){
+        const dz=z*step[j]+outward*depth*rise[j];
+        sum+=Math.sqrt(xy*step[j]*step[j]+dz*dz);
+      }
+      if(sum<length)lo=depth;else hi=depth;
+    }
+    for(let j=0;j<=segments;j++){
+      path[j].lerpVectors(start,end,along[j]);
+      path[j].z+=outward*depth*bend[j];
+    }
+    for(let j=0;j<=segments;j++){
+      axis.subVectors(path[Math.min(j+1,segments)],path[Math.max(j-1,0)]).normalize();
+      v.crossVectors(axis,u).normalize();
+      const d=Math.min(j,segments-j);
+
+      for(let side=0;side<2;side++){
+        const r=(side?2.35:3.05)+(d===2?.65:d<4?.35:d===5?.18:0);
+        const offset=side?3.35:-2.65;
+        for(let k=0;k<sides;k++){
+          const i=((first+side)*(segments+1)+j)*sides+k;
+          const [c,s]=circle[k],nx=u.x*c+v.x*s,ny=u.y*c+v.y*s,nz=v.z*s;
+          normal.setXYZ(i,nx,ny,nz);
+          position.setXYZ(i,(path[j].x+offset*u.x+r*nx)*.001,(path[j].y+offset*u.y+r*ny)*.001,(path[j].z+r*nz)*.001);
+        }
+      }
+    }
+  }
+  let lastFold=NaN,lastHead=NaN;
+  return (fold:number,relative:number)=>{
+    if(fold===lastFold&&relative===lastHead)return;
+    const base=fold!==lastFold,head=relative!==lastHead;
+    lastFold=fold;lastHead=relative;
+    if(base){
+      start.set(...turn([-36,-22],-fold),84);
+      end.set(-35,52,88.5);
+      pair(0,135);
+    }
+    if(head){
+      start.set(-41,75,88.5);
+      end.set(...turn([-22,34],relative),79);
+      end.y+=height*1000;
+      pair(2,126);
+      start.set(-24,69,-109);
+      end.set(...turn([-31,36],relative),-97);
+      end.y+=height*1000;
+      pair(4,121,-1);
+    }
+    // Accumulate pending spans if the cable is outside the camera frustum.
+    const split=2*(segments+1)*sides*3;
+    for(const attr of [position,normal]){
+      const prior=attr.updateRanges[0];
+      const from=base||prior?.start===0?0:split;
+      const to=head||(prior&&prior.start+prior.count>split)?count*3:split;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(from,to-from);
+    }
+    position.needsUpdate=normal.needsUpdate=true;
+    geometry.computeBoundingBox();
+    geometry.boundingBox!.getBoundingSphere(geometry.boundingSphere??=new THREE.Sphere());
+  };
+}
+
+// Fixed runs share one geometry per rigid frame. Coordinates are millimetres
+// from the lower hinge. The upper run rides on the cross stay (304), the
+// lower one stays with the two yaw brackets while the arm sweeps past it.
+function bridgeWiring(arm:THREE.Object3D,moving:boolean){
+  const parent=moving?arm:arm.parent!;
+  const name=moving?'OmniCrossHarness':'OmniBaseHarness';
+  if(parent.getObjectByName(name))return;
+  const positions:number[]=[],normals:number[]=[],colors:number[]=[],indices:number[]=[];
+  const black=0x171923,grey=0x424653,copper=0xcf6031,alloy=0xa5a7b3,gold=0xe7ae52;
+  function add(g:THREE.BufferGeometry,tint:number){
+    const rgb=new THREE.Color(tint),base=positions.length/3;
+    for(const n of g.attributes.position.array)positions.push(n*.001);
+    for(const n of g.attributes.normal.array)normals.push(n);
+    for(let i=0;i<g.attributes.position.count;i++)colors.push(rgb.r,rgb.g,rgb.b);
+    for(const index of g.index!.array)indices.push(base+index);
+  }
+  type Point=[number,number,number];
+  function wire(points:Point[],r:number,tint:number){
+    const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+    add(new THREE.TubeGeometry(path,36,r,8,false),tint);
+  }
+  function block(x:number,y:number,z:number,w:number,h:number,d:number,tint:number){
+    add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),tint);
+  }
+  function ferrule(x:number,y:number,z:number,r:number,d:number,tint:number){
+    add(new THREE.CylinderGeometry(r,r,d,12).rotateX(Math.PI/2).translate(x,y,z),tint);
+  }
+  if(moving){
+    // Three conductors from the feed cheek to the actuator side.
+    for(const [dy,r,tint] of [[0,3.8,black],[6.5,2.25,copper],[-6.5,2.35,grey]]){
+      wire([[21,65+dy,-106],[23,65+dy,-87],[29,64+dy,-57],[32,61+dy,-22],
+        [32,61+dy,0],[28,65+dy,33],[22,67+dy,57],[21,67+dy,78]],r,tint);
+    }
+    for(const [x,y,z] of [[29,64,-57],[28,65,33]]){
+      block(x,y,z,10,21,5,black);
+      block(x+5,y,z,1.6,20,4,alloy);
+      block(x-3,(y+80)/2,z,5,80-y,5,grey);
+      block(23.31,80,z,8,3,6,grey);
+      block(23.31,79,z,9,1.6,4,alloy);
+    }
+    for(const [y,z] of [[65,-101],[67,71]]){
+      block(21,y,z,12,22,13,grey);
+      block(21,y,z,12.5,23,3,gold);
+    }
+    // Return along the back of the thin cheek to the upper service loop.
+    wire([[-24,69,-107],[-24,66,-98],[-16,55,-95],[4,53,-95],[18,59,-96],[21,66,-99]],2.8,black);
+    // Motor board lead and the lower strain relief on the drive side.
+    wire([[19,68,69],[18,58,61],[16,46,48],[1,37,44],[-17,35,43],[-32,42,46],[-36,54,51]],2.9,black);
+    for(const [x,y,z] of [[-35,52,90],[-41,75,90],[-24,69,-109]]){
+      ferrule(x,y,z,7,5,grey);
+      ferrule(x,y,z+Math.sign(z)*2,6.5,2,alloy);
+    }
+  }else{
+    // A separate slack return on the stationary frame clears the yaw bearing.
+    for(const [dy,r,tint] of [[0,3.6,black],[6,2.1,copper],[-6,2.1,grey]]){
+      wire([[21,-43+dy,-92],[21,-43+dy,-75],[38,-50+dy,-58],[46,-58+dy,-27],
+        [47,-59+dy,0],[42,-54+dy,33],[32,-45+dy,51],[28,-43+dy,59],[28,-43+dy,76]],r,tint);
+    }
+    for(const [x,y,z] of [[38,-50,-58],[42,-54,33]]){
+      block(x,y,z,10,20,5,black);
+      block(x+5,y,z,1.6,18,4,alloy);
+    }
+    for(const [x,z] of [[21,-86],[28,68]]){
+      block(x,-43,z,13,22,z<0?21:19,grey);
+      block(x,-43,z-Math.sign(z)*10,11,19,5,black);
+      block(x,-43,z,13.5,23,3,gold);
+    }
+    ferrule(-36,-22,85,7,5,grey);
+    ferrule(-36,-22,88,6.5,2,alloy);
+  }
+  const g=new THREE.BufferGeometry();
+  for(const [key,data] of [['position',positions],['normal',normals],['color',colors]] as const)
+    g.setAttribute(key,new THREE.Float32BufferAttribute(data,3));
+  g.setIndex(indices);
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.53,metalness:.17}));
+  mesh.name=name;
+  if(!moving)mesh.position.copy(arm.position);
+  parent.add(mesh);
+}

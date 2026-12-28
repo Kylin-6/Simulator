@@ -8,6 +8,12 @@ const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
 const cameraBasis=new T.Quaternion().setFromAxisAngle(Y,-Math.PI/2);
 const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
 
+// ORIGIN's SM01 top surface enters the 64° view just 21 mm from the glass.
+// The same short near plane keeps the sentries' off-axis armour intact.
+export function groundNear(robot?:Pick<Robot,'role'|'model_slot'>){
+  return robot?.role==='sentry'||robot?.model_slot===2735 ? .01 : .1;
+}
+
 export function bindGroundOptics(asset:T.Object3D){
   const get=(name:string)=>asset.getObjectByName(name);
   const chassis=get('Chassis'),kind=chassis?.userData.rm27;

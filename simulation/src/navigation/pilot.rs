@@ -7,6 +7,12 @@ use super::{
 use serde_json::{json, Value as V};
 use std::time::{Duration, Instant};
 
+// Both serial-leg infantry use single-press jumps and the physics-clock
+// landing controller. Keep input latching and pilot registration together.
+pub(crate) fn balance_pilot(model: &V) -> bool {
+    model == 305 || model == 2735
+}
+
 pub(crate) struct Sight {
     input: Input,
     samples: Samples,
@@ -87,7 +93,7 @@ impl Pilot {
         if let Some(v) = obj.remove("buy_ammo") {
             self.order = Some((v, now))
         }
-        if model == 305 && obj.get("jump").is_some_and(|v| n(v) > 0.) {
+        if balance_pilot(model) && obj.get("jump").is_some_and(|v| n(v) > 0.) {
             self.jump = obj.remove("jump")
         }
         if model == 2712 || obj.contains_key("rune_target") {

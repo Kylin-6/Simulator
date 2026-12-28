@@ -194,7 +194,7 @@ export function Launcher(){
     <HistoryPage lan={lan} onHome={home} onBattle={lan?home:()=>navigate('seat')} sound={sound} audio={audio}/>
   </Suspense>;
   if(session)return <Suspense fallback={<Loading message="正在加载比赛场地" step={1}/>}>
-    <PlayerMatch key={session.connection.matchId} {...session} audio={audio} sound={sound} onSound={toggleSound} hud={hud}
+    <PlayerMatch effects={effects} setEffects={setEffects} onMusic={adjustMusic} key={session.connection.matchId} {...session} audio={audio} sound={sound} onSound={toggleSound} hud={hud}
       pending={pending} error={error} onHome={home} onEdit={()=>navigate('seat')} onRetry={()=>void launch(session.config)}/>
   </Suspense>;
   const backToSite=()=>location.assign('../');

@@ -1,6 +1,7 @@
 import {Mission} from './missions';
 import {ammoPrices,disengageWait,inSupply,respawnClock,reviveCostFor} from '../pilotHud';
-import {rm26} from './routes';
+import {Navigator,rm26} from './routes';
+import {Defense} from './defense';
 import {robotPlate,sightBlocked,rotateVector} from '../aiming';
 import {SEASON_MAPS,type Frame,type Robot,type TeamId,type Metadata} from '../types';
 import type {Catalog} from '../player/formation';
@@ -98,7 +99,10 @@ function infantrySupply(f:Frame,r:Robot,mission:Mission){
 // Local training runs in the Android client, with one mission per AI seat.
 export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   if(!r.alive||r.red_card){
-    if(r.role==='sentry'&&!r.red_card)memory.get(r.id)?.patrol.interrupt();
+    if(r.role==='sentry'&&!r.red_card){
+      const saved=memory.get(r.id);
+      if(saved){saved.patrol.interrupt();saved.defense=new Defense();saved.healing=false;}
+    }
     else memory.delete(r.id);
     if(r.role==='infantry'&&!r.red_card&&frame.remaining>12&&respawnClock(frame,r).seconds>15){
       const team=frame.teams[r.team];
@@ -111,15 +115,26 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   if(r.role==='aerial')return {drone_mode:'attack'};
   if(!memory.has(r.id))memory.set(r.id,new Mission());
   const infantry=r.role==='infantry';
-  const supply=infantry?infantrySupply(frame,r,memory.get(r.id)!):{};
+  const mission=memory.get(r.id)!,defense=mission.defense;
+  const supply=infantry?infantrySupply(frame,r,mission):{};
+  mission.healing=r.hp<r.max_hp*(mission.healing ? .78 : r.role==='heavy' ? .30 : .29);
   const collect=r.role==='sentry'&&r.ammo<45&&Math.floor(frame.time/60)>(r.supply_grants_taken??0);
-  const motion=memory.get(r.id)!.decide(frame,r,collect||supply.recover);
+  const heavy=ammoPrices(null,'2027','42mm');
+  const stock=r.role==='heavy'?heavy.local.cap-(frame.teams[r.team].purchased_42??0):0;
+  const reload=stock>0&&r.ammo<3&&!r.pending_ammo?.length&&frame.teams[r.team].resources>=heavy.local.cost;
+  const localHeavy=reload&&inSupply(r,frame);
+  const remoteHeavy=reload&&!localHeavy&&stock>=heavy.remote.batch&&frame.teams[r.team].resources>=heavy.remote.cost
+    &&!disengageWait(frame,r);
+  const recovering=mission.healing||collect||!!supply.recover||reload&&!remoteHeavy;
+  const motion=mission.decide(frame,r,recovering);
   const order=supply.buy_ammo?{buy_ammo:supply.buy_ammo}:
-    r.role==='heavy'&&r.ammo===0&&frame.tick%40===0?{buy_ammo:{remote:frame.tick>0}}:{};
-  if(r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')return motion;
+    localHeavy?{buy_ammo:{remote:false,amount:Math.min(20,stock,Math.floor(frame.teams[r.team].resources/heavy.local.cost))}}:
+    remoteHeavy?{buy_ammo:{remote:true}}:{};
+  if(mission.servicing)return motion;
   // A command is held for two physics frames. Explicitly clear the trigger
   // even without a target, including the first fold and final unfolding tick.
   if(rm26(r)&&('transform' in motion||(r.transform_progress??0)>0)){
+    defense.stopSearch();
     const aim='heading' in motion?motion.heading??r.heading:r.heading;
     const moving=r.role==='sentry'&&frame.time>=(r.posture_ready_at??0);
     return {transform:false,...motion,aim,pitch:0,fire:false,...(moving?{posture:'move',posture_enhanced:false}:{})};
@@ -128,9 +143,30 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   const enemies=frame.robots.filter(t=>t.team!==r.team&&t.alive&&!t.invulnerable&&t.role!=='aerial');
   const distance=(t:Robot)=>Math.hypot(t.x-r.x,t.y-r.y);
   enemies.sort((a,b)=>distance(a)-distance(b));
-  const visible=enemies.find(t=>distance(t)<12&&!sightBlocked(frame.court,eye,robotPlate(t,eye).point));
+  const fov=frame.simulation_assumptions?.ground_camera_fov_deg;
+  const visible=enemies.find(t=>{
+    if(distance(t)>=12)return false;
+    const point=robotPlate(t,eye).point;
+    if(r.role==='sentry'&&fov){
+      const dx=point[0]-eye[0],dy=point[1]-eye[1],dz=point[2]-eye[2];
+      const ahead=dx*Math.cos(r.aim)+dy*Math.sin(r.aim),side=dy*Math.cos(r.aim)-dx*Math.sin(r.aim);
+      const depth=ahead*Math.cos(r.pitch)+dz*Math.sin(r.pitch);
+      const up=dz*Math.cos(r.pitch)-ahead*Math.sin(r.pitch);
+      if(depth<=0||Math.abs(side)>depth*Math.tan(fov.horizontal*Math.PI/360)
+        ||Math.abs(up)>depth*Math.tan(fov.vertical*Math.PI/360))return false;
+    }
+    return !sightBlocked(frame.court,eye,point);
+  });
+  const free=!mission.nav.crossing&&!r.tipped&&!r.self_righting&&!r.weak&&!('jump' in motion)
+    &&!('climb' in motion)&&!('transform' in motion)&&(r.transform_progress??0)<=1e-8;
+  const tracking=!!r.dual_launcher&&!!visible&&r.ammo>0;
+  const reaction=free?defense.react(frame,r,motion.move,recovering?undefined:visible,tracking):{};
+  if(free&&defense.dueling&&mission.nav.path.length)mission.nav=new Navigator();
+  if(free&&r.role==='sentry'&&!visible)return {...motion,...order,...reaction,...defense.sweep(r,frame.time)};
+  defense.stopSearch();
   const target=visible??enemies[0];
-  if(!target)return {...motion,...order};
+  if(!target||r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')
+    return {...motion,...order,...reaction,fire:false};
   const {aim,pitch}=trainingAim(frame,r,robotPlate(target,eye).point);
   let paced=true;
   if(infantry&&frame.remaining>=30){
@@ -139,6 +175,6 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
     paced=frame.time-(r.last_shot_time??-1e9)>=Math.max(r.ammo<=15?1.2:0,.65*Math.min(3,frame.remaining/Math.max(1,rounds)));
   }
   return {...motion,...order,aim,pitch,
-    ...(r.dual_launcher&&visible&&r.ammo>0?{track_launcher:true}:{}),
-    fire:!!visible&&paced&&!r.weak&&r.ammo>0&&r.heat<r.max_heat*.85&&!r.overheated&&!('transform' in motion)&&!('jump' in motion)};
+    ...(tracking?{track_launcher:true}:{}),
+    fire:!!visible&&paced&&!r.weak&&r.ammo>0&&r.heat<r.max_heat*.85&&!r.overheated&&!('transform' in motion)&&!('jump' in motion),...reaction};
 }

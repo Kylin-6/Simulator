@@ -99,9 +99,35 @@
   .handset .drive-recap .bay-action{height:48px}
 }
 .handset #viewport .pilot-panel{max-height:94dvh;overflow-y:auto;zoom:1;font-size:13px;padding:12px 16px}
-.handset #viewport .pilot-panel.drive-menu{zoom:var(--menu-scale,1);max-height:94%}
+.handset #viewport .pilot-panel.drive-menu{zoom:var(--menu-scale,1);max-height:94%;width:min(580px,94vw)}
+.handset #viewport .drive-menu .pilot-x{min-width:36px;min-height:36px}
+.handset #viewport .drive-menu .gimbal-sensitivity :is(button,input){min-height:36px}
+.handset #viewport .drive-menu .pilot-readouts{grid-template-columns:repeat(3,minmax(0,1fr))}
+.touch-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.touch-settings .seat-slider{height:53px;padding:0 0 31px;color:#e3edf1;font-size:13px}
+.touch-settings .seat-slider output{font-size:14px;color:#70dfc2}
+.touch-settings .seat-slider input{bottom:0;height:32px;appearance:auto;background:none;accent-color:#70dfc2;touch-action:pan-y}
+.handset #viewport .touch-settings .seat-row{display:flex;justify-content:space-between;min-height:42px;padding:0 12px;font-size:14px;border:1px solid #ffffff30;background:#ffffff08}
+.touch-settings .seat-row b{font-size:14px}
+.touch-settings .seat-row[aria-pressed=true] b{color:#70dfc2}
 .handset #viewport .pilot-panel .pilot-actions{flex-wrap:wrap}
 .handset #viewport .pilot-panel .pilot-actions button{min-height:42px}
+.handset #viewport :is(.pilot-assembly,.drive-core){gap:6px;padding:8px 12px}
+.handset #viewport :is(.pilot-assembly,.drive-core) .pilot-x{width:40px;min-height:40px}
+.handset #viewport .pilot-assembly-levels{grid-template-columns:repeat(2,minmax(0,1fr))}
+.handset #viewport .pilot-assembly-levels button{grid-template-columns:38px 1fr;padding:6px;gap:3px 5px}
+.handset #viewport .pilot-assembly-levels b{font-size:14px}
+.handset #viewport .pilot-assembly-levels i{font-size:11px}
+.handset #viewport .drive-core{width:clamp(244px,35vw,336px);min-width:0;right:max(8px,env(safe-area-inset-right))}
+.handset #viewport .drive-core :is(.core-stock,.core-info,.core-progress){font-size:12px}
+.handset #viewport .drive-core header strong{font-size:15px}
+.handset #viewport .drive-core header b{font-size:12px}
+.handset #viewport .drive-core .core-side{padding:6px 9px;gap:2px}
+.handset #viewport .core-steps{display:flex;gap:6px;position:sticky;bottom:-8px;background:#08121e;padding:4px 0}
+.handset #viewport .core-steps button,.handset #viewport .core-controls button{flex:1;min-height:42px;line-height:1.35;white-space:normal}
+@media(max-width:540px){
+ .handset #viewport .pilot-assembly-levels{grid-template-columns:1fr}
+}
 
 .handset #viewport .drive-menu .touch-help{margin-top:12px;font-size:13px}
 .handset #viewport .command-drawer{max-height:90dvh;overflow-y:auto}
@@ -183,7 +209,7 @@
 .touch-drive .touch-fire{right:var(--pad-x);bottom:var(--baseline);gap:14px}
 .touch-drive .touch-assist{width:auto;aspect-ratio:auto;flex-direction:row;gap:5px;border-radius:23px;height:46px;padding:0 10px;min-width:90px}
 .touch-drive :is(.touch-assist,.touch-boost) b{font-size:12px;border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:#4c5266}
-.touch-drive :is(.touch-assist,.touch-boost)[aria-pressed=true]{background:#251d41;border:2px solid #afff00;color:#fff}
+.touch-drive :is(.touch-assist,.touch-boost,.touch-stand)[aria-pressed=true]{background:#251d41;border:2px solid #afff00;color:#fff}
 .touch-drive :is(.touch-assist,.touch-boost)[aria-pressed=true] b{background:#afff00;color:#0f091f}
 .touch-drive .touch-shoot{width:var(--shot)}
 .touch-drive .touch-extra{inset:calc(20% + var(--tap)*2 + 12px) auto auto 18vw;max-width:30vw;justify-content:start;border:1px solid #967cc3}
@@ -212,6 +238,9 @@
 
 .touch-drive .touch-motion .touch-boost{display:flex;align-items:center;justify-content:center;gap:4px;flex-direction:row}
 .handset #viewport.operator-ground .pilot-prompts{zoom:1;bottom:24%;max-width:42vw}
+.handset #viewport .pilot-work.pick{max-width:100%;display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:10px}
+.handset #viewport .pilot-work.pick small{text-align:right;font-size:11px}
+.handset #viewport .pilot-work.pick .pilot-work-track{grid-row:2;grid-column:1/-1}
 .handset #viewport.operator-ground .pilot-notice{font-size:12px;line-height:1.35;padding:4px 7px}
 .handset #viewport.operator-ground .operator-rune{left:36%;top:28%;max-width:28%;font-size:12px;zoom:1}
 .handset #viewport.operator-ground .pilot-drive .operator-supply{font-size:23px}

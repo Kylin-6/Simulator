@@ -176,7 +176,9 @@ pub(super) fn track(
     let team = r["team"].as_str().unwrap();
     let base = &o["bases"][other];
     let d = |e: &V| dist(xy(r), xy(e));
-    let score = |e: &V| d(e) + 2. * n(&e["hp"]) / n(&e["max_hp"]);
+    let score = |e: &V| if d(e) <= 3.2 { d(e) } else {
+        d(e) + 2. * n(&e["hp"]) / n(&e["max_hp"])
+    };
     let mut target = enemies
         .iter()
         .copied()

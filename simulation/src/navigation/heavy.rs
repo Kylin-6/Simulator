@@ -1,5 +1,5 @@
 //! Shipped 2711 and 2712 policies. State is local to the controlling seat.
-use super::{routes::*, weapon};
+use super::{defense::Defense, routes::*, weapon};
 use serde_json::{json, Value as V};
 use std::{collections::HashMap, f64::consts::PI};
 fn angle([x, y]: P) -> f64 {
@@ -44,9 +44,8 @@ pub(super) struct Heavy {
     since: f64,
     back: f64,
     centering: bool,
-    spin: f64,
-    evade: Option<f64>,
-    rest: f64,
+    defense: Defense,
+    heal: bool,
     task: usize,
     index: usize,
     arrived: Option<f64>,
@@ -91,12 +90,14 @@ impl Heavy {
         let t = n(&o["time"]);
         let eco = &o["teams"][team];
         let mut out = json!({"move":[0.,0.],"aim":null,"pitch":0.04,"fire":false});
-        if !yes(&r["alive"]) {
+        if !yes(&r["alive"]) || yes(&r["red_card"]) {
+            self.defense = Defense::default();
+            self.heal = false;
             self.nav = Nav::default();
             self.progress = V::Null;
             self.centering = false;
             out["revive"] = json!(
-                t < 330.
+                !yes(&r["red_card"]) && t < 330.
                     && n(&eco["resources"]) >= (t / 60.).ceil() * 80. + n(&r["level"]) * 20. + 100.
             );
             return out;
@@ -138,11 +139,10 @@ impl Heavy {
             || yes(&out["assembly_confirm"])
             || !r["unit_pickup"].is_null();
         if yes(&out["track_launcher"]) {
-            // The dual mount aims with the chassis. No defensive spin while
-            // tracking, including the gaps between heat-limited shots.
             out["heading"] = out["aim"].clone();
-        } else if !busy && !yes(&r["weak"]) {
-            v.spin(&mut out);
+        }
+        if !busy && !yes(&r["weak"]) && !yes(&r["tipped"]) && out.get("rescue").is_none() {
+            v.state.defense.spin(o, r, false, &mut out);
         }
         out
     }
@@ -767,35 +767,23 @@ impl View<'_> {
         }
         goal
     }
-    fn foe(&self) -> Option<&V> {
-        list(&self.o["enemies"])
-            .iter()
-            .filter(|e| yes(&e["alive"]) && yes(&e["targetable"]) && !yes(&e["invulnerable"]))
-            .min_by(|a, b| dist(self.p, xy(a)).total_cmp(&dist(self.p, xy(b))))
-    }
-    fn strafe(&self) -> bool {
-        matches!(
-            self.model["chassis_type"].as_str(),
-            Some("mecanum" | "omni" | "swerve")
-        )
-    }
     fn combat(&mut self) -> V {
         let r = self.r;
         let mut out = json!({});
         self.buy(&mut out, 3., 60.);
         let (here, shop, d) = self.shops();
         let needs = self.left() > 0. && list(&r["pending_ammo"]).is_empty();
-        if needs && r["ammo"] == 0 && out.get("buy_ammo").is_none() {
-            return self.drive(shop, 0.35);
-        }
-        if n(&r["hp"]) < 0.3 * n(&r["max_hp"]) {
+        self.state.heal = n(&r["hp"]) < n(&r["max_hp"]) * if self.state.heal { 0.78 } else { 0.3 };
+        if self.state.heal {
+            self.state.defense.end_duel();
             merge(&mut out, self.drive(self.zone("supply"), 0.35));
             return out;
         }
         let pos = &self.o["positions"][format!("{}_outpost", self.other)];
         let vulnerable = (pos["controller"] != self.other || pos["control"] != "full")
             && n(&self.o["bases"][self.other]["hp"]) > 0.;
-        let refill = needs && !here && d <= 12. && n(&r["ammo"]) < 3.;
+        let refill = needs && !here && (d <= 12. || r["ammo"] == 0)
+            && n(&r["ammo"]) < 3. && out.get("buy_ammo").is_none();
         let goal = if refill { shop } else { self.post(vulnerable) };
         merge(&mut out, self.drive(goal, if refill { 0.3 } else { 0.5 }));
         weapon::heavy(
@@ -807,57 +795,16 @@ impl View<'_> {
             &mut out,
         );
         if refill || yes(&out["_busy"]) {
-            return out;
-        }
-        if let Some(p) = self.foe().map(xy).filter(|&p| dist(self.p, p) <= 3.2) {
-            if self.t >= self.state.rest {
-                if self.t - *self.state.evade.get_or_insert(self.t) >= 2.5 {
-                    self.state.evade = None;
-                    self.state.rest = self.t + 1.5;
-                    return out;
-                }
-                let mut away = unit(sub(self.p, p));
-                let m = point(&out["move"]);
-                if len(m) > 0.05 {
-                    away = unit(plus(away, 0.5, unit(m)));
-                }
-                out.as_object_mut().unwrap().remove("heading");
-                if !self.strafe() {
-                    out["heading"] = json!(angle(away));
-                    away = scale(away, 0.7);
-                }
-                out["move"] = json!(away);
-                if n(&r["supercap_energy_j"]) > 250. {
-                    out["power"] = json!(200);
-                }
-            }
+            self.state.defense.end_duel();
         } else {
-            self.state.evade = None;
+            let enemies: Vec<_> = list(&self.o["enemies"]).iter().filter(|e|
+                yes(&e["alive"]) && yes(&e["targetable"]) && !yes(&e["invulnerable"])).collect();
+            let field = self.field.as_deref_mut().unwrap_or(self.approach);
+            if self.state.defense.separate(field, r, &enemies, self.t, &mut out) {
+                self.state.nav = Nav::default();
+                self.state.trail.clear();
+            }
         }
         out
-    }
-    fn spin(&mut self, out: &mut V) {
-        let damaged = self.t - n(&self.r["last_damage_time"]) <= 1.6;
-        let strafe = self.strafe();
-        let pressed = strafe
-            && len(point(&out["move"])) < 0.2
-            && self.foe().is_some_and(|e| dist(self.p, xy(e)) <= 8.);
-        if !damaged && !pressed {
-            return;
-        }
-        if damaged && (self.state.spin == 0. || self.t >= self.state.spin + 2.) {
-            self.state.spin = self.t + 0.5;
-        }
-        if self.t >= self.state.spin && !pressed {
-            return;
-        }
-        if !strafe {
-            out["move"] = json!([0., 0.]);
-            out["brake"] = json!(true);
-        }
-        out.as_object_mut().unwrap().remove("heading");
-        out["yaw_rate"] = json!(
-            (self.model["turret_yaw_rate_rad_s"].as_f64().unwrap_or(5.) * 55.).round() / 100.
-        );
     }
 }

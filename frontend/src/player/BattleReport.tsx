@@ -4,6 +4,7 @@ import {PLAYER_TEAM_NAMES,ROLE_NAMES,formatControl,frameSeason,is42,type Frame,t
 import {fortressReserve} from '../pilotHud';
 import {clock} from '../media';
 import {readRadar,type RadarFeed} from '../radarIntel';
+import {TeamCrest} from '../broadcast';
 import {touch} from '../mobile/device';
 import './battleReport.css';
 
@@ -86,7 +87,7 @@ function Side({team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:Radar
   const fleet=own?hangar?.drones:undefined;
   const cash=own?frame.teams[team].resources:wave?.coins;
   return <section className={'br-side '+team} aria-label={PLAYER_TEAM_NAMES[team]}>
-    <div className="br-team"><strong>{PLAYER_TEAM_NAMES[team]}</strong><em>{own?'我方':'对方'}</em>
+    <div className="br-team">{!touch&&<TeamCrest team={team} size={44}/>}<strong>{PLAYER_TEAM_NAMES[team]}</strong><em>{own?'我方':'对方'}</em>
       {frameSeason(frame)==='2027'&&<span className="br-control">控制度 <b>{formatControl(frame.teams[team].control)}</b></span>}
       <span>基地 <b>{Math.ceil(frame.bases[team].hp)}</b></span>
       <span>前哨 <b>{Math.ceil(frame.outposts[team].hp)}</b></span>

@@ -28,7 +28,11 @@ async function render(url:string,team:TeamId,size:ImageSize,slot?:number){
   const box=new THREE.Box3().setFromObject(robot),center=box.getCenter(new THREE.Vector3()),extent=box.getSize(new THREE.Vector3());
   const camera=new THREE.PerspectiveCamera(26,w/h,.01,50),radius=Math.max(extent.x,extent.y*1.15,extent.z)*.62;
   const distance=radius/Math.sin(THREE.MathUtils.degToRad(13))*(size==='card'?1.02:.94);
-  camera.position.copy(center).add(new THREE.Vector3(.95,.55,.85).normalize().multiplyScalar(distance));camera.lookAt(center.x,center.y-extent.y*.04,center.z);
+  // Show the sentry's left armour and LI01 from the same angle as the track portrait.
+  const view=url==='/assets/rm27/DreamChaser7.glb'
+    ?new THREE.Vector3().setFromSphericalCoords(1,Math.PI/2-.135,2.35)
+    :new THREE.Vector3(.95,.55,.85).normalize();
+  camera.position.copy(center).add(view.multiplyScalar(distance));camera.lookAt(center.x,center.y-extent.y*.04,center.z);
   const release=slot!==undefined&&robot.userData.whiteArmorDigits===true?applyArmorNumber(robot,String(slot)):undefined;
   try{
     renderer.render(scene,camera);

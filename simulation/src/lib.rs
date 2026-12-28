@@ -214,6 +214,10 @@ pub struct Robot {
     pub aim: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tdt_major_yaw: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a234_trim_yaw: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taurus_trim_yaw: Option<f64>,
     pub pitch: f64,
     pub heading: f64,
     pub radius: f64,
@@ -1168,6 +1172,8 @@ impl Engine {
                     max_hp: spec.hp,
                     ammo: if season == 2027 { rules["initial_ammo"][role].as_u64().unwrap_or(0) as u32 } else { spec.ammo },
                     tdt_major_yaw: None,
+                    a234_trim_yaw: None,
+                    taurus_trim_yaw: None,
                     aim: if team == "red" {
                         0.0
                     } else {
@@ -1569,6 +1575,7 @@ impl Engine {
             &engine.robots,
             &conf.robot_designs,
         ));
+        if season == 2027 { engine.install_dart_plates(); }
         Ok(engine)
     }
     pub fn time(&self) -> f64 {

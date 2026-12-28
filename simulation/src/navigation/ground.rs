@@ -1,5 +1,5 @@
 //! 2027 infantry and sentry. All inputs are scoped to the seat's own camera.
-use super::{routes::*, weapon};
+use super::{defense::{self, Defense, Search}, routes::*, weapon};
 use serde_json::{json, Value as V};
 
 const HOME: [P; 3] = [[10.8, 6.25], [10.8, 9.35], [10.8, 7.65]];
@@ -247,6 +247,8 @@ impl View<'_> {
 #[derive(Default)]
 pub(super) struct Ground {
     nav: Nav,
+    defense: Defense,
+    search: Search,
     heal: bool,
     refill_since: Option<f64>,
     goal: Option<P>,
@@ -412,15 +414,16 @@ impl Ground {
         let supply = v.resupply(self, &mut out);
         let (job, points) = v.mission(f, supply);
         let goal = self.objective(&v, f, job, points);
-        if r["role"] == "infantry" && t < 1.2
+        if v.enemies.is_empty() && (r["role"] == "infantry" && t < 1.2
             || r["slot"] == 4
                 && t < 3.
                 && list(&o["robots"]).iter().any(|m| {
                     m["role"] == "heavy"
                         && dist(xy(m), xy(r)) < 1.6
                         && local(a, team, xy(m))[1] < 9.55
-                })
+                }))
         {
+            self.defense.spin(o, r, false, &mut out);
             return out;
         }
         let motion = self.nav.drive(f, r, goal, t, &v.near);
@@ -428,10 +431,30 @@ impl Ground {
             .unwrap()
             .extend(motion.as_object().unwrap().clone());
         if transit_controls(r, t, &mut out) {
+            self.search = Search::default();
             return out;
         }
         let firing = weapon::track(o, r, &v.enemies, goal, &mut out, speed, other,
             n(&rules["economy"]["ammo"]["17mm"]["team_purchase_cap"]));
+        let free = self.nav.crossing.is_none() && !yes(&out["transform"])
+            && n(&r["transform_progress"]) <= 1e-8 && !yes(&r["self_righting"])
+            && !yes(&r["tipped"]) && !yes(&r["weak"]);
+        if free && !firing && r["role"] == "sentry" {
+            self.search.sweep(r, t, &mut out);
+        } else {
+            self.search = Search::default();
+        }
+        if free {
+            let fighting = !supply && v.enemies.iter().any(|e| dist(xy(r), xy(e)) <= 9.5);
+            if fighting && self.defense.separate(f, r, &v.enemies, t, &mut out) {
+                self.nav = Nav::default();
+            } else if fighting && r["model_slot"] == 2774 {
+                defense::weave(f, r, t, &mut out);
+            } else if !fighting {
+                self.defense.end_duel();
+            }
+            self.defense.spin(o, r, fighting, &mut out);
+        }
         if r["role"] == "sentry" && t >= n(&r["posture_ready_at"]) {
             let hp = n(&r["hp"]);
             let max = n(&r["max_hp"]);

@@ -113,6 +113,9 @@ fn heavy_traction(
 
 #[path="folding_infantry.rs"]
 pub(crate) mod folding_infantry;
+#[path="arm_contact.rs"]
+mod arm_contact;
+use arm_contact::ArmState;
 fn n(v: &Value, key: &str) -> f64 {
     v[key].as_f64().unwrap_or(0.0)
 }
@@ -272,7 +275,7 @@ pub struct PhysicsWorld {
     balance_meters: Vec<BalanceMeter>,
     dog_steps: Vec<Option<dogleg::Step>>,
     // Cache only player hulls, using exact joint states including tool presence.
-    arm_shapes: Vec<Option<([f64;7],bool)>>,
+    arm_shapes: Vec<Option<(ArmState,Option<ArmState>)>>,
     pipeline: PhysicsPipeline,
     parameters: IntegrationParameters,
     islands: IslandManager,
@@ -780,7 +783,9 @@ impl PhysicsWorld {
         tool: bool,
         legs: Option<[f64; 2]>,
     ) -> ColliderBuilder {
-        Self::hull_with_arms(d,crouched,arm_q,None,tool,legs)
+        let primary = arm_q.map(|q| ArmState::empty(q,tool));
+        let secondary = (d["arm_count"]==2).then(||ArmState::empty(arm_stowed(&d["arm2"]),true));
+        Self::hull_with_arms(d,crouched,primary,secondary,legs)
     }
     /// Wheel-legged hull: balancing body at the hip axle, gimbal on top, wheels at the leg
     /// ends, the legs turned `swing` about the hip axle (serial legs only).
@@ -812,7 +817,7 @@ impl PhysicsWorld {
         }
         ColliderBuilder::compound(shapes)
     }
-    fn hull_with_arms(d: &Value,crouched:bool,arm_q:Option<[f64;7]>,arm2_q:Option<[f64;7]>,tool:bool,legs:Option<[f64;2]>) -> ColliderBuilder {
+    fn hull_with_arms(d: &Value,crouched:bool,arm_q:Option<ArmState>,arm2_q:Option<ArmState>,legs:Option<[f64;2]>) -> ColliderBuilder {
         if folding_infantry::sampled(n(d,"slot") as u32) {
             return folding_infantry::hull(n(d,"slot") as u32,n(d,"fold_progress"),None,0.);
         }
@@ -869,7 +874,7 @@ impl PhysicsWorld {
                 }
             }
         }
-        let arms=[("arm",arm_q),("arm2",if d["arm_count"]==2 {Some(arm2_q.unwrap_or_else(||arm_stowed(&d["arm2"])))} else {None})];
+        let arms=[("arm",arm_q),("arm2",arm2_q)];
         for (name,state) in arms {if let Some(q) = state {
             // Lift mast, telescoping boom and wrist/tool follow the joint state, so the
             // arm collides where it is drawn. The tool is omitted while it grips a robot.
@@ -880,18 +885,7 @@ impl PhysicsWorld {
                 Isometry::translation(base.x, base.y, base.z + mast.z),
                 SharedShape::cuboid(mast.x, mast.y, mast.z),
             ));
-            let [tail, shoulder, wrist, tip] = arm_points(arm, &q);
-            let _ = shoulder;
-            shapes.push((
-                Isometry::identity(),
-                SharedShape::capsule(tail, wrist, 0.022),
-            ));
-            if tool {
-                shapes.push((
-                    Isometry::identity(),
-                    SharedShape::capsule(wrist, tip, 0.018),
-                ));
-            }
+            q.append_to(arm,&mut shapes);
         }
         }
         ColliderBuilder::compound(shapes)
@@ -1101,8 +1095,37 @@ impl PhysicsWorld {
         })
     }
 
+    /// Roll the full tread down the suspension axis. A wall brushing the
+    /// sidewall is a hull contact, never a floor supporting the spring.
+    fn tread_contact(
+        &self, anchor: Point<f64>, axle: UnitQuaternion<f64>, radius: f64,
+        half_width: f64, travel: f64,
+    ) -> Option<(f64, Point<f64>, Vector<f64>)> {
+        use rapier3d::parry::{query::ShapeCastOptions, shape::Cylinder};
+        let down = axle * -Vector::z();
+        let start = Isometry::from_parts(anchor.coords.into(), axle);
+        let tyre = Cylinder::new(half_width, radius);
+        let options = ShapeCastOptions::with_max_time_of_impact(travel);
+        let (_, hit) = self.queries.cast_shape(
+            &self.bodies, &self.colliders, &start, &down, &tyre, options,
+            QueryFilter::only_fixed(),
+        )?;
+        if hit.time_of_impact <= 1e-6 || hit.normal1.z < 0.3 || hit.normal1.dot(&down) > -0.3 {
+            return self.wheel_contact(anchor, axle, radius, travel)
+                .filter(|(_, _, normal)| normal.z > 0.3 && normal.dot(&down) < -0.3);
+        }
+        // On a plane the cylinder has a line of contact. Use its centre
+        // instead of letting the solver alternate between the two shoulders.
+        let hub = anchor + down * hit.time_of_impact;
+        let lateral = axle * Vector::y();
+        let normal = *hit.normal1;
+        let patch = if normal.dot(&lateral).abs() < 1e-6 {
+            hub - normal * radius
+        } else { hit.witness1 };
+        Some((hit.time_of_impact, patch, normal))
+    }
+
     /// Ground contact of one wheel, as (suspension length, contact point, ground normal).
-    /// A probe below the hub suffices on steps and slopes, which are larger than any tyre.
     /// Over road bumps, smaller than the tyre, it is a circle in its rolling plane probed by
     /// rays fanned across its lower arc, so it rolls over the humps instead of dropping into
     /// the hollows like a point. The first contact sets the length.
@@ -1239,14 +1262,38 @@ impl PhysicsWorld {
                         local_yaw,
                         n(d, "turret_yaw_rate_rad_s") * PHYSICS_DT,
                     );
-                if r.model_slot == Some(2774) {
-                    // The heavy upper stage follows in world yaw. The small yaw takes
-                    // the remaining error, including during a reversal. The chassis
-                    // may make full turns without winding either stage through PI.
-                    let main = r.tdt_major_yaw.unwrap_or(previous_aim);
-                    let split = 0.28 - 0.20 * tdt_smooth(-(r.pitch.to_degrees() + 19.) / 12.);
-                    r.tdt_major_yaw = Some(turn(main, r.aim,
-                        (1. - split) * n(d, "turret_yaw_rate_rad_s") * PHYSICS_DT));
+                // During search the policy drives the coarse sweep and a separate
+                // small excursion. Keep total sight rate-limited and use the
+                // same physical trim for the camera, muzzle and replay.
+                let scan = a.rpc["scan_trim_yaw"].as_f64().filter(|_| !a.fire
+                    && r.transform_progress <= 1e-8 && a.transform != Some(true));
+                if r.design_slot() == 2775 {
+                    let nominal = (r.aim - r.heading).sin() * 10_f64.to_radians();
+                    if scan.is_some() || r.taurus_trim_yaw.is_some() {
+                        let old = r.taurus_trim_yaw.unwrap_or((previous_aim - r.heading).sin() * 10_f64.to_radians());
+                        let trim = approach(old, scan.unwrap_or(nominal).clamp(-10_f64.to_radians(), 10_f64.to_radians()), 1.5 * PHYSICS_DT);
+                        r.taurus_trim_yaw = (scan.is_some() || (trim - nominal).abs() > 1e-8).then_some(trim);
+                    }
+                } else if matches!(r.design_slot(), 2773 | 2774) {
+                    // Allocate the actual rate-limited change, including lock-on corrections.
+                    // Chassis spin alone must not wind up the trim stage.
+                    let a234 = r.design_slot() == 2773;
+                    let main = if a234 {
+                        previous_aim - r.a234_trim_yaw.unwrap_or(0.)
+                    } else {
+                        r.tdt_major_yaw.unwrap_or(previous_aim)
+                    };
+                    let trim = if let Some(offset) = scan {
+                        let limit = if a234 { 10_f64.to_radians() } else { 0.16 };
+                        approach((previous_aim-main).sin().atan2((previous_aim-main).cos()), offset.clamp(-limit, limit), 1.5 * PHYSICS_DT)
+                    } else {
+                        sentry_trim(r.aim - main, a234)
+                    };
+                    if a234 {
+                        r.a234_trim_yaw = Some(trim);
+                    } else {
+                        r.tdt_major_yaw = Some((r.aim - trim).rem_euclid(std::f64::consts::TAU));
+                    }
                 }
                 r.pitch = approach(
                     r.pitch,
@@ -1329,9 +1376,9 @@ impl PhysicsWorld {
                 target=limit_arm_workspace(arm,target);
                 let rate_scale = arm_rate_scale(&goal.mode);
                 let rates = arm_vec(arm, "rates");
-                for (k, q) in r.arm_joints.iter_mut().enumerate() {
-                    *q = approach(*q, target[k], rates[k] * rate_scale * PHYSICS_DT);
-                }
+                let from=ArmState::from_robot(r,0,goal.mode!="rescue");
+                let next=std::array::from_fn(|k|approach(from.joints[k],target[k],rates[k]*rate_scale*PHYSICS_DT));
+                r.arm_joints=self.arm_motion(i,arm,from,next);
                 if let (true, Some((j, world, tip))) =
                     (contact && r.arm_joints[6] < 0.35, grasp_world)
                 {
@@ -1368,14 +1415,6 @@ impl PhysicsWorld {
                     true,
                 );
                 r.mass_kg = mass;
-                let key=(r.arm_joints,goal.mode!="rescue");
-                // The moving mast/boom is independent of the visual GLB. While
-                // stowed, skip reallocating and rebuilding a compound at 120Hz.
-                if self.arm_shapes.is_empty() || (r.arm_count==1 && self.arm_shapes[i]!=Some(key)) {
-                    self.colliders[self.hulls[i]].set_shape(
-                        Self::hull(d,false,Some(r.arm_joints),key.1,None).build().shared_shape().clone());
-                    if !self.arm_shapes.is_empty() {self.arm_shapes[i]=Some(key);}
-                }
             }
             if r.arm_count==2 && d["arm2"].is_object() {
                 let arm=&d["arm2"];let goal=goals[i].secondary.as_deref();
@@ -1389,7 +1428,10 @@ impl PhysicsWorld {
                 }}
                 target=limit_arm_workspace(arm,target);
                 let rate_scale=goal.map_or(1.0,|goal|arm_rate_scale(&goal.mode));
-                let rates=arm_vec(arm,"rates");for(k,q)in r.arm2_joints.iter_mut().enumerate(){*q=approach(*q,target[k],rates[k]*rate_scale*PHYSICS_DT);}
+                let rates=arm_vec(arm,"rates");
+                let from=ArmState::from_robot(r,1,true);
+                let next=std::array::from_fn(|k|approach(from.joints[k],target[k],rates[k]*rate_scale*PHYSICS_DT));
+                r.arm2_joints=self.arm_motion(i,arm,from,next);
                 let second=arm_points(arm,&r.arm2_joints);let first=arm_points(&d["arm"],&r.arm_joints);
                 let tip=pose*second[3];r.arm2_tip=[tip.x,tip.y,tip.z];r.arm2_mode=if r.alive {goal.map(|g|g.mode.clone()).unwrap_or_else(||"stow".into())} else {"stow".into()};
                 let held=r.unit_pickup.as_ref().filter(|s|s.held);
@@ -1405,7 +1447,15 @@ impl PhysicsWorld {
                 let mut com=p3(&d["com_m"]);com.x=(0.45*bays*-0.17+moment.x+lever.x)/mass;
                 com.y=(moment.y+lever.y)/mass;
                 self.bodies[h].set_additional_mass_properties(MassProperties::new(point![com.x,com.y,com.z],mass,p3(&d["inertia_kgm2"])),true);r.mass_kg=mass;
-                self.colliders[self.hulls[i]].set_shape(Self::hull_with_arms(d,false,Some(r.arm_joints),Some(r.arm2_joints),goals[i].mode!="rescue",None).build().shared_shape().clone());
+            }
+            if r.arm_count>0 && d["arm"].is_object() {
+                let key=(ArmState::from_robot(r,0,goals[i].mode!="rescue"),
+                    (r.arm_count==2).then(||ArmState::from_robot(r,1,true)));
+                if self.arm_shapes.is_empty() || self.arm_shapes[i]!=Some(key) {
+                    let hull=Self::hull_with_arms(d,false,Some(key.0),key.1,None).build();
+                    self.colliders[self.hulls[i]].set_shape(hull.shared_shape().clone());
+                    if !self.arm_shapes.is_empty() {self.arm_shapes[i]=Some(key);}
+                }
             }
             if r.role == "aerial" {
                 let a = &actions[i];
@@ -1861,7 +1911,12 @@ impl PhysicsWorld {
                 // floor or inside a wall would otherwise find the underside or no normal at all.
                 let extension=if wheel<2 { dog_step.map_or(0.,|s|s.extension) } else {0.};
                 let radius=if roller {0.017} else {wheel_r};
-                let hit = self.wheel_contact(anchor, axle, radius, reach - radius+extension)
+                let travel = reach - radius + extension;
+                let hit = if r.design_slot()==2735 && !righting {
+                    let half = if roller { folding_infantry::ROLLER_HALF_TREAD }
+                        else { folding_infantry::ORIGIN_HALF_TREAD };
+                    self.tread_contact(anchor, axle, radius, half, travel)
+                } else { self.wheel_contact(anchor, axle, radius, travel) }
                     .map(|(length,point,normal)|(if roller {length+radius-wheel_r} else {length},point,normal))
                     .filter(|(_, _, normal)| !righting || normal.z > 0.3);
                 if let Some((length, point, normal)) = hit {
@@ -2065,7 +2120,12 @@ impl PhysicsWorld {
             r.grounded = !contacts.is_empty() || straddling;
             if r.design_slot()==2735 {
                 if r.transform_progress==0. {
-                    let shape=folding_infantry::hull(2735,0.,Some(r.legs),self.hip_angle[i]).build();
+                    // Leave the next substep's compression free during landing.
+                    // A rigid wheel at the old extension would stop the chassis
+                    // before the spring and damper can absorb the impact.
+                    let compression = (-velocity.z * PHYSICS_DT).max(0.);
+                    let guard = r.legs.map(|l| (l - compression).max(leg_min - 0.01));
+                    let shape=folding_infantry::hull(2735,0.,Some(guard),self.hip_angle[i]).build();
                     self.colliders[self.hulls[i]].set_shape(shape.shared_shape().clone());
                 }
             } else if legged {
@@ -2920,6 +2980,24 @@ impl PhysicsWorld {
                 *hip = self.hip_angle[i];
             }
             r.self_righting = self.righting[i];
+            // The force calculation used the *start* pose. Publish the actual
+            // travel at the solved pose, including the very first touchdown.
+            // Do not add another impulse or reach down past the leg command.
+            if balance_model(self.season,r.design_slot()) && r.alive && r.upright>0.8
+                && !r.self_righting && r.transform_progress==0. {
+                let d=&self.designs[i];
+                let radius=n(d,"wheel_radius_m");
+                let axle=body.rotation()*UnitQuaternion::from_axis_angle(&Vector::y_axis(),self.hip_angle[i]);
+                let travel=self.leg_cmd[i];
+                let stop=n(d,"leg_min_m")-0.01;
+                for (k,side) in [-1.,1.].into_iter().enumerate() {
+                    let anchor=body.position()*point![balance_axle_x(d),side*n(d,"track_m")/2.,n(d,"hip_height_m")];
+                    let hit=if r.design_slot()==2735 {
+                        self.tread_contact(anchor,axle,radius,folding_infantry::ORIGIN_HALF_TREAD,travel)
+                    } else { self.wheel_contact(anchor,axle,radius,travel) };
+                    r.legs[k]=hit.map_or(travel,|(l,_,_)| l.clamp(stop,travel));
+                }
+            }
             if r.arm_count > 0 && self.designs[i]["arm"].is_object() {
                 let tip = body.position() * arm_points(&self.designs[i]["arm"], &r.arm_joints)[3];
                 r.arm_tip = [tip.x, tip.y, tip.z];
@@ -2994,6 +3072,11 @@ impl PhysicsWorld {
         }
         body.set_linvel(vector![v[0], v[1], v[2]], true);
     }
+    pub(crate) fn remove_dart(&mut self, handle: RigidBodyHandle) {
+        self.bodies.remove(handle, &mut self.islands, &mut self.colliders,
+            &mut self.joints, &mut self.multibody, true);
+    }
+
     pub fn take_arm_events(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.arm_events)
     }
@@ -3413,6 +3496,13 @@ fn tdt_height(progress: f64) -> f64 {
     const HEIGHT: [f64;49] = include!("tdt_envelope.in");
     HEIGHT[((progress*48.).round() as usize).min(48)]
 }
+// Simulation tuning shared with the five-second gallery motion. The large
+// stage closes the pointing error with a 200 ms time constant, immediately
+// taking any travel beyond the small stage's working arc. Fold poses come last.
+fn sentry_trim(error: f64, a234: bool) -> f64 {
+    let limit = if a234 { 10_f64.to_radians() } else { 0.16 };
+    (error.sin().atan2(error.cos()) * (-PHYSICS_DT / 0.2).exp()).clamp(-limit, limit)
+}
 fn tdt_yaw(r:&Robot, track:f64) -> (UnitQuaternion<f64>, f64) {
     let a = r.aim-r.heading;
     let yaw = a.sin().atan2(a.cos());
@@ -3485,7 +3575,7 @@ pub fn muzzle(r: &Robot) -> ([f64; 3], [f64; 3]) {
         vector![r.x,r.y,r.z]+q(r)*offset+direction*(r.muzzle_reach_m-0.0002)
     } else if r.design_slot() == 2773 {
         let lead = (5.0 * r.transform_progress).min(1.0);
-        let minor = 10_f64.to_radians() * (yaw.sin() * (1.0-lead) + lead);
+        let minor = r.a234_trim_yaw.unwrap_or_default() * (1.0-lead) + 10_f64.to_radians()*lead;
         let major = yaw - minor;
         let reach = 0.113 * a234_fold(r.transform_progress).sin() + 0.00005 * r.pitch.sin();
         let offset = vector![

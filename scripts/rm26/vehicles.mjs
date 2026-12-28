@@ -22,7 +22,7 @@ export const vehicles=[
   {slot:2737,key:'TCR4',name:'嘉庚 TCR 折叠全向步兵',focus:'开源版，滑轨悬挂、八角防撞框与直驱折叠云台',family:'tcr',r:76.5,axle:173.25465,track:173.22774,deck:96,hinge:159,...tcrGeometry,low:204,seconds:.8,limits:[-12,24]},
   {slot:2738,key:'TCR4Leg',name:'嘉庚 TCR 四腿压缩步兵',focus:'四个单关节摆臂外展，麦轮贴地，云台同时收低',family:'legs',r:64,deck:170,hinge:218,...tcrGeometry,low:198,forward:44,seconds:.75,limits:[-12,24]},
   {slot:2775,key:'Taurus7',name:'华农 Taurus 过洞哨兵',focus:'大 Yaw 左置灯条，前侧单雷达，前置小 Yaw 带动云台向后收拢',family:'taurus',r:77.5,axle:182.71,track:178.71,deck:111,hinge:182,arm:123,offset:0,low:219,reach:164,forward:106,seconds:.8,limits:[-20,60]},
-  {slot:2776,key:'DreamChaser7',name:'北理工追梦变形哨兵',focus:'前架前移 32 mm，后架后移 16 mm，云台联动下沉 119 mm。升台时轮组同步向中间收拢',family:'bit',r:75,axle:171,track:182,deck:106,hinge:236,arm:49,offset:0,low:166,reach:192,seconds:1.05,limits:[-12,24]},
+  {slot:2776,key:'DreamChaser7',name:'北理工追梦变形哨兵',focus:'双丝杆带动云台下沉 128 mm，170 mm 连杆将轴距从 400 mm 展至 467.8 mm。左侧装甲上方为血量灯条',family:'bit',r:75,axle:200,track:182,deck:106,hinge:257.65,arm:49,offset:0,low:178.65,reach:192,seconds:1.05,limits:[-12,24]},
 ]
 const ivory=white.clone(),loom=black.clone()
 ivory.color.setHex(0xe3e1cf);loom.color.setHex(0x253d82)
@@ -209,9 +209,10 @@ function bitChassis(deck){
     for(const side of sides){
       const tray=group(frame,'',s*169,s>0?30:37,side*83)
       if(s<0)tray.rotation.y=PI
-      if(s>0)honeycomb(tray,0,0,side*29,138,88,12)
-      bitWheelWell(tray,side*s,s>0)
-      rod(tray,edge,[-68,-56,0],[-87,-56,0],7)
+      const linkLane=s>0&&side>0
+      if(s>0)honeycomb(tray,0,0,side*(linkLane?41:29),138,linkLane?64:88,12)
+      bitWheelWell(tray,side*s,s>0,linkLane)
+      rod(tray,edge,[-68,-56,0],[-87,-56,0],linkLane?4:7)
       wire(tray,rubber,[[14,-12,54],[-12,-9,58],[-45,-10,55],[-65,-24,45]].map(([x,y,z])=>[x,y,s>0?side*z:z]),4)
       // The two side tongues telescope past one another. Their vertical
       // separation keeps the surfaces distinct in the full-length overlap.
@@ -228,14 +229,15 @@ function bitChassis(deck){
         box(cheek,black,0,-13,side*37,187,23,8,2)
       }else box(cheek,black,0,-15,side*14,187,19,8,2)
       for(let j=0;j<2;j++)box(cheek,steel,-s*36,-14,side*(s>0?43:8),98,4,4,1).translateY(j*7-3.5)
-      honeycomb(frame,s*99,50,side*95,34,32,10)
-      box(frame,edge,s*99,44,side*92,34,11,12)
-      box(frame,black,s*96,10,side*95,30,58,30,4)
+      const boss=linkLane?111:95
+      honeycomb(frame,s*99,50,side*boss,34,32,10)
+      box(frame,edge,s*99,44,side*(boss-3),34,11,12)
+      box(frame,black,s*96,10,side*boss,30,58,30,4)
     }
     const base=group(frame,'',s*160,-36,0)
     if(s<0)base.rotation.y=PI
     profile(base,carbon,0,0,0,[[-58,-151],[0,-151],[58,-93],[58,93],[0,151],[-58,151]],9).rotation.x=PI/2
-    for(const z of sides)box(frame,steel,s*136,-35,z*91,181,13,13)
+    for(const z of sides)box(frame,steel,s*136,-39,z*91,181,13,13)
     return frame
   })
   for(const side of sides){
@@ -243,10 +245,10 @@ function bitChassis(deck){
     box(rail,carbon,0,-3,0,166,84,8,5)
     box(rail,black,0,-38,side*2,196,13,26,3)
     box(rail,edge,0,33,0,173,10,24)
-    const beam=group(rail,'UpperBeam'+rail.name,0,110,-side*16)
+    const beam=group(rail,'UpperBeam'+rail.name,0,129,-side*16)
     plate(beam,silver,0,0,0,oct(83,11,4),6,[-44,-22,0,22,44].map(x=>[x,0,7.5])).rotation.x=PI/2
     for(const s of sides){
-      box(beam,edge,s*77,-32,9*side,10,59,8,2)
+      box(beam,edge,s*77,-42,9*side,10,78,8,2)
       disc(beam,steel,s*77,4,8*side,4,2,'y',12)
     }
     for(const s of sides){
@@ -255,14 +257,14 @@ function bitChassis(deck){
       const post=group(rail,s>0?'ForwardGuide'+rail.name:'AftGuide'+rail.name,s*48,0,0)
       const slot=[[-11,-8],[-5.3,-8],[-5.3,-5.8],[-7.8,-5.8],[-7.8,-.2],[7.8,-.2],[7.8,-5.8],[5.3,-5.8],[5.3,-8],[11,-8],[11,5],[-11,5]]
       profile(post,edge,0,22,-33*side,slot,152,[],.4).rotation.x=side*PI/2
-      // Keep the cam lane clear between the guide and the outboard web.
+      // Keep the link lane clear between the guide and the outboard web.
       box(post,black,0,4,-26*side,17,60,4,1)
       box(post,black,0,4,-10*side,17,60,16,2)
       box(post,black,0,72,-26*side,23,43,4,2)
       for(const k of sides)box(post,black,k*12,72,-32*side,2,43,15,1)
       for(const y of [58,86])disc(post,silver,0,y,-25*side,2.3,2,'z',8)
-      box(post,edge,0,100,-side*26,17,14,4,1)
-      box(post,edge,0,106,-side*18,17,2,20,1)
+      box(post,edge,0,110,-side*26,17,33,4,1)
+      box(post,edge,0,125,-side*18,17,2,20,1)
       box(rail,black,s*65,-11,side*28,21,55,73,3)
       box(rail,steel,s*65,16,side*32,11,5,70)
     }
@@ -271,14 +273,12 @@ function bitChassis(deck){
     // A single sleeve protects the cable below the fixed side cover.
     wire(rail,rubber,[[-94,0,side*54],[-64,12,side*53],[50,12,side*54],[94,0,side*51]],5)
     for(const x of [-53,53])box(rail,black,x,12,side*54,9,13,14,2)
-    if(side===1)panel(rail,white,39,11,90,60,93,4,5)
   }
   return halves
 }
 function rear(p,m,sentry){
   if(m.family==='taurus')return taurusYaw(p,m,sentry)
   if(m.family==='tcr')return rearOmniLight(p)
-  if(m.family==='bit')return lightBar(p,blue,-203,84,0,-PI/2,0)
   const l=m.family==='legs',x=l?-240:-189,y=l?92:66
   const bar=lightBar(p,blue,x,y,0,-PI/2,-.23)
   for(const s of sides){
@@ -487,7 +487,7 @@ export function build(m){
   deck.userData.foldAlignment=alignment;deck.userData.rm27=m.key;deck.userData.sentryBadge=sentry
   const poses=[]
   const bit=m.family==='bit',frames=bit?bitChassis(deck):null
-  const dx=t?267:legs?238:c?255:248,dz=t?263:legs?158:c?255:260
+  const dx=t?267:legs?238:c?255:270,dz=t?263:legs?158:c?255:260
   if(!bit){
     if(c||legs)tcrDeck(deck,m,legs)
     else flat(deck,black,0,-8,0,331,318,83,35)
@@ -511,7 +511,7 @@ export function build(m){
   for(const [i,[x,z,a]] of [[dx,0,PI/2],[0,-dz,PI],[-dx,0,-PI/2],[0,dz,0]].entries()){
     const host=bit&&(i===0||i===2)?frames[i===0?1:0]:deck
     // Lower the front mount as a unit to clear the recessed bore and lens.
-    const dy=bit&&i===0?-22:0
+    const dy=bit?(i===0?-22:z?12:0):0
     const stand=group(host,'Support'+i,x,dy,z);stand.rotation.y=a
     const flank=legs&&z!==0
     if(flank)box(stand,black,0,-21,-42,133,48,67,5)
@@ -535,7 +535,7 @@ export function build(m){
     legMounts(deck)
   }
   else omni(root,deck,m,frames)
-  const {bar,yaw,head}=bit?bitLift(deck,m,poses,frames,rear(frames[0],m,true)):turret(deck,m,sentry,poses)
+  const {bar,yaw,head}=bit?bitLift(deck,m,poses,frames):turret(deck,m,sentry,poses)
   dressChassis({root,deck,m,legs,bit,t,c})
   // Bring the lower roller tangent to the driving plane at the neutral wheel phase.
   root.updateMatrixWorld(true)

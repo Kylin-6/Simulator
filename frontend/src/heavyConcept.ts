@@ -12,13 +12,13 @@ export const HEAVY_DUAL='/assets/robot-heavy-dual.glb';
 const assetRevisions=new Map([
   ...Object.entries(rm26Assets),
   ['/assets/rm27/NJUST.glb','145df15f1f75'],
-  [HEAVY_DUAL,'78749ec1abf6'],
+  [HEAVY_DUAL,'d4741e341841'],
   ['/assets/rm27/A234.glb','78e1dcec8c9e'],
   ['/assets/rm27/TDT.glb','4987314a3e30'],
   ['/assets/rm27/ORIGIN.glb','cd3b79cc06a1'],
-  [HEAVY_CONCEPT,'ee5a88c8366a'],
+  [HEAVY_CONCEPT,'f2fb12b8ddb8'],
   ['/assets/rm27/balance.glb','2d7727115245'],
-  ['/assets/robot-2733-spec2027.glb','c3effae407eb'],
+  ['/assets/robot-2733-spec2027.glb','1341865f474e'],
   ['/assets/rm27/robot-2771-spec2027.glb','85a39bf4eeb6'],
   ['/assets/rm27/robot-2771-three.glb','ba837a5fd598'],
 ]);
@@ -36,7 +36,7 @@ const turn=(angle:number)=>atan2(sin(angle),cos(angle));
 export function armServo(dual=false){
   const duration=.32,speed=.75*PI/duration,accel=3*PI/(duration*duration);
   let time=-Infinity,position:number[]=[],velocity:number[]=[];
-  return (desired:number[],now:number,continuous:boolean,constrained=false)=>{
+  return (desired:number[],now:number,continuous:boolean,constrained=false,homeWrist=false)=>{
     const dt=now-time;
     time=now;
     if(!continuous||dt<0||dt>.15||position.length!==desired.length){
@@ -47,7 +47,7 @@ export function armServo(dual=false){
     const target=desired.slice();
     // The same YZX shoulder or XZX wrist can be written two ways.
     // Follow the nearer branch before applying joint acceleration limits.
-    for(const j of dual?[0,4]:[3]){
+    for(const j of dual?[0,4]:homeWrist?[]:[3]){
       const triple=target.slice(j,j+3);
       const alt=[triple[0]+PI,(j===0?PI:0)-triple[1],triple[2]+PI];
       const cost=(q:number[])=>q.reduce((n,x,k)=>n+turn(x-position[j+k])**2,0);
@@ -83,6 +83,8 @@ const ease=(n:number,a=0,b=1)=>{
 // HTML joint frames in metres. The second link runs through the connector and input roll.
 const QC=.118,LOWER=QC+.09+.26;
 export const MUZZLE=.304;
+export const HEAVY_BREECH=.092;
+export const heavyFeedTravel=(age:number)=>age>=0&&age<.2?ease(age,.04,.2):1;
 const FROM_BORE=.075,FLIP=new THREE.Quaternion().setFromAxisAngle(Y,PI);
 // HTML An(): wrist pitch to roll is 35 mm, then 100 mm to the jaw centre.
 const TCP=.100,WRIST=new THREE.Vector3(.035+TCP,0,0);
@@ -342,7 +344,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
   const place=(p:THREE.Vector3)=>beads.setMatrixAt(beads.count++,translation.makeTranslation(p.x,p.y,p.z));
   function advanceFeed(engaged:boolean,loaded:boolean,age:number){
     beads.count=0;
-    const travel=engaged&&age<.2?ease(age,.04,.2):1;
+    const travel=engaged?heavyFeedTravel(age):1;
     disk.rotation.y=travel*PI/3;
     if(!loaded)return;
     for(let i=0;i<6;i++){
@@ -351,7 +353,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
     }
     // Move one pocket per shot. Start at the breech and work backwards
     // so changing lift extension never changes the spacing at the coupler.
-    let d=engaged?.092-.048*(2-travel):-.031;
+    let d=engaged?HEAVY_BREECH-.048*(2-travel):-.031;
     mount.updateMatrix();local.copy(mount.matrix);
     guides.forEach((g,i)=>{g.updateMatrix();matrices[i].copy(local.multiply(g.matrix));});
     for(let i=2;i>=0;i--){
@@ -387,6 +389,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
   });
   const follow=armServo();
   let lastPose:number[]|undefined,fixtureStart:number[]|undefined,lastPoseTime=-Infinity;
+  let returningToSight=false;
   function pose(state:Pose){
     const {dock,install,aim,pitch,reach,alive}=state;
     root.position.setScalar(0);root.quaternion.identity();
@@ -429,9 +432,15 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
     }
     // The fixture sequence already interpolates joint angles. Servo lag
     // during release or pickup would separate the tool from its seat.
-    // The engine has already rate-limited the sight. Reset servo history on
-    // these samples so the next arm job starts at the actual lens pose.
-    angles=follow(angles,state.time,!!state.continuous&&!state.sightDriven&&!(dock&&install>0&&install<1),!!state.tracking);
+    // The sight rate limit starts at the requested bearing. After a job the
+    // real arm can still be facing the bay. Drive back from the last physical
+    // pose, including the original wrist branch, before handing control back.
+    if(!state.continuous||install||!alive)returningToSight=false;
+    if(!install&&alive&&!state.sightDriven)returningToSight=true;
+    const returning=returningToSight&&!!state.sightDriven;
+    const target=angles;
+    angles=follow(target,state.time,!!state.continuous&&(!state.sightDriven||returning)&&!(dock&&install>0&&install<1),!!state.tracking,returning);
+    if(returning&&angles.every((a,i)=>Math.abs(turn(a-target[i]))<1e-4))returningToSight=false;
     lastPose=angles;lastPoseTime=state.time;
     drive.rotation.y=angles[0];chain(angles[0]);
     yaw.rotation.y=angles[0];shoulder.rotation.z=angles[1];elbow.rotation.z=angles[2];
@@ -480,7 +489,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
       if(state.measured)item.quaternion.multiply(AT_STATION);
     });
     round.visible=live&&state.loaded&&(!fired||state.age>.12);
-    round.position.x=.092-(fired?.048*(1-ease(state.age,.04,.2)):0);
+    round.position.x=HEAVY_BREECH-(fired?.048*(1-heavyFeedTravel(state.age)):0);
     spin.setFromAxisAngle(Z,live?state.time*482*PI/30:0);
     spinners.forEach((s,i)=>s.quaternion.copy(axes[i]).multiply(spin));
   }
@@ -858,6 +867,25 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
 // The workshop has no match feed. Reuse the same contact poses, connector and firing rig
 // on a small demonstration bench. The projectile is shown in slow motion in this view only.
 export const DEMO_STAGES=[{at:0,label:'取矿'},{at:7,label:'兑矿'},{at:14,label:'快换'},{at:20,label:'发射'}];
+export const HEAVY_FIRE_DURATION=4;
+export const HEAVY_DEMO_FLIGHT=.48;
+export function heavyDemoShot(seconds:number){
+  const sinceFirst=seconds-.5;
+  if(sinceFirst<0)return {age:Infinity,pitch:.1};
+  const age=sinceFirst%1.3,index=Math.floor(sinceFirst/1.3);
+  // Finish changing elevation between shots, keeping the bore still in flight.
+  const lift=index<2?ease(age,HEAVY_DEMO_FLIGHT,1.3-.2):0;
+  return {age,pitch:.1+.13*(index+lift)};
+}
+export function poseHeavyShot(shot:THREE.Mesh,launcher:THREE.Object3D,frame:THREE.Object3D,age:number){
+  shot.visible=age>=0&&age<HEAVY_DEMO_FLIGHT;
+  if(!shot.visible)return;
+  // Both rigs use the same launcher. Only the demonstration runs at 1/10 speed.
+  const flight=age/10;
+  shot.position.set(MUZZLE+15.6*flight,0,0);
+  frame.worldToLocal(launcher.localToWorld(shot.position));
+  shot.position.y-=4.905*flight*flight;
+}
 const demoBench={forearm:new THREE.Vector3(.42,.54,-.1125),launcher:new THREE.Vector3(.42,.54,.1125),rotation:new THREE.Quaternion()};
 // Show the top station seat (STEP instance 4056221) on the demonstration
 // pedestal, in a 2711 facing the red station. Match selection stays server-side.
@@ -935,7 +963,7 @@ export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanis
     if(joint===6)opening=lerp(OPEN,CLOSED,cycle);
     else angles[joint]=lerp(angles[joint],joint===0?degToRad(28):joint===3?bayGrip(0)[3]:HOME[joint],cycle*.5);
   }
-  const age=axis||t<20.5?Infinity:(t-20.5)%1.3,pitch=axis?axis.pitch:t<20?.1:.1+.13*Math.floor(Math.max(0,t-20.5)/1.3);
+  const {age,pitch}=axis?{age:Infinity,pitch:axis.pitch}:heavyDemoShot(t-20);
   rig.pose({angles,opening,seat:t>=9.65&&t<14?SEAT:undefined,held:(t>=2.5&&t<5.7)||(t>=8.45&&t<10.45),bays:t>=5.7&&t<8.45?1:0,
     dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),aim:axis?.yaw??0,pitch,height:.64,reach:.3,loaded:true,age,time:axis?.spinTime??t,alive:true});
   if(active&&!axis)rig.wheels.forEach((wheel,i)=>{

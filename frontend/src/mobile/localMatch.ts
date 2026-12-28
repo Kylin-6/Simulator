@@ -4,8 +4,7 @@ import type {DriverConnection,Formation,PerformanceProfile} from '../player/tran
 import {balanceInfantry} from '../pilotHud';
 import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
-import type {Mission} from './missions';
-import {opposingDarts,trainingBot,trainingSetup} from './training';
+import {opposingDarts,trainingSetup} from './training';
 import {gameUrl} from './device';
 
 type Order={team:TeamId;slot:number;request_id:string;action:unknown};
@@ -24,7 +23,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
         clearTimeout(timer);
         if(data.error)reject(new Error(data.error));else resolve(data);
       };
-      worker.postMessage(init);
+      worker.postMessage({...init,modes:plan.modes});
     });
   }catch(e){worker.terminate();throw e;}
   const {team,slot}=plan;
@@ -33,8 +32,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
   let accept:((next:ServerState)=>void)|undefined;
   let timer=0,revision=0,sequence=0,ready=false,paused=false,closed=false,pending=false;
   let input:PilotAction|undefined,stamp=0,tap=false,jump:PilotAction['jump'],order:PilotAction['buy_ammo'];
-  const memory=new Map<string,Mission>();
-  const orders:Order[]=[],bots=new Map<string,ReturnType<typeof trainingBot>>();
+  const orders:Order[]=[];
   let profile:PerformanceProfile|undefined,outside=false;
   const intro=introSeconds(frame.robots.length);
   let stage:Prematch|undefined={stage:'self_check',duration:intro,remaining:intro,lineup:true};
@@ -77,11 +75,6 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       if(frame.tick===0&&profile)Object.assign(action,{profile});
       commands[team][slot]=action;
       tap=false;jump=undefined;
-    }
-    if(!stage)for(const r of frame.robots){
-      if(plan.modes[r.team][r.slot]!=='ai')continue;
-      if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory));
-      commands[r.team][r.slot]=bots.get(r.id);
     }
     if(!stage&&!driving){
       const opponent=team==='red'?'blue':'red';

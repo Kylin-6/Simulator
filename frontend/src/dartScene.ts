@@ -21,7 +21,11 @@ export function selectDartModel(slot:THREE.Object3D,target:DartTarget){
 export type DartAction={dart_open:DartTarget}|{dart_switch:DartTarget}|{dart_fire:true};
 type Point=[number,number,number];
 type Flight={origin?:Point;position:Point;direction?:Point;target:DartTarget;fired:number;due:number;aim:number;error:[number,number]};
+type SpentDart=Pick<Flight,'fired'|'target'|'position'>&{
+  contact:number;quaternion:[number,number,number,number];opacity:number;
+};
 export type DartState={
+  spent?:SpentDart[];
   phase:'closed'|'opening'|'open'|'closing'|'cooldown'|'disabled';
   gate:number;phase_left:number;remaining:number;credits:number;hits:number;
   target:DartTarget;can_switch:boolean;window:number;blocked_until:number;
@@ -52,12 +56,60 @@ export function dartFeeds(team:TeamId,flights:Flight[],events:MatchEvent[],time:
 }
 
 const axis=new THREE.Vector3(0,1,0),heading=new THREE.Vector3(),prior=new THREE.Vector3();
+const currentRotation=new THREE.Quaternion(),previousRotation=new THREE.Quaternion();
+function rotation([x,y,z,w]:SpentDart['quaternion'],out:THREE.Quaternion){
+  return out.set(-x,-z,-y,w).normalize();
+}
+
+// The launcher and other shots share the carbon weave and paint. Only
+// clone materials when a slot first fades, and restore them on reuse.
+type Fade={parts:{mesh:THREE.Mesh;original:THREE.Material;copy:THREE.Material}[];copies:THREE.Material[];active:boolean};
+const fades=new WeakMap<THREE.Object3D,Fade>();
+function opacityFor(slot:THREE.Object3D,opacity:number){
+  let fade=fades.get(slot);
+  const active=opacity<1;
+  if(!fade){
+    if(!active)return;
+    const parts:Fade['parts']=[],copies=new Map<THREE.Material,THREE.Material>();
+    slot.traverse(mesh=>{
+      if(!(mesh instanceof THREE.Mesh))return;
+      const original=mesh.material;
+      let copy=copies.get(original);
+      if(!copy){
+        copy=original.clone() as THREE.Material;
+        copy.transparent=true;
+        copy.depthWrite=false;
+        copies.set(original,copy);
+      }
+      parts.push({mesh,original,copy});
+    });
+    fade={parts,copies:[...copies.values()],active:false};
+    fades.set(slot,fade);
+  }
+  if(active!==fade.active){
+    for(const p of fade.parts)p.mesh.material=active?p.copy:p.original;
+    fade.active=active;
+  }
+  if(active)for(const material of fade.copies)material.opacity=opacity;
+}
+
+export function disposeDartFades(fleet:THREE.Group){
+  for(const slot of fleet.children){
+    const fade=fades.get(slot);
+    if(!fade)continue;
+    opacityFor(slot,1);
+    for(const material of fade.copies)material.dispose();
+    fades.delete(slot);
+  }
+}
+
 export function updateDartFlights(fleet:THREE.Group,frame:Frame,previous:Frame|null,alpha:number,
   monitor?:import('./dartCamera').DartCamera){
   const t=THREE.MathUtils.clamp(alpha,0,1);
   let count=0;
-  function pose(team:TeamId,target:DartTarget,point:Point,old?:Pick<Flight,'position'|'direction'>,direction?:Point){
+  function pose(team:TeamId,target:DartTarget,point:Point,old?:Pick<Flight,'position'|'direction'>,direction?:Point,opacity=1){
     const body=fleet.children[count++];
+    opacityFor(body,opacity);
     const model=selectDartModel(body,target);
     // Slots are reused when a shot lands, including across teams.
     const trigger=model?.getObjectByName('DartTrigger');
@@ -97,16 +149,38 @@ export function updateDartFlights(fleet:THREE.Group,frame:Frame,previous:Frame|n
         const distance=Math.hypot(tip.position.x+frame.court.width/2-f.origin[0],
           tip.position.z+frame.court.height/2-f.origin[1],tip.position.y-f.origin[2]);
         const turn=new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(mount),heading);
-        tip.quaternion.copy(mount).slerp(turn.multiply(mount),THREE.MathUtils.smoothstep(distance,.4105676308700983,.735));
+        // Ease out of the launch roll after clearing the rail. Rapier
+        // initializes the free body with this same nose-axis rotation.
+        if(distance<2){
+          const free=tip.quaternion.clone();
+          tip.quaternion.copy(mount).slerp(turn.multiply(mount),THREE.MathUtils.smoothstep(distance,.4105676308700983,.735));
+          tip.quaternion.slerp(free,THREE.MathUtils.smoothstep(distance,.735,2));
+        }
       }
       if(monitor?.team===team)monitor.track(f.fired,tip.position,heading);
     }
-    // Scoring removes the flight on the impact tick. Draw the last segment
-    // to the recorded contact, even if the carriage has already moved again.
+    const spent=frame.darts?.[team].spent;
+    for(const dart of spent??[]){
+      const old=previous?.darts?.[team].spent?.find(p=>p.fired===dart.fired);
+      const flight=old?undefined:was?.find(p=>p.fired===dart.fired);
+      const opacity=THREE.MathUtils.lerp(old?.opacity??(flight?1:dart.opacity),dart.opacity,t);
+      const body=pose(team,dart.target,dart.position,old??flight,undefined,opacity);
+      const end=rotation(dart.quaternion,currentRotation);
+      if(old)body.quaternion.copy(rotation(old.quaternion,previousRotation)).slerp(end,t);
+      else if(flight?.direction){
+        const [x,y,z]=flight.direction;
+        body.quaternion.setFromUnitVectors(axis,heading.set(x,z,y).normalize()).slerp(end,t);
+      }else body.quaternion.copy(end);
+      if(!old&&monitor?.team===team){
+        const event=frame.events.find(e=>e.team===team&&e.fired===dart.fired&&(e.type==='dart_hit'||e.type==='dart_miss'));
+        if(event)monitor.finish(event,body);
+      }
+    }
+    // Replays recorded before the rigid body handoff only have a decision.
     if(was?.length)for(const e of frame.events){
       if(e.team!==team||(e.type!=='dart_hit'&&e.type!=='dart_miss')||e.x==null||e.y==null||e.z==null)continue;
       const old=was.find(p=>p.fired===e.fired);
-      if(!old)continue;
+      if(!old||spent?.some(d=>d.fired===e.fired))continue;
       const body=pose(team,old.target,[e.x,e.y,e.z],old);
       if(monitor?.team===team)monitor.finish(e,body);
     }

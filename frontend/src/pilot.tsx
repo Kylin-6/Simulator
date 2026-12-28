@@ -469,7 +469,7 @@ const launcherUnlockedFor=(frame:Frame,robot:Robot|null)=>
 // refused. This is the same instrument panel for both: a named bar with the percentage, and for the
 // grab the arm stage it is in.
 const PICK_STAGE:{[stage:string]:string}={approaching:'对准能量单元外壁',gripping:'夹爪侧向抱紧外壁',lifting:'沿对称轴取出',stowing:'收入弹仓'};
-function WorkProgress({robot}:{robot:Robot}){
+function WorkProgress({robot,standing}:{robot:Robot;standing:boolean}){
   const grab=robot.unit_pickup,installing=robot.launcher==='installing';
   const gun=robot.dual_launcher;
   if(gun&&gun.rise>0&&!gun.ready&&!grab&&!installing){
@@ -477,7 +477,7 @@ function WorkProgress({robot}:{robot:Robot}){
     return <div className="pilot-work install" role="status">
       <div className="pilot-work-head"><b>{title}</b><em>{Math.round(gun.rise*100)}%</em></div>
       <div className="pilot-work-track"><i style={{width:gun.rise*100+'%'}}/></div>
-      <small>{gun.trigger?'持续按住开火键 · 松开取消':'立杆回中后自动收纳'}</small>
+      <small>{!gun.trigger?'立杆回中后自动收纳':standing?'保持起身 · 按住开火才发射':'持续按住开火键 · 松开取消'}</small>
     </div>;
   }
   if(robot.role!=='heavy'||(!grab&&!installing)||grab?.stage==='carrying')return null;
@@ -540,8 +540,9 @@ function pilotPrompt(text:string){
     .replace('按 O 购买弹药','点「购弹」').replace('按 O 买弹','点「购弹」')
     .replace('H 是远程补给','更多操作里可远程补给').replace('按 H 远程补给','点「远程补给」').replace('H 远程补给','远程补给')
     .replace('按住 J 安装','按住「安装」').replace('按住 J','按住「安装」')
-    .replace('Shift + I','「归还」').replace('按住 I 取矿','按住「取矿」').replace('按住 I','按住「取矿」')
-    .replace('松开 I','松开「取矿」').replace('按 I 操作科技核心','点「取矿」操作科技核心');
+    .replace('按 Shift + I 归还','点「更多」里的「归还」').replace('Shift + I 归还一枚','点「更多」里的「归还」')
+    .replace('按住 I 取矿','按住「取矿」').replace('按住 I','按住「取矿」').replace('松开 I','松开「取矿」')
+    .replace('按 I 操作科技核心','点「装配」继续操作').replace('I 选择装配等级','点「装配」选择等级');
 }
 
 function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscreen,onFullscreen,feedback:interfaceAudio,
@@ -554,6 +555,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const activeId=piloted&&piloted.team===bound.current?.team&&piloted.slot===bound.current.slot?piloted.id:null;
   const [locked,setLocked]=useState(false);
   const [boostOn,setBoostOn]=useState(false);
+  const [standing,setStanding]=useState(false);
+  const standWanted=useRef(false);
+  function stand(on:boolean){
+    standWanted.current=on;setStanding(on);
+  }
   const [assistOn,setAssistOn]=useState(false);
   // transform is a held request in physics.rs. Keep the driver's chosen
   // position across a pause, but never carry it to another chassis or life.
@@ -688,6 +694,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const runeLock=useRef<RuneLock|null>(null);
   const runeShot=useRef<(RuneLock&{last_shot_time:number})|null>(null);
   function clearControls(){
+    stand(false);
     runePress.current.clear();runeLock.current=null;runeShot.current=null;
     setBoostOn(false);setAssistOn(false);stick.current=undefined;keys.current.clear();held.current=0;tapFire.current=false;
     jump.current={stage:'idle',at:0,seen:false};
@@ -1099,6 +1106,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const queuedDone=queued?(robot.ammo<queued.ammo||performance.now()-queued.at>2500):false;
       if(queuedDone)lobShot.current=null;
       const heldFire=keys.current.has('MouseLeft')||(!legs&&keys.current.has('Space'));
+      const keepRaised=!!robot.dual_launcher&&standWanted.current&&lobActive(robot)&&videoAvailable&&!openRef.current&&!assemblyOpen.current;
       const wantsFire=runeAim?!!runeShot.current:heldFire||(!robot.dual_launcher&&(tapFire.current||(queued!==null&&!queuedDone)));
       tapFire.current=false;
       const perShot=shotBudgetFor(robot,heatRulesRef.current,frameSeason(frameRef.current),shotHeat.current);
@@ -1107,7 +1115,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         ? false
         : (robot.max_heat||0)<=0||robot.heat+reserve<=robot.max_heat;
       let action=command(aim,pitch,keys.current,spin,{stick:stick.current,fire:wantsFire&&heatFits,boost,limit:robot.power_limit||100,
-        heavyFollow:robot.role==='heavy'&&!openRef.current&&!assemblyOpen.current&&!(robot.dual_launcher&&wantsFire),
+        heavyFollow:robot.role==='heavy'&&!openRef.current&&!assemblyOpen.current&&!keepRaised&&!(robot.dual_launcher&&wantsFire),
         legHeight,jump:leap,climb:stepClimbFor(live,pose)>0&&inBalanceStance(pose,foldWanted.current),twoWheels:!!legs});
       if(target){
         if(runeShot.current&&!heatFits){runeShot.current=null;setNotice('热量保护 · 本次未发射');}
@@ -1188,7 +1196,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
             :facing>PICK_FACING?'车头没有正对取矿口：先把车头转向取矿台'
             :parked?'保持停稳并按住 I · 等待取矿':'先把机体停稳，再按住 I 取矿';
           if(label!==pickNotice.current){pickNotice.current=label;setNotice(label);}
-        }else if(pickNotice.current){pickNotice.current='';}
+        }else if(pickNotice.current){
+          const waiting=pickNotice.current;
+          pickNotice.current='';
+          if(grab)setNotice(current=>current===waiting?'':current);
+        }
       }
       // Repeat a switch only until the referee confirms it. Both buttons
       // select an explicit enhancement state, including returning to normal.
@@ -1219,9 +1231,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         // short, so the trigger is refused until the crosshair sits on a reachable point.
         else{lobShot.current=null;action.fire=false;}
       }
-      // Keep the chest mount deployed during the heat guard. Releasing the
-      // trigger cancels tracking immediately, even during a cooling interval.
-      if(robot.dual_launcher&&heldFire&&!heatFits&&!assemblyOpen.current&&(!lobRef.current||action.aim_point)){
+      // Tracking never requests a round. A latched mount stays up between
+      // shots, while momentary fire still retracts on release.
+      if(keepRaised||(robot.dual_launcher&&heldFire&&!heatFits&&!assemblyOpen.current&&(!lobRef.current||action.aim_point))){
         action.track_launcher=true;
       }
       if(offline){
@@ -1310,10 +1322,51 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       flush();
     };
     nudge.current=nudgeNow;
-    const openBoard=(event:KeyboardEvent)=>{
-      if(event.isTrusted)interfaceAudio?.ui('open');
+    const openBoard=(event?:KeyboardEvent)=>{
+      if(event?.isTrusted)interfaceAudio?.ui('open');
       reacquire.current=!!surface&&document.pointerLockElement===surface;
       openRef.current=true;clearControls();releasePointer();
+      nudgeNow(performance.now());
+    };
+    const showAssembly=(robot:Robot,event?:KeyboardEvent)=>{
+      openBoard(event);
+      if(lobRef.current)stowSight();
+      setNotice('');
+      if(!assemblyActive(frameRef.current.assemblies?.[robot.team]))selectedCore.current=0;
+      setAssembly(true);
+    };
+    const miningAvailable=(robot:Robot)=>robot.last_raw_zones?.includes(`${robot.team}_resource`)&&
+      !assemblyActive(frameRef.current.assemblies?.[robot.team]);
+    const mine=(robot:Robot,returning:boolean)=>{
+      const spot=resourceSpot(robot,frameRef.current);
+      const park=spot?[spot.x-spot.dir[0]*spot.reach,spot.y-spot.dir[1]*spot.reach] as const:null;
+      const place=park?Math.hypot(robot.x-park[0],robot.y-park[1]):Infinity;
+      const gap=spot?Math.hypot(robot.x-spot.x,robot.y-spot.y):Infinity;
+      const stock=(frameRef.current.teams[robot.team] as {energy_units_left?:number}).energy_units_left;
+      if(robot.weak){setNotice('虚弱时无法取矿 · 返回己方补给区或基地');return;}
+      if(returning&&robot.dual_cargo){
+        stand(false);
+        // Shift belongs to the return chord until released. Keep the parked hull still.
+        keys.current.delete('ShiftLeft');keys.current.delete('ShiftRight');
+        if(robot.unit_pickup){setNotice('请先松开 I，等待取矿停止');return;}
+        const {hands,bays}=robot.dual_cargo;
+        returnUnit.current=hands[1]??hands[0]??bays[1]??bays[0];
+        if(returnUnit.current==null)setNotice('当前没有可归还的能量单元');
+        nudgeNow(performance.now());return;
+      }
+      if(unitsOnBoard(robot)>=(robot.dual_cargo?4:3)){setNotice(robot.dual_cargo?'四矿满载 · Shift + I 归还一枚':'携带已满 · 前往己方装配区');return;}
+      if(stock===0){setNotice('己方资源站已无能量单元');return;}
+      if(!spot){setNotice('未收到己方资源站取矿位置');return;}
+      // Hold I while driving the last metre in: the send loop starts the grab on the first
+      // tick the arm can actually reach, so parking slightly off no longer needs another press.
+      stand(false);
+      if(lobRef.current)stowSight();
+      heavyHold.current.pick=true;
+      const facing=Math.abs(shortest(Math.atan2(spot.dir[1],spot.dir[0]),robot.heading));
+      if(gap>spot.reach+PICK_REACH_SLACK)setNotice(`离取矿位还有 ${place.toFixed(1)} m：再向取矿台开近一点`);
+      else if(facing>PICK_FACING)setNotice('车头没有正对取矿口：先把车头转向取矿台再按住 I');
+      else if(Math.hypot(robot.vx||0,robot.vy||0)>=.6)setNotice('先把机体停稳，再按住 I 取矿');
+      else setNotice('按住 I 取矿：机械臂对准能量单元后会自动夹取');
       nudgeNow(performance.now());
     };
     const onKeyDown=(event:KeyboardEvent)=>{
@@ -1364,7 +1417,22 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(code==='KeyE'){
         const live=feed.current.frame;
         const robot=live?.robots.find(r=>r.id===activeId);
-        if(!live||!robot||!directFold(robot)||cardRef.current||pilotMask(robot,live.time))return;
+        if(!live||!robot||cardRef.current||pilotMask(robot,live.time))return;
+        if(robot.dual_launcher){
+          event.preventDefault();
+          if(!standWanted.current){
+            if(!lobActive(robot)){setNotice('请先在工位安装发射机构');return;}
+            if(!launcherUnlockedFor(live,robot)){setNotice('发射机构尚未解锁');return;}
+            if(heavyHold.current.pick||robot.unit_pickup||assemblyActive(live.assemblies?.[robot.team])){
+              setNotice('请先结束取矿或装配');return;
+            }
+          }
+          stand(!standWanted.current);
+          setNotice(standWanted.current?'保持起身 · 按住开火才发射':'已关闭保持起身');
+          nudgeNow(performance.now());
+          return;
+        }
+        if(!directFold(robot))return;
         event.preventDefault();
         const target=nextFold(robot,foldWanted.current);
         if(target===null)return;
@@ -1372,53 +1440,13 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         nudgeNow(performance.now());
         return;
       }
-      // I on a 2027 heavy robot is the arm work key: hold it at your own resource station to grab a
-      // core, press it at the assembly plinth to choose the ore level. The 42 mm launcher is fitted
-      // with J, and O is the ammunition purchase for every robot, heavy included.
-      if(code==='KeyI'&&!event.repeat&&robotRef.current){
+      // Desktop shares I between the two stations. Touch has separate controls.
+      if(code==='KeyI'&&robotRef.current?.role==='heavy'){
         const robot=robotRef.current;
-        if(robot.role==='heavy'){
-          if(!robot.alive)return;
-          const spot=resourceSpot(robot,frameRef.current);
-          const park=spot?[spot.x-spot.dir[0]*spot.reach,spot.y-spot.dir[1]*spot.reach] as const:null;
-          const place=park?Math.hypot(robot.x-park[0],robot.y-park[1]):Infinity;
-          const gap=spot?Math.hypot(robot.x-spot.x,robot.y-spot.y):Infinity;
-          const inResource=robot.last_raw_zones?.includes(`${robot.team}_resource`);
-          const stock=(frameRef.current.teams[robot.team] as {energy_units_left?:number}).energy_units_left;
-          if(inResource&&!assemblyActive(frameRef.current.assemblies?.[robot.team])){
-            if(robot.weak){setNotice('虚弱时无法取矿 · 返回己方补给区或基地');return;}
-            if(event.shiftKey&&robot.dual_cargo){
-              // Shift belongs to the return chord until released. Keep the parked hull still.
-              keys.current.delete('ShiftLeft');keys.current.delete('ShiftRight');
-              if(robot.unit_pickup){setNotice('请先松开 I，等待取矿停止');return;}
-              const {hands,bays}=robot.dual_cargo;
-              returnUnit.current=hands[1]??hands[0]??bays[1]??bays[0];
-              if(returnUnit.current==null)setNotice('当前没有可归还的能量单元');
-              nudgeNow(performance.now());return;
-            }
-            if(unitsOnBoard(robot)>=(robot.dual_cargo?4:3)){setNotice(robot.dual_cargo?'四矿满载 · Shift + I 归还一枚':'携带已满 · 前往己方装配区');return;}
-            if(stock===0){setNotice('己方资源站已无能量单元');return;}
-            if(!spot){setNotice('未收到己方资源站取矿位置');return;}
-            // Hold I while driving the last metre in: the send loop starts the grab on the first
-            // tick the arm can actually reach, so parking slightly off no longer needs another press.
-            heavyHold.current.pick=true;
-            const facing=Math.abs(shortest(Math.atan2(spot.dir[1],spot.dir[0]),robot.heading));
-            if(gap>spot.reach+PICK_REACH_SLACK)setNotice(`离取矿位还有 ${place.toFixed(1)} m：再向取矿台开近一点`);
-            else if(facing>PICK_FACING)setNotice('车头没有正对取矿口：先把车头转向取矿台再按住 I');
-            else if(Math.hypot(robot.vx||0,robot.vy||0)>=.6)setNotice('先把机体停稳，再按住 I 取矿');
-            else setNotice('按住 I 取矿：机械臂对准能量单元后会自动夹取');
-            nudgeNow(performance.now());
-            return;
-          }
-          // J holds the launcher installation at the workbench; I keeps the arm work (mining, ore board).
-          // The board is where the launcher note lives, so I never tries to install from a distance.
-          // The order board opens anywhere so the levels and their rewards can be read; the engine
-          // only accepts the order inside the assembly zone, which the board refuses up front.
-          openBoard(event);
-          if(!assemblyActive(frameRef.current.assemblies?.[robot.team]))selectedCore.current=0;
-          setAssembly(true);
-          return;
-        }
+        if(!robot.alive)return;
+        if(miningAvailable(robot))mine(robot,event.shiftKey);
+        else showAssembly(robot,event);
+        return;
       }
       // J: a 2027 heavy fits its 42 mm launcher at the team workbench — hold it while the installer
       // runs. Once the module is on, J does nothing and H is the remote delivery for everyone.
@@ -1640,6 +1668,23 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     document.addEventListener(moveEvent,onMove);
     if(!touch)surface?.addEventListener('mousedown',onDown);
     if(touch)touchPilot.current={
+      arm(order){
+        if(order==='release'){
+          heavyHold.current.pick=false;
+          nudgeNow(performance.now());
+          return;
+        }
+        const robot=robotRef.current;
+        if(!isLive()||openRef.current||cardRef.current||!robot?.alive||robot.role!=='heavy')return;
+        if(order==='assembly'){showAssembly(robot);return;}
+        if(assemblyActive(frameRef.current.assemblies?.[robot.team])){
+          setNotice('装配进行中 · 点「装配」继续操作');return;
+        }
+        if(!miningAvailable(robot)){
+          setNotice(order==='return'?'请到己方矿区归还能量单元':'请到己方矿区按住「取矿」');return;
+        }
+        mine(robot,order==='return');
+      },
       toggleBoost(){
         const active=!keys.current.delete('KeyC');
         if(active)keys.current.add('KeyC');
@@ -1762,7 +1807,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     const unlockAt=(level-1)*60,carry=level===4?2:1;
     const waiting=Math.max(0,Math.ceil(unlockAt-(frame.time??0)));
     const busy=assemblyActive(coreState);
-    const reason=!atAssembly?'需停在己方装配区（兑矿台）内下达装配'
+    const reason=!atAssembly?(touch?'请停在己方装配区':'需停在己方装配区（兑矿台）内下达装配')
       :piloted?.weak?'虚弱时无法装配，请返回己方补给区或基地'
       :assemblyActive(otherCore)&&otherCore?.difficulty===4?'对方四级装配占用双核心'
       :assemblyActive(otherCore)&&level===4?'对方装配中，暂不能借用核心'
@@ -1939,7 +1984,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   // reserve first. The on-board count is unchanged until the reserve runs out.
   const reserve=ammoKind(piloted)?Math.floor(fortressReserve(frame,piloted)/(is42(piloted.role)?10:1)):0;
   return <>
-    {touch&&!modal&&<TouchControls boostOn={boostOn} assistOn={assistOn} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing}/>}
+    {touch&&!modal&&<TouchControls boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing}/>}
     {preparing&&!broadcastCountdown&&!card&&<DriveStart robot={piloted} countdown={countdown} legs={!!legsFor} climb={climbMode}
       armed={!!ammoKind(piloted)&&(piloted.role!=='heavy'||piloted.launcher==='installed'||piloted.launcher==='fitted'&&teamLauncherUnlocked)}/>}
     {card&&<div className="pilot-penalty red" role="status">
@@ -1972,7 +2017,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         </div>
       </div>}
       {!dead&&<>
-        {!lob&&!modal&&<RoleInstruments robot={piloted} frame={frame} legs={!!legsFor} climb={climbMode}
+        {!lob&&!modal&&<RoleInstruments robot={piloted} frame={frame} legs={!!legsFor} climb={climbMode} standing={standing}
           spinning={spinning} climbing={climbing} boost={boostActive} jumping={jumping} landing={jump.current.stage==='land'}
           high={jump.current.mode==='high'} marks={!!jumpMarks?.current} units={unitsOnBoard(piloted)} canBuy={canBuy} assembly={!!assembling}/>}
         {!preparing&&<AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
@@ -2005,14 +2050,15 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         {heatBlocked&&!heatLocked&&!dead&&triggerHeld&&<div className="pilot-heatlock">热量保护 · 暂停射击</div>}
       </div>
       {!dead&&!modal&&<div className="pilot-prompts">
-        <WorkProgress robot={piloted}/>
+        <WorkProgress robot={piloted} standing={standing}/>
         <RuneProgress frame={frame} robot={piloted} hold={runePress.current.progress(performance.now())}/>
         {report&&<div className="pilot-notice" role="status">{report}</div>}
         {notice?<div className="pilot-notice" role="status"><i/>{pilotPrompt(notice)}</div>
           :report?null
-          :guide&&<div className="pilot-notice supply" role="status">{pilotPrompt(guide)}</div>}
+          :(!piloted.unit_pickup||piloted.unit_pickup.stage==='carrying')&&guide&&<div className="pilot-notice supply" role="status">{pilotPrompt(guide)}</div>}
         {!touch&&!locked&&<div className="pilot-grab" role="status">{lockError
           ?'未锁定鼠标 · 点击重试，或用 Edge / Chrome 打开游戏'
+          :piloted.role==='heavy'&&piloted.launcher!=='installed'&&piloted.launcher!=='fitted'?'点击画面锁定鼠标 · 安装发射机构后开火 · P 菜单'
           :lan?'点击画面锁定鼠标 · 再按左键开火 · P 菜单':'点击画面锁定鼠标 · 再按左键开火 · P 暂停'}</div>}
       </div>}
       {clearing&&<div className="pilot-evacuate" role="status">
@@ -2024,7 +2070,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         gold={gold} reviveCost={reviveCost} freePicked={freePicked} onBuy={buyRevive} onFree={pickFreeRevive}
         fast={fastRespawn} notice={notice}/>}
     </>}
-    {menu&&<DriveMenu lan={lan} robot={piloted} sensitivity={sensitivity} paused={paused} canBuy={canBuy} atSupply={inSupply(piloted,frame)} masked={card} legs={!!legsFor}
+    {menu&&<DriveMenu portrait={portrait} lan={lan} robot={piloted} sensitivity={sensitivity} paused={paused} canBuy={canBuy} atSupply={inSupply(piloted,frame)} masked={card} legs={!!legsFor}
       climb={climbMode} sentry={sentry} clearing={clearing} gold={gold} reviveCost={reviveCost}
       fullscreen={fullscreen} onFullscreen={onFullscreen} sound={sound} onSound={onSound}
       onResume={resume} onWatch={onWatch} confirming={confirming} onConfirm={setConfirming} onExit={exitMatch}/>}
@@ -2040,7 +2086,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       <div className="pilot-backdrop drive-core-shade" onClick={closeAssembly}/>
       <CoreConsole robot={piloted} s={coreState} time={frame.time} selected={selectedCore.current} work={coreJob.current}
         onSelect={side=>operateCore(null,side)} onWork={job=>operateCore(job)}
-        onExtract={orderExtract} onClose={closeAssembly} notice={notice}/>
+        onExtract={orderExtract} onClose={closeAssembly} notice={pilotPrompt(notice)}/>
     </>}
     {enabled&&assembly&&heavy&&!card&&!dead&&!assembling&&<>
       <div className="pilot-backdrop" onClick={closeAssembly}/>
@@ -2074,7 +2120,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     </>}
     {enabled&&store&&!card&&!dead&&<>
       <div className="pilot-backdrop" onClick={closeStore}/>
-      <div className={`pilot-panel pilot-store ${store.tab==='ammo'?'pilot-ammo-board':''}`} role="dialog" aria-label={store.tab==='ammo'?`${storeKind??''} 弹丸补给面板`:'远程补给'}>
+      <div data-supply={store.mode} className={`pilot-panel pilot-store ${store.tab==='ammo'?'pilot-ammo-board':''}`} role="dialog" aria-label={store.tab==='ammo'?`${storeKind??''} 弹丸补给面板`:'远程补给'}>
         <div className="pilot-heading"><Coins size={16}/><span>{store.tab==='ammo'?`${storeKind} 弹丸补给`:'远程补给'}</span>
           <em>{store.mode==='local'?'本地 · 立即补弹':'远程 · 6 秒送达'} · {piloted.slot} 号</em>
           <button className="pilot-x" onClick={closeStore} aria-label="关闭购买">✕</button></div>

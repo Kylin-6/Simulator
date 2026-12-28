@@ -576,7 +576,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             if e.tick == 0 && !p.profile.is_null() {
                 action["profile"] = p.profile.clone()
             }
-            if p.public["model"] == 305 {
+            if navigation::pilot::balance_pilot(&p.public["model"]) {
                 pilots.push(format!("{team}-{slot}"))
             }
             cmd[&team][&slot] = action;
@@ -650,7 +650,11 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                     *fresh=false;if next["patrol"]==true{until.get_or_insert(e.tick+300);patrols.push(id.clone());}
                     let slot=robot.slot.to_string();let mut a=plan["actions"][&robot.team][&slot].clone();
                     let Some(fields)=a.as_object_mut()else{return false};
-                    for key in ["heading","yaw_rate","yaw_boost","climb","power","jump","transform","crouch","leg_height","lean"]{fields.remove(key);}
+                    if next["cross"]==true || next["motion"]["transform"].is_boolean() || next["motion"]["climb"].is_number() {
+                        fields.remove("yaw_rate");
+                        fields.remove("scan_trim_yaw");
+                    }
+                    for key in ["heading","yaw_boost","climb","power","jump","transform","crouch","leg_height","lean"]{fields.remove(key);}
                     fields.insert("brake".into(),json!(false));
                     if let Some(m)=next["motion"].as_object(){fields.extend(m.clone())}
                     cmd[&robot.team][&slot]=a;true

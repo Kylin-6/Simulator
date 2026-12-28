@@ -1,4 +1,5 @@
 import donor from './launcher3508.json';
+import {fitA234} from './a234';
 import * as THREE from 'three';
 import {lodKey} from './robotLod';
 
@@ -163,4 +164,5 @@ export function install3508(root:THREE.Object3D){
     else mesh.position.z+=i?donor.offset:-donor.offset;
     frame.add(mesh);
   });
+  if(kind==='A234')fitA234(root,part);
 }

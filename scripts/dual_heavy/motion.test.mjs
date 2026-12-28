@@ -32,6 +32,8 @@ test('six independently seekable clips and fourteen revolute joints in the GLB',
     sweep(i,()=>{
       for(const s of sides){
         const prefix=name(s),j=k=>pos(prefix+'J'+k);
+        const input=get(prefix+'WristPinion'),output=get(prefix+'J6');
+        near(input.quaternion.angleTo(output.quaternion.clone().invert()),0,.001);
         near(j(1).distanceTo(j(4)),upper);near(j(4).distanceTo(j(5)),fore);
         near(j(5).distanceTo(pos(prefix+'TCP')),tool);
         for(let k=1;k<=7;k++){

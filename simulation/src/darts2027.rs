@@ -1,7 +1,8 @@
 //! RMUC 2027 §5.7.3 and table 5-2. Times are game seconds. The target trajectory,
 //! guidance, spread and closing speed are Court approximations, not referee data.
 use super::*;
-use rapier3d::na::Vector3;
+use rapier3d::na::{Isometry3, UnitQuaternion, Vector3};
+use rapier3d::prelude::{ColliderBuilder, ColliderHandle, RigidBodyBuilder, RigidBodyHandle, SharedShape};
 
 const OPEN: f64 = 7.0;
 const FIRE: f64 = 30.0;
@@ -10,6 +11,12 @@ const WINDOW: f64 = 40.0;
 const COOLDOWN: f64 = 15.0;
 const FLIGHT: f64 = 2.2;
 const DART_MASS_KG: f64 = 0.200;
+const SPENT_SECONDS: f64 = 10.;
+// Rulebook fig. 4-13 and construction spec fig. 2-7, metres. The
+// detector-plane footprint uses the trigger's full frontal envelope.
+const HALF_PLATE: f64 = 0.140 / 2.;
+const SIDE_LIMIT: f64 = HALF_PLATE - 0.04510 / 2.;
+const SLOPE_LIMIT: f64 = HALF_PLATE - 0.04210 / 2.;
 const RANGE: f64 = 0.28;
 const EPS: f64 = 1e-8;
 
@@ -36,25 +43,48 @@ struct Flight {
     due: f64,
     aim: f64,
     error: [f64; 2],
+    #[serde(skip)]
+    infrared: bool,
 }
 
-// One game trajectory for rendering, interception and scoring. The end point
-// is the guide lamp in the STEP export, before carriage motion and spread.
+struct SpentDart {
+    body: RigidBodyHandle,
+    target: Target,
+    fired: f64,
+    contact: f64,
+}
+
+// The plate, trajectory and physics collider share the same STEP datum.
+// The green lamp follows the same carriage but is below and forward of it.
 struct DartArc {
     start: [f64; 3],
     axis: [f64; 3],
     end: [f64; 3],
+    normal: Vector3<f64>,
     lift: f64,
 }
 
 impl DartArc {
-    fn point(&self, u: f64, lateral: f64, vertical: f64) -> [f64; 3] {
+    fn uphill(&self) -> Vector3<f64> {
+        Vector3::new(-self.normal.z * self.normal.x.signum(), 0., self.normal.x.abs())
+    }
+
+    fn detects(&self, tip: [f64; 3], offset: f64, incoming: Vector3<f64>) -> bool {
+        let delta = Vector3::from(tip) - Vector3::from(self.end) - Vector3::y() * offset;
+        incoming.dot(&self.normal) < 0.
+            && delta.dot(&self.normal).abs() <= EPS
+            && delta.y.abs() <= SIDE_LIMIT + EPS
+            && delta.dot(&self.uphill()).abs() <= SLOPE_LIMIT + EPS
+    }
+
+    fn point(&self, u: f64, lateral: f64, uphill: f64) -> [f64; 3] {
         let u = u.clamp(0., 1.);
         let v = 1. - u;
+        let shift = self.uphill() * uphill;
         let air = [
-            self.start[0] * v + self.end[0] * u,
+            self.start[0] * v + (self.end[0] + shift.x) * u,
             self.start[1] * v + (self.end[1] + lateral) * u,
-            self.start[2] * v + (self.end[2] + vertical) * u + self.lift * u * v,
+            self.start[2] * v + (self.end[2] + shift.z) * u + self.lift * u * v,
         ];
         // Stay on the spring rail until the tail clears its front edge
         // (0.518 m ahead plus 0.2164 m of shaft). Round up to a full tick
@@ -74,11 +104,11 @@ impl DartArc {
         let u = ((time - f.fired) / FLIGHT).clamp(0., 1.);
         // Ease into tracking from the launch aim. Both moving modes follow
         // the actual carriage through their different relocation schedules.
-        // Travel correction fractions calibrated on paired single shots.
-        // Late relocation leaves less time to correct. Spread stays unchanged.
+        // Preserve the paired-shot calibration in usable plate widths.
+        // Late relocation leaves less time to correct.
         let correction = match f.target {
-            Target::RandomMoving => 0.891,
-            Target::TerminalMoving => 0.7205,
+            Target::RandomMoving => 0.896559,
+            Target::TerminalMoving => 0.7347545,
             _ => 0.,
         };
         let blend = correction * u * u * (3. - 2. * u);
@@ -111,6 +141,8 @@ pub(crate) struct Darts {
     paused_rune: f64,
     paused_crossings: BTreeMap<String, (f64, f64)>,
     flights: Vec<Flight>,
+    spent: Vec<SpentDart>,
+    carriage: Option<ColliderHandle>,
     from: f64,
     to: f64,
     move_start: f64,
@@ -213,12 +245,12 @@ impl Engine {
         ];
         let enemy = opponent(team);
         let b = if outpost { &self.outposts[enemy] } else { &self.bases[enemy] };
-        // DartGuideLight bounding-box centres, local X/Y/Z in Three.js metres,
-        // from outpost-rmuc2027.glb and base-crown-rmuc2027.glb respectively.
+        // FixedSteel front face on the outpost and DartArmorSticker on
+        // the base (local Three.js X/Y/Z, in metres).
         let [x, height, side] = if outpost {
-            [0.164932, 1.445561, -0.000104]
+            [0.073894, 1.525158, -0.000104]
         } else {
-            [0.091798, 1.041916, -0.000004]
+            [0.00075446, 1.12131897, 0.]
         };
         let sign = if enemy == "red" { 1. } else { -1. };
         // Longitudinal edge of the lower slide in DartAssembly (GLB metres).
@@ -228,9 +260,52 @@ impl Engine {
             start,
             axis: axis.into(),
             end: [b.x + sign * x, b.y + sign * side, b.z + height],
+            normal: Vector3::new(sign * 0.46174568, 0., 0.8870124).normalize(),
             lift: 0.5 * n(&self.sim, "gravity_mps2") * FLIGHT * FLIGHT,
         }
     }
+    pub(crate) fn install_dart_plates(&mut self) {
+        for team in ["red", "blue"] {
+            for out in [false, true] {
+                let arc = self.dart_arc(team, out);
+                // Depth is a collision proxy behind the measured front plane.
+                let half_depth = 0.014;
+                let plate = ColliderBuilder::cuboid(HALF_PLATE, HALF_PLATE, half_depth)
+                    .rotation(Vector3::y() * arc.normal.x.atan2(arc.normal.z))
+                    .translation(Vector3::from(arc.end) - arc.normal * half_depth)
+                    .restitution(n(&self.sim["drone_impact"], "restitution"));
+                let handle = self.physics.as_mut().unwrap().colliders.insert(plate);
+                if !out { self.darts.get_mut(team).unwrap().carriage = Some(handle); }
+            }
+        }
+    }
+
+    // Local +Z points forward. Keep the origin at the nose, as in the
+    // renderer. Rapier computes the centre of mass from the whole shape.
+    fn drop_dart(&mut self, team: &str, f: &Flight, tip: [f64; 3], incoming: Vector3<f64>,
+                 velocity: Vector3<f64>) {
+        let contact = self.time();
+        let world = self.physics.as_mut().unwrap();
+        let rotation = UnitQuaternion::rotation_between(&Vector3::z(), &incoming).unwrap_or_default();
+        let body = world.bodies.insert(RigidBodyBuilder::dynamic()
+            .position(Isometry3::from_parts(Vector3::from(tip).into(), rotation))
+            .linvel(velocity).ccd_enabled(true));
+        // DartRound1 and GuidedDart share the 237.4 mm nose-to-tail length.
+        let mut parts = vec![
+            (Isometry3::translation(0., 0., -0.02255), SharedShape::ball(0.02255)),
+            (Isometry3::translation(0., 0., -0.128), SharedShape::capsule_z(0.096, 0.0134)),
+        ];
+        let (span, front) = if f.target.moving() { (0.079, 0.096) } else { (0.0816, 0.1892) };
+        for angle in [1., 3.] {
+            let pose = Isometry3::new(Vector3::new(0., 0., -(0.2374 + front) / 2.),
+                Vector3::z() * (angle * std::f64::consts::FRAC_PI_4));
+            parts.push((pose, SharedShape::cuboid(span, 0.0012, (0.2374 - front) / 2.)));
+        }
+        world.colliders.insert_with_parent(ColliderBuilder::compound(parts)
+            .mass(DART_MASS_KG).friction(0.65), body, &mut world.bodies);
+        self.darts.get_mut(team).unwrap().spent.push(SpentDart {body, target:f.target, fired:f.fired, contact});
+    }
+
     pub(super) fn direct_fleet(&self, actions: &mut [Action]) {
         let now = self.time();
         for (r, action) in self.robots.iter().zip(actions) {
@@ -340,6 +415,8 @@ impl Engine {
                 }
                 let id = drone.id.clone();
                 let hit: [f64; 3] = (a + (b-a) * t).into();
+                let incoming = (b-a) / self.micro_dt;
+                self.drop_dart(team, &f, hit, incoming, incoming - delta * (mass / DART_MASS_KG));
                 self.event("dart_miss",json!({"team":team,"target":f.target,"reason":"无人机拦截","drone":id,
                     "disabled":lost,"impulse_n_s":delta.norm() * mass,"position":hit,"fired":f.fired,"x":hit[0],"y":hit[1],"z":hit[2]}));
             }
@@ -364,10 +441,18 @@ impl Engine {
                 entry["direction"] = json!(direction);
                 entry
             }).collect();
+            let spent: Vec<_> = d.spent.iter().map(|s| {
+                let body = &self.physics.as_ref().unwrap().bodies[s.body];
+                let p = body.translation();
+                let q = body.rotation();
+                json!({"fired":s.fired, "target":s.target, "contact":s.contact,
+                    "position":[p.x,p.y,p.z], "quaternion":[q.i,q.j,q.k,q.w],
+                    "opacity":(1. - (now - s.contact) / SPENT_SECONDS).clamp(0., 1.)})
+            }).collect();
             result[team] = json!({"phase":phase,"gate":gate,"phase_left":left,"credits":d.credits(now),
                 "remaining":4-d.fired,"hits":d.hits,"target":d.target,"can_switch":d.switchable && phase=="open",
                 "window":d.window(now),"blocked_until":d.blocked[(d.target==Target::Outpost) as usize],
-                "offset":offset,"settled":settled,"flights":flights,"blind_until":d.blind_until,
+                "offset":offset,"settled":settled,"flights":flights,"spent":spent,"blind_until":d.blind_until,
                 "pause_until":d.pause_until,"base_disabled_until":d.zone_off[0],"outpost_disabled_until":d.zone_off[1]});
         }
         result
@@ -397,7 +482,8 @@ impl Engine {
                 return Err("闸门未完全开启或发射时间已结束".into());
             }
             let aim = d.detector(now).0;
-            let error = [(self.random() - 0.5) * 0.11, (self.random() - 0.5) * 0.11];
+            let error = [(self.random() - 0.5) * 2.2 * SLOPE_LIMIT,
+                         (self.random() - 0.5) * 2.2 * SIDE_LIMIT];
             let random = self.random();
             let d = self.darts.get_mut(team).unwrap();
             if d.target.moving() {
@@ -410,6 +496,7 @@ impl Engine {
                 due: now + FLIGHT,
                 aim,
                 error,
+                infrared: true,
             });
             let payload = json!({"team":team,"target":d.target,"remaining":4-d.fired});
             self.event("dart_launch", payload);
@@ -450,6 +537,22 @@ impl Engine {
     pub(crate) fn advance_darts(&mut self) {
         let now = self.time();
         for team in ["red", "blue"] {
+            let d = self.darts.get_mut(team).unwrap();
+            let world = self.physics.as_mut().unwrap();
+            // A rebuilt test field can omit the detector colliders.
+            if let Some(plate) = d.carriage.and_then(|h| world.colliders.get_mut(h)) {
+                let rail_y = self.bases[opponent(team)].y + d.detector(now).0;
+                let mut p = *plate.translation();
+                if p.y != rail_y {
+                    p.y = rail_y;
+                    plate.set_translation(p);
+                }
+            }
+            d.spent.retain(|s| {
+                if now + EPS < s.contact + SPENT_SECONDS { return true; }
+                world.remove_dart(s.body);
+                false
+            });
             while self.darts[team]
                 .flights
                 .first()
@@ -467,19 +570,24 @@ impl Engine {
                 let (offset, settled) = if out { (0., true) } else { d.detector(now) };
                 let arc = self.dart_arc(team, out);
                 let impact = arc.sample(&f, f.due, offset);
+                let before = f.due - physics::PHYSICS_DT;
+                let prior = arc.sample(&f, before, if out { 0. } else { d.detector(before).0 });
+                let incoming = (Vector3::from(impact) - Vector3::from(prior)) / physics::PHYSICS_DT;
+                // S88: every successfully launched round has an active trigger.
                 let miss = if d.window(now) <= 0. || now + EPS < d.blocked[out as usize] {
                     Some("检测窗口关闭")
                 } else if b.hp <= 0. || (out && b.owner.as_deref() == Some(team)) {
                     Some("目标已失效")
                 } else if !settled {
                     Some("检测模块移动中")
-                } else if (impact[2] - arc.end[2]).abs() > 0.05 + EPS
-                    || (impact[1] - arc.end[1] - offset).abs() > 0.05 + EPS
-                {
+                } else if !f.infrared {
+                    Some("未检测到红外信号")
+                } else if !arc.detects(impact, offset, incoming) {
                     Some("落点偏离")
                 } else {
                     None
                 };
+                self.drop_dart(team, &f, impact, incoming, incoming);
                 let mut event = json!({"team":team,"target":f.target,"fired":f.fired,
                     "x":impact[0],"y":impact[1],"z":impact[2]});
                 if let Some(reason) = miss {
@@ -670,7 +778,8 @@ mod tests {
                 m.events.clear();
                 m.referee_recent_events.clear();
                 m.rng = i;
-                m.darts.insert("red".into(), Darts::default());
+                let carriage = m.darts["red"].carriage;
+                m.darts.insert("red".into(), Darts { carriage, ..Default::default() });
                 m.darts.insert("blue".into(), Darts::default());
                 m.bases.get_mut("blue").unwrap().hp = 5000.;
                 open(&mut m, name);
@@ -680,6 +789,8 @@ mod tests {
                 at(&mut m, t + FLIGHT);
                 m.advance_darts();
                 hits += m.darts["red"].hits as u32;
+                at(&mut m, t + FLIGHT + SPENT_SECONDS);
+                m.advance_darts();
             }
             assert_eq!(hits, expected, "{name}");
             println!("{name} {hits}/1000");
@@ -703,7 +814,7 @@ mod tests {
         }
     }
     #[test]
-    fn dart_arc_climbs_turns_and_finishes_at_the_guide_light() {
+    fn dart_arc_climbs_turns_and_finishes_on_the_sloped_plate() {
         for name in ["outpost", "fixed", "random_moving", "terminal_moving"] {
             let mut m = game();
             open(&mut m, name);
@@ -725,7 +836,7 @@ mod tests {
             }
             let contact = point(f.due);
             let b = if out { &m.outposts["blue"] } else { &m.bases["blue"] };
-            assert!((contact[2] - b.z - if out { 1.445561 } else { 1.041916 }).abs() < EPS);
+            assert!((contact[2] - b.z - if out { 1.525158 } else { 1.12131897 }).abs() < EPS);
             let offset = d.detector(f.due).0;
             let miss = (contact[1] - arc.end[1] - offset).abs();
             if f.target.moving() {
@@ -741,7 +852,7 @@ mod tests {
             }
             at(&mut m, 37. + FLIGHT);
             m.advance_darts();
-            let kind = if miss <= 0.05 + EPS { "dart_hit" } else { "dart_miss" };
+            let kind = if miss <= SIDE_LIMIT + EPS { "dart_hit" } else { "dart_miss" };
             let hit = m.events.iter().find(|e| e["type"] == kind).unwrap();
             assert!((m.darts["red"].detector(m.time()).0 - offset).abs() < EPS);
             for (key, value) in ["x","y","z"].into_iter().zip(contact) {
@@ -749,6 +860,77 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn dart_trigger_must_fit_the_tilted_face_and_emit_infrared() {
+        let mut m = game();
+        for team in ["red", "blue"] {
+            for out in [false, true] {
+                let arc = m.dart_arc(team, out);
+                let sign = arc.normal.x.signum();
+                let b = if out { &m.outposts[opponent(team)] } else { &m.bases[opponent(team)] };
+                let lamp = if out {
+                    [b.x + sign*0.164932, b.y - sign*0.000104, b.z + 1.445561]
+                } else {
+                    [b.x + sign*0.091798, b.y - sign*0.000004, b.z + 1.041916]
+                };
+                let incoming = -arc.normal;
+                assert!(!arc.detects(lamp, 0., incoming));
+                assert!(!arc.detects(arc.end, 0., -incoming));
+                let offset = if out { 0. } else { 0.24 };
+                let fits = |y, h| arc.detects(arc.point(1., offset+y, h), offset, incoming);
+                assert!(fits(SIDE_LIMIT, -SLOPE_LIMIT));
+                assert!(!fits(-SIDE_LIMIT-0.0001, 0.));
+                assert!(!fits(0., SLOPE_LIMIT+0.0001));
+            }
+        }
+        open(&mut m, "fixed");
+        launch(&mut m, 37.);
+        m.darts.get_mut("red").unwrap().flights[0].infrared = false;
+        at(&mut m, 39.2);
+        m.advance_darts();
+        assert_eq!(m.darts["red"].hits, 0);
+        assert_eq!(m.darts["red"].spent.len(), 1);
+    }
+
+    #[test]
+    fn dart_bounces_falls_and_expires_without_scoring_twice() {
+        for target in ["fixed", "outpost", "random_moving"] {
+            let mut m = game();
+            open(&mut m, target);
+            launch(&mut m, 37.);
+            at(&mut m, 39.2);
+            m.advance_darts();
+            let d = &m.darts["red"];
+            assert!(d.flights.is_empty());
+            assert_eq!(d.hits, 1);
+            let h = d.spent[0].body;
+            let body = &m.physics.as_ref().unwrap().bodies[h];
+            assert!((body.mass() - DART_MASS_KG).abs() < EPS);
+            let collider = body.colliders()[0];
+            let start = *body.translation();
+            let normal = m.dart_arc("red", target == "outpost").normal;
+            assert!(body.linvel().dot(&normal) < 0.);
+            for k in 1..=60 {
+                m.advance(&json!({}));
+                let body = &m.physics.as_ref().unwrap().bodies[h];
+                let p = body.translation();
+                if k == 1 { assert!(body.linvel().dot(&normal) > 0., "{target} {:?}",body.linvel()); }
+                assert!(p.z > -0.01);
+            }
+            let rest = &m.physics.as_ref().unwrap().bodies[h];
+            assert!(rest.translation().z < start.z - 0.5);
+            assert!(rest.linvel().norm() < 0.1, "{target} {:?}",rest.linvel());
+            at(&mut m, 44.2);
+            assert_eq!(m.dart_frame()["red"]["spent"][0]["opacity"], 0.5);
+            at(&mut m, 49.2);
+            m.advance_darts();
+            assert_eq!(m.darts["red"].hits, 1);
+            assert!(m.darts["red"].spent.is_empty());
+            let world = m.physics.as_ref().unwrap();
+            assert!(!world.bodies.contains(h) && !world.colliders.contains(collider));
+        }
+    }
+
     #[test]
     fn dart_mass_contact_draw_and_disabled_body() {
         let mut outcomes = [false; 2];

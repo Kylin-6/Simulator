@@ -7,6 +7,8 @@ import {bindLauncherRollers} from './robotRig';
 import {bindDogleg} from './dogleg';
 import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
+import {sentryFine} from './sentryYaw';
+import {omniFeedAngle} from './rmCad';
 import {bindStockMotion} from './stockMotion';
 import {stockMast} from './stockGripper';
 import {ResourceStation} from './ResourceStation';
@@ -33,7 +35,7 @@ import {Venue} from './venue';
 import type {SoulAudio} from './media';
 import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld,chassisOrientation} from './world';
 import {fpvResolutionScale} from './logistics';
-import {bindGroundOptics,rideLens,type GroundPose} from './groundOptics';
+import {bindGroundOptics,groundNear,rideLens,type GroundPose} from './groundOptics';
 import {bindLensClearance} from './lensClearance';
 import {lobScope,pilotAim,tdtSight,groundSight} from './scope';
 import {bindTdtSightMask,tdtClearRadius} from './tdt';
@@ -41,7 +43,7 @@ import {useSightRenderer,SightRig} from './sight';
 import {legRig,poseLegs,applyArmorNumber} from './robotRig';
 import {bindBalanceFall} from './balanceFall';
 import {plateLamp,mountReader} from './robotSignals';
-import {bindHeavyConcept,HEAVY_CONCEPT,HEAVY_DUAL,heavyUnit,heavyWorking,poseHeavyFrame} from './heavyConcept';
+import {bindHeavyConcept,HEAVY_CONCEPT,HEAVY_DUAL,heavyUnit,poseHeavyFrame} from './heavyConcept';
 import {bindDualHeavy} from './dualHeavy';
 import {runeActive,runeArmLight} from './runeLights';
 import {useRobotScene,isCustomAsset} from './customModels';
@@ -50,7 +52,7 @@ import {bindRobotLod,fieldDetailNodes,STEP_FIELD,STEP_OUTPOST} from './robotLod'
 import {DART_ASSET,STATION_ASSET,createDartFleet,createDartStation,removeStaticDartStations} from './dartStations';
 import {BASE_RECEIVER,bindDartDetector,restoreBaseCrown} from './baseCrown';
 import {BASE_STICKER,DETECTOR_STICKER,installBaseStickers} from './baseStickers';
-import {updateDartFlights} from './dartScene';
+import {disposeDartFades,updateDartFlights} from './dartScene';
 import {MapDetails,StructureDetails} from './fieldDetails';
 import {createTechCore} from './techCore';
 import {fieldFinish} from './fieldSurfaces';
@@ -258,6 +260,7 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
   useLayoutEffect(()=>{
     if(body?.userData.rm27==='TDT')return bindTdtSightMask(asset,clearSight);
   },[asset,body,clearSight]);
+  const feedRotor=useMemo(()=>asset.getObjectByName('OmniFeedRotor'),[asset]);
   const gunRest=useMemo(()=>pitch?.position.clone(),[pitch]);
   // RMUC 2027 heavy robots: the modular 42 mm launcher appears once it is fitted at the workbench.
   const launcherModule=asset.getObjectByName('LauncherModule');
@@ -286,17 +289,20 @@ function RobotModel({id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCo
     if(pitch)pitch.rotation.z=elevation;
     drivePitch(elevation);
     const fold=THREE.MathUtils.clamp(THREE.MathUtils.lerp(old.transform_progress??0,r.transform_progress??0,alpha),0,1);
-    const mainWas=old.tdt_major_yaw??old.aim;
-    const main=mainWas+yawDelta(mainWas,r.tdt_major_yaw??r.aim)*alpha;
     if(r.model_slot===2734||r.model_slot===2735){
       const lengths=r.model_slot===2735?r.legs?.map((l,k)=>l+((old.legs?.[k]??l)-l)*(1-alpha)):undefined;
-      foldOmni(fold,lengths,r.hip_angle??0,undefined,!r.alive);
-    }else foldOmni(fold,undefined,undefined,main-aimNow);
+      const hip=r.hip_angle??0,was=old.hip_angle??hip;
+      foldOmni(fold,lengths,was+yawDelta(was,hip)*alpha,undefined,!r.alive,
+        lengths?{court:f.court,position:posePos,rotation:group.current.quaternion,old,now:r}:undefined);
+    }else foldOmni(fold,undefined,undefined,sentryFine(old,r,alpha));
     // Visual phase only. A complete number of turns ends at the rest pose.
     const shotAge=THREE.MathUtils.lerp(feed.current.previous?.time??f.time,f.time,alpha)-(r.last_shot_time??-Infinity);
     rollers(r.alive&&r.last_shot_time&&shotAge>=0&&shotAge<.5?shotAge*Math.PI*16:0);
     optics.steer(headingNow-aimNow,elevation);
-    if(pitch&&gunRest)pitch.position.x=gunRest.x-pulse('shot:'+id,is42(r.role)?.22:.08)*(is42(r.role)?.06:.015);
+    // A rigid dual-pivot feed has no linear recoil joint. Index the discs
+    // from the interpolated ammo count so replay seeks never accumulate drift.
+    if(feedRotor)feedRotor.rotation.y=omniFeedAngle(-THREE.MathUtils.lerp(old.ammo,r.ammo,alpha));
+    else if(pitch&&gunRest)pitch.position.x=gunRest.x-pulse('shot:'+id,is42(r.role)?.22:.08)*(is42(r.role)?.06:.015);
     if(launcherModule)launcherModule.visible=r.launcher==='fitted'||r.launcher==='installed';
     if(concept)poseHeavyFrame(concept,f,feed.current.previous,r,old,alpha,headingNow-aimNow,
       old.pitch+(r.pitch-old.pitch)*alpha,!!hidden&&r.alive,displayedSeats.get(feed));
@@ -797,15 +803,14 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
     // marks it as the cockpit lens, so the resolution controller reads the truth for this frame.
     firstPerson.current=false;
     if(pilot)groundSight.id='';
-    // TDT's offset lens sweeps past its armour inside the usual 100 mm near plane.
     // Restore the normal depth range even on a cut to the intro or commander view.
     const driving=mode==='fpv'&&!station&&!shot?feed.current.frame:null;
     const driver=driving?.robots.find(r=>r.id===selected);
     const concept=driver?.model_asset===HEAVY_CONCEPT||driver?.model_asset===HEAVY_DUAL;
-    const workCamera=driving&&driver?.alive&&driver.role==='heavy'&&(heavyWorking(driver,driving)||concept&&driver.launcher==='installing');
+    const workCamera=driving&&driver?.alive&&concept&&driver.launcher==='installing';
     const cam=camera as THREE.PerspectiveCamera;
     const lens=driver&&!workCamera?groundLenses.get(feed):undefined;
-    const maxNear=mode==='ghost' ? .025 : driver?.role==='sentry' ? .01 : .1;
+    const maxNear=mode==='ghost' ? .025 : groundNear(driver);
     const clearance=lensClearances.get(feed);
     if(!lens)clearance?.reset();
     const near=lens&&clearance?clearance(lens.base,lens.position,FPV_FOV,cam.aspect,maxNear):maxNear;
@@ -879,18 +884,16 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       const own=pilot&&pilot===r.id;
       const was=feed.current.previous?.robots.find(o=>o.id===r.id)||r,alpha=liveAlpha(feed.current);
       const hd=(was.heading??r.heading??0)+yawDelta(was.heading??r.heading??0,r.heading??0)*alpha;
-      // Mining and feeding a core cannot be read from inside the machine, so those steps are watched
-      // in the same third-person chase view as the 跟随 camera. `carrying` is deliberately left out:
-      // once the gripper holds its unit and the robot drives off the pad the cockpit takes over again,
-      // which is what the third unit riding in the jaws needs.
+      // Only the bench swap detaches the view. Picking and feeding the core
+      // stay on the posed VT03, including the handoff back to manual aim.
       if(workCamera){
         const view=workEye.current;
         if(view.id!==r.id){restart();view.id=r.id;view.look=null;view.eye.copy(camera.position);}
         const focus=point(r,.40,f.court.width,f.court.height);
         if(!view.look)view.look=focus.clone();
         else view.look.lerp(focus,dampFactor(6,dt));
-        const bearing=hd+(concept?.75:0),back=concept?1.65:FOLLOW_BACK;
-        workEyeAt.set(view.look.x-Math.cos(bearing)*back,view.look.y+(concept?1.15:FOLLOW_EYE),view.look.z-Math.sin(bearing)*back);
+        const bearing=hd+.75,back=1.65;
+        workEyeAt.set(view.look.x-Math.cos(bearing)*back,view.look.y+1.15,view.look.z-Math.sin(bearing)*back);
         workEyeAt.x=THREE.MathUtils.clamp(workEyeAt.x,-f.court.width/2+.6,f.court.width/2+.6);
         workEyeAt.z=THREE.MathUtils.clamp(workEyeAt.z,-f.court.height/2+.6,f.court.height/2+.6);
         view.eye.lerp(workEyeAt,dampFactor(3,dt));
@@ -1086,7 +1089,9 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       // and further steps wait out a cool-down instead of blurring the field for nothing.
       if(p.verify){
         p.verify=false;
-        if(avg>p.stepAvg*.9){
+        // On a 144 Hz display a change from 133 to 143 FPS is already
+        // successful. Requiring 10% would undo it and lock out the controller.
+        if(avg>p.stepAvg*.9&&!(high&&avg<=slow)){
           p.ratio=Math.min(p.stepFrom,p.ceiling);setRatio(p.ratio*link);p.applied=p.ratio*link;p.cool=20;p.fast=0;
           // The sharper ratio was not faster in practice: wait longer before probing again.
           p.probeWait=Math.min(32,p.probeWait*2);
@@ -1106,7 +1111,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       // step is tried on its own; a failed attempt doubles the wait, so a machine that really cannot
       // afford the pixels settles instead of stepping up and down in a loop.
       p.quiet=avg>slow?0:p.quiet+1;
-      if(next<=p.ratio&&p.ratio<p.ceiling-.01&&p.quiet>=p.probeWait){next=Math.min(p.ceiling,p.ratio+.08);p.quiet=0;}
+      if(next<=p.ratio&&p.ratio<p.ceiling-.01&&p.quiet>=(high?Math.max(20,p.probeWait):p.probeWait)){next=Math.min(p.ceiling,p.ratio+.08);p.quiet=0;}
       if(Math.abs(next-p.ratio)>.01){
         if(next<p.ratio){p.stepFrom=p.ratio;p.stepAvg=avg;p.verify=true;}
         if(next>p.ratio)p.probeWait=4;
@@ -1116,7 +1121,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       // every fourth frame: a map refreshed a few times a second leaves each robot's shadow trailing a
       // step behind it, which reads as lag rather than as a cheaper picture. The thresholds are
       // absolute milliseconds so they mean the same thing on a 60 Hz and a 240 Hz panel.
-      p.shadow=touch?(avg>.026?4:avg>.018?3:2):mode==='fpv'?(p.hz>=120?3:2):
+      p.shadow=touch?(avg>.026?4:avg>.018?3:2):mode==='fpv'?(high&&p.hz>=90?3:2):
         avg>.026?Math.min(4,p.shadow+1):avg<.018?Math.max(1,p.shadow-1):p.shadow;
       // Keep the moving shadow near 36 Hz on fast displays, with full-rate poses.
       if(options.quality!=='high'&&!touch)
@@ -1260,6 +1265,7 @@ interface CourtSceneProps {
 function DartFlights({feed}:{feed:MutableRefObject<RenderFeed>}){
   const launcher=useGLTF(DART_ASSET).scene;
   const fleet=useMemo(()=>createDartFleet(launcher),[launcher]);
+  useEffect(()=>()=>disposeDartFades(fleet),[fleet]);
   useFrame(()=>{
     const {frame,previous}=feed.current;
     if(!frame)return;

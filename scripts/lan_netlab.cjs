@@ -239,7 +239,7 @@ async function run() {
     await press(control,'开始比赛');
     await both(p=>p.locator('.cer-skip').waitFor());
     await both(p=>p.locator('.cer-skip').click());
-    await both(p=>p.locator('.drive-check footer button').click());
+    await both(p=>p.locator('.drive-check footer .pilot-act-resume').click());
     await both(p=>p.waitForFunction(()=>window.soulDiagnostics?.().tick>=30 && window.soulDebug &&
       document.querySelector('.pilot-speed b') && !document.querySelector('.soul-load')));
     const before = await both(read);

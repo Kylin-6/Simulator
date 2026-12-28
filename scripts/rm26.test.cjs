@@ -121,7 +121,7 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
       }
     }
     assert.equal(filled.size,3)
-    near(span.min.x,.044,'nested magazine sleeve')
+    near(span.min.x,.024,'nested magazine sleeve')
     near(bounds(get('SlotLeft')).min.x,.100,'magazine starts beside beam ends')
     near(span.max.x,.238,'magazine reaches front tray edge')
     near(span.max.z-span.min.z,.312,'magazine across the front tray')
@@ -132,7 +132,7 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
       assert.ok(sill.intersectsBox(bounds(wall)),'front sill spans both shoulders')
     }
     const rear=bounds(get('MagazineRear')),front=bounds(get('MagazineFrontWall'))
-    near(front.max.y,.1927,'closed front wall below transmitter',.00003)
+    near(front.max.y,.20535,'closed front wall below transmitter',.00003)
     near(span.max.y,.233,'raised shoulders')
     near(rear.max.y,span.max.y,'rear corners')
     for(const name of ['MagazineLeft','MagazineRight']){
@@ -140,7 +140,7 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
       near(side.max.y,span.max.y,'raised corner rim')
       assert.ok(side.intersectsBox(span)&&side.intersectsBox(rear),'side joins front and rear')
     }
-    assert.deepEqual(get('Chassis').userData.foldTracks.map(([name])=>name),['RearFrame','FrontFrame','LiftTable','LowerGrille'])
+    assert.deepEqual(get('Chassis').userData.foldTracks.map(([name])=>name),['Chassis','FrontFrame','LiftTable','WheelbaseLink','LowerGrille'])
   }else assert.ok(vt.position.z>bore.position.z&&bore.position.z>aim.position.z)
   if(slot===2775||slot===2736){
     const bay=get('AftBay'),lamp=get('LI01')
@@ -196,23 +196,28 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
       }
     }
     if(slot===2776){
-      near(row[19],0,'vertical travel')
-      const u=(.285-row[3])/.119,dx=.032*u*(1.6-.6*u)
+      const u=(.30665-row[3])/.128,dx=row[5]-.2
+      near(row[4]+row[5],0,'axle midpoint')
+      near(row[19],-dx,'lift stays with rear carriage')
       for(let k=4;k<=18;k++){
-        const sign=k===4||k===13?-.5:k===5||k===7?1:0
+        const sign=k===4||k===10||k===13||k===16?-1:k===5||k===7?1:0
         near(row[k],sweep[0][k]+sign*dx,'coupled axles and armour')
       }
       near(point(get('MuzzleWell')).x,dx,'magazine travels with front axle')
       if(j>8)assert.ok(row[5]>sweep[j-1][5]&&row[3]<sweep[j-1][3])
-      const nut=point(get('LiftNut')),screw=point(get('LiftScrew'))
-      near(nut.x,screw.x,'screw x');near(nut.z,screw.z,'screw z')
-      near(nut.y,point(head).y-.081,'traveller and platform')
+      const tip=point(get('WheelbaseLink'),new T.Vector3(.17,0,0))
+      close(tip,point(get('FrontLinkPin')).toArray(),'170 mm link pin')
+      for(const [pin,spindle] of [['LiftNut','LiftScrew'],['RearLiftNut','RearLiftScrew']]){
+        const nut=point(get(pin)),screw=point(get(spindle))
+        near(nut.x,screw.x,'screw x');near(nut.z,screw.z,'screw z')
+        near(nut.y,point(head).y-.093,'traveller and platform')
+        const shaft=bounds(get(spindle)),sleeve=bounds(get(pin))
+        assert.ok(sleeve.max.y<shaft.max.y&&sleeve.min.y>shaft.min.y)
+      }
       near(point(get('FrontServiceCover')).y,.127,'fixed recessed floor')
-      near(point(get('LowerGrille')).y,.164-.0595*u,'sliding screen')
+      near(point(get('LowerGrille')).y,.178-.064*u,'sliding screen')
       const upperScreen=bounds(get('UpperGrille')),lowerScreen=bounds(get('LowerGrille'))
       assert.ok(upperScreen.min.y<lowerScreen.max.y&&lowerScreen.min.y<.127,'overlapping grille leaves')
-      const shaft=bounds(get('LiftScrew')),sleeve=bounds(get('LiftNut'))
-      assert.ok(sleeve.max.y<shaft.max.y&&sleeve.min.y>shaft.min.y)
       const tube=bounds(get('MuzzleSpeedModule'))
       const left=bounds(get('SlotLeft')),right=bounds(get('SlotRight'))
       assert.ok(left.max.z<tube.min.z&&right.min.z>tube.max.z,'barrel clear of both cheeks')
@@ -235,7 +240,7 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
         assert.ok(tube.max.x>left.min.x&&tube.max.x<left.max.x,'muzzle inside slot')
         const stopGap=tube.min.y-bounds(get('FrontServiceCover')).max.y
         assert.ok(stopGap>0&&stopGap<.0002,'SM01 seated over stop')
-        assert.ok(bounds(get('LiftTable')).max.y<bounds(get('MuzzleWell')).max.y,'whole turret below front shield')
+        near(bounds(get('LiftTable')).max.y,.2444,'low roof clears lintel')
         // Orthographic front rays must meet the closed face over the whole
         // SM01 housing.
         for(let y=0;y<=43;y++)for(let z=0;z<=44;z++){
@@ -261,9 +266,11 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
     if(j===0||j===60){
       const light=get('LightBarMain')
       if(slot===2776){
-        const pocket=bounds(get('RearLightPocket'))
-        const depth=point(light).x-pocket.min.x
-        assert.ok(depth>.002&&depth<.008,'rear lamp recessed within the carbon housing '+depth)
+        const plate=bounds(get('PlateFace1')),housing=bounds(get('LightBarHousing'))
+        assert.equal(get('LI01').parent,get('Chassis'))
+        assert.ok(housing.min.y>plate.max.y&&housing.max.z<0,'LI01 above left armour')
+        near(point(light).x,point(get('PlateFace1')).x,'light centred on left armour')
+        close(new T.Vector3(1,0,0).transformDirection(light.matrixWorld),[0,0,-1],'faces left')
       }
       const normal=new T.Vector3(1,0,0).transformDirection(light.matrixWorld)
       for(let q=-11;q<=11;q++){
@@ -280,11 +287,21 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
     }
   }
   if(slot===2776){
-    near(bounds(root).max.x,entry.max.x+.032,'front carriage')
-    near(bounds(root).min.x,entry.min.x-.016,'rear carriage')
-    near(sweep[0][3],.285,'raised pitch height')
-    near(sweep.at(-1)[3],.166,'lowered pitch height')
-    near(sweep[0][3]-sweep.at(-1)[3],.119,'lift travel')
+    near(bounds(root).max.x,entry.max.x+.0339,'front carriage')
+    near(bounds(root).min.x,entry.min.x-.0339,'rear carriage')
+    near(sweep[0][5]-sweep[0][4],.4,'short wheelbase')
+    near(sweep.at(-1)[5]-sweep.at(-1)[4],.4678,'long wheelbase')
+    near(sweep[0][0],.3724,'high roof')
+    near(sweep.at(-1)[0],.2444,'low roof')
+    near(sweep[0][3],.30665,'raised pitch height')
+    near(sweep.at(-1)[3],.17865,'lowered pitch height')
+    near(sweep[0][3]-sweep.at(-1)[3],.128,'lift travel')
+    // Interpolate between the 61 exported poses and reverse without a reset.
+    for(let i=0;i<=1200;i++){
+      pose(1-Math.abs(i-600)/600)
+      const tip=point(get('WheelbaseLink'),new T.Vector3(.17,0,0))
+      near(tip.distanceTo(point(get('FrontLinkPin'))),0,'interpolated pin '+i,.000015)
+    }
     for(const [p,yaw,pitch] of [[0,-.7,.25],[.12,1.4,-.2],[.5,.5,.2],[1,-2,.1]]){
       pose(p,yaw,pitch)
       const up=new T.Vector3(0,1,0),tube=point(bore).sub(point(head)).normalize()

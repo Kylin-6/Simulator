@@ -1,3 +1,4 @@
+import {bindA234Drive} from './a234';
 import {installFeedLight} from './feedLight';
 import {bindBalanceDrive} from './balancePitch';
 import {bindLauncherRollers} from './robotRig';
@@ -5,6 +6,8 @@ import {bindGroundOptics} from './groundOptics';
 import {dualAxes,legMotion,type ShowClock} from './player/showMotion';
 import {bindDogleg} from './dogleg';
 import {bindFoldingOmni} from './foldingOmni';
+import {sentryTrack} from './sentryYaw';
+import {bindOmniInspection} from './rmCad';
 import {Component,Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Canvas,useFrame,useThree} from '@react-three/fiber';
 import {Html,OrbitControls,useGLTF} from '@react-three/drei';
@@ -15,9 +18,9 @@ import {cloneForTeam,LED_COLORS} from './teamMaterials';
 import {useRobotScene,isCustomAsset} from './customModels';
 import {DeckPreview} from './HangarDeck';
 import {applyArmorNumber,legRig,poseLegs} from './robotRig';
-import {HEAVY_CONCEPT,HEAVY_DUAL,DEMO_STAGES,robotAssetUrl} from './heavyConcept';
+import {HEAVY_CONCEPT,HEAVY_DUAL,DEMO_STAGES,robotAssetUrl,heavyDemoShot,poseHeavyShot} from './heavyConcept';
 import {bindDualHeavy} from './dualHeavy';
-import {HeavyPreview} from './HeavyPreview';
+import {HeavyPreview,HeavyPreviewRound} from './HeavyPreview';
 import {stockClosure,stockMast} from './stockGripper';
 import type {ArmHardware,RobotHardware,TeamId} from './types';
 
@@ -61,6 +64,7 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
   },[baseBounds,model,demo,asset]);
   const initialScale=useRef(sizing.scale);
   const foldOmni=useMemo(()=>bindFoldingOmni(asset),[asset]);
+  const inspectOmni=useMemo(()=>bindOmniInspection(asset),[asset]);
   const dogleg=useMemo(()=>bindDogleg(asset),[asset]);
   const rig=useMemo(()=>{
     const arms=['','Aux_'].map(prefix=>{const get=(name:string)=>asset.getObjectByName(prefix+name),lift=get('ArmLift');return lift?{slew:get('ArmSlew')!,lift,stage:get('ArmMastStage')!,reach:get('ArmReach')!,yaw:get('ArmWristYaw')!,pitch:get('ArmWristPitch')!,roll:get('ArmWristRoll')!,jaws:[get('GripperJaw_0'),get('GripperJaw_1')],rest:lift.position.y}:null;});
@@ -74,6 +78,7 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
   const shot=useRef<THREE.Mesh>(null),step=useRef<THREE.Mesh>(null);
   const bounds=useMemo(()=>new THREE.Box3(),[]);
   const cadPitch=useMemo(()=>asset.getObjectByName('GunPitch_CAD'),[asset]);
+  const yawDrive=useMemo(()=>bindA234Drive(asset),[asset]);
   const muzzle=useMemo(()=>asset.getObjectByName('Bore')??(asset.getObjectByName('FeedFluorescence')?asset.getObjectByName('MuzzleSpeedModule'):undefined),[asset]);
   const elapsed=useRef(0);
   useFrame((_,dt)=>{
@@ -81,15 +86,18 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
     const p=clock?.phase??0,action=clock?.action,drive=action==='底盘行驶';
     const wave=Math.sin(p*Math.PI*2),cycle=(1-Math.cos(p*Math.PI*2))/2;
     const axis=action?dualAxes.indexOf(action):-1;
+    let shotAge=Infinity;
     if(dual&&axis>=0)dual.demonstrateAxis(axis,cycle);
     else if(action==='双臂取矿'||action==='协同兑矿')dual?.transfer(p,action==='协同兑矿');
+    else if(dual&&action==='发射')shotAge=dual.preview(12.5,{yaw:0,...heavyDemoShot(t)});
     else if(action==='模块俯仰'||action==='腰部偏航'||action==='摩擦轮'){
       dual?.preview(12.5,{yaw:action==='腰部偏航'?.08*wave:0,pitch:action==='模块俯仰'?.18*cycle:0});
-    }else dual?.preview(drive||action==='舵轮转向'?0:action==='发射'?12.5:t);
+    }else if(dual)shotAge=dual.preview(drive||action==='舵轮转向'?0:t);
+    if(dual&&shot.current)poseHeavyShot(shot.current,dual.module,body.current!,shotAge);
     if(clock){
       for(const wheel of rig.wheels)wheel.rotation.z=drive?-8*Math.PI*p:0;
-      const gun=cadPitch??rig.pitch??dual?.module;
-      if(shot.current&&gun){
+      const gun=cadPitch??rig.pitch;
+      if(!dual&&shot.current&&gun){
         const age=(p*4)%1;
         shot.current.visible=action==='发射'&&age<.65;
         if(shot.current.visible){
@@ -102,18 +110,24 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
         }
       }
     }
+    const inspect=action==='弹链传动';
+    inspectOmni?.(inspect,action==='发射',p);
     const trim=action==='小轴微调',aim=action==='云台瞄准';
-    const yaw=clock?(aim||action==='云台偏航'?wave*.9:trim?wave*.16:0):demo?Math.sin(t*.65)*.5:0;
+    const tracking=(model.slot===2773||model.slot===2774)&&(aim||(!clock&&demo))
+      ?sentryTrack(model.slot,clock?p:(t%5)/5):undefined;
+    const yaw=tracking?.yaw??(clock?(aim||action==='云台偏航'?wave*.9:trim?wave*.16:0):demo?Math.sin(t*.65)*.5:0);
     if(rig.turret)rig.turret.rotation.y=yaw;
-    rig.rollers(action==='摩擦轮'||action==='发射'?p*Math.PI*16:0);
+    rig.rollers(dual&&!clock&&shotAge<.5?shotAge*Math.PI*16:
+      action==='摩擦轮'||action==='发射'?p*Math.PI*16:0);
     if(rig.pitch)rig.pitch.rotation.z=clock?(aim||action==='云台俯仰'?cycle*.36:0):model.slot===2774?-19*Math.PI/180:demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
-    const folded=clock?(action==='过洞收展'?cycle:0):model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
+    const folded=clock?(action==='过洞收展'||inspect?cycle:0):model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
     const motion=clock&&model.leg_type?legMotion(model,clock):null;
     const elevation=rig.pitch?.rotation.z??0;
     rig.drivePitch(elevation);
-    foldOmni(folded,motion?[motion.length,motion.length]:undefined,motion?.hip,aim||trim?wave*.16:0);
+    foldOmni(folded,motion?[motion.length,motion.length]:undefined,motion?.hip,tracking?.fine??(aim||trim?wave*.16:0));
     if(rig.minor&&rig.turret&&(trim||action==='云台偏航')){
       rig.minor.rotation.y=trim?yaw:0;
+      yawDrive?.(rig.minor.rotation.y);
       rig.turret.rotation.y=trim?0:yaw;
     }
     if(action==='云台横滚'&&rig.roll&&rig.rollInput){
@@ -164,7 +178,7 @@ function VehiclePreview({model,slot,team,demo,clock}:{clock?:ShowClock;model:Rob
     {clock&&!!model.step_climb_m&&<mesh ref={step} visible={false} receiveShadow>
       <boxGeometry args={[.56,model.step_climb_m,.64]}/><meshStandardMaterial color="#504267"/>
     </mesh>}
-    {clock&&<mesh ref={shot} visible={false}><sphereGeometry args={[dual?.021:.0085,12,8]}/><meshBasicMaterial color={model.role==='infantry'||model.role==='sentry'?'#baff52':'#ffcc79'}/></mesh>}</group>;
+    {dual?<HeavyPreviewRound ball={shot}/>:clock&&<mesh ref={shot} visible={false}><sphereGeometry args={[.0085,12,8]}/><meshBasicMaterial color={model.role==='infantry'||model.role==='sentry'?'#baff52':'#ffcc79'}/></mesh>}</group>;
 }
 
 function CameraRig({rotate,reset,framing=1,side=false}:{rotate:boolean;reset:number;framing?:number;side?:boolean}){

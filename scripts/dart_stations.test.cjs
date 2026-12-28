@@ -55,7 +55,7 @@ test('the dart tip follows the flight, turns in the air and reaches the recorded
   }
 });
 
-test('all five friendly dart targets transmit from climb through contact, only guided descent uses the filter',async()=>{
+test('both guided targets stay filtered from launch to contact, all fixed targets stay in colour',async()=>{
   const [station,model]=await Promise.all([load(STATION_ASSET),load(DART_ASSET)]);
   for(const target of ['outpost','fixed','random_fixed'])assert.equal(isGuidedDart(target),false);
   for(const team of ['red','blue'])for(const target of Object.keys(dartScene.dartTargets)){
@@ -92,9 +92,10 @@ test('all five friendly dart targets transmit from climb through contact, only g
     const snapshot=(...flights)=>({court,time:38.25,events:[],darts:{
       [team]:{flights,blind_until:0,phase:'open'},[other]:{flights:[dart(37,-1)]}}});
     const up=snapshot(dart(37,1)),down=snapshot(dart(37,-1));
+    let now=0;
     const draw=(frame,t,hangar={team})=>{
       updateDartFlights(fleet,frame,up,t,feed);
-      feed.draw(gl,scene,frame,hangar);
+      feed.draw(gl,scene,frame,hangar,now+=1000/30);
       assert.ok(viewport.equals(original)&&scissor.equals(original)&&!test);
     };
     draw(snapshot({...dart(37,0),direction:[0,0,0]}),1);
@@ -107,13 +108,13 @@ test('all five friendly dart targets transmit from climb through contact, only g
     const muzzle=bay.root.getObjectByName('DartRound1').getWorldPosition(new THREE.Vector3());
     launch.darts[team].flights[0].origin=[muzzle.x+court.width/2,muzzle.z+court.height/2,muzzle.y];
     updateDartFlights(fleet,launch,snapshot(),0,feed);
-    feed.draw(gl,scene,launch,{team});
+    feed.draw(gl,scene,launch,{team},now);
     assert.ok(views[0].position.distanceTo(muzzle)<1e-6);
     draw(down,.49);
     assert.equal(views.length,2);
     assert.ok(!first.hidden&&second.hidden);
     assert.ok(panels[0].pitch>panels[1].pitch&&panels[1].pitch>0);
-    assert.deepEqual(filters,['none','none']);
+    assert.deepEqual(filters,Array(2).fill(filter||'none'));
     views.length=copies.length=panels.length=filters.length=0;
     draw(down,.5);
     assert.equal(views.length,1);
@@ -135,22 +136,23 @@ test('all five friendly dart targets transmit from climb through contact, only g
     assert.ok(Math.abs(panels[1].pitch-Math.atan2(-1,Math.hypot(sign,.2))*180/Math.PI)<1e-6);
     const decision={type:team==='red'?'dart_hit':'dart_miss',team,fired:37,x:14+sign*10,y:7,z:1};
     const impact=new THREE.Vector3(sign*10,1,-.5);
-    feed.draw(gl,scene,snapshot(),{team});
+    feed.draw(gl,scene,snapshot(),{team},now);
     assert.ok(first.hidden&&second.hidden);
     assert.equal(views.length,3);
     // The frame carrying the decision was missed. The event log arrives
     // after the next display tick, even though both flights have gone.
     feed.finish({...decision,team:other});
     feed.finish({...decision,type:'dart_launch'});
-    feed.draw(gl,scene,snapshot(),{team});
+    feed.draw(gl,scene,snapshot(),{team},now);
     assert.ok(first.hidden&&second.hidden);
     feed.finish(decision);
-    feed.draw(gl,scene,snapshot(),{team});
+    feed.draw(gl,scene,snapshot(),{team},now);
+    assert.equal(filters[3],filter||'none');
     assert.ok(!first.hidden&&second.hidden,'the event log restores only the confirmed result');
     assert.equal(views.length,4);
     assert.ok(views[3].position.clone().addScaledVector(ray(views[3]),.18).distanceTo(impact)<1e-6);
     feed.finish(decision);
-    feed.draw(gl,scene,snapshot(),{team});
+    feed.draw(gl,scene,snapshot(),{team},now);
     assert.equal(views.length,4);
     views.pop();panels.pop();
     for(const status of [{team:other},{team,red_card:true},{team,fpv_blocked_until:39}])draw(down,1,status);
@@ -179,6 +181,53 @@ test('all five friendly dart targets transmit from climb through contact, only g
     gl.render=()=>{throw Error('interrupted exposure');};
     assert.throws(()=>draw(snapshot(dart(37.2,-.5)),1),/interrupted exposure/);
     assert.ok(viewport.equals(original)&&scissor.equals(original)&&!test);
+  }
+});
+
+test('staggered guided cameras sample at 30 Hz and retain the final filtered exposure',()=>{
+  for(const hz of [30,60,75,120,144]){
+    const scene=new THREE.Scene(),feed=new DartCamera('red'),team='red';
+    const frame={court,time:38,darts:{red:{phase:'open',blind_until:0,flights:[{fired:37},{fired:37.2}]}}};
+    const shots=[[],[]],panels=[[],[]];
+    let now=0,renders=0;
+    const gl={
+      domElement:{width:640,height:400},getPixelRatio:()=>1,getViewport(){},getScissor(){},getScissorTest:()=>false,
+      setScissorTest(){},setViewport(){},setScissor(){},render(){renders++;},
+    };
+    const tip=new THREE.Vector3(),axis=new THREE.Vector3(1,1,0);
+    for(const i of [0,1]){
+      const canvas={width:640,height:400,style:{},getContext(){return {canvas:this,drawImage(){
+        assert.equal(canvas.style.filter,'url(#green)');
+        shots[i].push(now);
+      }};}};
+      feed.connect(37+i*.2,canvas,'url(#green)',()=>panels[i].push(now));
+    }
+    const draw=()=>feed.draw(gl,scene,frame,{team},now);
+    for(let tick=0;tick<=2*hz;tick++){
+      now=tick*1000/hz;
+      axis.y=1-tick/hz;
+      if(tick<2*hz)feed.track(37,tip,axis);
+      else frame.darts.red.flights.shift();
+      if(tick>0)feed.track(37.2,tip,axis);
+      draw();
+    }
+    for(const i of [0,1]){
+      assert.equal(shots[i].length,60);
+      assert.deepEqual(panels[i],shots[i]);
+      shots[i].forEach((ms,n)=>{
+        const delay=ms-i*1000/hz-n*1000/30;
+        assert.ok(delay>=-.001&&delay<1000/hz+.001);
+      });
+    }
+    assert.equal(renders,120);
+    now+=1000/30;
+    draw();
+    const count=shots[1].length;
+    feed.finish({team,type:'dart_hit',fired:37.2,x:14,y:7,z:1});
+    now+=1;draw();
+    assert.equal(shots[1].at(-1),now);
+    now+=100;draw();
+    assert.equal(shots[1].length,count+1);
   }
 });
 
@@ -219,7 +268,8 @@ test('the box tracks the opposing armour and sensor pair independently of the gr
     setScissorTest(){},setViewport(){},setScissor(){},render(s,eye){s.updateMatrixWorld();eye.updateMatrixWorld();camera=eye;},
   };
   const frame={time:38.5,darts:{red:{phase:'open',blind_until:0,flights:[{fired:37}]}}};
-  const draw=()=>{feed.draw(gl,scene,frame,{team:'red'});return reading.mark;};
+  let now=0;
+  const draw=()=>{feed.draw(gl,scene,frame,{team:'red'},now+=1000/30);return reading.mark;};
   const start=draw();
   assert.equal(reading.heading,180);
   assert.ok(Math.abs(start.x-.5)<.001&&Math.abs(start.y-.5)<.005);
@@ -231,6 +281,24 @@ test('the box tracks the opposing armour and sensor pair independently of the gr
   const cover=new THREE.Mesh(new THREE.BoxGeometry(.3,.3,.3),new THREE.MeshBasicMaterial());
   cover.position.copy(centre).lerp(origin,.5);
   scene.add(cover);assert.equal(draw(),null);cover.visible=false;
+  // Large field meshes use cached triangle bounds. Moving the same mesh
+  // behind the sensors must clear the box without altering the draw range.
+  const dense=new THREE.BoxGeometry(.4,.4,.4,16,16,16);
+  for(const geometry of [dense,dense.toNonIndexed()]){
+    cover.geometry=geometry;cover.visible=true;
+    cover.rotation.set(.2,.3,.4);
+    cover.position.copy(centre).lerp(origin,.5);
+    assert.equal(draw(),null);
+    assert.deepEqual(geometry.drawRange,{start:0,count:Infinity});
+    cover.position.copy(centre).lerp(origin,-.5);
+    assert.deepEqual(draw(),start);
+    cover.position.copy(centre).lerp(origin,.5);
+    assert.equal(draw(),null);
+    geometry.setDrawRange(0,0);
+    assert.deepEqual(draw(),start);
+    assert.deepEqual(geometry.drawRange,{start:0,count:0});
+    cover.visible=false;
+  }
   assert.equal(canvas.hidden,false);
   carriage.position.z+=.24;
   const moved=draw();
@@ -335,6 +403,40 @@ test('flights keep their launch colours, carbon fins and CAD nose axis through s
   assert.equal(source.getObjectByName('DartTrigger'),undefined);
 });
 
+test('impact hands one shot to physics, then fades its entire model independently on replay',async()=>{
+  const fleet=createDartFleet(await load(DART_ASSET));
+  const frame=(flights,spent,events=[])=>({court,events,darts:{red:{flights,spent},blue:{flights:[]}}});
+  const shot={fired:37,target:'random_moving',position:[24,7.5,2],direction:[1,0,-1]};
+  const event={type:'dart_hit',team:'red',fired:37,time:39.2,x:25,y:7.5,z:1};
+  const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),new THREE.Vector3(1,0,-1).normalize());
+  const body={...shot,contact:39.2,position:[25,7.5,1],quaternion:q.toArray(),opacity:1};
+  const approach=frame([shot],[]),contact=frame([],[body],[event]);
+  const monitor={team:'red',finish(e,slot){assert.equal(e,event);assert.equal(slot,fleet.children[0]);}};
+  updateDartFlights(fleet,contact,approach,1,monitor);
+  const [first,second]=fleet.children;
+  assert.equal(fleet.children.filter(x=>x.visible).length,1);
+  assert.ok(first.position.distanceTo(new THREE.Vector3(25-court.width/2,1,7.5-court.height/2))<1e-6);
+  assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(first.quaternion).distanceTo(new THREE.Vector3(1,-1,0).normalize())<1e-6);
+  const rolling=frame([],[{...body,position:[25.4,7.7,.1],quaternion:[0,0,0,1],opacity:.5}]);
+  updateDartFlights(fleet,rolling,contact,.5);
+  assert.ok(Math.abs(first.position.y-.55)<1e-6);
+  assert.ok(Math.abs(first.quaternion.angleTo(new THREE.Quaternion())-3*Math.PI/8)<1e-6);
+  const wing=slot=>slot.getObjectByName('GuidedCarbonWing').material;
+  assert.equal(wing(first).opacity,.75);
+  const simultaneous=frame([{...shot,fired:41}],rolling.darts.red.spent);
+  updateDartFlights(fleet,simultaneous,rolling,1);
+  assert.equal(wing(first).opacity,1);
+  assert.equal(wing(second).opacity,.5);
+  assert.notEqual(wing(first),wing(second));
+  second.getObjectByName('GuidedDart').traverse(o=>{
+    if(o instanceof THREE.Mesh)assert.ok(o.material.transparent&&o.material.opacity===.5);
+  });
+  updateDartFlights(fleet,frame([],[]),simultaneous,1);
+  assert.ok(fleet.children.every(x=>!x.visible));
+  dartScene.disposeDartFades(fleet);
+  assert.equal(wing(first),wing(second));
+});
+
 test('the X-wing model stays with its shot through retargeting, impact and team slot reuse',async()=>{
   const fleet=createDartFleet(await load(DART_ASSET));
   const shot=(target,fired)=>({fired,target,position:[14,7,4],direction:[1,0,-1]});
@@ -428,6 +530,36 @@ test('both hooks stay in the front slots until the carriage stops',async()=>{
       }
     }
   }
+});
+
+test('closed launchers and idle flights skip descendants and catch up on the first visible frame',async()=>{
+  const [station,model]=await Promise.all([load(STATION_ASSET),load(DART_ASSET)]);
+  const bay=createDartStation('red',station,model,court),fleet=createDartFleet(model);
+  const rack=bay.root.getObjectByName('DartLauncher_red'),slot=fleet.children[0];
+  const scene=new THREE.Scene();
+  scene.add(bay.root,fleet);
+  const check=(root,leaf)=>{
+    let updates=0;
+    const original=leaf.updateMatrixWorld;
+    leaf.updateMatrixWorld=function(force){updates++;original.call(this,force);};
+    for(let i=0;i<3;i++){
+      root.visible=false;
+      root.parent.position.x+=2;
+      root.rotation.y+=.2;
+      scene.updateMatrixWorld(true);
+      assert.equal(updates,i);
+      root.visible=true;
+      scene.updateMatrixWorld();
+      assert.equal(updates,i+1);
+      const actual=leaf.matrixWorld.clone();
+      leaf.updateWorldMatrix(true,false);
+      assert.ok(actual.equals(leaf.matrixWorld));
+    }
+    leaf.updateMatrixWorld=original;
+  };
+  check(rack,rack.getObjectByName('DartCarriage'));
+  check(slot,slot.getObjectByName('FixedDart'));
+  check(slot.getObjectByName('GuidedDart'),slot.getObjectByName('DartHooks'));
 });
 
 test('STEP rails, painted launchers and ammunition follow independent team snapshots',async()=>{

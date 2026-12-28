@@ -46,6 +46,7 @@ impl Engine {
             let r = &mut self.robots[index];
             r.x=x; r.y=y; r.z=height_at(&self.court,x,y);
             r.heading=heading; r.aim=aim; r.pitch=pitch; r.ammo=ammo;
+            r.a234_trim_yaw=None; r.tdt_major_yaw=None; r.taurus_trim_yaw=None;
             r.quaternion=[0.0,0.0,(heading/2.0).sin(),(heading/2.0).cos()];
         }
         self.physics=Some(physics::PhysicsWorld::new(&self.court,&self.robots,&config().robot_designs));

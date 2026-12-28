@@ -4,8 +4,33 @@ import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
 import {useRobotScene} from './customModels';
 import {cloneForTeam} from './teamMaterials';
-import {HEAVY_CONCEPT,bindHeavyConcept,previewHeavy,demoCore,demoSeat,heavyUnit} from './heavyConcept';
+import {HEAVY_CONCEPT,bindHeavyConcept,previewHeavy,demoCore,demoSeat,heavyUnit,poseHeavyShot} from './heavyConcept';
 import type {TeamId} from './types';
+
+export function HeavyPreviewRound({ball}:{ball:MutableRefObject<THREE.Mesh|null>}){
+  return <mesh ref={ball} visible={false}>
+    <sphereGeometry args={[.02125,20,14]}/>
+    <meshStandardMaterial color="#ffffff" emissive="#e8fff6" emissiveIntensity={1.3} toneMapped={false}/>
+    <mesh>
+      <planeGeometry args={[.14,.14]}/>
+      <shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}
+        vertexShader={`
+          varying vec2 offset;
+          void main(){
+            offset=uv-.5;
+            vec4 centre=modelViewMatrix[3];
+            centre.xy+=position.xy*length(modelViewMatrix[0].xyz);
+            gl_Position=projectionMatrix*centre;
+          }`}
+        fragmentShader={`
+          varying vec2 offset;
+          void main(){
+            float a=1.-smoothstep(0.,.5,length(offset));
+            gl_FragColor=vec4(.91,1.,.965,.65*a*a);
+          }`}/>
+    </mesh>
+  </mesh>;
+}
 
 export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{clock?:ShowClock;team:TeamId;demo:boolean;playing?:boolean;playhead:MutableRefObject<number>;onStage:(i:number)=>void}){
   const source=useRobotScene(HEAVY_CONCEPT),unit=useMemo(heavyUnit,[]),core=useMemo(demoCore,[]);
@@ -42,15 +67,7 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
     socket.current!.visible=demo&&!chassis&&joint<0&&t<3.8;
     bench.current!.visible=demo&&stage===2;
     ore.visible=demo&&!chassis&&joint<0&&t<2.5;
-    const shot=ball.current!;
-    shot.visible=demo&&age<.48;
-    if(shot.visible){
-      // Slow-motion sample of the 2027 heavy's 15.6 m/s trajectory.
-      const flight=age/10;
-      shot.position.set(.304+15.6*flight,0,0);
-      rig.root.worldToLocal(rig.launcher.localToWorld(shot.position));
-      shot.position.y-=4.905*flight*flight;
-    }
+    poseHeavyShot(ball.current!,rig.launcher,rig.root,demo?age:Infinity);
   });
   return <group scale={demo?1.32:1.65} position={[demo?-.27:-.23,0,0]}>
     <primitive object={asset}/>
@@ -69,6 +86,6 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
         <mesh position={[.68,.18,side*.18]}><boxGeometry args={[.38,.36,.035]}/><meshStandardMaterial color="#203545"/></mesh>
       </group>)}
     </group>
-    <mesh ref={ball}><sphereGeometry args={[.02125,20,14]}/><meshStandardMaterial color="#ffffff" emissive="#e8fff6" emissiveIntensity={1.3}/></mesh>
+    <HeavyPreviewRound ball={ball}/>
   </group>;
 }

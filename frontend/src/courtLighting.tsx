@@ -300,6 +300,7 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
   useFrame(()=>{data.pending=true;},.4);
   useLayoutEffect(()=>{
     const previous=scene.onBeforeRender;
+    const overheat=new THREE.Color(1,.045,.38);
     scene.onBeforeRender=function(...args){
       previous.apply(this,args);
       if(!data.pending)return;
@@ -308,7 +309,6 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
       updateHalos();
     };
     return ()=>{scene.onBeforeRender=previous;};
-    const overheat=new THREE.Color(1,.045,.38);
     function updateHalos(){
       const {geo,positions,colors,p,v}=data;
       let n=0;
@@ -377,7 +377,10 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
         }
       }
       geo.setDrawRange(0,n);
-      if(n)positions.needsUpdate=colors.needsUpdate=true;
+      for(const attribute of [positions,colors]){
+        attribute.clearUpdateRanges();
+        if(n){attribute.addUpdateRange(0,n*3);attribute.needsUpdate=true;}
+      }
     }
   },[scene,camera,lighting,feed,data]);
   return <><mesh name="FI02" geometry={data.signals.geometry} frustumCulled={false} raycast={()=>{}}>

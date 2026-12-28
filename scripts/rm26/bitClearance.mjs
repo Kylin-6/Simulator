@@ -13,7 +13,7 @@ const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,''
 const get=name=>{const node=scene.getObjectByName(name);assert(node,name);return node}
 const table=get('LiftTable'),head=get('GunPitch'),yaw=get('Turret')
 const tracks=get('Chassis').userData.foldTracks
-assert.deepEqual(tracks.map(([name])=>name),['RearFrame','FrontFrame',table.name,'LowerGrille'])
+assert.deepEqual(tracks.map(([name])=>name),['Chassis','FrontFrame',table.name,'WheelbaseLink','LowerGrille'])
 const keys=tracks[2][1]
 assert.equal(keys.length,61*7)
 scene.updateMatrixWorld(true)
@@ -61,6 +61,36 @@ for(const name of ['Wheel_2','Wheel_3']){
     }
   })
 }
+// Verify that a rear view reaches actual hardware through both grilles.
+for(const [cover,inside,u,v] of [
+  ['YawRearHatch','YawElectronics',32.8,-5.68],
+  ['PitchRearHatch','PitchElectronics',18,46]
+]){
+  const panel=get(cover),hardware=get(inside)
+  assert.equal(panel.parent,hardware.parent)
+  const origin=panel.localToWorld(new T.Vector3(u*.001,v*.001,.008))
+  const ray=new T.Raycaster(origin,new T.Vector3(0,0,-1).transformDirection(panel.matrixWorld),0,.05)
+  const hit=ray.intersectObjects([panel,hardware],true)[0]
+  assert.equal(hit?.object.parent,hardware,cover+' vent should reveal its equipment')
+}
+// Sweep the pitch cover past the fixed yaw guard, including the twin struts.
+const pitchParts=[],yawParts=[],newParts=new Set()
+for(const name of ['YawRearHatch','PitchRearHatch','YawElectronics','PitchElectronics']){
+  get(name).traverse(o=>{if(o.isMesh)newParts.add(o)})
+}
+head.traverse(o=>{if(o.isMesh)pitchParts.push(o)})
+yaw.traverse(o=>{if(o.isMesh&&!pitchParts.includes(o))yawParts.push(o)})
+for(let step=0;step<=36;step++){
+  head.rotation.z=T.MathUtils.lerp(...design.pitch_limits_rad,step/36)
+  scene.updateMatrixWorld(true)
+  for(const a of yawParts)for(const b of pitchParts){
+    if(!newParts.has(a)&&!newParts.has(b))continue
+    const relative=a.matrixWorld.clone().invert().multiply(b.matrixWorld)
+    assert(!a.geometry.boundsTree.intersectsGeometry(b.geometry,relative),
+      'rear cover pitch '+step+' / '+a.name+' / '+b.name)
+  }
+}
+head.rotation.z=0
 const guards=[],turretMeshes=new Set()
 for(const guard of [get('LowerGrille'),get('UpperGrille')]){
   guard.traverse(o=>{if(o.isMesh)guards.push(o)})
@@ -89,28 +119,30 @@ function fold(index){
 }
 const frontParts=[]
 get('FrontFrame').traverse(o=>{if(o.isMesh)frontParts.push(o)})
-const cams=['CamFrontL','CamFrontR','CamRearL','CamRearR'].map(get)
+const link=get('WheelbaseLink'),pin=get('FrontLinkPin')
 for(let i=0;i<=60;i++){
   fold(i)
   check('fold sample '+i)
-  get('FrontServiceCover').traverse(part=>{
+  for(const name of ['FrontServiceCover','RightFairing','LeftFairing','LI01'])get(name).traverse(part=>{
     if(!part.isMesh)return
     for(const base of frontParts){
       if(!bounds.get(part).intersectsBox(bounds.get(base)))continue
       const relative=base.matrixWorld.clone().invert().multiply(part.matrixWorld)
       assert(!base.geometry.boundsTree.intersectsGeometry(part.geometry,relative),
-        'well sample '+i+' / '+base.name)
+        name+' sample '+i+' / '+base.name)
     }
   })
-  for(const cam of cams)cam.traverse(part=>{
+  link.traverse(part=>{
     if(!part.isMesh)return
-    for(const base of fixed){
-      if(base.parent===cam||base.parent===cam.parent||!bounds.get(part).intersectsBox(bounds.get(base)))continue
+    for(const base of moving){
+      if(part===base||!bounds.get(part).intersectsBox(bounds.get(base)))continue
       const relative=base.matrixWorld.clone().invert().multiply(part.matrixWorld)
       assert(!base.geometry.boundsTree.intersectsGeometry(part.geometry,relative),
-        'cam sample '+i+' · '+part.name+' / '+base.name)
+        'link sample '+i+' / '+base.name)
     }
   })
+  const end=link.localToWorld(new T.Vector3(.17,0,0))
+  assert(end.distanceTo(pin.getWorldPosition(new T.Vector3()))<2e-7,'link pin '+i)
 }
 fold(0)
 for(let angle=0;angle<360;angle+=2){

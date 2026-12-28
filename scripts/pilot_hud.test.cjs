@@ -109,6 +109,10 @@ test('rune hit reports distinguish scored shots, outer grazes, low rings and old
   assert.equal(runeHitReport({valid:true}),'能量机关 · 有效命中');
 });
 imports['./GimbalSensitivity']=load('GimbalSensitivity.tsx');
+imports['./driverA.css']={};
+imports['../broadcast']=imports['./broadcast']={TeamCrest:({team})=>React.createElement('svg',{'data-crest':team})};
+imports['./options']=imports['./player/options'];
+imports['./player/PerformanceSettings']=load('player/PerformanceSettings.tsx');
 imports['./DriveHud']=load('DriveHud.tsx');
 test('rune HUD shows the active pair clock, shrink threshold and team score',()=>{
   const {RuneProgress}=imports['./DriveHud'];

@@ -610,7 +610,7 @@ impl Engine {
             let r = &self.robots[i];
             let a = &mut actions[i];
             if r.dual_launcher.is_some() && a.yaw_rate.is_none()
-                && self.loaded_2027(i, a, now).is_some() && dual_launcher::DualLauncher::available(r, a)
+                && self.launcher_order_2027(i, a, now).0 && dual_launcher::DualLauncher::available(r, a)
             {
                 a.heading = Some(a.aim.unwrap_or(r.aim));
             }
@@ -1520,26 +1520,28 @@ impl Engine {
                 && (h.alive || now - h.death_time < n(&self.rules["damage"], "heavy_dead_42_mask_s") - 1e-9)
         })
     }
-    // A loaded round uses zero reserve for onboard ammunition, otherwise
-    // the applicable fortress allowance. Tracking alone cannot spend it.
-    fn loaded_2027(&self, i: usize, a: &Action, now: f64) -> Option<u32> {
+    // Return the mount request separately from the round available to fire.
+    // The dual mount can stay raised while waiting for the next reload.
+    fn launcher_order_2027(&self, i: usize, a: &Action, now: f64) -> (bool, Option<u32>) {
         let r = &self.robots[i];
         let tracking = r.dual_launcher.is_some() && a.rpc["track_launcher"] == true;
-        if !(a.fire || tracking) || (r.cooldown > 1e-8 && r.dual_launcher.is_none()) { return None; }
+        if !(a.fire || tracking) || (r.cooldown > 1e-8 && r.dual_launcher.is_none()) { return (false, None); }
         // Fitting the module early does not bypass the difficulty 3 or timer unlock.
         let launcher_ready = r.role != "heavy"
             || (["fitted", "installed"].contains(&r.launcher.as_str()) && self.launcher_unlocked(&r.team));
         if !r.alive || r.red_card || r.role == "aerial" || r.weak || !launcher_ready
             || r.overspeed_permanent_lock || active_until(r.overspeed_lock_until, now) || r.overheated || r.heat_permanent_lock
             || (r.transform_allowed && r.transform_progress > 1e-8 && r.transform_progress < 1.0 - 1e-8)
-            || self.assembling_on_card_2027(i) { return None; }
+            || self.assembling_on_card_2027(i) { return (false, None); }
+        if !a.fire { return (tracking, None); }
+        // Zero reserve spends one onboard round. None never spends either source.
         let per_shot = if is_42(&r.role) { n(&self.rules["buffs"]["fortress"], "heavy_reserve_per_42mm") as u32 } else { 1 };
         if self.fortress_active(&r.team)
             && self.zones.get(&format!("{}_fortress", r.team)).is_some_and(|z| z.occupants.contains(&r.id))
             && self.teams[&r.team].fortress_ammo >= per_shot {
-            Some(per_shot)
+            (true, Some(per_shot))
         } else {
-            (r.ammo > 0).then_some(0)
+            (tracking || r.ammo > 0, (r.ammo > 0).then_some(0))
         }
     }
     pub(super) fn fire_2027(&mut self, actions: &[Action]) {
@@ -1547,10 +1549,10 @@ impl Engine {
         for i in 0..self.robots.len() {
             let r = &self.robots[i];
             let a = &actions[i];
-            let loaded = self.loaded_2027(i, a, now);
+            let (deploy, loaded) = self.launcher_order_2027(i, a, now);
             if let Some(mut mount) = r.dual_launcher {
                 let design = &self.robot_models[&r.design_slot().to_string()];
-                mount.step(r, a, design, loaded.is_some());
+                mount.step(r, a, design, deploy);
                 self.robots[i].dual_launcher = Some(mount);
                 // Emit at a published pose. That same frame drives the GLB,
                 // the projectile, the muzzle flash and the audio event.

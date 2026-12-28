@@ -1,7 +1,7 @@
 import {fixedShoulder} from './heavy_cad.mjs';
 import {feedLengths,feedPoint,H01_BASE,H01_UPPER} from '../frontend/src/heavyFeed.ts';
 import {sm11} from '../frontend/src/sm11.ts';
-import {vt03Body,vt03Lens} from './ground_parts.mjs';
+import {vt03Body,vt03Lens,vt03Ears} from './ground_parts.mjs';
 import {smallArmor} from './small_armor.mjs';
 import {installChassis} from './heavy_chassis.mjs';
 import * as T from 'three';
@@ -181,13 +181,13 @@ function launcher(p){
   return {detector:detector(g,p.chassis.lamps),ball};
 }
 // Hollow, low-segment races. Positive and negative faces share the same bore.
-function collar(g,m,at,r,bore,w,axis){
+function collar(g,m,at,r,bore,w,axis,curveSegments=20){
   const a=w/2;
   const shape=new T.Shape();
   shape.absarc(0,0,r,0,2*PI,false);
   const hole=new T.Path();
   hole.absarc(0,0,bore,0,2*PI,true);shape.holes.push(hole);
-  const solid=new T.ExtrudeGeometry(shape,{depth:w,curveSegments:20,bevelEnabled:false});
+  const solid=new T.ExtrudeGeometry(shape,{depth:w,curveSegments,bevelEnabled:false});
   solid.translate(0,0,-a).rotateX(-PI/2);
   if(axis==='x')solid.rotateZ(-PI/2);
   if(axis==='z')solid.rotateX(PI/2);
@@ -328,22 +328,60 @@ function redrawArm(p){
       const u=.017+.966*i/count;
       const ring=group(parent,...curve.getPoint(u).toArray());
       ring.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),curve.getTangent(u));
-      collar(ring,i%2?blue:edge,0,section===1?.032:.029,.0238,section===1?.008:.004,'z');
+      collar(ring,i%2?blue:edge,0,section===1?.032:.029,.0238,section===1?.008:.004,'z',12);
       if(section===1)for(const sign of [-1,1]){
-        box(ring,black,sign*.032,0,0,.006,.014,.008,.001);
+        box(ring,black,sign*.032,0,0,.006,.014,.008);
         disk(ring,steel,sign*.0355,0,0,.0028,.002,'x',8);
       }
     }
   }
-  // Optical datum on the arm side of the quick-change coupling.
-  vt03Body((geo,color,x,y,z)=>mesh(p.endPitch,geo.scale(.001,.001,.001),finish(color),
-    .113+(x-vt03Lens[0])*.001,.063+(y-vt03Lens[1])*.001,z*.001));
+  // Both the camera and its saddle stay on the elbow when tools are exchanged.
+  const foot=group(p.endPitch,.113-vt03Lens[0]*.001,.063-vt03Lens[1]*.001,0);
+  vt03Body((geo,color,x,y,z)=>mesh(foot,geo.scale(.001,.001,.001),finish(color),
+    x*.001,y*.001,z*.001),0,true);
+  // Connect the two ledges behind the latch. Leave the centre over the
+  // Ø94 status ring open, including the sweep of the three lock dogs.
+  box(foot,edge,.017,-.002,0,.010,.004,.043);
+  for(const s of [-1,1]){
+    const shelf=group(foot,0,0,0);shelf.rotation.x=-PI/2;
+    const outline=[[.008,.020],[.065,.020],[.070,.024],[.070,.029],
+      [.066,.033],[.046,.033],[.025,.037],[.012,.037],[.008,.033]];
+    const holes=[];
+    for(const [x,z] of vt03Ears){
+      if(z*s<0)continue;
+      const u=x*.001,v=z*.001;
+      holes.push([u,-v,.0016]);
+      disk(foot,steel,u,-.0011,v,.0015,.0058,'y',10);
+      disk(foot,alloy,u,.0031,v,.00275,.0026,'y',12);
+      disk(foot,black,u,.00445,v,.00135,.0002,'y',6);
+    }
+    plate(shelf,edge,outline.map(([x,z])=>[x,-s*z]),.004,-.002,holes);
+    // Two clamp bands per side, coaxial with the existing tapered rail pair.
+    for(const x of [.054,.079]){
+      const z=s*(.039-x*.008/.085);
+      const band=group(p.endPitch,x,.031,z);
+      band.rotation.y=s*Math.atan2(.008,.085);
+      const ring=new T.Shape();ring.absarc(0,0,.0075,0,2*PI);
+      const bore=new T.Path();bore.absarc(0,0,.005,0,2*PI,true);ring.holes.push(bore);
+      mesh(band,new T.ExtrudeGeometry(ring,{depth:.009,curveSegments:6,bevelEnabled:false})
+        .translate(0,0,-.0045).rotateY(PI/2),edge,0,0,0);
+      box(band,edge,0,.0101,0,.009,.008,.009);
+      disk(band,alloy,0,.010,s*.0055,.0027,.002,'z',10);
+      disk(band,black,0,.010,s*.0066,.0013,.0003,'z',6);
+    }
+    plate(foot,carbon,[[.015,-.004],[.065,-.004],[.042,-.011],[.015,-.011]],.004,s*.032);
+  }
   collar(p.endPitch,edge,.075,.034,.024,.029,'x');
   collar(p.qc,edge,-.014,.034,.026,.027,'x');
   collar(p.qc,carbon,-.023,.046,.034,.009,'x');
   collar(p.qc,status,-.023,.047,.046,.004,'x').name='QC status ring';
   collar(p.qc,steel,.00175,.0268,.0237,.0045,'x');
-  for(const {g} of p.locks){
+  // The imported fixture parks two jaws above the coupler. Export the
+  // same 120-degree locked pose that bindHeavyConcept uses at rest.
+  for(const [i,{g}] of p.locks.entries()){
+    const a=i*2*PI/3-PI/2;
+    g.rotation.set(-a,0,0);
+    g.position.set(0,sin(a)*.046,cos(a)*.046);
     g.clear();
     box(g,steel,-.00325,0,0,.0305,.014,.006,.001);
     box(g,edge,.0095,0,-.007,.005,.014,.008,.0007);

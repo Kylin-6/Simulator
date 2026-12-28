@@ -40,7 +40,12 @@ for(const [file,x,y,z] of [
       probe([x+90,y+15,z+19],[-1,0,0],90-78.505);
       probe([x+61,y+42,z+2],[0,-1,0],42-37.55);
       for(const side of [-1,1]){
-        probe([x+63,y+.8,z+side*34],[0,0,-side],34-30.212);
+        // On 2733 the CAD guard is outside the VT03. Check its outer
+        // wall too, then measure the sensor side from the gap inside it.
+        const guard=file==='robot-2733-spec2027.glb'&&side===-1;
+        if(guard)probe([x+63,y+.8,z-34],[0,0,1],34-(34.7+z));
+        const start=guard?31:34;
+        probe([x+63,y+.8,z+side*start],[0,0,-side],start-30.212);
         probe([x+63,y-1,z+side*27],[0,1,0],1);
       }
     }
@@ -76,6 +81,17 @@ for(const [file,faces,vertices] of budgets){
         });
       }
       assert.ok(driveFaces<=23000&&drivePoints<=32000);
+    }
+    // Budget the 2733 CAD feed, pitch frames and yaw drive separately.
+    if(file==='robot-2733-spec2027.glb'){
+      for(const name of ['OmniFeedStand','OmniFeedHousing','OmniFeedRotor','OmniYawInput','OmniYawOutput',
+          'FoldArm_CAD','PitchCrank_CAD','PitchCoupler_CAD','AntennaCarrier_CAD','AntennaLink_CAD','Turret_CAD',
+          'GunPitch_CAD_1','GunPitch_CAD_2']){
+        root.getObjectByName(name).traverse(o=>{
+          if(o.isMesh){driveFaces+=o.geometry.index.count/3;drivePoints+=o.geometry.attributes.position.count;}
+        });
+      }
+      assert.ok(driveFaces<=67000&&drivePoints<=82000);
     }
     // Seven panels and the Orin enclosure replace the low-poly shell and box.
     const bay=file.startsWith('rm27/');

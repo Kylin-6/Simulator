@@ -3,9 +3,10 @@ import type {Frame,MatchEvent,Robot,TeamId} from './types';
 
 type TargetMark={x:number;y:number;width:number;height:number};
 type InstrumentPanel=(pitch:number,heading:number,target:TargetMark|null)=>void;
+const guidedPeriodMs=1000/30;
 type Screen={
   ctx:CanvasRenderingContext2D;eye:THREE.PerspectiveCamera;ready:boolean;
-  filter:string;green:boolean;contact?:{event:MatchEvent;body?:THREE.Object3D};frozen:boolean;
+  guided:boolean;nextFrame:number;contact?:{event:MatchEvent;body?:THREE.Object3D};frozen:boolean;
   instruments?:InstrumentPanel;pitch:number;heading:number;
 };
 
@@ -38,6 +39,59 @@ function detectorFace(base:THREE.Object3D){
   return {body,strips,rim,centres:sides.map(side=>side.getCenter(new THREE.Vector3()))};
 }
 
+// Several static court meshes span the entire field. Their bounding spheres
+// intersect both sensor rays even when the whole surface lies behind the base.
+// Cache local bounds for short runs of triangles, shared by both rays and shots.
+const blockSize=48*3;
+const blocks=new WeakMap<THREE.BufferGeometry,{
+  position:THREE.BufferAttribute;index:THREE.BufferAttribute|null;
+  vertices:number;indices?:number;boxes:THREE.Box3[];
+}>();
+const localRay=new THREE.Ray(),inverse=new THREE.Matrix4(),vertex=new THREE.Vector3();
+const sphere=new THREE.Sphere(),segment=new THREE.Box3();
+function checkCover(mesh:THREE.Mesh,sight:THREE.Raycaster,hits:THREE.Intersection[]){
+  const g=mesh.geometry,{index,drawRange}=g,position=g.attributes.position;
+  const count=index?.count??position?.count;
+  if(mesh.raycast!==THREE.Mesh.prototype.raycast||mesh instanceof THREE.SkinnedMesh||
+    !(position instanceof THREE.BufferAttribute)||count<blockSize*8||Array.isArray(mesh.material)||
+    g.morphAttributes.position||drawRange.start!==0||drawRange.count<count){
+    mesh.raycast(sight,hits);
+    return;
+  }
+  if(!g.boundingSphere)g.computeBoundingSphere();
+  sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld);
+  if(!sight.ray.intersectsSphere(sphere))return;
+  inverse.copy(mesh.matrixWorld).invert();
+  localRay.copy(sight.ray).applyMatrix4(inverse);
+  sight.ray.at(sight.far,vertex).applyMatrix4(inverse);
+  segment.makeEmpty().expandByPoint(localRay.origin).expandByPoint(vertex).expandByScalar(1e-6);
+  if(g.boundingBox&&!segment.intersectsBox(g.boundingBox))return;
+  let cache=blocks.get(g);
+  if(!cache||cache.position!==position||cache.index!==index||cache.vertices!==position.version||cache.indices!==index?.version){
+    const boxes:THREE.Box3[]=[];
+    for(let i=0;i<count;i+=blockSize){
+      const box=new THREE.Box3(),end=Math.min(count,i+blockSize);
+      for(let j=i;j<end;j++)box.expandByPoint(vertex.fromBufferAttribute(position,index?index.getX(j):j));
+      boxes.push(box.expandByScalar(1e-6));
+    }
+    blocks.set(g,cache={position,index,vertices:position.version,indices:index?.version,boxes});
+  }
+  // Keep Three's exact triangle, material side and near/far tests. Restore
+  // the shared draw range before the next sensor or any render pass.
+  const original=drawRange.count;
+  try{
+    for(let i=0;i<cache.boxes.length;i++){
+      const box=cache.boxes[i];
+      if(!segment.intersectsBox(box)||!localRay.intersectsBox(box))continue;
+      g.setDrawRange(i*blockSize,blockSize);
+      mesh.raycast(sight,hits);
+      if(hits.length)break;
+    }
+  }finally{
+    g.setDrawRange(0,original);
+  }
+}
+
 // One small lens per in-flight dart. Reuse the court's WebGL context and depth
 // buffer. The HUD copies each exposure before the main station view is drawn.
 export class DartCamera {
@@ -57,10 +111,11 @@ export class DartCamera {
     canvas.hidden=true;
     const ctx=canvas.getContext('2d',{alpha:false});
     if(!ctx)return;
-    if('filter' in ctx)ctx.filter='none';
-    else canvas.style.filter='none';
+    // Apply the optics before the launch exposure, at sensor resolution.
+    if('filter' in ctx)ctx.filter=filter||'none';
+    else canvas.style.filter=filter||'none';
     const eye=new THREE.PerspectiveCamera(64,canvas.width/canvas.height,.01,80);
-    this.screens.set(fired,{ctx,eye,filter,green:false,ready:false,frozen:false,instruments,pitch:0,heading:0});
+    this.screens.set(fired,{ctx,eye,guided:!!filter,nextFrame:0,ready:false,frozen:false,instruments,pitch:0,heading:0});
     return ()=>{
       canvas.hidden=true;
       this.screens.delete(fired);
@@ -89,17 +144,6 @@ export class DartCamera {
   }
 
   private orient(screen:Screen,tip:THREE.Vector3,axis:THREE.Vector3){
-    // Fixed darts and the climb use the full-colour image. Only a guided
-    // descent uses the 520 nm filter and the two-sensor recognition overlay.
-    const green=!!screen.filter&&axis.y<=0;
-    if(green!==screen.green){
-      screen.green=green;
-      const filter=green?screen.filter:'none';
-      // Filter at sensor resolution before shrinking simultaneous views.
-      const {ctx}=screen,{canvas}=ctx;
-      if('filter' in ctx)ctx.filter=filter;
-      else canvas.style.filter=filter;
-    }
     screen.eye.position.copy(tip);
     screen.eye.lookAt(this.look.addVectors(tip,axis));
     // World X/Z are field X/Y. Positive heading turns clockwise on the
@@ -138,7 +182,7 @@ export class DartCamera {
         if(hits.length||node===body||node.parent===body||node===strips||!(node instanceof THREE.Mesh)||!node.layers.test(eye.layers))return;
         const m=node.material;
         if(!Array.isArray(m)&&(!m.visible||!m.depthWrite||m.opacity===0))return;
-        node.raycast(sight,hits);
+        checkCover(node,sight,hits);
       });
       if(hits.length)return null;
     }
@@ -152,7 +196,7 @@ export class DartCamera {
     return {x:(left+right+2)/4,y:(2-top-bottom)/4,width:(right-left)/2,height:(top-bottom)/2};
   }
 
-  draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot){
+  draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,now:number){
     if(!this.screens.size)return;
     const darts=frame.darts?.[this.team];
     const blocked=hangar.team!==this.team||hangar.red_card||!darts||darts.phase==='disabled'||
@@ -176,31 +220,43 @@ export class DartCamera {
       }else if(!darts.flights.some(f=>f.fired===fired)){
         canvas.hidden=true;
         continue;
+      }else if(screen.guided){
+        // Each feed starts immediately. Skip missed exposures without drifting
+        // with the display refresh rate. The final contact still always wins.
+        if(canvas.hidden)screen.nextFrame=now;
+        if(now+.001<screen.nextFrame)continue;
+        screen.nextFrame+=(1+Math.floor((now+.001-screen.nextFrame)/guidedPeriodMs))*guidedPeriodMs;
       }
-      const source=gl.domElement,ratio=gl.getPixelRatio();
-      const scale=Math.min(1,source.width/canvas.width,source.height/canvas.height);
-      const w=Math.round(canvas.width*scale),h=Math.round(canvas.height*scale);
-      if(!w||!h)continue;
-      gl.getViewport(this.viewport);
-      gl.getScissor(this.scissor);
-      const test=gl.getScissorTest();
-      const body=screen.contact?.body,visible=body?.visible;
-      try{
-        if(body)body.visible=false;
-        gl.setScissorTest(true);
-        gl.setViewport(0,0,w/ratio,h/ratio);
-        gl.setScissor(0,0,w/ratio,h/ratio);
-        gl.render(scene,eye);
-        ctx.drawImage(source,0,source.height-h,w,h,0,0,canvas.width,canvas.height);
-        screen.instruments?.(screen.pitch,screen.heading,screen.green?this.targetMark(scene,screen):null);
-        if(screen.contact)screen.frozen=true;
-        if(canvas.hidden)canvas.hidden=false;
-      }finally{
-        if(body)body.visible=visible!;
-        gl.setScissorTest(test);
-        gl.setViewport(this.viewport);
-        gl.setScissor(this.scissor);
-      }
+      if(!this.capture(gl,scene,ctx,eye,screen.contact?.body))continue;
+      const detect=screen.guided&&screen.pitch<=0;
+      screen.instruments?.(screen.pitch,screen.heading,detect?this.targetMark(scene,screen):null);
+      if(screen.contact)screen.frozen=true;
+      if(canvas.hidden)canvas.hidden=false;
+    }
+  }
+
+  private capture(gl:THREE.WebGLRenderer,scene:THREE.Scene,ctx:CanvasRenderingContext2D,eye:THREE.PerspectiveCamera,body?:THREE.Object3D){
+    const source=gl.domElement,ratio=gl.getPixelRatio(),{canvas}=ctx;
+    const scale=Math.min(1,source.width/canvas.width,source.height/canvas.height);
+    const w=Math.round(canvas.width*scale),h=Math.round(canvas.height*scale);
+    if(!w||!h)return false;
+    gl.getViewport(this.viewport);
+    gl.getScissor(this.scissor);
+    const test=gl.getScissorTest();
+    const visible=body?.visible;
+    try{
+      if(body)body.visible=false;
+      gl.setScissorTest(true);
+      gl.setViewport(0,0,w/ratio,h/ratio);
+      gl.setScissor(0,0,w/ratio,h/ratio);
+      gl.render(scene,eye);
+      ctx.drawImage(source,0,source.height-h,w,h,0,0,canvas.width,canvas.height);
+      return true;
+    }finally{
+      if(body)body.visible=visible!;
+      gl.setScissorTest(test);
+      gl.setViewport(this.viewport);
+      gl.setScissor(this.scissor);
     }
   }
 }

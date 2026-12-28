@@ -4,6 +4,8 @@ import {ArmorNotice} from './player/AdaptiveArmor';
 import './player/adaptiveArmor.css';
 import {runeWindow} from './pilotRune';
 import {strategyDisplayName,strategyName} from './strategyIdentity';
+import {InputStrip} from './InputStrip';
+import {touch} from './mobile/device';
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import type {Frame,MatchEvent,Metadata,Robot,TeamId} from './types';
 import {MODE_LABELS,PLAYER_TEAM_NAMES,baseProtected,frameSeason,outpostHolder} from './types';
@@ -125,7 +127,7 @@ export function TeamCrest({team,size}:{team:TeamId;size:number}){
 function Chevrons({level}:{level:number}){const n=level>=10?3:Math.ceil(level/3);return <span className={`bc-chev ${level>=10?'max':''}`} title={`Lv.${level}`}>{Array.from({length:n},(_,i)=><i key={i}/>)}</span>;}
 
 // A driver may see a radio report, never an enemy's private level or HP capacity.
-function RobotCard({r,droneHP,image,selected,onSelect,assemblies,metadata,hidden=false,player=false,buffs,radar,pinned}:{r:Robot;droneHP?:number;image?:string;selected:boolean;onSelect:(id:string)=>void;assemblies:number[];metadata:Metadata|null;hidden?:boolean;player?:boolean;buffs:BuffChip[];radar?:RadarFeed;pinned?:boolean}){
+function RobotCard({r,droneHP,image,selected,onSelect,assemblies,metadata,hidden=false,player=false,buffs,radar,pinned,operator}:{operator:boolean;r:Robot;droneHP?:number;image?:string;selected:boolean;onSelect:(id:string)=>void;assemblies:number[];metadata:Metadata|null;hidden?:boolean;player?:boolean;buffs:BuffChip[];radar?:RadarFeed;pinned?:boolean}){
   const intel=hidden?radar?.contact(r.id,r.slot):undefined;
   const exposure=hidden?radar?.exposure(r.id):0;
   const agent=robotAgent(metadata,r.team,r.slot);
@@ -135,11 +137,11 @@ function RobotCard({r,droneHP,image,selected,onSelect,assemblies,metadata,hidden
         steering it: the badge above the card reads P1 rather than an agent logo. */}
     {player?<span className="bc-card-agent pilot" title="玩家操控 P1">P1</span>:agent&&<span className="bc-card-agent" title={`${agentLabel(agent)}${agent.strategy?` · ${strategyName(agent.strategy)}`:''}`}><AgentLogo provider={providerOf(agent)} size={20}/></span>}
     <span className="bc-card-art">{image?<img src={image} alt=""/>:<span className="bc-card-ph"/>}{r.role==='hero'&&<i className="bc-mode">{(r as Robot&{profile?:string}).profile==='melee'?'近':'远'}</i>}{dead&&!hidden&&<b className="bc-respawn">{respawn}%</b>}</span>
-    <span className="bc-card-id"><em>{r.slot}</em><span>{air&&player?'指挥手':air&&metadata?.driver?'空中':robotName(r)}</span>{!hidden&&<Chevrons level={r.level||1}/>}</span>
+    <span className="bc-card-id"><em>{r.slot}</em><span>{operator?(hidden?(intel?Math.ceil(intel.hp):'—'):air?'机库':dead?'阵亡':Math.ceil(r.hp)):air&&player?'指挥手':air&&metadata?.driver?'空中':robotName(r)}</span>{!operator&&!hidden&&<Chevrons level={r.level||1}/>}</span>
     {!!exposure&&<span className="bc-exposure">易伤 {Math.round(exposure*100)}%</span>}
-    {intel&&<span className="bc-card-meta bc-intel"><span>♥ {Math.ceil(intel.hp)}</span><span>≡ {intel.ammo??'—'}</span></span>}
+    {intel&&!operator&&<span className="bc-card-meta bc-intel"><span>♥ {Math.ceil(intel.hp)}</span><span>≡ {intel.ammo??'—'}</span></span>}
     <span className={`bc-card-hp${hidden?' muted':''}`} title={hidden?(intel?'雷达回传生命值与允许发弹量':'未收到雷达数据'):undefined}><i style={{width:hidden?'100%':`${hp}%`}}/>{Array.from({length:4},(_,k)=><s key={k} style={{left:`${(k+1)*20}%`}}/>)}</span>
-    <span className={`bc-card-meta${hidden?' muted':''}`}>{hidden?<span>· · ·</span>:r.role==='engineer'||(r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')?<span className="bc-stars">{[0,1,2,3].map(k=><i key={k} className={assemblies[k]?'on':''}>★</i>)}</span>:fleet?<span>✈ {fleet.filter(d=>d.state==='flying').length}/{fleet.filter(d=>d.state!=='disabled').length}</span>:<span>≡ {r.ammo}</span>}{!hidden&&air&&!fleet&&<small>{r.support_active?'空中支援':'待命'}</small>}{!hidden&&r.role==='sentry'&&r.posture&&<small>{({attack:'进攻',defense:'防御',move:'移动'} as const)[r.posture]}{r.posture_enhanced?'·强化':''}</small>}</span>
+    <span className={`bc-card-meta${hidden?' muted':''}`}>{hidden?<span>≡ {intel?.ammo??'—'}</span>:r.role==='engineer'||(r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')?<span className="bc-stars">{[0,1,2,3].map(k=><i key={k} className={assemblies[k]?'on':''}>★</i>)}</span>:fleet?<span>✈ {fleet.filter(d=>d.state==='flying').length}/{fleet.filter(d=>d.state!=='disabled').length}</span>:<span>≡ {r.ammo}</span>}{!hidden&&air&&!fleet&&<small>{r.support_active?'空中支援':'待命'}</small>}{!hidden&&r.role==='sentry'&&r.posture&&<small>{({attack:'进攻',defense:'防御',move:'移动'} as const)[r.posture]}{r.posture_enhanced?'·强化':''}</small>}</span>
     {/* Buffs sit under the card, one row, so the row of chassis keeps its shape. */}
     {!hidden&&<BuffChips chips={buffs} size={9} className="bc-card-buffs"/>}
   </button>;
@@ -209,7 +211,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
       </div>
     </div>
     {TEAMS.map(team=>{const list=[...frame.robots.filter(r=>r.team===team)].sort((a,b)=>team==='red'?b.slot-a.slot:a.slot-b.slot);return <div key={team} className={`bc-cards ${team}`}>
-      {list.map(r=><RobotCard key={r.id} r={r} droneHP={r.model_slot?frame.robot_models?.[r.model_slot]?.drone?.impact_integrity:undefined} image={image(r)} selected={selected===r.id} onSelect={onSelect} assemblies={stats.teams[team].assemblies} metadata={metadata} hidden={pilot!==null&&pilot!==team} player={r.id===player} radar={radar} pinned={pin===r.id} buffs={pilot&&pilot!==team?[]:robotBuffs(r,frame)}/>)}
+      {list.map(r=><RobotCard operator={pilot!==null} key={r.id} r={r} droneHP={r.model_slot?frame.robot_models?.[r.model_slot]?.drone?.impact_integrity:undefined} image={image(r)} selected={selected===r.id} onSelect={onSelect} assemblies={stats.teams[team].assemblies} metadata={metadata} hidden={pilot!==null&&pilot!==team} player={r.id===player} radar={radar} pinned={pin===r.id} buffs={pilot&&pilot!==team?[]:robotBuffs(r,frame)}/>)}
     </div>;})}
     {TEAMS.map(team=><Tickers key={team} frame={frame} team={team}/>)}
     <div className="bc-notices" role="status">
@@ -219,6 +221,6 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
     <div className="bc-killfeed">{kills.map(k=>{const killer=find(k.killer),victim=find(k.victim);return <div key={k.key} className={`bc-kill ${k.team}`}>
       <span className={`bc-kill-bot ${killer?.team||other(k.team)}`}>{image(killer)&&<img src={image(killer)} alt=""/>}<em>{killer?.slot??'?'}</em></span><b>摧毁</b>
       <span className={`bc-kill-bot ${victim?.team||other(k.team)}`}>{image(victim)&&<img src={image(victim)} alt=""/>}<em>{victim?.slot??'?'}</em></span></div>;})}</div>
-    <div className="bc-mini">{notice}<MiniMap frame={frame} selected={selected} team={pilot||undefined} ghosts={pilot?ghosts:undefined} pin={pin}/></div>    <div className="bc-plate"><span>对抗赛 · 策略联赛</span><b>ROBOMASTER {season}</b></div>
+    <div className="bc-mini">{notice}<MiniMap frame={frame} selected={selected} team={pilot||undefined} ghosts={pilot?ghosts:undefined} pin={pin} layered={!!pilot&&!touch}/>{pilot&&!touch&&<InputStrip/>}</div>    <div className="bc-plate"><span>对抗赛 · 策略联赛</span><b>ROBOMASTER {season}</b></div>
   </Stage>;
 }

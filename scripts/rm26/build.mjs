@@ -143,7 +143,7 @@ if(process.argv.includes('--register')){
     if(rules.robot_designs[m.slot])assert.equal(rules.robot_designs[m.slot].asset,fields.asset)
     const design={...structuredClone(rules.robot_designs[base]),...fields,
       name_en:m.key+' RM26 '+(base===2773?'Sentry':'Infantry'),
-      focus_en:({taurus:m.slot===2775?'Forward offset secondary yaw, rear-folding gimbal and one front lidar':'Single yaw with forward mount and rear-folding gimbal',tcr:'Linear suspension and direct-drive folding gimbal',legs:'Four swing arms and folding gimbal',bit:'Wheelbase expands from 342 to 390 mm as the turret drops 119 mm'})[m.family]}
+      focus_en:({taurus:m.slot===2775?'Forward offset secondary yaw, rear-folding gimbal and one front lidar':'Single yaw with forward mount and rear-folding gimbal',tcr:'Linear suspension and direct-drive folding gimbal',legs:'Four swing arms and folding gimbal',bit:'Wheelbase expands from 400 to 467.8 mm via a 170 mm link as the twin screws lower the turret 128 mm'})[m.family]}
     if(m.family==='legs')design.chassis_type=design.capabilities.drive='mecanum'
     rules.robot_designs[m.slot]=design
     const {initial_stats,initial_stats_by_season}=hardware.models[base]

@@ -266,3 +266,64 @@ test('short supplies keep both infantry able to fight and preserve a return rese
   team.purchased_17+=30;
   assert.equal(act(b).buy_ammo,undefined);
 });
+
+test('all ground models separate after an armour hit and TDT weaves on approach',()=>{
+  const {Defense}=require('../frontend/src/mobile/defense.ts');
+  for(const model of require('../player/catalog.json').health.seasons['2027'].legal_models){
+    const role=robot_designs[model].role;
+    if(role==='aerial')continue;
+    const r=robot(model,'red',role==='heavy'?1:role==='sentry'?7:3);
+    const target=robot(2733,'blue'),f=frame(r,target),defense=new Defense();
+    Object.assign(r,{x:4.9,y:5.75,armor_hit_times:[4],death_time:-1000});
+    Object.assign(target,{x:6.5,y:5.75});
+    const a=defense.react(f,r,[.8,0],target,model===2712);
+    assert.ok(a.move[0]<0&&a.yaw_rate>0,model+' '+JSON.stringify(a));
+    if(model===2712)assert.equal(a.fire,false);
+    f.time=6;
+    assert.equal(defense.react(f,r,[.8,0],undefined,false).yaw_rate,undefined);
+    if(model!==2774)continue;
+    target.x=r.x+6;
+    const sample=t=>{f.time=t;return defense.react(f,r,[.8,0],target,false);};
+    assert.ok(Math.abs(sample(7.8).yaw_rate-6.16)<1e-8);
+    assert.ok(Math.abs(sample(9).yaw_rate-2.64)<1e-8);
+    const left=sample(6.3).move,right=sample(7.7).move;
+    assert.ok(left[0]>0&&right[0]>0&&left[1]>0&&right[1]<0,JSON.stringify({left,right}));
+  }
+});
+
+test('sentries sweep while searching, then stop the scan on contact',()=>{
+  for(const model of [2771,2773,2774,2775,2776]){
+    const r=robot(model),f=frame(r),memory=new Map();
+    Object.assign(r,{x:4.9,y:5.75,aim:0,hp:200,max_hp:200});
+    const act=t=>{f.time=t;return trainingBot(f,r,memory);};
+    act(4);
+    const first=act(4.3),second=act(4.6);
+    assert.ok(first.aim>.4&&!first.fire);
+    if([2773,2774,2775].includes(model)){
+      assert.equal(first.scan_trim_yaw,0);
+      assert.equal(first.pitch,0);
+      assert.ok(second.scan_trim_yaw>.05&&second.pitch>.04);
+    }
+    f.robots.push({...robot(2733,'blue'),x:6.5,y:5.75});
+    const lock=act(4.7);
+    assert.equal(lock.scan_trim_yaw,undefined);
+    assert.ok(lock.move[0]<0,model+' '+JSON.stringify(lock));
+    r.hp=20;
+    act(4.8);
+    assert.equal(memory.get(r.id).job,'recover');
+  }
+});
+
+test('sentry must actually sweep into the target before locking it',()=>{
+  const r=robot(2774),target=robot(2733,'blue'),f=frame(r,target),memory=new Map();
+  Object.assign(r,{x:4.9,y:5.75,aim:Math.PI/2,pitch:0,hp:200,max_hp:200});
+  Object.assign(target,{x:6.5,y:5.75});
+  f.simulation_assumptions=require('../config/rules.json').simulation_assumptions;
+  const start=trainingBot(f,r,memory);
+  assert.equal(start.fire,false);
+  assert.equal(start.scan_trim_yaw,0);
+  r.aim=0;
+  const lock=trainingBot(f,r,memory);
+  assert.equal(lock.scan_trim_yaw,undefined);
+  assert.ok(lock.yaw_rate>0);
+});

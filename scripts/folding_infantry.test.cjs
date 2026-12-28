@@ -8,6 +8,36 @@ const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
 const {build}=require('./tunnel_trio/models.mjs');
 const {buildOrigin}=require('./tunnel_trio/origin.mjs');
 const refs={ORIGIN:buildOrigin,NJUST:()=>build(2)};
+test('ORIGIN keeps both rendered tyres on their own tread while preserving jump clearance',async()=>{
+ const url='/assets/rm27/ORIGIN.glb',data=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
+ const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+ const asset=cloneForTeam(prepareRobotScene(scene,url,false),'red'),fold=bindFoldingOmni(asset);
+ const wheels=[1,0].map(i=>asset.getObjectByName('Wheel_'+i));
+ const position=new T.Vector3(),rotation=new T.Quaternion();
+ const court={width:28,height:15,floor_slope_deg:0,terrain:[]};
+ const loaded={wheel_loads_n:[110,110]},airborne={wheel_loads_n:[0,0]};
+ const check=(p,lengths,old,now,expected)=>{
+   fold(p,lengths,0,undefined,false,{court,position,rotation,old,now});
+   asset.position.copy(position);asset.quaternion.copy(rotation);asset.updateMatrixWorld(true);
+   for(const [i,wheel] of wheels.entries()){
+     const low=new T.Box3().setFromObject(wheel,true).min.y;
+     assert(Math.abs(low-expected[i])<.0002,`wheel ${i} fold ${p} low ${low} vs ${expected[i]}`);
+   }
+ };
+ // Between two compressed samples a linear leg can overshoot a cubic body.
+ position.y=.012;
+ check(0,[.148,.131],loaded,loaded,[0,0]);
+ position.y=.24;
+ check(0,[.13,.13],airborne,airborne,[.235,.235]);
+ position.y=-.003;
+ for(const p of [.1,.25,.5,.75,1])check(p,[.125,.125],loaded,loaded,[0,0]);
+ position.y=0;
+ court.terrain.push({x:13,y:7.29,w:2,h:.18,kind:'step',elevation:.009});
+ check(0,[.125,.125],loaded,loaded,[.009,0]);
+ // A vertical face higher than the axle is not a supporting floor.
+ court.terrain[0].elevation=.2;
+ check(0,[.125,.125],loaded,loaded,[0,0]);
+});
 for(const [id,make] of Object.entries(refs))test(id+' fold and return to balance',async()=>{
  const url='/assets/rm27/'+id+'.glb',data=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
  const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');

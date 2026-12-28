@@ -133,13 +133,14 @@ function followSerialLinks(thigh:THREE.Object3D,knee:number){
 }
 // Same closed-form two-link solutions as assets/blender/robot_specs.py. `hip` is the serial
 // legs' swing about the hip axle (the engine's hip_angle); five-bar legs ignore it.
-export function poseLegs(rig:LegRig,legs:number[],wheels:THREE.Object3D[],hip=0){
+export function poseLegs(rig:LegRig,legs:number[],wheels:THREE.Object3D[],hip:number|number[]=0){
   if(rig.kind==='serial'){
     const {hip_height_m:z,upper_m:a,lower_m:b}=rig.geometry;
     legs.forEach((raw,engineSide)=>{
       const side=1-engineSide,length=Math.max(Math.abs(a-b)+.002,Math.min(a+b-.002,raw+(rig.geometry.cadRadiusDelta??0)));
       const bend=(rig.geometry.cadForwardKnee?-1:1)*Math.acos(Math.max(-1,Math.min(1,(a*a+length*length-b*b)/(2*a*length))));
-      const pivot=[0,z],knee=[-a*Math.sin(hip+bend),z-a*Math.cos(hip+bend)],axle=[-length*Math.sin(hip),z-length*Math.cos(hip)];
+      const swing=typeof hip==='number'?hip:hip[engineSide];
+      const pivot=[0,z],knee=[-a*Math.sin(swing+bend),z-a*Math.cos(swing+bend)],axle=[-length*Math.sin(swing),z-length*Math.cos(swing)];
       const au=angle(pivot,knee),al=angle(knee,axle);
       rig.thigh[side].rotation.z=-au;rig.shank[side].rotation.z=-(al-au);
       if(rig.thigh[side].userData.rm27Linkage)followSerialLinks(rig.thigh[side],-rig.shank[side].rotation.z);

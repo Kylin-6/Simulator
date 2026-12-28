@@ -2,6 +2,12 @@
    scoreboard and map anchored to the edges even on wider displays. */
 .viewport.pilot-active .operator-board.bc-stage .bc-top{scale:1}
 .operator-board{font-variant-numeric:tabular-nums;text-shadow:0 2px 4px #000}
+/* Keep frequent HUD paints local while the WebGL canvas presents at panel rate.
+   Only promote the compact desktop panels, never the full-screen stage. */
+html:not(.handset) .viewport.pilot-active.operator-ground :is(
+  .operator-board .bc-mini,.operator-board .bc-top,.operator-board .bc-cards,
+  .pilot-drive,.pilot-vitals,.pilot-cap,.pilot-readout,.operator-log
+){will-change:transform}
 .operator-board .bc-side{gap:0;top:13px}
 .operator-board .bc-side.red{right:calc(50% + 166px)}
 .operator-board .bc-side.blue{left:calc(50% + 166px)}
@@ -27,6 +33,9 @@
 .operator-board .bc-coins{margin-top:32px;gap:3px;padding:3px 12px;background:linear-gradient(100deg,#520e19dd,#07111bea 45%,#07111bea 55%,#004569dd);clip-path:polygon(5% 0,95% 0,100% 50%,95% 100%,5% 100%,0 50%)}
 .operator-board .bc-coins>span{min-width:78px;text-align:center}
 .operator-board .bc-coins>span:last-child{font-size:17px}
+/* Keep changing clock and income glyphs out of polygon clips. The first
+   income repaint otherwise blocks Edge's GPU raster queue during driving. */
+html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins){clip-path:none;border-radius:4px}
 .viewport.pilot-active .operator-board.bc-stage .bc-cards{scale:1;top:107px;gap:6px}
 .operator-board .bc-cards.red{left:38px;right:auto}
 .operator-board .bc-cards.blue{right:38px;left:auto}
@@ -51,6 +60,7 @@
 .operator-board .bc-minimap>[fill="#0d1218"]{fill:#071019}
 .operator-board .bc-minimap>[fill="#3a4350"]{fill:#172733;stroke:#657683}
 .operator-board .bc-minimap>[fill="#77818c"]{fill:#455561}
+.operator-board .mm-contacts{position:absolute;inset:0;will-change:transform;text-shadow:none}
 .operator-board .mm-bot.sel circle{stroke:#ffde60;stroke-width:2}
 .operator-ground .operator-board .bc-killfeed{display:none}
 .viewport.operator-ground .operator-board.bc-stage .bc-notices{inset:0 auto auto 25px;width:466px;display:flex;flex-direction:column;align-items:start;top:300px}

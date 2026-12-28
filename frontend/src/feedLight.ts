@@ -69,6 +69,8 @@ export function installFeedLight(root:THREE.Object3D){
   light.name='FeedFluorescence';
   light.position.set(inlet,mouth.y,mouth.z);
   light.raycast=()=>{};
-  pitch.add(light);
+  // The dual-pivot arm compensates elevation below GunPitch.
+  const frame=kind==='omni'?pitch.getObjectByName('GunPitch_CAD')!:pitch;
+  frame.add(light);
   return light;
 }

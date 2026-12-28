@@ -83,7 +83,10 @@ function vt03(add,omni,error=0){
   const [x,y,z]=omni?[75.9225,18.7,-.99934]:[50.06,33.6,0];
   vt03Body((g,col,dx,dy,dz)=>add(g,col,x+dx,y+dy,z+dz),error);
 }
-export function vt03Body(add,error=0){
+// Fig. 3-40, through holes [7], from the rear edge and optical centreline (mm).
+export const vt03Ears=[[-50,50.5],[0,54.5]].flatMap(([dx,width])=>
+  sides.map(s=>[vt03Length-14.3+dx,s*width/2]));
+export function vt03Body(add,error=0,drillEars=false){
   const put=(g,col,dx=0,dy=0,dz=0)=>add(g,col,dx,dy,dz);
   const shell=0x20232d,edge=0x404653,black=0x0c0f16;
   if(error){
@@ -105,7 +108,9 @@ export function vt03Body(add,error=0){
       [21.23,22.03],[44.78,22.03],[56,24.03],[60.04,30.212],[66.61,30.212],
       [68.51,24.03],[75.59,24.03],[vt03Length,21.86]];
     const foot=[...half,...half.slice().reverse().map(([u,v])=>[u,-v])];
-    put(web([foot],1.8).rotateX(Math.PI/2),edge,0,.9);
+    const holes=drillEars?vt03Ears.map(([x,z])=>Array.from({length:10},(_,i)=>
+      [x+1.6*Math.cos(i*Math.PI/5),-z+1.6*Math.sin(i*Math.PI/5)])):[];
+    put(web([foot,...holes],1.8).rotateX(Math.PI/2),edge,0,.9);
     put(new T.BoxGeometry(71.676,2.25,43.72),black,35.838,2.925);
     // Low ribbed rear, raised brow, and short cheek pieces either side of the
     // inset 34 x 25 window. No keep-out volume, hidden cables or extra camera.

@@ -1,4 +1,4 @@
-import {useId,useLayoutEffect,useMemo,useRef} from 'react';
+import {useEffect,useId,useLayoutEffect,useMemo,useRef} from 'react';
 import type {HangarGimbal} from './commandView';
 import {DartCamera} from './dartCamera';
 import {dartFeeds,dartTargets,isGuidedDart,type DartFeed,type DartState} from './dartScene';
@@ -17,7 +17,7 @@ function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:DartFeed;tim
     pointer.current!.setAttribute('transform',`rotate(${bearing})`);
     pitch.current!.value=elevation.toFixed(1)+'°';
     heading.current!.value=(Math.round(bearing*10)%3600/10).toFixed(1)+'°';
-    if(phase.current)phase.current.textContent=elevation>0?'上升':filter?'俯冲 · 520 nm':'俯冲';
+    if(phase.current)phase.current.textContent=(elevation>0?'上升':'俯冲')+(filter?' · 520 nm':'');
     const box=target.current!;
     box.hidden=!mark;
     if(mark){
@@ -32,7 +32,9 @@ function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:DartFeed;tim
   },[camera,flight.decision]);
   return <figure>
     <canvas ref={canvas} width={640} height={400} aria-label={filter?'制导飞镖第一视角':'固定靶镖第一视角'}/>
-    <i aria-hidden="true"/>
+    <svg className="dart-crosshair" viewBox="-10 -10 20 20" aria-hidden="true">
+      <path d="M-10 0H-4M4 0H10M0-10V-4M0 4V10" vectorEffect="non-scaling-stroke"/>
+    </svg>
     <div ref={target} className="dart-target" aria-label="飞镖装甲模块识别框" hidden/>
     <div className="dart-attitude">
       <div>
@@ -67,17 +69,28 @@ export function DartMonitor({gimbal,team,darts,events,time}:{
 }){
   const camera=useMemo(()=>new DartCamera(team),[team]);
   const id=useId();
+  // Compile the 520 nm pass once when the station mounts. A small solid
+  // swatch exercises the same filter without rendering or reading the court.
+  useEffect(()=>{
+    const sample=document.createElement('canvas');
+    sample.width=64;sample.height=40;
+    const ctx=sample.getContext('2d',{alpha:false});
+    if(!ctx||!('filter' in ctx))return;
+    ctx.filter='url(#'+id+')';
+    ctx.fillStyle='#00ff00';
+    ctx.fillRect(0,0,sample.width,sample.height);
+    ctx.getImageData(0,0,1,1);
+  },[id]);
   useLayoutEffect(()=>{
     gimbal.dartCamera=camera;
     return ()=>{delete gimbal.dartCamera;};
   },[camera,gimbal]);
   const feeds=dartFeeds(team,darts.flights,events,time);
-  if(!feeds.length)return null;
-  return <aside className="command-dart-monitor" aria-label="飞镖图传">
+  return <>
     {/* Approximate the 520 nm filter on the rendered RGB image. Require green
         to exceed both red and blue, then bloom only that signal. A weak green
         exposure preserves a trace of the surrounding geometry. */}
-    <svg width="0" height="0" aria-hidden="true">
+    <svg width="0" height="0" style={{position:'absolute'}} aria-hidden="true">
       <defs><filter id={id} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
         <feColorMatrix in="SourceGraphic" result="gr" values="0 0 0 0 0  -3 3 0 0 -.24  0 0 0 0 0  0 0 0 1 0"/>
         <feColorMatrix in="SourceGraphic" result="gb" values="0 0 0 0 0  0 3 -3 0 -.24  0 0 0 0 0  0 0 0 1 0"/>
@@ -91,8 +104,10 @@ export function DartMonitor({gimbal,team,darts,events,time}:{
         <feBlend in2="light" mode="screen"/>
       </filter></defs>
     </svg>
-    <header>飞镖第一视角<span>余 {darts.remaining} 枚</span></header>
-    <div>{feeds.map(f=><Lens key={f.fired} camera={camera} flight={f} time={time}
-      filter={isGuidedDart(f.target)?'url(#'+id+')':''}/>)}</div>
-  </aside>;
+    {!!feeds.length&&<aside className="command-dart-monitor" aria-label="飞镖图传">
+      <header>飞镖第一视角<span>余 {darts.remaining} 枚</span></header>
+      <div>{feeds.map(f=><Lens key={f.fired} camera={camera} flight={f} time={time}
+        filter={isGuidedDart(f.target)?'url(#'+id+')':''}/>)}</div>
+    </aside>}
+  </>;
 }

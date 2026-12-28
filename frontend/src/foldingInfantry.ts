@@ -1,5 +1,33 @@
-import {Quaternion,type Object3D} from 'three';
+import {Quaternion,Vector3,type Object3D} from 'three';
 import {poseLegs,type LegRig} from './robotRig';
+import {terrainHeight} from './terrain';
+import type {Court,Robot} from './types';
+
+export type WheelGround={court:Court;position:Vector3;rotation:Quaternion;old:Robot;now:Robot};
+
+// Chassis position is cubic between packets, leg lengths are linear. Resolve
+// the small difference in the leg linkage, without moving the hull or camera.
+// Sample the bottom arc of the 53 mm tyre at both tread shoulders.
+const tread=[-60,-30,0,30,60].map(degrees=>{
+  const a=degrees*Math.PI/180;
+  return [.053*Math.sin(a),.053*Math.cos(a)];
+});
+function treadRise(ground:WheelGround,hub:Vector3,side:number,sample:Vector3){
+  const {court,rotation,position,old,now}=ground;
+  const up=1-2*(rotation.x**2+rotation.z**2);
+  if(up<.8||now.self_righting)return 0;
+  let rise=-Infinity;
+  for(const [dx,depth] of tread)for(const dz of [-.01365,.01365]){
+    sample.set(hub.x+dx,hub.y-depth,hub.z+dz).applyQuaternion(rotation).add(position);
+    const d=terrainHeight(court,sample.x+court.width/2,sample.z+court.height/2)-sample.y;
+    // A riser above the axle cannot support a tyre from underneath.
+    if(d<=depth)rise=Math.max(rise,d);
+  }
+  // Never pull an airborne or tucked wheel down onto the next tread.
+  const planted=(old.wheel_loads_n?.[side]??0)>0&&(now.wheel_loads_n?.[side]??0)>0;
+  if(rise<0&&(!planted||rise<-.01))return 0;
+  return rise/up;
+}
 
 // Same samples used for the simulation envelope in folding_infantry.rs.
 // Keep the original CAD frame for the six driven links on each ORIGIN leg.
@@ -15,8 +43,9 @@ export function bindFoldingInfantry(asset:Object3D){
   const pitchCrank=asset.getObjectByName('TaurusPitchCrank');
   const pitchRod=pitchCrank?joint('TaurusPitchRod'):undefined;
   const tracks=(deck.userData.foldTracks as [string,number[]][]).map(([name,keys])=>({node:joint(name),keys}));
-  // The exported DreamChaser thread makes 56 turns over 132 mm.
-  const screw=asset.getObjectByName('LiftScrew'),table=screw?joint('LiftTable'):undefined;
+  // The exported DreamChaser thread pitch is 132 mm per 56 turns.
+  const screw=asset.getObjectByName('LiftScrew'),rearScrew=asset.getObjectByName('RearLiftScrew');
+  const table=screw?joint('LiftTable'):undefined;
   const top=tracks.find(track=>track.node===table)?.keys[1];
   const count=tracks[0].keys.length/7-1,delta=new Quaternion();
   const path=deck.userData.legPath as number[]|undefined;
@@ -25,14 +54,18 @@ export function bindFoldingInfantry(asset:Object3D){
   const rig:LegRig|undefined=cad?{kind:'serial',geometry:typeof data==='string'?JSON.parse(data):data,
     thigh:['R','L'].map(n=>joint('Leg'+n+'_Thigh')),shank:['R','L'].map(n=>joint('Leg'+n+'_Shank'))}:undefined;
   const wheels=cad?[joint('Wheel_0'),joint('Wheel_1')]:[],lengths=[0,0];
-  return (progress:number,legs?:number[],hip=0,_fine?:number,dead=false)=>{
+  const angles=[0,0],hub=new Vector3(),sample=new Vector3();
+  return (progress:number,legs?:number[],hip=0,fine?:number,dead=false,ground?:WheelGround)=>{
     const t=Math.max(0,Math.min(1,progress)),u=t*count,i=Math.min(count-1,Math.floor(u)),f=u-i;
     const k=i*7;
     for(const {node,keys} of tracks){
       node.position.set(keys[k]+(keys[k+7]-keys[k])*f,keys[k+1]+(keys[k+8]-keys[k+1])*f,keys[k+2]+(keys[k+9]-keys[k+2])*f);
       if(!node.name.startsWith('Wheel_'))node.quaternion.fromArray(keys,k+3).slerp(delta.fromArray(keys,k+10),f);
     }
-    if(screw&&table&&top!==undefined)screw.rotation.y=(table.position.y-top)*56*2*Math.PI/.132;
+    if(screw&&table&&top!==undefined){
+      screw.rotation.y=(table.position.y-top)*56*2*Math.PI/.132;
+      if(rearScrew)rearScrew.rotation.y=screw.rotation.y;
+    }
     const a=yaw.rotation.y;
     const travel=Math.max(0,1-t/(deck.userData.foldAlignment??1));
     yaw.rotation.y=Math.atan2(Math.sin(a),Math.cos(a))*travel;
@@ -46,7 +79,7 @@ export function bindFoldingInfantry(asset:Object3D){
     }
     // The forward stage turns around its own, offset pivot. The two angles sum to aim.
     if(minor){
-      minor.rotation.y=Math.sin(yaw.rotation.y)*Math.PI/18;
+      minor.rotation.y=fine==null?Math.sin(yaw.rotation.y)*Math.PI/18:fine*travel;
       yaw.rotation.y-=minor.rotation.y;
     }
     if(path&&cad&&rig?.kind==='serial'){
@@ -55,10 +88,23 @@ export function bindFoldingInfantry(asset:Object3D){
       for(let side=0;side<2;side++){
         const shift=legs?(legs[side]-rest)/cad.scale.x:0;
         // The tunnel track controls hip swing, but cannot retract a dead robot's gas springs.
-        const reach=dead&&legs?legs[side]/cad.scale.x:span+shift*(1-t);
+        let reach=dead&&legs?legs[side]/cad.scale.x:span+shift*(1-t);
+        angles[side]=swing+hip*(1-t);
+        if(ground&&!dead&&legs){
+          const dx=-reach*Math.sin(angles[side]),dy=-reach*Math.cos(angles[side]);
+          hub.set(dx,rig.geometry.hip_height_m+dy,wheels[1-side].position.z)
+            .multiplyScalar(cad.scale.x).add(cad.position).applyQuaternion(deck.quaternion).add(deck.position);
+          const lift=treadRise(ground,hub,side,sample)/cad.scale.x;
+          if(lift!==0){
+            // Rotate the chassis vertical back into the folding deck frame.
+            const x=dx+lift*Math.sin(deck.rotation.z),y=dy+lift*Math.cos(deck.rotation.z);
+            reach=Math.hypot(x,y);
+            angles[side]=Math.atan2(-x,-y);
+          }
+        }
         lengths[side]=reach-(rig.geometry.cadRadiusDelta??0);
       }
-      poseLegs(rig,lengths,wheels,swing+hip*(1-t));
+      poseLegs(rig,lengths,wheels,angles);
     }
   };
 }

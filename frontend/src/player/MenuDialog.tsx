@@ -42,7 +42,7 @@ export function MenuDialog({kind,model,close,...settings}:SettingsProps&{
       <div className="bay-dialog-head"><div><div className="bay-overline"><i/>{help?'CONTROLS':'SETTINGS'}</div>
         <h2 id="bay-dialog-title">{help?(model.role==='aerial'?tr('指挥手操作','指揮手操作','Command controls','指揮操作'):tr('驾驶操作','駕駛操作','Driving controls','操縦方法')):tr('游戏设置','遊戲設定','Settings','設定')}</h2></div><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close}><X size={19}/></button></div>
       {help?<><div className="bay-caption">{model.name}　/　{roleTitle(model)}</div>
-        {touch?<TouchHelp air={model.role==='aerial'}/>:model.role==='aerial'?<>
+        {touch?<TouchHelp air={model.role==='aerial'} heavy={model.role==='heavy'}/>:model.role==='aerial'?<>
           <div className="bay-bindings">
             <span><kbd>V / 右键</kbd>指挥菜单</span><span><kbd>Q / E</kbd>三侧云台与四分屏轮切</span>
             <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
@@ -72,6 +72,7 @@ export function MenuDialog({kind,model,close,...settings}:SettingsProps&{
           {model.role==='heavy'&&<>
             <span><kbd>按住 I</kbd>在矿区取矿</span><span><kbd>I</kbd>装配区选级</span>
             <span><kbd>按住 J</kbd>工位安装发射模块</span><span><kbd>R</kbd>切换吊射瞄具</span>
+            {model.slot===2712&&<span><kbd>{keyLabel('KeyE')}</kbd>保持起身 / 收起</span>}
           </>}
           <span><kbd>P / Esc</kbd>{tr('暂停与菜单','暫停與選單','Pause / Menu','一時停止・メニュー')}</span>
         </div>

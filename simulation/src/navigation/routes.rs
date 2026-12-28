@@ -960,7 +960,7 @@ pub(super) struct Patrol {
     best: f64,
 }
 impl Field {
-    fn patrol_clear(&mut self, a: P, b: P) -> bool {
+    pub(super) fn patrol_clear(&mut self, a: P, b: P) -> bool {
         let r = self.radius;
         r <= b[0]
             && b[0] <= self.width - r

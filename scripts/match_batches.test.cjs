@@ -70,6 +70,7 @@ test('technology core rig preserves the lift and both rotary axes, removable uni
   root.traverse(o=>{if(o.material===housing.material&&o.name!=='CoreEnergyUnit')metal.push(o);});
   const undo=batchCoreMetal(root);
   const batch=root.getObjectByName('JointBatch'),poses=uniform(batch,'uPose');
+  assert.equal(poses.length,metal.length*16);
   assert.ok(metal.length>=7&&metal.every(o=>!o.visible));
   q.rotation.x=.73;p.rotation.z=1.2;slide.position.y=.21;
   root.updateMatrixWorld(true);
@@ -93,6 +94,19 @@ test('technology core rig preserves the lift and both rotary axes, removable uni
   assert.equal(stock.count,2);
   units[1].visible=true;rack.updateMatrixWorld(true);
   assert.equal(stock.count,3);
+  const stable=stock.instanceMatrix.version;
+  rack.updateMatrixWorld(true);
+  assert.equal(stock.instanceMatrix.version,stable);
+  units[2].visible=false;rack.updateMatrixWorld(true);
+  assert.equal(stock.count,2);
+  assert.equal(stock.instanceMatrix.version,stable);
+  const radius=stock.boundingSphere.radius;
+  units[2].visible=true;rack.updateMatrixWorld(true);
+  assert.ok(stock.boundingSphere.radius>radius);
+  assert.equal(stock.instanceMatrix.version,stable);
+  units[1].position.y+=.00001;rack.updateMatrixWorld(true);
+  assert.equal(stock.instanceMatrix.version,stable+1);
+  assert.equal(stock.instanceMatrix.array[16+13],Math.fround(units[1].position.y));
   clear();undo();dispose();
 });
 
@@ -331,10 +345,20 @@ test('posed joint batches retain vertex positions, hide subtrees and switch LOD 
     assert.equal(at,g.attributes.position.count);
   }
   const m=sources.find(o=>!o.visible),original=m.geometry,index=batches[0].geometry.index;
+  const full=index.array.slice();
   m.geometry=original.clone().setIndex(Array.from(original.index.array.slice(0,3)));
+  const simplified=m.geometry;
   root.updateMatrixWorld();
   assert.equal(indices(root),before-original.index.count+3);
   assert.equal(batches[0].geometry.index,index);
+  const reduced=index.array.slice(0,batches[0].geometry.drawRange.count);
+  for(const level of [original,simplified,original]){
+    m.geometry=level;
+    root.updateMatrixWorld();
+    const expected=level===original?full:reduced;
+    assert.equal(batches[0].geometry.drawRange.count,expected.length);
+    assert.deepEqual(index.array.subarray(0,expected.length),expected);
+  }
   m.geometry=original;
   const turret=root.getObjectByName('Turret');
   turret.visible=false;

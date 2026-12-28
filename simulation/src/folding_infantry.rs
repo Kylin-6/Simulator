@@ -32,6 +32,10 @@ pub(crate) fn plates(slot:u32,p:f64)->[[f64;3];4] {
     std::array::from_fn(|i|std::array::from_fn(|j|sample[7+i*3+j]))
 }
 const ORIGIN_HULL: (f64,f64,f64,f64) = (0.202,0.106,0.052,0.053);
+// ORIGIN.glb drive tread is 27.3 mm wide. The Ø34 front rollers have
+// 14 mm of tread (the wider axle caps are not rolling surfaces).
+pub(super) const ORIGIN_HALF_TREAD: f64 = 0.01365;
+pub(super) const ROLLER_HALF_TREAD: f64 = 0.007;
 
 // Vertical distance from the standing axle pivot to the pitched front deck corner.
 pub(super) fn origin_clearance(hip: f64, pitch: f64) -> f64 {
@@ -56,7 +60,12 @@ pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder
             let l=legs.map_or(0.125,|v|v[i]);
             (a[4]-l*hip.sin(),0.178-l*hip.cos())
         } else {(a[4],rad)};
-        parts.push((Isometry::translation(x,s*a[6],z), SharedShape::ball(rad*0.6)));
+        let tyre = if origin {
+            // Leave the last few millimetres for the spring. The sidewall
+            // must still meet a vertical riser at close to the full radius.
+            SharedShape::round_cylinder(ORIGIN_HALF_TREAD-0.003,rad-0.006,0.003)
+        } else { SharedShape::ball(rad*0.6) };
+        parts.push((Isometry::translation(x,s*a[6],z), tyre));
         if !origin {
             parts.push((Isometry::translation(a[5],s*a[6],rad), SharedShape::ball(rad*0.6)));
         } else {
@@ -83,7 +92,7 @@ fn head_frame(r:&Robot)->(Vector<f64>, UnitQuaternion<f64>) {
     let (base,x)=(YAW_X[model],SMALL_YAW_X[model]);
     let mut pivot=vector![r.x,r.y,r.z]+q(r)*vector![base,0.,0.]+mount*vector![a[19]-base-x,0.,a[3]];
     if x!=0. {
-        let coarse=total-total.sin()*std::f64::consts::PI/18.;
+        let coarse=total-r.taurus_trim_yaw.map_or(total.sin()*std::f64::consts::PI/18., |trim| trim*travel);
         pivot+=q(r)*UnitQuaternion::from_axis_angle(&Vector::z_axis(),coarse)*vector![x,0.,0.];
     }
     (pivot,mount*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-r.pitch*travel))

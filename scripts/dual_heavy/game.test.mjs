@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {Box3,Color,Quaternion} from 'three';
+import {Box3,Color,Mesh,Quaternion} from 'three';
 import {stair} from './stair.mjs';
 import {dualFeedPath,deckFeed,feedPointAt,feedCapacity,spec} from './motion.mjs';
 import {V,name,sides,upper,fore,coreFrame,exchange,timing,datum,demoPose} from './motion.mjs';
@@ -12,6 +12,8 @@ import {axis,blendArm,deploy,half,hub,solve,tool} from './motion.mjs';
 
 const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../frontend/src/',import.meta.url)),contents:[
   "export {bindDualHeavy} from './dualHeavy'",
+  "export {heavyDemoShot,poseHeavyShot} from './heavyConcept'",
+  "export {clipsFor,advance} from './player/showMotion'",
   "export {finishRobot} from './robotFinish'",
   "export {batchRigidMeshes} from './rigidMeshes'",
   "export {chassisLighting,cloneForTeam} from './teamMaterials'",
@@ -52,19 +54,41 @@ test('both elbows stay continuous through the former pole and equivalent shoulde
   }
 });
 
-test('pneumatic rods follow the rear axle and the cylinder bodies stay fixed',()=>{
-  const raw=scene.clone(),slide=raw.getObjectByName('CornerSlide_0');
-  const housing=raw.getObjectByName('RearAirGuide'),rods=raw.getObjectByName('RearPistons_0');
-  assert.ok(housing&&rods);
+test('compact cylinders clear the mast head and keep both pistons inside the bore throughout travel',()=>{
+  const raw=scene.clone(),housing=raw.getObjectByName('RearAirGuide');
   const initial=new Box3().setFromObject(housing,true);
-  const rest=new Box3().setFromObject(rods,true);
-  for(let j=-50;j<=200;j++){
-    slide.position.y=-j/1000;
-    raw.updateMatrixWorld(true);
-    const fixed=new Box3().setFromObject(housing,true),moving=new Box3().setFromObject(rods,true);
-    near(initial.min.distanceTo(fixed.min),0);near(initial.max.distanceTo(fixed.max),0);
-    near(moving.max.y,rest.max.y-j/1000);
-    assert.ok(moving.max.y<.846&&moving.max.y-.009>.580);
+  near(initial.max.y,.589);
+  assert.ok(new Box3().setFromObject(raw.getObjectByName('LiftGantry'),true).max.y<=.590);
+  for(const [i,s] of sides.entries()){
+    const slide=raw.getObjectByName('CornerSlide_'+i),rods=slide.getObjectByName('RearPistons_'+i);
+    const rest=new Box3().setFromObject(rods,true);
+    near(rest.getCenter(V()).z,s*.104);
+    for(let j=-50;j<=200;j++){
+      slide.position.y=-j/1000;
+      raw.updateMatrixWorld(true);
+      const fixed=new Box3().setFromObject(housing,true),moving=new Box3().setFromObject(rods,true);
+      near(initial.min.distanceTo(fixed.min),0);near(initial.max.distanceTo(fixed.max),0);
+      near(moving.max.y,rest.max.y-j/1000);
+      // 6 mm piston, 317..581 mm bore, at least 4 mm to either cap.
+      assert.ok(moving.max.y<=.577001&&moving.max.y-.006>=.320999);
+    }
+    slide.position.y=0;
+  }
+});
+
+test('wrist pinions counter-rotate about fixed J5 centres on both live arms',()=>{
+  const root=cloneForTeam(model,'blue'),rig=bindDualHeavy(root);
+  for(const s of sides){
+    const n=name(s),pin=root.getObjectByName(n+'WristPinion'),pitch=root.getObjectByName(n+'J6');
+    assert.equal(pin.parent,root.getObjectByName(n+'J5'));
+    let angle=0;
+    for(let i=0;i<=60;i++){
+      rig.demonstrateAxis(5,i/60);
+      near(pin.position.distanceTo(pitch.position),.040);
+      near(pin.quaternion.angleTo(pitch.quaternion.clone().invert()),0);
+      angle=Math.max(angle,Math.abs(pitch.rotation.z));
+    }
+    assert.ok(angle>.1);
   }
 });
 
@@ -118,6 +142,11 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
     rig.live({time,court:{width:28,height:15}},null,state,state,1,0,0,false);
   };
   let min=Infinity;
+  rig.preview(0);
+  for(let j=0;j<feedCapacity;j++){
+    const p=feedPointAt(j,0,root.getObjectByName('SpinePitch').rotation.z,V());
+    near(at('DualBall_'+j).distanceTo(at('Waist',p)),0);
+  }
   for(let i=0;i<=160;i++){
     const u=i/160;
     tick(2,u,.08*(2*u-1),spec.pitch_limits_rad[0]*(1-u)+spec.pitch_limits_rad[1]*u);
@@ -129,9 +158,11 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
     near(at('DualPitchLink',V(.055,0,0)).distanceTo(at('DualPitchSeat',V(0,-.049,0))),0);
     near(at('ChestSeat').distanceTo(at('ChestModule')),0);
     const fold=root.getObjectByName('SpinePitch').rotation.z;
-    for(let j=1;j<feedCapacity;j++){
-      const p=feedPointAt(j,0,fold,V());
-      near(at('DualBall_'+j).distanceTo(at('Waist',p)),0);
+    for(let j=0;j<feedCapacity;j++){
+      const expected=j<2?at('ChestModule',V(.092-j*.048,0,0)):
+        at('Waist',feedPointAt(j,-.5-.092/.048,fold,V()));
+      near(at('DualBall_'+j).distanceTo(expected),0);
+      if(j===0)continue;
       for(let k=0;k<=50;k++){
         const shift=k/50;
         if(j+shift<=feedCapacity-.65)min=Math.min(min,feedPointAt(j,shift,fold,V()).distanceTo(feedPointAt(j-1,shift,fold,V())));
@@ -148,6 +179,53 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
   near(at('DualBall_0').distanceTo(first),0);
   tick(1.2,1,0,.2,2);
   assert.ok(at('DualBall_0').distanceTo(first)>.02);
+  // A frame spanning the last shot must not remove the round early.
+  const old={...r,ammo:1,dual_launcher:{rise:1,yaw:.2,pitch:.36,ready:true,trigger:true}};
+  const empty={...old,ammo:0,last_shot_time:1};
+  const frame=time=>({time,court:{width:28,height:15}});
+  for(const alpha of [.25,.75,.25]){
+    rig.live(frame(1.02),frame(.98),empty,old,alpha,0,0,false);
+    assert.equal(root.getObjectByName('DualBall_0').visible,alpha<.5);
+    if(alpha<.5)near(at('DualBall_0').distanceTo(at('ChestModule',V(.092,0,0))),0);
+    assert.equal(root.getObjectByName('DualBall_1').visible,false);
+  }
+});
+
+test('2712 gallery indexes one pocket per shot and launches from the pitched muzzle on seek',()=>{
+  const root=cloneForTeam(model,'blue'),rig=bindDualHeavy(root,true),shot=new Mesh();
+  const clips=api.clipsFor({asset}),selected=clips.findIndex(c=>c.label==='发射');
+  const clock={clips,selected,playing:false,report(){}};
+  assert.equal(clips[selected].duration,4);
+  const balls=Array.from({length:feedCapacity+2},(_,i)=>root.getObjectByName('DualBall_'+i));
+  const sample=elapsed=>{
+    clock.elapsed=elapsed;
+    api.advance(clock,0);
+    const age=rig.preview(12.5,{yaw:0,...api.heavyDemoShot(clock.current)});
+    api.poseHeavyShot(shot,rig.module,root,age);
+    const row=balls.filter(b=>b.visible).map(b=>b.getWorldPosition(V()));
+    for(let i=1;i<row.length;i++)assert.ok(row[i].distanceTo(row[i-1])>.042);
+    return row;
+  };
+  for(const t of [3.1,.5,1.8]){
+    const before=sample(t-.01);
+    assert.equal(shot.visible,false);
+    const fired=sample(t);
+    assert.ok(shot.visible);
+    near(shot.position.distanceTo(rig.module.localToWorld(V(.304,0,0))),0);
+    fired.forEach((p,i)=>near(p.distanceTo(before[i+1]),0));
+    for(let i=1;i<=20;i++)sample(t+i/100);
+    const flight=shot.position.clone();
+    assert.ok(flight.distanceTo(rig.module.localToWorld(V(.304,0,0)))>.3);
+    sample(t+.51);
+    assert.equal(shot.visible,false);
+    sample(t+.2).forEach((p,i)=>near(p.distanceTo(before[i]),0));
+    near(shot.position.distanceTo(flight),0);
+  }
+  near(rig.preview(12.4),.1);
+  const muzzle=rig.module.localToWorld(V(.304,0,0));
+  near(rig.preview(12.7),.4);
+  near(muzzle.distanceTo(rig.module.localToWorld(V(.304,0,0))),0);
+  assert.equal(rig.preview(12.5,{yaw:0,pitch:.1}),Infinity);
 });
 
 test('live chassis retains its joints, two handle frames, four team lamps and power state after batching',()=>{

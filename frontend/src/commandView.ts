@@ -109,8 +109,8 @@ export class CommandView{
     const mode=gimbal?.mode??'hangar';
     const map=mode==='map',wall=mode==='wall'&&!fleetDown(hangar);
     // Sample before the map masks enemy bodies and before the main view clears the buffer.
-    gimbal?.dartCamera?.draw(gl,scene,frame,hangar);
     const now=performance.now();
+    gimbal?.dartCamera?.draw(gl,scene,frame,hangar,now);
     const video=map||(mode==='deck'&&frame.court.hangars?.[hangar.team])?null:(this.video??=createVideo(gl));
     if(video){
       const source=hangar.team+':'+(wall?'wall':gimbal?.side??0);

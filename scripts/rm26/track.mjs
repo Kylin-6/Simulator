@@ -1,3 +1,5 @@
+import {OrthographicCamera} from 'three'
+import {install3508} from '../../frontend/src/balancePitch.ts'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {highlight,labels,frontFocus,referenceSheet,showDrives,driveFocus} from './inspection.mjs'
 import {stage} from '../tunnel_trio/scene.mjs'
@@ -53,8 +55,8 @@ async function init(){
     const bit=model.slot===2776
     $('motion').hidden=!bit&&!car.rig.root.getObjectByName('TaurusPitchMotor')
     const legend=$('driveLegend').children
-    legend[0].textContent=bit?'曲槽与丝杆 · 游戏拟合':'大 Pitch · 收折'
-    legend[1].textContent=bit?'托架与滚子':'小 Pitch · 俯仰'
+    legend[0].textContent=bit?'双丝杆与 170 mm 连杆':'大 Pitch · 收折'
+    legend[1].textContent=bit?'升降台与导轨':'小 Pitch · 俯仰'
     highlight(car.rig.root,marked)
     for(const [j,b] of [...$('list').children].entries())b.setAttribute('aria-pressed',String(j===i))
     text('team',team==='red'?'红方':'蓝方')
@@ -139,7 +141,11 @@ async function init(){
     const bytes=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0))
     delete m.data
     const {scene}=await loader.parseAsync(bytes.buffer,'')
-    m.template=prepareLightBar(scene,m.asset,rig=>{rig.userData.whiteArmorDigits=true;return finishCadRobot(rig)})
+    m.template=prepareLightBar(scene,m.asset,rig=>{
+      if(m.slot===2776)install3508(rig)
+      rig.userData.whiteArmorDigits=true
+      return finishCadRobot(rig)
+    })
     const b=document.createElement('button'),k=document.createElement('kbd')
     k.textContent=i+1;b.append(k,m.short);b.title=m.name;b.onclick=()=>select(i)
     $('list').append(b)
@@ -229,6 +235,17 @@ async function init(){
       draw()
       if(cutaway)showDrives(car.rig.root,world)
       return canvas.toDataURL('image/png')
+    },
+    profile:(cutaway=false)=>{
+      const width=.78,height=width/world.cam.aspect
+      const cam=new OrthographicCamera(-width/2,width/2,height/2,-height/2,.01,10)
+      cam.position.set(0,.183,1)
+      cam.lookAt(0,.183,0)
+      let scene=car.rig.root
+      while(scene.parent)scene=scene.parent
+      world.ren.render(scene,cam)
+      if(cutaway)showDrives(car.rig.root,{ren:world.ren,cam})
+      return canvas.toDataURL()
     },
     get car(){return car},draw,structural,frontal
   }

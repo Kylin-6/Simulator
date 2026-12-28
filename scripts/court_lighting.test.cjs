@@ -15,6 +15,35 @@ const {fieldRelief}=deps['./fieldOcclusion'];
 const {setFieldSurface}=load('fieldSurfaces.ts');
 const {fieldLighting}=load('courtLighting.tsx');
 
+test('an overheated speed module can render successive frames near the driver',()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),cleanups=[];
+  let tick;
+  deps.react={useMemo:fn=>fn(),useLayoutEffect:fn=>cleanups.push(fn())};
+  deps['@react-three/fiber']={useThree:()=>({scene,camera}),useFrame:fn=>{tick=fn;}};
+  const {ArmourHalos}=load('courtLighting.tsx');
+  delete deps.react;
+  delete deps['@react-three/fiber'];
+  const window=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x00ffff}));
+  window.geometry.computeBoundingBox();
+  const display={value:1},sensor={windows:[window],display,detectorGrid:()=>({grid:new THREE.Vector3(0,0,3),pitch:1})};
+  const lighting={capacity:1,windows:new Map([['sensor',sensor]]),plates:new Map(),update(){}};
+  try{
+    const layer=ArmourHalos({lighting,feed:{current:{frame:{robots:[]}}}});
+    const geo=layer.props.children[1].props.geometry;
+    for(const level of [1,2,2,1]){
+      display.value=level;
+      tick();scene.onBeforeRender();
+      assert.equal(geo.drawRange.count,3);
+      for(const name of ['position','color'])
+        assert.deepEqual(geo.getAttribute(name).updateRanges,[{start:0,count:9}]);
+      assert.equal(geo.getAttribute('color').getX(0)>0,level===2);
+    }
+  }finally{
+    for(const cleanup of cleanups.reverse())cleanup();
+    window.geometry.dispose();window.material.dispose();
+  }
+});
+
 test('the shipped field, manifest and game rules all select the same STEP model',()=>{
   const assets=path.join(__dirname,'../frontend/public/assets');
   const file='map-rmuc2027-terrain.glb';

@@ -1,0 +1,111 @@
+/* Desktop driver view. Sizes inside the broadcast stage use its 1920 px coordinate system. */
+.drive-input{position:absolute;inset:calc(100% + 6px) 0 auto;display:grid;gap:2px;color:#ced8df;font:500 14px/24px "Microsoft YaHei",sans-serif;pointer-events:none}
+.drive-input>div{background:#07111bdb;padding:0 12px;display:grid;grid-template-columns:62px 1fr repeat(3,58px);height:24px;align-items:center}
+.drive-input span,.drive-input b.held{color:#70e5c9;font-weight:700}
+.drive-input span{font-size:16px;justify-self:start}
+.drive-input>div:first-child span{grid-column:2/-1;white-space:nowrap;overflow:hidden;max-width:100%}
+.drive-input b{text-align:center;color:#a7b5c0;font-weight:500}
+html:not(.handset) .viewport.pilot-active .operator-board .bc-mini{bottom:69px;right:50px;overflow:visible}
+.operator-board .bc-card .bc-card-buffs{display:inline-flex;top:89px;bottom:auto;gap:3px;width:100%;justify-content:center}
+.operator-board .bc-card-buffs .buff-chip>em{font-size:13px}
+.operator-board .bc-card-buffs .buff-chip>svg{width:13px;height:13px}
+.operator-board .bc-card .bc-card-meta.muted{display:flex}
+.operator-board .bc-card .bc-card-meta{font-size:16px;height:21px}
+.operator-board .bc-card.player .bc-card-meta{color:#89ead6;background:#142b32}
+.operator-board .bc-card .bc-card-id{justify-content:space-between}
+.operator-board .bc-card .bc-card-hp{height:5px}
+.operator-board .bc-side.red .bc-basebar>.fill{background:linear-gradient(#ff8569,#e9333b)}
+.operator-board .bc-side.blue .bc-basebar>.fill{background:linear-gradient(#6adeff,#0787df)}
+.drive-view{--seat-panel:linear-gradient(#292b2cfb,#151619fc);--seat-line:1px solid #ffffff30;--seat-active:linear-gradient(#165967,#14323a)}
+#viewport.drive-view :is(.pilot-panel.drive-menu,.pilot-panel[data-supply],.pilot-respawn,.br-board){
+  background:var(--seat-panel);border:1px solid #949d9f80;border-radius:4px;clip-path:none;box-shadow:0 16px 64px #0008;color:#f2f5f6}
+.drive-view .pilot-panel .pilot-heading{border-bottom:var(--seat-line);padding-bottom:10px;font-size:18px;letter-spacing:1px}
+#viewport.drive-view .pilot-panel[data-supply=local]{width:654px;padding:24px 38px}
+#viewport.drive-view .pilot-panel[data-supply=remote]{width:448px;gap:10px;padding:17px 21px}
+#viewport.drive-view .pilot-panel[data-supply] .pilot-ammo-stepper{background:#121516;border:var(--seat-line);border-radius:2px}
+#viewport.drive-view .pilot-panel[data-supply] .pilot-ammo-stepper output{background:#222b2c;color:#82ebd6}
+#viewport.drive-view .pilot-panel[data-supply] .pilot-ammo-stepper button{min-height:44px}
+#viewport.drive-view .pilot-panel[data-supply] .pilot-ammo-stepper button:hover:enabled{background:#28606a}
+#viewport.drive-view .pilot-panel[data-supply] .pilot-ammo-ratio{font-size:34px;color:#f8fbfc}
+.drive-view .pilot-respawn{width:545px;gap:10px;padding:20px 26px}
+.drive-view .pilot-respawn .respawn-bar{height:14px;background:#0d1113;border-radius:1px}
+.drive-view .pilot-respawn .respawn-bar i{background:repeating-linear-gradient(90deg,#66e1bc 0 12px,#1e3834 12px 14px);border-radius:0}
+.drive-view .pilot-respawn .respawn-head em{font:700 27px var(--num,sans-serif);color:#91efda}
+.drive-view .pilot-respawn .respawn-tips{background:#ffffff05;border:0;padding:5px 0}
+.drive-view .pilot-respawn .respawn-choice{gap:9px;background:none;border:0;padding:0}
+.drive-view .pilot-respawn .respawn-choice button{border:var(--seat-line);min-height:44px}
+.drive-view .respawn-choice .respawn-split{display:none}
+.drive-view .br-board .br-side{background:#080c0f66;border-top-width:3px}
+.drive-view .br-team .bc-emblem,.drive-menu .drive-seat .bc-emblem{position:static;flex-shrink:0;transform:none}
+.drive-view .br-board .br-team{gap:12px}
+.drive-view .br-board .br-row[data-you=true]{background:#55c6af1a;box-shadow:inset 3px 0 #68dfc0}
+.drive-view .br-board .br-head{border-bottom:var(--seat-line);padding-bottom:10px}
+#viewport.drive-view .pilot-panel[data-supply] :is(.pilot-ammo-confirm,.active),
+.drive-view .pilot-respawn .respawn-choice .respawn-free{background:var(--seat-active);color:#eefeff;border:1px solid #42b9ca}
+.drive-view .pilot-panel button:disabled{opacity:.48}
+#viewport[data-hide-aim=true] :is(.pilot-reticle,.pilot-lob-cross){visibility:hidden}
+#viewport[data-hide-map=true] .operator-board .bc-mini{visibility:hidden}
+#viewport .pilot-backdrop.drive-menu-shade{background:#02040a43;backdrop-filter:none}
+#viewport.drive-view .pilot-panel.drive-menu[data-settings=true]{
+  zoom:var(--operator-scale);box-sizing:border-box;width:1600px;height:510px;max-width:none;max-height:none;
+  padding:0;gap:0;display:block;overflow:visible;animation:none;background:linear-gradient(#292b2c,#151619);
+  border:1.5px solid #949d9f6a;box-shadow:none;clip-path:none;border-radius:4px;color:#f3f7fb}
+.seat-settings{padding:0 24px;font:500 18px/1.2 "Microsoft YaHei UI",sans-serif;letter-spacing:0;text-shadow:none;--quiet:#bbc6cd;--mint:#70dfc2}
+#viewport .seat-settings button{display:flex;align-items:center;justify-content:center;background:none;border:0;box-shadow:none;color:inherit;font:inherit;letter-spacing:0;padding:0;cursor:pointer}
+#viewport .seat-settings button:hover:enabled{color:var(--mint);background:#ffffff08}
+#viewport .seat-settings button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.seat-settings header,.seat-settings footer,.seat-settings h3,.seat-identity{display:flex;align-items:center}
+.seat-settings header{height:65px;border-bottom:var(--seat-line);gap:11px;font-size:24px;font-weight:700}
+#viewport .seat-settings header button{margin-left:auto;font-size:17px;color:var(--quiet)}
+.seat-columns{height:340px;margin:22px 0 10px;display:grid;grid-template-columns:repeat(4,374px);gap:16px}
+.seat-columns section{box-sizing:border-box;background:#090b0c26;border:1px solid #efefef24;border-radius:3px;padding:0 29px 0 14px}
+.seat-columns h3{height:30px;margin:20px 0 12px;gap:12px;font-size:22px;font-weight:650}
+.seat-columns h3 svg,.seat-settings footer svg{width:22px;height:22px}
+.seat-columns .seat-performance+h3{margin:42px 0 11px}
+.seat-identity{font-size:22px;gap:12px;margin-top:20px}
+.seat-machine{height:150px;display:grid;place-items:center}
+.seat-machine img{width:210px;height:148px;object-fit:contain}
+.seat-state{text-align:center;color:var(--mint);font-size:19px;margin-top:10px}
+#viewport .seat-settings .seat-row,.seat-slider{display:flex;width:100%;align-items:center;justify-content:space-between;height:56px;color:var(--quiet);font-size:18px}
+.seat-row b,.seat-slider output{color:#f3f7fb;font-weight:600;font-size:18px}
+.seat-settings button[aria-pressed=true] b,.seat-slider output{color:var(--mint)}
+.seat-slider{position:relative;height:72px;box-sizing:border-box;padding-bottom:26px}
+.seat-slider input{position:absolute;left:0;bottom:12px;appearance:none;width:100%;margin:0;cursor:pointer;height:4px;background:linear-gradient(white,white) left center no-repeat #ffffff35;accent-color:white}
+.seat-slider input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:white}
+.seat-slider+.seat-row{margin-top:-6px}
+.seat-settings footer{height:70px;border-top:var(--seat-line);gap:14px;font-size:17px;color:var(--quiet)}
+.seat-settings footer svg{color:var(--mint)}
+#viewport .seat-settings footer button:first-of-type{margin:0 auto 0 56px}
+#viewport .seat-settings footer button:not(:first-of-type){background:#ffffff09;border:1px solid #ffffff38;border-radius:2px;height:44px;min-width:133px;padding:0 15px;font-size:19px;font-weight:600;color:white}
+#viewport .seat-settings footer button.pilot-act-resume{background:var(--seat-active);border-color:#42b9ca;width:168px}
+#viewport .seat-settings footer button:not(:first-of-type):hover:enabled{background:#245864;border-color:#66dac9}
+
+.soul-brief.seat-brief{background:var(--seat-panel);border:1px solid #949d9f6a;border-radius:4px;color:#f3f7fb}
+.soul-brief.seat-brief.expanded{width:1600px;zoom:var(--operator-scale);max-height:none}
+.soul-brief.seat-brief.expanded>*{zoom:1}
+.seat-brief .drive-inspection{background:#090b0c26;border-bottom:var(--seat-line);padding:15px 24px;gap:8px}
+.seat-brief .drive-inspection strong,.seat-brief .drive-inspection li.ok:before{color:#70dfc2}
+.seat-brief .drive-inspection ul{color:#bbc6cd;font-size:16px}
+.seat-brief .drive-inspection progress{height:5px;accent-color:#70dfc2}
+.seat-brief .drive-check{display:block;padding:0;animation:none}
+.seat-brief .seat-settings footer{padding:0;height:70px}
+#viewport .seat-brief .seat-settings footer button.pilot-act-resume{width:auto;min-width:210px}
+#viewport .seat-brief .seat-settings .seat-performance fieldset button[aria-pressed=true]:hover{background:var(--seat-active)}
+.seat-brief .seat-settings footer span{font-size:18px;color:var(--quiet)}
+.seat-brief .seat-settings footer kbd{font-size:14px}
+.seat-brief .seat-performance fieldset{margin-top:20px}
+.seat-brief .seat-performance legend{font-size:17px;color:var(--quiet)}
+#viewport .seat-performance fieldset button{flex:1;display:grid;gap:6px;justify-items:center;padding:12px 1px;border:1px solid #ffffff30;background:#ffffff06;font-size:17px}
+#viewport .seat-performance fieldset button small{font-size:13px;color:#c2ced4;white-space:nowrap}
+#viewport .seat-performance fieldset button[aria-pressed=true]{background:var(--seat-active);border-color:#65cdbd;box-shadow:none}
+#viewport .seat-performance fieldset button[aria-pressed=true] b{color:#80efda}
+#viewport .seat-performance fieldset button:hover:enabled{border-color:#80efda}
+#viewport .seat-performance fieldset button:disabled{cursor:default}
+.seat-brief .seat-state{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drive-menu>.seat-performance,.handset .drive-check .seat-performance{display:grid;gap:8px}
+.drive-menu>.seat-performance h3,.handset .drive-check .seat-performance h3{display:flex;align-items:center;gap:7px;font-size:15px;margin:0}
+.drive-menu>.seat-performance h3 svg,.handset .drive-check .seat-performance h3 svg{width:16px;height:16px}
+.drive-menu>.seat-performance .seat-row{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#bbc6cd}
+.drive-menu>.seat-performance b{font-size:14px}
+.handset #viewport .seat-performance fieldset button{padding:5px 2px;font-size:14px;gap:3px}
+.handset #viewport .seat-performance fieldset button small{font-size:11px}

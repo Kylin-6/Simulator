@@ -14,8 +14,8 @@ type Installation={
 // topology. The two rear 45° datums are in Turret coordinates, not world.
 const cad=new Map<string,Installation>([
   ['/assets/robot-2733-spec2027.glb',{
-    mount:'Turret',emitter:'LightBarMain',body:'Turret_CAD_1',key:2782970933,
-    remove:[[2910,3066],[3102,3186]],face:[-245.12184,234.04608,-.00467],rear45:true,
+    mount:'Turret',emitter:'LightBarMain',body:'Turret_CAD_1',key:1151903627,
+    remove:[[672,828],[864,948]],face:[-245.12184,234.04608,-.00467],rear45:true,
   }],
   ['/assets/rm27/A234.glb',{
     mount:'Turret',emitter:'LightBarMain',body:'Turret_Black',key:3978292368,

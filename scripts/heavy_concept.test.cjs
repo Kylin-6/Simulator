@@ -61,6 +61,25 @@ function pose(rig,overrides={},core={},time=0){
   poseHeavyFrame(rig,frame,null,r,r,1,r.heading-r.aim,r.pitch,false);
 }
 
+test('H01 carries four seated VT03 screws on the elbow side of the removable coupler',async()=>{
+  const end=(await source).getObjectByName('HCEndPitch').clone();
+  end.position.setScalar(0);end.quaternion.identity();end.updateMatrixWorld(true);
+  const fixed=end.children.filter(o=>o.isMesh);
+  // Fig 3-40 through-hole pattern, referred to the unchanged optical origin.
+  for(const [x,z] of [[.053603,.02525],[.103603,.02725]])for(const s of [-1,1]){
+    const ray=new T.Raycaster(v(x,.060,s*z),v(0,-1,0));
+    const head=ray.intersectObjects(fixed,false)[0];
+    assert.ok(head&&Math.abs(head.point.y-.05345)<.0008);
+    const underside=new T.Raycaster(v(x,.041,s*(z-.003)),v(0,1,0));
+    const support=underside.intersectObjects(fixed,false)[0];
+    assert.ok(support&&Math.abs(support.point.y-.04505)<.0008);
+  }
+  for(let i=0;i<3;i++){
+    const a=i*2*Math.PI/3-Math.PI/2;
+    close(end.getObjectByName('HCLock'+i).position,v(0,.046*Math.sin(a),.046*Math.cos(a)));
+  }
+});
+
 test('heavy four-bar stays closed through a riser and its front rail follows the hub',async()=>{
   const rig=await makeRig(),node=key=>rig.root.getObjectByName(key);
   const original=rig.wheels.map(w=>w.position.clone());

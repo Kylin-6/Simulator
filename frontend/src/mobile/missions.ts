@@ -1,6 +1,7 @@
 import type {Frame,Robot,TeamId} from '../types';
 import {unitsOnBoard} from '../types';
 import {Patrol} from './patrol';
+import {Defense} from './defense';
 import {Navigator,course,dist,xy,local,zone,other,tunnelFit,rm26,type Point} from './routes';
 
 type Station={team:TeamId;kind:'resource';units:number;pick_point:number[];pick_dir:number[]}
@@ -27,6 +28,9 @@ function pointInfantry(f:Frame,friends:Robot[]){
 // fire, short contests and folds. Dwell starts on arrival, never on dispatch.
 export class Mission{
   nav=new Navigator();
+  defense=new Defense();
+  healing=false;
+  servicing=false;
   refillSince?:number;
   readonly patrol=new Patrol();
   job='';
@@ -46,6 +50,7 @@ export class Mission{
 
   decide(f:Frame,r:Robot,resupply=false){
     const a=f.court,team=r.team,enemy=other(team),now=f.time;
+    this.servicing=false;
     if(r.role==='sentry'&&r.commander_marker){
       const action=this.patrol.drive(f,r);
       if(action){
@@ -55,7 +60,7 @@ export class Mission{
     }
     if(r.role==='heavy'&&!r.weak){
       const action=this.transport(f,r);
-      if(action)return action;
+      if(action){this.servicing=true;return action;}
     }
     const friends=f.robots.filter(m=>m.team===team&&m.alive&&!m.weak&&m.role!=='aerial');
     const lead=pointInfantry(f,friends);

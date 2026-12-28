@@ -69,7 +69,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await together(p=>p.locator('.cer-skip').waitFor());
     console.log('both scenes loaded');
     await together(p=>p.locator('.cer-skip').click());
-    await together(p=>p.locator('.drive-check footer button').click());
+    await together(p=>p.locator('.drive-check footer .pilot-act-resume').click());
     await together(p=>p.waitForFunction(()=>window.soulDiagnostics?.().tick>=5));
     const [a,b]=await together(read);
     assert.equal(a.matchId,b.matchId);

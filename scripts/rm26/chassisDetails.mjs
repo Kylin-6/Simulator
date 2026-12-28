@@ -85,7 +85,7 @@ function damper(p,x,y,z){
 // Coordinates are in the fixed corner tray at (169,83) in plan.
 // The diagonal web therefore lies at |X|+|Z|=313, inside
 // the innermost roller face at 325.4. The higher roof spans the whole wheel.
-export function bitWheelWell(tray,side,front){
+export function bitWheelWell(tray,side,front,linkLane){
   const mirror=pts=>pts.map(([x,z])=>[x,side*z])
   const outside=mirror([[-69,-61],[-57,-73],[57,-73],[69,-61],[69,-8],[-12,73],[-57,73],[-69,61]])
   const slots=[-49,-29,-9,11,31,51].map(x=>mirror([[x-5,-56],[x+5,-56],[x+5,-13],[x-5,-13]]))
@@ -100,12 +100,13 @@ export function bitWheelWell(tray,side,front){
     box(tray,black,s*59,-41,-side*(front?9:62),10,82,9)
   }
   box(tray,black,-60,-41,side*64,10,82,9)
-  const inner=front?-12:-48
-  const casing=mirror([[-58,inner],[44,inner],[44,-1],[-5,48],[-58,48]])
+  const inner=linkLane?16:front?-12:-48
+  const casing=mirror([[-58,inner],[44,inner],[44,linkLane?19:-1],[-5,48],[-58,48]])
   profile(tray,hardcoat,0,-37,0,casing,61,[],4).rotation.x=PI/2
   for(let j=0;j<7;j++){
     const x=-43+j*12,end=Math.min(42,38-x)
-    const start=front?-12:-42
+    const start=linkLane?16:front?-12:-42
+    if(end<=start)continue
     box(tray,edge,x,-4,side*(end+start)/2,6,6,end-start)
   }
 }

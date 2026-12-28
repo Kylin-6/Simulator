@@ -84,7 +84,8 @@ function remapProfiles(g:THREE.BufferGeometry,src:Uint32Array,full:THREE.BufferG
 }
 
 const wheelsOnly=process.argv.includes('--wheels')
-const previous=wheelsOnly?await readFile('frontend/src/robotLod.bin'):null
+const omniOnly=process.argv.includes('--omni')
+const previous=wheelsOnly||omniOnly?await readFile('frontend/src/robotLod.bin'):null
 async function bake(tolerance:number){
   const bytes:Buffer[]=[],saved=new Map<number,Uint32Array>();
   if(previous){
@@ -94,6 +95,7 @@ async function bake(tolerance:number){
     bytes.push(tolerance===lodError?previous.subarray(4,4+len):previous.subarray(4+len))
   }
   for(const url of [BALANCE_CAD,OMNI_CAD,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/robot-2771-three.glb',HEAVY_CONCEPT,STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-ch4v2.glb','/assets/rune-rmuc2027.glb',HEAVY_DUAL,'/assets/rm27/A234.glb','/assets/rm27/TCR4Leg.glb']){
+    if(omniOnly&&url!==OMNI_CAD)continue;
     if(wheelsOnly&&![OMNI_CAD,HEAVY_CONCEPT,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/TCR4Leg.glb'].includes(url))continue;
     const buf=await readFile('frontend/public'+url);
     const loader=new GLTFLoader();

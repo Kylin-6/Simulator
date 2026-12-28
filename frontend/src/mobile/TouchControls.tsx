@@ -92,7 +92,11 @@ export function Hold({label,code,action,children,className,tap,expanded,pressed,
     onClick={e=>{if(e.detail===0)click();}}>{children??label}</button>;
 }
 
-export type TouchPilot={toggleBoost:()=>void;toggleAssist:()=>void;look:(x:number,y:number)=>void;trigger:(button:number,pressed:boolean)=>void;move:(x:number,y:number)=>void};
+export type TouchPilot={
+  toggleBoost:()=>void;toggleAssist:()=>void;look:(x:number,y:number)=>void;
+  trigger:(button:number,pressed:boolean)=>void;move:(x:number,y:number)=>void;
+  arm:(order:'pick'|'release'|'return'|'assembly')=>void;
+};
 export function Stick({move}:{move:TouchPilot['move']}){
   const pointer=useRef<Drag|null>(null),nub=useRef<HTMLSpanElement>(null);
   function change(e:Pointer){
@@ -131,7 +135,7 @@ function foldLabel(robot:Robot){
   return '折展';
 }
 
-export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,preparing}:{boostOn:boolean;assistOn:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean}){
+export function TouchControls({boostOn,assistOn,standing,pilot,robot,legs,climb,dead,preparing}:{boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean}){
   const [extra,setExtra]=useState(false);
   const balance=balanceInfantry(robot.model_slot);
   const heavy=robot.role==='heavy',infantry=robot.role==='infantry',sentry=robot.role==='sentry';
@@ -148,6 +152,7 @@ export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,prep
           加速<b>{boostOn?'开':'关'}</b>
         </Hold>
         {climb&&<Hold label="登阶" code="KeyX"/>}
+        {!preparing&&robot.dual_launcher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE"/>}
         {legs&&<Hold label="跳跃" code="Space"/>}
         {balance&&<Hold label="大跳" code="KeyZ"/>}
       </div>
@@ -161,7 +166,12 @@ export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,prep
         <div className="touch-tools">
           <Hold label="自旋" code="ShiftLeft"/>
           {sentry&&<Hold label="姿态" code="KeyY"/>}
-          {heavy&&<Hold label="取矿" code="KeyI"/>}
+          {heavy&&<>
+            <Hold label="取矿" action={down=>pilot.current?.arm(down?'pick':'release')}/>
+            <Hold label="装配" tap={()=>pilot.current?.arm('assembly')}/>
+            {robot.launcher==='installed'||robot.launcher==='fitted'
+              ?<Hold label="吊射" code="KeyR"/>:<Hold label="安装" code="KeyJ"/>}
+          </>}
           {directFold(robot)&&<Hold label={foldLabel(robot)} code="KeyE"/>}
         </div>
         <div className="touch-supply">
@@ -173,21 +183,18 @@ export function TouchControls({boostOn,assistOn,pilot,robot,legs,climb,dead,prep
           {(sentry||infantry)&&<Hold label="启动机关" code="KeyF"/>}
           {runeOperator(robot)&&<Hold label="切换自瞄" code="KeyQ">切换目标类型</Hold>}
           {balance&&<Hold label="起跳线" code="KeyU"/>}
-          {heavy&&robot.dual_cargo&&<Hold label="归还" tap={()=>{
-            window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyI',shiftKey:true,cancelable:true}));
-            key('KeyI',false);
-          }}/>}
-          {heavy&&<><Hold label="安装" code="KeyJ"/><Hold label="吊射" code="KeyR"/></>}
+          {heavy&&robot.dual_cargo&&<Hold label="归还" tap={()=>pilot.current?.arm('return')}/>}
         </div>}
       </>}
     </>}
   </div>;
 }
 
-export function TouchHelp({air}:{air:boolean}){
+export function TouchHelp({air,heavy}:{air:boolean;heavy:boolean}){
   return <div className="touch-help">
     {air?<><p>滑动转动云台，点「换侧」切换画面。</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。</p></>:
       <><p>左手推摇杆移动，松手制动。右手滑动转向，按住「开火」也能拖动瞄准。</p><p>点「自瞄」进入待命，再点关闭。按住「开火」才追踪，松开后自由瞄准。「加速」也可点按切换。右侧切换姿态、加速和跳跃，左侧查看战况、购弹和补给。</p></>}
+    {heavy&&<p>在己方矿区按住「取矿」，到装配区点「装配」选级，按提示操作并确认。关掉面板后再点「装配」可继续。在工位按住「安装」，装好后点「吊射」切换瞄具。双臂重装可在矿区点「更多」里的「归还」。发射机构解锁后，点「起身」保持展开，按住「开火」发射，点「收起」复位。</p>}
     <p>长按战况查看双方信息，点暂停可退出驾驶。</p>
   </div>;
 }

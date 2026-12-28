@@ -119,7 +119,7 @@ if(process.argv.includes('--check')||process.argv.includes('--shots')){
       await page.waitForFunction(()=>document.getElementById('driveLegend').hidden)
       await press('Digit5')
       assert.equal(await page.locator('#motion').isVisible(),true)
-      assert.match(await page.locator('#driveLegend').textContent(),/曲槽与丝杆/)
+      assert.match(await page.locator('#driveLegend').textContent(),/双丝杆与 170 mm 连杆/)
       await press('KeyG')
       await page.waitForFunction(()=>!document.getElementById('legend').hidden)
       await shot('lift')

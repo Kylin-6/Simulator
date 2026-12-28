@@ -83,14 +83,28 @@ class MountedInstances extends THREE.InstancedMesh {
   override updateMatrixWorld(force?:boolean){
     super.updateMatrixWorld(force);
     this.inverse.copy(this.matrixWorld).invert();
+    const previous=this.count,buffer=this.instanceMatrix.array;
+    let changed=this.boundingSphere===null;
     this.count=0;
     for(const mesh of this.mounts){
       let node:THREE.Object3D|null=mesh;
       while(node&&node!==this.parent&&node.visible)node=node.parent;
       if(node!==this.parent)continue;
-      this.setMatrixAt(this.count++,this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld));
+      this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld);
+      // Both culling and drawing read these Float32 values. Compare at
+      // that precision, without a tolerance that could hide small motion.
+      if(!changed){
+        const start=this.count*16,values=this.relative.elements;
+        for(let i=0;i<16;i++)if(buffer[start+i]!==Math.fround(values[i])){
+          changed=true;
+          break;
+        }
+      }
+      if(changed)this.setMatrixAt(this.count,this.relative);
+      this.count++;
     }
-    this.instanceMatrix.needsUpdate=true;
+    if(!changed&&previous===this.count)return;
+    if(changed)this.instanceMatrix.needsUpdate=true;
     this.computeBoundingSphere();
   }
 
@@ -260,14 +274,17 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
   private inverse=new THREE.Matrix4();
   private relative=new THREE.Matrix4();
   private bounds=new THREE.Sphere();
-  private poses=new Float32Array(jointLimit*16);
+  private poses:Float32Array;
   private shadowCount=0;
   private mainCount=Infinity;
-  private parts:{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;offset:number;shown:boolean}[];
+  private parts:{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;offset:number;shown:boolean;
+    streams:WeakMap<THREE.BufferGeometry,Uint16Array|Uint32Array>}[];
 
   constructor(source:THREE.MeshStandardMaterial,meshes:THREE.Mesh[]){
     super(mergeGeometries(meshes.map(m=>m.geometry)),source.clone());
     this.name='JointBatch';
+    // Keep a common shader, but upload only matrices addressed by aJoint.
+    this.poses=new Float32Array(meshes.length*16);
     this.receiveShadow=meshes[0].receiveShadow;
     const ids=new Uint8Array(this.geometry.attributes.position.count);
     let first=0;
@@ -277,7 +294,7 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       first+=geometry.attributes.position.count;
       ids.fill(i,offset,first);
       mesh.visible=false;
-      return {mesh,geometry,offset,shown:true};
+      return {mesh,geometry,offset,shown:true,streams:new WeakMap()};
     });
     this.geometry.setAttribute('aJoint',new THREE.BufferAttribute(ids,1));
     this.geometry.boundingSphere=new THREE.Sphere();
@@ -348,9 +365,18 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       let count=0;
       this.shadowCount=0;
       for(const part of this.parts)if(part.shown){
-        const src=part.geometry.index?.array;
-        if(src)for(let i=0;i<src.length;i++)index.array[count++]=src[i]+part.offset;
-        else for(let i=0;i<part.geometry.attributes.position.count;i++)index.array[count++]=i+part.offset;
+        // Each LOD has immutable local indices. Rebase once per part and
+        // level, then copy whole spans even when a preceding joint hides.
+        let stream=part.streams.get(part.geometry);
+        if(!stream){
+          const src=part.geometry.index?.array;
+          const size=src?.length??part.geometry.attributes.position.count;
+          stream=index.array instanceof Uint16Array?new Uint16Array(size):new Uint32Array(size);
+          for(let i=0;i<size;i++)stream[i]=(src?src[i]:i)+part.offset;
+          part.streams.set(part.geometry,stream);
+        }
+        index.array.set(stream,count);
+        count+=stream.length;
         if(part.mesh.castShadow)this.shadowCount=count;
       }
       this.mainCount=count;

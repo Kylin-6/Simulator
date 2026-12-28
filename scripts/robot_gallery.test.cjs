@@ -90,7 +90,8 @@ for(const id of [305,2733,2734,2735,2736,2737,2738,2771,2773,2774,2775,2776])tes
       const fold=bindFoldingOmni(root),table=get('LiftTable'),top=table.position.y;
       for(const p of [1,.4,0]){
         fold(p);
-        assert.ok(Math.abs(get('LiftScrew').rotation.y/(2*Math.PI)-(table.position.y-top)*56/.132)<1e-6);
+        for(const name of ['LiftScrew','RearLiftScrew'])
+          assert.ok(Math.abs(get(name).rotation.y/(2*Math.PI)-(table.position.y-top)*56/.132)<1e-6);
       }
     }
 });
@@ -146,11 +147,14 @@ for(const {asset,role} of feedModels)test('17 mm fluorescence follows the pitch 
   if(role!=='infantry'&&role!=='sentry'){assert.equal(light,undefined,asset);return;}
   assert.ok(light,asset);
   const pitch=root.getObjectByName('GunPitch'),muzzle=pitch.getObjectByName('MuzzleSpeedModule');
-  assert.equal(light.parent,pitch);
+  const omni=asset===catalog.models[2733].asset;
+  assert.equal(light.parent,omni?pitch.getObjectByName('GunPitch_CAD'):pitch);
+  const fold=omni?require('../frontend/src/rmCad.ts').bindFoldingOmni(root):undefined;
   assert.ok(light.material.depthTest&&!light.material.depthWrite);
   light.geometry.computeBoundingBox();
   for(const angle of [-.4,0,.65]){
     pitch.rotation.z=angle;
+    fold?.(Math.abs(angle));
     const end=light.localToWorld(new Vector3(light.geometry.boundingBox.max.x,0,0));
     assert.ok(end.distanceTo(muzzle.getWorldPosition(new Vector3()))<.001,asset);
     const centre=light.worldToLocal(muzzle.getWorldPosition(new Vector3()));

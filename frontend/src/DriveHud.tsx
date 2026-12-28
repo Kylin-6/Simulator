@@ -1,6 +1,6 @@
 import {tr,keyLabel,movement} from './player/options';
-import {useEffect,useRef,useState} from 'react';
-import {Coins,Flag,Gamepad2,Maximize2,Minimize2,RotateCcw,Volume2,VolumeX,X} from 'lucide-react';
+import {createContext,useContext,useEffect,useRef,useState} from 'react';
+import {Settings,Monitor,Radio,Cpu,Keyboard,Signal,Coins,Flag,Gamepad2,Maximize2,Minimize2,RotateCcw,Volume2,VolumeX,X} from 'lucide-react';
 import {cargoLabel,unitsOnBoard,ROLE_NAMES,type Frame,type Robot} from './types';
 import {runeOperator,runeWindow} from './pilotRune';
 import {TEAM_LABEL} from './matchStats';
@@ -9,6 +9,12 @@ import {canExtractCore,coreName,coreTravel,nextCoreStep,onAssemblyCard,pairDeadl
 import {touch} from './mobile/device';
 import {TouchHelp} from './mobile/TouchControls';
 import './driveHud.css';
+import {TeamCrest} from './broadcast';
+import {PLAYER_TEAM_NAMES} from './types';
+import './driverA.css';
+import {PerformanceSettings,type Editor} from './player/PerformanceSettings';
+import type {Season,Prematch} from './types';
+import type {ReactNode} from 'react';
 import {balanceInfantry,lowersChassis,directFold,foldGuide} from './pilotHud';
 
 const roleName=(robot:Robot)=>robot.role==='heavy'?'重装':ROLE_NAMES[robot.role];
@@ -80,24 +86,100 @@ export function FoldStatus({robot,wanted}:{robot:Robot;wanted:boolean|null}){
   return text?<div className="pilot-fold" role="status">{text}</div>:null;
 }
 
-export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,gold,fullscreen,onFullscreen,
+export const SeatOptions=createContext<{
+  season:Season;selection?:Prematch['selection'];
+  effects:number;setEffects:(n:number)=>void;music:number;setMusic:(n:number)=>void;
+  aim:boolean;setAim:(v:boolean)=>void;map:boolean;setMap:(v:boolean)=>void;
+}|null>(null);
+
+function SeatSlider({label,value,max=100,min=0,change}:{label:string;value:number;max?:number;min?:number;change:(n:number)=>void}){
+  return <label className="seat-slider"><span>{label}</span><output>{value}{min?'%':''}</output>
+    <input type="range" min={min} max={max} value={value} aria-label={min?'云台灵敏度（仅鼠标）':label}
+      style={{backgroundSize:((value-min)/(max-min)*100)+'% 100%'}} onChange={e=>change(e.currentTarget.valueAsNumber)}/>
+  </label>;
+}
+
+export type SeatControls={portrait?:string;lan?:boolean;sound:boolean;onSound:()=>void;fullscreen:boolean;onFullscreen:()=>void};
+
+function SeatControlsPanel({sound,onSound}:{sound:boolean;onSound:()=>void}){
+  const {volume,instruments}=useSeatControls(sound,onSound);
+  return <>{volume}{instruments}</>;
+}
+
+function useSeatControls(sound:boolean,onSound:()=>void){
+  const options=useContext(SeatOptions);
+  const volume=options&&<>
+    <SeatSlider label="音量" value={Math.round(options.effects*100)} change={n=>{options.setEffects(n/100);if(n&&!sound)onSound();}}/>
+    <SeatSlider label="背景音量" value={Math.round(options.music*100)} change={n=>{options.setMusic(n/100);if(n&&!sound)onSound();}}/>
+  </>;
+  const instruments=options&&<>
+    <button className="seat-row" onClick={()=>options.setAim(!options.aim)} aria-pressed={options.aim}>准心<b>{options.aim?'显示':'隐藏'}</b></button>
+    <button className="seat-row" onClick={()=>options.setMap(!options.map)} aria-pressed={options.map}>小地图<b>{options.map?'显示':'隐藏'}</b></button>
+  </>;
+  return {options,volume,instruments};
+}
+
+export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,editor,status,children}:SeatControls&{
+  robot:Robot;sensitivity:GimbalSetting;paused:boolean;masked?:boolean;close:()=>void;
+  editor?:Editor;status?:ReactNode;children:ReactNode;
+}){
+  const {options,volume,instruments}=useSeatControls(sound,onSound);
+  const pre=status!==undefined;
+  return <div className="seat-settings">
+        <header><Settings/>设置面板<button onClick={close}>{pre?'P / Esc　收起':'P / Esc　关闭'}</button></header>
+        <div className="seat-columns">
+          <section>
+            <h3><Monitor/>驾驶席</h3>
+            <div className="seat-identity"><TeamCrest team={robot.team} size={47}/>{PLAYER_TEAM_NAMES[robot.team]}　{String(robot.slot).padStart(2,'0')}</div>
+            <div className="seat-machine">{portrait?<img src={portrait} alt={roleName(robot)}/>:roleName(robot)}</div>
+            <div className="seat-state">{lan?'联机驾驶':'单人驾驶'}　·　{pre?robot.design_name:paused?'已暂停':lan?'比赛进行中':'驾驶中'}</div>
+          </section>
+          <section>
+            <PerformanceSettings robot={robot} season={options?.season} selection={options?.selection} editor={editor}/>
+            {!pre&&<>
+            <h3><Radio/>图传</h3>
+            <div className="seat-row">图传方向<b>{masked?'中断':'正常'}</b></div>
+            </>}
+          </section>
+          <section>
+            <h3><Cpu/>硬件与图形</h3>
+            <SeatSlider label="云台灵敏度" min={10} max={200} value={sensitivity.percent} change={sensitivity.change}/>
+            {volume}
+            <div className="seat-row" title="浏览器控制画面刷新">垂直同步<b>自动</b></div>
+          </section>
+          <section className={robot.dual_launcher?'seat-dual':undefined}>
+            <h3><Keyboard/>界面与操作</h3>
+            {instruments}
+            {robot.dual_launcher&&<div className="seat-row">起身 / 收起<b>{keyLabel('KeyE')}</b></div>}
+            <button className="seat-row" onClick={onFullscreen} aria-pressed={fullscreen}>全屏<b>{fullscreen?'开启':'关闭'}</b></button>
+            <div className="seat-row">战况<b>Tab</b></div>
+            <div className="seat-row">远程补给<b>{keyLabel('KeyH')}</b></div>
+          </section>
+        </div>
+        <footer>
+          {pre?status:<><Signal/>{masked?'图传中断':'图传正常'}</>}
+          <button aria-label="恢复默认云台灵敏度" title="恢复默认云台灵敏度" onClick={()=>sensitivity.change(100)}>恢复默认</button>
+          {children}
+        </footer>
+      </div>;
+}
+
+export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,gold,fullscreen,onFullscreen,
   sound,onSound,onResume,onWatch,onExit,confirming,onConfirm,sensitivity}:{
-  sensitivity:GimbalSetting;
+  portrait?:string;sensitivity:GimbalSetting;
   lan?:boolean;robot:Robot;paused:boolean;canBuy:boolean;atSupply:boolean;masked:boolean;legs:boolean;climb:boolean;sentry:boolean;
   clearing:boolean;reviveCost:number;gold:number;fullscreen:boolean;onFullscreen:()=>void;
   sound:boolean;onSound:()=>void;onResume:(revive:boolean)=>void;onWatch:()=>void;onExit:()=>void;confirming:boolean;onConfirm:(confirm:boolean)=>void;
 
 }){
+  const options=useContext(SeatOptions);
   const panel=useRef<HTMLDivElement>(null);
   useEffect(()=>{panel.current?.querySelector<HTMLButtonElement>(confirming?'.drive-confirm button':'.pilot-act-resume')?.focus({preventScroll:true});},[confirming]);
   const armed=robot.role!=='engineer';
   const close=()=>confirming?onConfirm(false):onResume(false);
-  const profile=robot as Robot&{profile_locked?:boolean;chassis_profile?:'hp'|'power';weapon_profile?:'burst'|'cooling';profile?:'melee'|'ranged'};
-  const names={hp:tr('血量优先','血量優先','Health','耐久重視'),power:tr('功率优先','功率優先','Power','出力重視'),burst:tr('爆发优先','爆發優先','Burst','連射重視'),cooling:tr('冷却优先','冷卻優先','Cooling','冷却重視'),melee:tr('近战','近戰','Close range','近距離'),ranged:tr('远程','遠端','Long range','遠距離')};
-  const locked=profile.profile_locked?<small>已锁定</small>:null;
   return <>
     <div className="pilot-backdrop drive-menu-shade" onClick={close}/>
-    <div ref={panel} className="pilot-panel drive-menu" role={confirming?'alertdialog':'dialog'} aria-modal="true"
+    <div ref={panel} className="pilot-panel drive-menu" data-settings={!!options&&!touch&&!confirming} role={confirming?'alertdialog':'dialog'} aria-modal="true"
       aria-label={confirming?lan?tr('确认退出驾驶','確認退出駕駛','Leave','退席'):tr('确认结束比赛','確認結束比賽','End match','試合終了'):'驾驶菜单'} onKeyDown={event=>{
         if(event.key!=='Tab')return;
         const items=event.currentTarget.querySelectorAll<HTMLElement>('button:enabled,input:enabled');
@@ -105,6 +187,12 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
         if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }}>
+      {options&&!touch&&!confirming?<SeatSettings {...{robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close}}>
+          {clearing&&!masked&&<button disabled={gold<reviveCost} onClick={()=>onResume(true)}>立即复活 · {reviveCost} 金币</button>}
+          <button className="pilot-act-exit" onClick={()=>onConfirm(true)}>退出驾驶</button>
+          {!lan&&<button disabled={!paused} onClick={onWatch}>观战模式</button>}
+          <button className="pilot-act-resume" aria-label="继续比赛" onClick={()=>onResume(false)}>继续操控</button>
+      </SeatSettings>:<>
       <div className="pilot-heading"><Gamepad2 size={14}/><span>{confirming?lan?tr('退出当前机位？','退出目前機位？','Leave seat?','退席しますか？'):tr('结束本局比赛？','結束本局比賽？','End match?','試合を終了しますか？'):robot.role==='aerial'?'指挥手':tr('第一视角驾驶','第一視角駕駛','Cockpit','操縦席')}</span>
         <em>{lan?'联机中':paused?tr('已暂停','已暫停','Paused','一時停止'):tr('驾驶中','駕駛中','Driving','操縦中')} · {robot.team==='red'?'红':'蓝'}方 {robot.slot} 号</em>
         {!confirming&&<button className="pilot-x" data-sound="none" onClick={onSound} aria-pressed={sound} aria-label={sound?'关闭声音':'开启声音'} title={sound?'关闭声音':'开启声音'}>{sound?<Volume2 size={13}/>:<VolumeX size={13}/>}</button>}
@@ -124,13 +212,9 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
           <span><b>{tr('速度','速度','Speed','速度')}</b>{Math.hypot(robot.vx,robot.vy).toFixed(1)}<small>m/s</small></span>
           <span><b>{tr('金币','金幣','Gold','コイン')}</b>{Math.round(gold)}</span>
           <span><b>{tr('位置','位置','Area','位置')}</b>{atSupply?tr('补给区','補給區','Supply','補給所'):tr('野外','場外','Field','フィールド')}</span>
-          {robot.role==='infantry'&&profile.chassis_profile&&profile.weapon_profile&&<>
-            <span><b>{tr('底盘','底盤','Chassis','車体')}</b>{names[profile.chassis_profile]}{locked}</span>
-            <span><b>{tr('发射机构','發射機構','Launcher','発射機構')}</b>{names[profile.weapon_profile]}{locked}</span>
-          </>}
-          {robot.role==='hero'&&profile.profile&&<span><b>{tr('英雄类型','英雄類型','Hero','ヒーロー')}</b>{names[profile.profile]}{locked}</span>}
           {legs&&<span><b>{tr('腿长','腿長','Legs','脚長')}</b>{(robot.legs?.[0]??0).toFixed(2)}<small>m{!touch&&` · ${keyLabel('Space')}跳跃`}{!touch&&balanceInfantry(robot.model_slot)?` / ${keyLabel('KeyZ')} 大跳`:''}</small></span>}
         </div>}
+        <PerformanceSettings robot={robot} season={options?.season} selection={options?.selection}/>
         <GimbalSensitivity {...sensitivity}/>
         <div className="pilot-actions">
           {clearing&&!masked&&<button className="pilot-clear-revive" disabled={gold<reviveCost} onClick={()=>onResume(true)}><Coins size={13}/>立即复活 · {reviveCost} 金币</button>}
@@ -139,7 +223,8 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
           {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>{tr('退出驾驶','退出駕駛','Leave seat','操縦終了')}</button>
         </div>
-        {touch?<TouchHelp air={robot.role==='aerial'}/>:robot.role==='aerial'?<div className="pilot-keys">
+        {touch&&options&&<div className="touch-settings"><SeatControlsPanel sound={sound} onSound={onSound}/></div>}
+        {touch?<TouchHelp air={robot.role==='aerial'} heavy={robot.role==='heavy'}/>:robot.role==='aerial'?<div className="pilot-keys">
           <span><kbd>Q / E</kbd>三侧云台与四分屏</span><span><kbd>V / 右键</kbd>指挥菜单</span>
           <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
           <span><kbd>H</kbd>甲板近景</span><span><kbd>M / N</kbd>地图 / 四机图传</span><span><kbd>J</kbd>哨兵指挥</span>
@@ -165,11 +250,13 @@ export function DriveMenu({lan,robot,paused,canBuy,atSupply,masked,legs,climb,se
           {robot.role==='heavy'&&<>
             <span><kbd>I</kbd>按住取矿或选择装配</span><span><kbd>Shift + I</kbd>双臂重装归还一枚</span><span><kbd>按住 J</kbd>工位安装 42 mm</span>
             <span><kbd>R</kbd>吊射瞄具</span>
+            {robot.dual_launcher&&<span><kbd>{keyLabel('KeyE')}</kbd>保持起身 / 收起</span>}
           </>}
           {sentry&&<span><kbd>Y</kbd>姿态选择与强化</span>}
           <span><kbd>P</kbd>关闭菜单并继续操控</span>
           <p>底部箭头指向车头。{armed&&'圆弧表示枪管热量。接近上限时自动停火。'}脱战 6 秒后可远程补给。{robot.role==='heavy'?'装好 42 mm 后可使用吊射，准星表示落点。':''}</p>
         </div></>}
+      </>}
       </>}
     </div>
   </>;
@@ -266,22 +353,24 @@ export function CoreConsole({s,robot,time,selected,work,onSelect,onWork,onExtrac
       {position!=null&&!current.confirmed&&<span>末端误差 {(position*1000).toFixed(1)} mm</span>}
     </div>}
     {warning&&<p className="core-warn" role="alert">{warning}</p>}
-    {ready&&(pair||work?.paired)&&<button className="core-step" disabled={!work?.paired&&(inhibited||pair===6&&cooldown>0)}
-      onClick={()=>{setWithdraw(false);onWork(!work?.paired&&pair?{step:pair,core:selected,attempt:s.attempt,paired:true}:null);}}>
-      {work?.paired?'暂停双臂协同':pair?'双臂同步 · '+stepName[pair]:''}
-    </button>}
-    {ready&&step&&!work?.paired&&<button className={pair?'':'core-step'} disabled={inhibited||waiting||confirming&&cooldown>0}
-      onClick={()=>{setWithdraw(false);onWork(executing?null:{step,core:selected,attempt:s.attempt});}}>
-      {waiting?'保持角度 · 等待提示':confirming&&cooldown>0?`确认冷却 ${seconds(cooldown)}`
-        :executing?`暂停${stepName[step]}`:`${coreName(selected)} · ${label}`}
-    </button>}
+    {ready&&(pair||work?.paired||step)&&<div className="core-steps">
+      {(pair||work?.paired)&&<button className="core-step" disabled={!work?.paired&&(inhibited||pair===6&&cooldown>0)}
+        onClick={()=>{setWithdraw(false);onWork(!work?.paired&&pair?{step:pair,core:selected,attempt:s.attempt,paired:true}:null);}}>
+        {work?.paired?'暂停双臂协同':pair?'双臂同步 · '+stepName[pair]:''}
+      </button>}
+      {step&&!work?.paired&&<button className={pair?'':'core-step'} disabled={inhibited||waiting||confirming&&cooldown>0}
+        onClick={()=>{setWithdraw(false);onWork(executing?null:{step,core:selected,attempt:s.attempt});}}>
+        {waiting?'保持角度 · 等待提示':confirming&&cooldown>0?`确认冷却 ${seconds(cooldown)}`
+          :executing?`暂停${stepName[step]}`:`${coreName(selected)} · ${label}`}
+      </button>}
+    </div>}
     {current?.confirmed&&activeSide&&<p>切换至{coreName(activeSide.core)}继续装配</p>}
     {notice&&<p className="core-note" role="status">{notice}</p>}
     <div className="core-controls">
       {canExtract&&<button disabled={inhibited} onClick={()=>{if(withdraw)onExtract();else{onWork(null);setWithdraw(true);}}}>
         {withdraw?'确认取出 · 本次失败':'取回能量单元'}</button>}
       {withdraw&&canExtract?<button onClick={()=>setWithdraw(false)}>保留单元</button>
-        :<button onClick={onClose}>Esc 返回驾驶</button>}
+        :<button onClick={onClose}>{!touch&&'Esc '}返回驾驶</button>}
     </div>
   </div>;
 }

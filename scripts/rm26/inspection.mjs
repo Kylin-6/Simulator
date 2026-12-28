@@ -26,9 +26,10 @@ export function highlight(root,on){
 // In the review sheet and the trial, show the drives behind the side plates.
 // A normal draw must keep the exact same materials and depth behaviour.
 const driveColors=new Map(Object.entries({
-  CamFrontR:colors.link,CamFrontL:colors.link,CamRearR:colors.link,CamRearL:colors.link,
-  FollowerFrontR:colors.head,FollowerFrontL:colors.head,FollowerRearR:colors.head,FollowerRearL:colors.head,
-  BridgeR:colors.head,BridgeL:colors.head,LiftNut:colors.head,LiftScrew:colors.link,
+  WheelbaseLink:colors.link,FrontLinkPin:colors.link,LiftScrew:colors.link,RearLiftScrew:colors.link,
+  BridgeR:colors.head,BridgeL:colors.head,LiftNut:colors.head,RearLiftNut:colors.head,
+  ForwardGuideRightGuide:colors.head,AftGuideRightGuide:colors.head,
+  ForwardGuideLeftGuide:colors.head,AftGuideLeftGuide:colors.head,
   TaurusLiftMotor:0x9b5930,TaurusLiftCrank:colors.link,TaurusLiftRod:colors.link,
   TaurusPitchMotor:0x1a758e,TaurusPitchCrank:colors.head,TaurusPitchOutput:colors.head
 }).map(([key,c])=>[key,new MeshStandardMaterial({color:c,roughness:.65,metalness:.14,emissive:c,emissiveIntensity:.2})]))

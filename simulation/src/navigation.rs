@@ -248,6 +248,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     out.flush()?;
     Ok(())
 }
+mod defense;
 mod ground;
 mod heavy;
 mod routes;

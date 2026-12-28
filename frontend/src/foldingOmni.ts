@@ -1,5 +1,6 @@
+import {bindA234Drive} from './a234';
 import rm26Assets from './rm26Assets.json';
-import {bindFoldingInfantry} from './foldingInfantry';
+import {bindFoldingInfantry,type WheelGround} from './foldingInfantry';
 import type {Object3D} from 'three';
 import {bindTdtLoom,tdtAxes} from './tdt';
 import {bindFoldingOmni as bindInfantry} from './rmCad';
@@ -7,7 +8,7 @@ import {bindFoldingOmni as bindInfantry} from './rmCad';
 // Scene and preview supply the total yaw and the absolute head elevation each frame.
 // The two yaw axes are parallel but 30 mm apart. Counter-rotate the head on the 113 mm arm.
 // This simulator clearance sequence is also used by physics::muzzle.
-export function bindFoldingOmni(asset:Object3D):(progress:number,legs?:number[],hip?:number,fine?:number,dead?:boolean)=>void {
+export function bindFoldingOmni(asset:Object3D):(progress:number,legs?:number[],hip?:number,fine?:number,dead?:boolean,ground?:WheelGround)=>void {
   const model=asset.getObjectByName('Chassis')?.userData.rm27;
   if(model==='NJUST'||model==='ORIGIN'||Object.prototype.hasOwnProperty.call(rm26Assets,'/assets/rm27/'+model+'.glb'))return bindFoldingInfantry(asset);
   if(model==='TDT')return bindTdt(asset);
@@ -18,10 +19,12 @@ export function bindFoldingOmni(asset:Object3D):(progress:number,legs?:number[],
     return node;
   };
   const major=joint('Turret'),minor=joint('SmallYaw'),arm=joint('FoldArm'),head=joint('GunPitch');
-  return progress=>{
+  const drive=bindA234Drive(asset);
+  return (progress,_legs,_hip,fine=0)=>{
     const lead=Math.min(1,progress*5);
     const total=major.rotation.y;
-    minor.rotation.y=(Math.sin(total)*(1-lead)-lead)*Math.PI/18;
+    minor.rotation.y=fine*(1-lead)-lead*Math.PI/18;
+    drive?.(minor.rotation.y);
     major.rotation.y=total-minor.rotation.y;
     arm.rotation.z=-Math.max(0,(progress-.2)/.8)*78*Math.PI/180;
     head.rotation.z-=arm.rotation.z;
