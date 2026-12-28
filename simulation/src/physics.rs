@@ -2741,8 +2741,16 @@ impl PhysicsWorld {
                     + (torque * angular.z).abs() / 0.75
                     + (balance * angular.y).abs() / 0.75
             };
-            // Only the part above the referee limit draws on the capacitor.
-            let useful = (r.motor_power_w - limit).max(0.0);
+            // motor_load already charges the braking loss. Only recover longitudinal
+            // work at supported tyres, excluding rolling resistance and side slip.
+            let recovered = if balance_drive && !disabled && normal_total > 0. {
+                let along = planar.dot(&forward);
+                let brake = -drive.dot(&forward) * along;
+                let kinetic = 0.5 * r.mass_kg * along * along;
+                brake.max(0.).min(kinetic / PHYSICS_DT)
+            } else { 0. };
+            let bus = r.motor_power_w - recovered;
+            let useful = (bus - limit).max(0.0);
             // A slip or hard stop can exceed the commanded drive budget. The
             // controller cannot borrow more than the converter can deliver in that step.
             let delivered = if balance_drive { useful.min(supercap_useful) } else { useful };
@@ -2750,22 +2758,25 @@ impl PhysicsWorld {
                 .min(r.supercap_energy_j / PHYSICS_DT);
             r.supercap_energy_j = (r.supercap_energy_j - cap_out * PHYSICS_DT).max(0.0);
             let useful_supercap = cap_out * discharge_eff;
-            // Trickle-charge the balancing chassis only from unused cruise power. Never clip the load.
-            let charge_target = if balance_drive { limit.min(BALANCE_CRUISE_W) } else { limit };
-            let recharge = (charge_target - r.motor_power_w)
-                .max(0.0)
-                .min(35.0)
-                .min((n(d, "supercap_nominal_j") - r.supercap_energy_j) / PHYSICS_DT)
-                .max(0.0);
+            // Brake energy takes priority over the 35 W battery charger.
+            let room = (n(d, "supercap_nominal_j") - r.supercap_energy_j).max(0.) / PHYSICS_DT;
+            let (regen, recharge) = if balance_drive {
+                let input = (room / 0.9).min(n(d, "voltage_v") * n(d, "supercap_max_current_a"));
+                let regen = (-bus).max(0.).min(input);
+                let spare = (limit - bus.max(0.)).clamp(0., 35.);
+                (regen, spare.min(input - regen))
+            } else {
+                (0., (limit - r.motor_power_w).clamp(0., 35.).min(room))
+            };
             if !disabled {
-                r.supercap_energy_j += recharge * PHYSICS_DT * 0.9;
+                r.supercap_energy_j += (regen + recharge) * PHYSICS_DT * 0.9;
             }
             r.power_w = if disabled {
                 0.0
             } else {
                 // Reported chassis power is what the battery supplies; the capacitor's losses are
                 // not added to it.
-                r.motor_power_w - useful_supercap + recharge
+                bus.max(0.) - useful_supercap + recharge
             };
             // Leg joint motors are not chassis power (construction manual p.49) but drain the battery.
             r.battery_remaining_wh = (r.battery_remaining_wh

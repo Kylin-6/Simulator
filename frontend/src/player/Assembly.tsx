@@ -17,7 +17,7 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
   const active=(side:TeamId)=>rules.slots.filter(slot=>teams[side].modes[slot]!=='off').length;
   const aiCount=(side:TeamId)=>rules.slots.filter(slot=>teams[side].modes[slot]==='ai'&&!driver(side,slot)).length;
   const variants=modelsFor(catalog,season,focus);
-  const appearances=model.role==='heavy'||model.role==='sentry'?[]:catalog.skins.filter(skin=>skin.base_model===model.slot);
+  const appearances=model.slot===305||model.slot===2735||model.role==='heavy'||model.role==='sentry'?[]:catalog.skins.filter(skin=>skin.base_model===model.slot);
   const shown=catalog.models[preview??model.slot];
   const stats=shown.initial_stats_by_season?.[season];
   const driving=driver(team,focus),command=model.role==='aerial',title=roleTitle(model);

@@ -349,9 +349,9 @@ fn balance_power_cruise_braking_spin_and_depleted_assist() {
                         r.vx,r.angular_velocity[2],r.motor_power_w,r.power_w,r.supercap_energy_j,before-r.supercap_energy_j);
                     if mode == "ordinary" {
                         assert!((4.5..5.).contains(&r.vx) && speed > 3.);
-                        assert!((r.motor_power_w - 35.).abs() < 1. && (r.power_w - 35.).abs() < 1.);
+                        assert!((r.motor_power_w - 35.).abs() < 1. && (r.power_w - r.motor_power_w - 35.).abs() < 1e-6);
                         assert!((watts - r.power_w - 18.).abs() < 1.);
-                        assert!((190.0..197.).contains(&peak) && cap < 1610.);
+                        assert!((190.0..197.).contains(&peak) && r.supercap_energy_j > cap);
                     } else if mode == "manual" {
                         assert!(peak > 200. && speed > 4.);
                     } else if mode == "spin" {
@@ -1067,5 +1067,39 @@ fn player_dogleg_active_pitch() {
             assert!(r.wheel_loads_n[0]+r.wheel_loads_n[1]>r.mass_kg*9.81/2.);
         }
         assert!(peak<0.2);
+    }
+}
+
+#[test]
+fn balance_power_stop_start() {
+    for model in [305, 2735] {
+        for level in [1, 8] {
+            let mut m = balance_bench(model);
+            m.robots[0].level = level;
+            m.apply_performance_2027(0, false);
+            // Drive 2.4 s and stop for 1.6 s, then repeat in reverse.
+            let mut before_braking = 0.;
+            for tick in 0..160 {
+                let x = match tick {
+                    0..=47 => 1.,
+                    80..=127 => -1.,
+                    _ => 0.,
+                };
+                m.advance(&json!({"red":{"4":{"move":[x,0.],"aim":0.,"heading":0.,"pitch":0.}}}));
+                let r = &m.robots[0];
+                assert!(r.powered && r.power_w <= r.power_limit + 1e-6);
+                assert!((0.0..=1800.).contains(&r.supercap_energy_j));
+                if tick % 80 == 47 {
+                    assert!(x * r.vx > 0.98 * r.speed_reference_mps);
+                    before_braking = r.supercap_energy_j;
+                } else if tick % 80 == 79 {
+                    assert!(r.vx.abs() < 0.05);
+                    // Recovery must exceed what 35 W charging alone can supply.
+                    assert!(r.supercap_energy_j - before_braking > 35. * 1.6 * 0.9);
+                    assert!(r.supercap_energy_j > 1700.);
+                    println!("{model} {}W {tick} cap={:.2}", r.power_limit, r.supercap_energy_j);
+                }
+            }
+        }
     }
 }
