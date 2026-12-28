@@ -265,7 +265,6 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
         {!walk&&<EntryControls robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report} sensitivity={sensitivity}/>}
         {paused&&<button className="drive-unpause" onClick={()=>menu(false)}>继续赛前流程</button>}
       </>}
-      {flash&&!stage&&<LaunchCue/>}
       {drawn&&!stage&&!robot.red_card&&<KillAnnouncement director={director} frame={frame} images={images} paused={paused}/>}
       {drawn&&!stage&&!watching&&!commander&&!robot.red_card&&<OperatorLog journal={journal}/>}
       {drawn&&entered&&!ending&&!loading&&!paused&&!open&&!stage&&!watching&&!robot.red_card&&frame.status==='running'&&

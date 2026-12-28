@@ -1,5 +1,5 @@
 /* Live walk-on. Camera cuts, time and the two teams all come from the match. */
-.walk-on,.soul-count,.soul-go{position:absolute;inset:0;z-index:7;overflow:hidden;color:white;pointer-events:none;font-family:var(--display)}
+.walk-on,.soul-count{position:absolute;inset:0;z-index:7;overflow:hidden;color:white;pointer-events:none;font-family:var(--display)}
 .walk-on{background:var(--night);cursor:default;pointer-events:auto;isolation:isolate}
  .walk-backdrop{position:absolute;inset:0;background:
   repeating-linear-gradient(116deg,transparent 0 95px,#ada7ef08 96px 97px),
@@ -79,10 +79,7 @@
 .walk-spec dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:.5em}
 .walk-spec dd{font-style:italic;font-size:clamp(13px,1.42vw,32px);margin:0}
 .walk-on.paused *{animation-play-state:paused}
-.soul-count,.soul-go{display:grid;justify-items:center;align-content:center;text-shadow:0 2px 12px #0b061d;z-index:15}
-.soul-go{align-content:start;padding-top:23vh;animation:walk-start 1.35s both}
-.soul-go span{padding:.18em 2em .25em 2.28em;background:linear-gradient(105deg,transparent 5%,#5929d0dd 32% 68%,transparent 95%);font:italic 900 min(7vh,9vw) var(--display);letter-spacing:.28em;box-shadow:0 1px #dbcaff75}
-@keyframes walk-start{0%{opacity:0;transform:translateY(6%) scale(1.35)}18%,70%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-4%)}}
+.soul-count{display:grid;justify-items:center;align-content:center;text-shadow:0 2px 12px #0b061d;z-index:15}
 @media(max-aspect-ratio:1){
   .walk-face,.walk-squad{gap:6vw}
   .walk-squad>strong{width:auto;font-size:14vw}
@@ -105,6 +102,9 @@
   .walk-squad .squad-photo{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  .walk-on *,.soul-count *,.soul-go{animation:none!important}
+  .walk-on *,.soul-count *{animation:none!important}
   .walk-on.paused *{animation:none!important}
 }
+.soul-count{background:rgba(0,0,0,.44);place-items:center}
+.soul-count svg{height:29.6%;width:auto;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);filter:drop-shadow(0 0 .45vh #91ecff55)}
+.drive-view .drive-countdown-rule:not(.penalty){visibility:hidden}

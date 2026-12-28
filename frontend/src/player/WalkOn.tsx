@@ -4,7 +4,7 @@ import {ChevronsRight} from 'lucide-react';
 import type {IntroCut} from '../intro';
 import {PLAYER_TEAM_NAMES,type Prematch,type Robot,type TeamId} from '../types';
 import {Mark} from './Identity';
-import {LineupRadar,SquadPhoto,Sweep,SplitClock} from '../MatchGraphics';
+import {LineupRadar,SquadPhoto,Sweep} from '../MatchGraphics';
 import {roleTitle,sides,teamTitle} from './formation';
 import type {Formation} from './transport';
 import './walkOn.css';
@@ -80,11 +80,22 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
   </div>;
 }
 
-// The referee clock drives the panel cuts through pause and reconnect.
-export function LaunchCue({stage}:{stage?:Prematch}){
-  if(!stage)return <div className="soul-go" role="status"><span>比赛开始</span></div>;
-  const count=Math.max(1,Math.ceil(stage.remaining-1e-6));
+// Keep the referee clock authoritative through pauses and reconnects.
+const digits=[
+  'M17 14 31 4H49V76H31V24L17 32Z',
+  'M3 24V16Q3 4 15 4H57Q69 4 69 16V34Q69 46 57 46H20V61H69V76H3V44Q3 32 15 32H52V19H20V24Z',
+  'M3 24V16Q3 4 15 4H57Q69 4 69 16V31Q69 38 62 40Q69 42 69 49V64Q69 76 57 76H15Q3 76 3 64V56H20V61H52V47H18V33H52V19H20V24Z',
+  'M37 4H59V46H70V61H59V76H42V61H2V46ZM42 22 22 46H42Z',
+  'M3 4H68V19H20V31H57Q69 31 69 43V64Q69 76 57 76H15Q3 76 3 64V56H20V61H52V46H3Z'
+];
+export function LaunchCue({stage}:{stage:Prematch}){
+  const count=Math.min(5,Math.max(1,Math.ceil(stage.remaining-1e-6)));
   return <div className="soul-count" role="status" aria-label={'开赛倒计时 '+count}>
-    <SplitClock count={count}/>
+    <svg viewBox="0 0 72 80" aria-hidden="true">
+      <defs><linearGradient id="start-fill" x2="0" y2="1">
+        <stop stopColor="#bbf6ff" stopOpacity=".12"/><stop offset="1" stopColor="#c7ffff" stopOpacity=".85"/>
+      </linearGradient></defs>
+      <path d={digits[count-1]} fillRule="evenodd" fill="url(#start-fill)" stroke="#cdfbff" strokeOpacity=".62" strokeWidth=".8"/>
+    </svg>
   </div>;
 }
