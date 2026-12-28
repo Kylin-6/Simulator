@@ -82,10 +82,10 @@ function damper(p,x,y,z){
   disc(p,steel,x,y+10,z,3,4,'y',8)
 }
 
-// Coordinates are in the moving corner tray. Its centre is at (169,83)
-// on each slide. The diagonal web therefore lies at |X|+|Z|=313, inside
+// Coordinates are in the fixed corner tray at (169,83) in plan.
+// The diagonal web therefore lies at |X|+|Z|=313, inside
 // the innermost roller face at 325.4. The higher roof spans the whole wheel.
-export function bitWheelWell(tray,side){
+export function bitWheelWell(tray,side,front){
   const mirror=pts=>pts.map(([x,z])=>[x,side*z])
   const outside=mirror([[-69,-61],[-57,-73],[57,-73],[69,-61],[69,-8],[-12,73],[-57,73],[-69,61]])
   const slots=[-49,-29,-9,11,31,51].map(x=>mirror([[x-5,-56],[x+5,-56],[x+5,-13],[x-5,-13]]))
@@ -97,20 +97,22 @@ export function bitWheelWell(tray,side){
   for(const s of sides){
     box(wall,black,s*51,0,-side*5,9,82,9)
     box(wall,edge,0,s*37,-side*4,104,8,7)
-    box(tray,black,s*59,-41,-side*62,10,82,9)
+    box(tray,black,s*59,-41,-side*(front?9:62),10,82,9)
   }
   box(tray,black,-60,-41,side*64,10,82,9)
-  const casing=mirror([[-58,-48],[44,-48],[44,-1],[-5,48],[-58,48]])
+  const inner=front?-12:-48
+  const casing=mirror([[-58,inner],[44,inner],[44,-1],[-5,48],[-58,48]])
   profile(tray,hardcoat,0,-37,0,casing,61,[],4).rotation.x=PI/2
   for(let j=0;j<7;j++){
     const x=-43+j*12,end=Math.min(42,38-x)
-    box(tray,edge,x,-4,side*(end-42)/2,6,6,42+end)
+    const start=front?-12:-42
+    box(tray,edge,x,-4,side*(end+start)/2,6,6,end-start)
   }
 }
 
 function bitCorner(frame){
   // Retain the open wire hoop. Two split shoes pick up its ends on the
-  // outside of the carriers, leaving the inboard slide travel clear.
+  // outside of the carriers, leaving the inboard lift well clear.
   for(const s of sides){
     damper(frame,s*67,52,-40)
     disc(frame,graphite,s*67,-15,-40,10,6,'y',10)

@@ -175,6 +175,10 @@ export function createTechCore(owner:TeamId) {
   const ease=(x:number)=>{const t=clamp(x,0,1);return t*t*(3-2*t);};
   const poseMount=mount(rig),lamps=lightControl(rig);
   let recovered:Progress|undefined, recoveryStart=0, recoveryAttempt=0;
+  // Each 100 ms actuator command overlaps the next. Drive the visible
+  // socket and both grippers from the same eased motion, including replay.
+  let lastSample=-Infinity;
+  const strokes:{start:number;delta:number[]}[]=[];
 
   function entry(court:Court,datum:Datum,values:number[],deltaY:number,point:THREE.Vector3,rotation:THREE.Quaternion,paired=false) {
     const [x,y,z,theta,phi,alpha]=values,[ox,oy]=datum.origin,[xx,xy]=datum.x_axis,[yx,yy]=datum.y_axis;
@@ -238,10 +242,29 @@ export function createTechCore(owner:TeamId) {
       recoveryAttempt=a.attempt;
     }
     const c=borrowed?a.second??recovered??blank:a, before=borrowed?old.second??recovered??blank:old;
-    const depth=clamp(interpolate(before.inserted,c.inserted,t),0,.1);
+    let depth=clamp(interpolate(before.inserted,c.inserted,t),0,.1);
     let lift=clamp(interpolate(before.lifted,c.lifted,t),0,.1);
     let flip=clamp(interpolate(before.flipped,c.flipped,t),0,90);
     let angle=clamp(interpolate(before.rotation,c.rotation,t),-90,90);
+    // A whole pin stroke between frames is a seek, not one servo tick.
+    if(!previous||a.stage!=='inserting'||old.stage!=='inserting'||old===a||Math.abs(c.inserted-before.inserted)>=.1||
+      f.time<=previous.time||f.time-previous.time>.15){
+      strokes.length=0;lastSample=-Infinity;
+    }else{
+      if(lastSample!==f.time){
+        if(lastSample!==previous.time)strokes.length=0;
+        lastSample=f.time;
+        const delta=[c.inserted-before.inserted,(c.lifted??0)-(before.lifted??0),
+          (c.flipped??0)-(before.flipped??0),c.rotation-before.rotation];
+        if(delta.some(x=>x!==0))strokes.push({start:previous.time,delta});
+        while(strokes.length&&previous.time-strokes[0].start>=.2)strokes.shift();
+      }
+      depth=c.inserted;lift=c.lifted??0;flip=c.flipped??0;angle=c.rotation;
+      for(const {start,delta} of strokes){
+        const left=1-ease((time-start)/.2);
+        depth-=left*delta[0];lift-=left*delta[1];flip-=left*delta[2];angle-=left*delta[3];
+      }
+    }
     let falling=false,fall=0;
     if(success){
       // The wrist clears first. Return only the actuators that actually
@@ -281,7 +304,7 @@ export function createTechCore(owner:TeamId) {
     const retained=success?(elapsed<2.7||falling):a.core_units>0;
     unit.visible=retained && c.inserted>0 && (!borrowed||!!a.second);
     poseMount(owner,frames[owner],borrowed);
-    lamps.update(borrowed&&returning&&travel===0?owner:team,a,c,time,angle);
+    lamps.update(owner,a,c,time,angle);
   }
   return {...rig,update,dispose(){lamps.dispose();rig.dispose();}};
 }

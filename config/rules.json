@@ -1654,7 +1654,7 @@
       "name": "I-L 串联腿步兵",
       "focus": "髋关节整周旋转、翻倒后自行翻正",
       "revision": "construction-2026-model-v2",
-      "asset": "/assets/robot-305-spec2026v4.glb",
+      "asset": "/assets/rm27/balance.glb",
       "bare_mass_kg": 19.8,
       "referee_mass_kg": 3.25,
       "mass_kg": 23.05,
@@ -3055,7 +3055,7 @@
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
       "contact_restitution": 0.08,
-      "source_status": "A234 drawings/sentry 42a06f9. CAD pivots and armor. Test control and envelope, existing sentry dynamics and 2733 suspension dimensions. No construction inspection.",
+      "source_status": "A234 simulation geometry. Display dimensions are modified and unsuitable for manufacturing.",
       "coast_friction": 0.22,
       "name_en": "A234 Folding Sentry",
       "focus_en": "Offset dual yaw with a folding pitch arm and omni wheels",
@@ -3602,13 +3602,13 @@
       "battery_wh": 260,
       "voltage_v": 24,
       "stowed_m": [
-        0.560356,
-        0.560356,
+        0.519902,
+        0.519902,
         0.360198
       ],
       "extended_m": [
-        0.629346,
-        0.629346,
+        0.588892,
+        0.588892,
         0.360198
       ],
       "chassis_size_m": [
@@ -3738,7 +3738,7 @@
       "role": "sentry",
       "friction_wheels": 2,
       "name": "北理工追梦变形哨兵",
-      "focus": "前后车架展开，鹅颈云台下沉 90 mm。偏航和俯仰均由 4310 电机通过同步带驱动",
+      "focus": "前架前移 32 mm，后架后移 16 mm，云台联动下沉 119 mm。升台时轮组同步向中间收拢",
       "revision": "construction-2027-v1",
       "asset": "/assets/rm27/DreamChaser7.glb",
       "bare_mass_kg": 23.9,
@@ -3749,12 +3749,12 @@
       "stowed_m": [
         0.54573905,
         0.56973905,
-        0.323
+        0.35075
       ],
       "extended_m": [
         0.59373905,
         0.56973905,
-        0.323
+        0.35075
       ],
       "chassis_size_m": [
         0.343,
@@ -3814,14 +3814,14 @@
         0.41887902047863906
       ],
       "muzzle_z_m": 0.285,
-      "muzzle_reach_m": 0.181,
+      "muzzle_reach_m": 0.192,
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
       "contact_restitution": 0.08,
       "source_status": "RM26 game reconstruction. See scripts/rm26/README.md for measured and fitted geometry. Simulation profile 2773.",
       "coast_friction": 0.22,
       "name_en": "DreamChaser7 RM26 Sentry",
-      "focus_en": "Telescoping front and rear chassis with a vertically lowering yaw platform",
+      "focus_en": "Wheelbase expands from 342 to 390 mm as the turret drops 119 mm",
       "transform_allowed": true,
       "arm_count": 0,
       "rotor_count": 0,
@@ -3878,7 +3878,7 @@
       "hero_profile": "ranged",
       "transform_time_s": 1.05,
       "folded_height_m": 0.233,
-      "folded_muzzle_z_m": 0.195
+      "folded_muzzle_z_m": 0.166
     },
     "2775": {
       "slot": 2775,
@@ -4478,7 +4478,7 @@
       "stowed_m": [
         0.504,
         0.527618,
-        0.33076
+        0.32605
       ],
       "extended_m": [
         0.65458,
@@ -4540,7 +4540,7 @@
       "turret_pitch_rate_rad_s": 2.5,
       "pitch_limits_rad": [
         -0.20943951023931956,
-        0.4188790204786391
+        0.5235987755982988
       ],
       "muzzle_z_m": 0.268,
       "muzzle_reach_m": 0.169,
@@ -4551,7 +4551,7 @@
       "coast_friction": 0.22,
       "transform_allowed": true,
       "folded_muzzle_z_m": 0.192202122,
-      "folded_height_m": 0.246358,
+      "folded_height_m": 0.248393,
       "transform_time_s": 1.25,
       "name_en": "ECUST ORIGIN Serial-Leg Infantry",
       "focus_en": "Normal and high jumps and step climbing in balance stance, trailing support for tunnels",

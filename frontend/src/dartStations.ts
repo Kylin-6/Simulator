@@ -87,6 +87,17 @@ function dartSlot(model:THREE.Mesh,team:TeamId){
   model.quaternion.copy(align);
   model.position.copy(tip).negate().applyQuaternion(align);
   const guided=createGuidedDart(carbon,trigger);
+  // Both variants use the same two retaining hooks from DartRound1.
+  const hooks=new THREE.BufferGeometry();
+  for(const [key,attr] of Object.entries(model.geometry.attributes))hooks.setAttribute(key,attr);
+  hooks.setIndex(Array.from(model.geometry.index!.array).filter(i=>
+    (i>=674&&i<=686)||(i>=967&&i<=981)));
+  const catches=new THREE.Mesh(hooks,model.material);
+  catches.name='DartHooks';
+  catches.quaternion.copy(model.quaternion);
+  catches.position.copy(model.position).divideScalar(guided.scale.x);
+  catches.scale.setScalar(1/guided.scale.x);
+  guided.add(catches);
   guided.visible=false;
   slot.add(model,guided);
   return slot;
@@ -97,6 +108,7 @@ export function createDartFleet(launcher:THREE.Object3D){
   const round=launcher.getObjectByName('DartRound1') as THREE.Mesh;
   for(let i=0;i<8;i++){
     const slot=dartSlot(round.clone(),'red');
+    slot.userData.seated=round.quaternion.clone().multiply(align.clone().invert());
     slot.name='DartFlight'+i;
     slot.visible=false;
     fleet.add(slot);
@@ -118,6 +130,13 @@ export function removeStaticDartStations(map:THREE.Object3D){
 const slideX=13.293496,slideZ=6.670947,slideHeight=.205;
 const railAngle=15*Math.PI/180;
 const closed=new THREE.Vector3(Math.sin(railAngle),-Math.cos(railAngle),0).multiplyScalar(1.2);
+const rail=new THREE.Vector3(.755738,.480988,-.015097).normalize();
+
+// Keep the two 4 mm hooks in the 6 mm slots at the front of the
+// carriage. The rear stop is measured along the rail, independently of
+// the 101.165 mm longitudinal offset from the exported dart pose.
+const stroke=.4105676308700983;
+const seatedTip=new THREE.Vector3(-.1230888783651947,.4903774291074565,-.003130379611567984);
 
 export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:THREE.Object3D,court:Pick<Court,'height'|'floor_slope_deg'>){
   const sign=team==='red'?1:-1,slope=(court.floor_slope_deg??0)*Math.PI/180;
@@ -134,12 +153,14 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
   const rack=cloneForTeam(launcher);
   rack.name='DartLauncher_'+team;
   root.add(rack);
-  const rounds=[1,2,3,4].map(i=>{
+  const sled=rack.getObjectByName('DartCarriage')!;
+  const rounds=[1,4,2,3].map(i=>{
     const model=rack.getObjectByName('DartRound'+i) as THREE.Mesh;
     const parent=model.parent!,orientation=model.quaternion.clone(),origin=model.position.clone();
     const slot=dartSlot(model,team);
     slot.quaternion.copy(orientation).multiply(align.clone().invert());
     slot.position.copy(tip).applyQuaternion(orientation).add(origin);
+    if(i===1)slot.position.copy(seatedTip);
     parent.add(slot);
     return slot;
   });
@@ -155,8 +176,25 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
     gate.position.copy(closed).multiplyScalar(1-lift);
     rack.visible=lift>0;
     const spent=rounds.length-(state?.remaining??rounds.length);
+    const shot=state?.flights?.at(-1);
+    const t=THREE.MathUtils.clamp(alpha,0,1);
+    let advance=state?.remaining===0?stroke:0;
+    if(shot?.origin){
+      const prev=previous?.darts?.[team].flights?.find(f=>f.fired===shot.fired);
+      const [x,y,z]=shot.origin;
+      const distance=([a,b,c]:number[])=>Math.hypot(a-x,b-y,c-z);
+      const travel=THREE.MathUtils.lerp(prev?distance(prev.position):0,distance(shot.position),t);
+      const time=THREE.MathUtils.lerp(previous?.time??frame.time,frame.time,t);
+      // Follow the actual interpolated tip up to the mechanical stop. Recock
+      // during flight only if a reserve remains, including when seeking a replay.
+      const reset=state?.remaining?THREE.MathUtils.smoothstep(time,shot.fired+frame.dt,shot.due):0;
+      advance=Math.min(stroke,travel)*(1-reset);
+    }
+    sled.position.copy(rail).multiplyScalar(advance-stroke);
+    // Keep all three reserve poses clear of the moving carriage.
+    const loaded=spent<rounds.length&&!state?.flights?.length;
     for(let i=0;i<rounds.length;i++){
-      rounds[i].visible=i>=spent;
+      rounds[i].visible=i===0?loaded:i>=spent+Number(loaded);
       selectDartModel(rounds[i],state?.target??'outpost');
     }
   }

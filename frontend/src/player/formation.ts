@@ -1,4 +1,5 @@
 import {tr} from './options';
+import {BALANCE_CAD} from '../rmCad';
 import {ROLE_NAMES,type Frame,type RobotHardware,type RobotSkin,type Role,type TeamId,type TeamLineup} from '../types';
 import playerModels from '../../../config/player_models_2027.json';
 import type {ControlMode,Formation} from './transport';
@@ -21,6 +22,7 @@ export function applyPlayerModels(frame:Frame){
   for(const r of frame.robots){
     const info=identities[r.model_slot??r.slot];
     if(info){r.design_name=info.name;r.design_focus=info.focus;}
+    if(r.model_slot===305)r.model_asset=BALANCE_CAD;
     if(r.model_slot===2771){
       const three=r.friction_wheels===3||r.model_asset===DOGLEG_THREE;
       r.model_asset=three?DOGLEG_THREE:DOGLEG;
@@ -41,6 +43,7 @@ export function playerHardware(hardware:Hardware):Hardware{
   models[heavy.base_model]={...base,asset:heavy.asset};
   if(dual&&models[2712])models[2712]={...models[2712],asset:dual.asset};
   if(models[2771])models[2771]={...models[2771],asset:DOGLEG};
+  if(models[305])models[305]={...models[305],asset:BALANCE_CAD};
   for(const [id,model] of Object.entries(models))models[id]={...model,...identities[id]};
   const season=(id:'2027')=>{
     const rules=hardware.seasons[id];

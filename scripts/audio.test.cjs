@@ -132,7 +132,7 @@ test('the judged plate hit replaces the generic contact, without hiding other im
 const mediaModule=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity});
 test('every match event recording ships with the app',()=>{
  const dir=path.join(__dirname,'../frontend/public');
- assert.equal(Object.keys(mediaModule.MATCH_CUES).length,18);
+ assert.equal(Object.keys(mediaModule.MATCH_CUES).length,19);
  for(const [cue,def] of Object.entries(mediaModule.MATCH_CUES)){
   assert.ok(def.url.startsWith('/assets/audio/match/'),cue+' is outside the match folder: '+def.url);
   assert.ok(fs.existsSync(path.join(dir,def.url)),cue+' has no shipped file: '+def.url);
@@ -561,39 +561,152 @@ test('no interface or actuator audio before activation, out of focus or while hi
 test('home loops one track independently of UI volume and promotes the output to a match only on launch',async()=>{
  const files=[];
  const a=harness(async url=>{files.push(url);return {ok:true,arrayBuffer:async()=>({url})};});
- a.playHomeMusic();assert.equal(a.context,null);
- a.setMenuEnabled(true);a.setBgmVolume(0);a.playHomeMusic();assert.equal(a.context,null);
- a.setBgmVolume(.5);a.playHomeMusic();a.playHomeMusic();await flush();
- assert.deepEqual(files,[MUSIC.home.url]);assert.equal(a.enabled,false);
+ a.playMenuMusic('home');assert.equal(a.context,null);
+ a.setMenuEnabled(true);a.setBgmVolume(0);a.playMenuMusic('home');assert.equal(a.context,null);
+ a.setBgmVolume(.5);a.playMenuMusic('home');a.playMenuMusic('home');await flush();
+ assert.deepEqual(files,[MUSIC.home.url,MUSIC.pick.override[0]]);assert.equal(a.enabled,false);
+ assert.equal(a.resolved.get('pick'),MUSIC.pick.override[0]);
+ assert.equal(a.context.sources.length,1,'the customized selection track is warm but silent');
  assert.equal(a.bus,undefined);assert.equal(a.destination,undefined);
  assert.equal(a.diagnostics.track,MUSIC.home.url);assert.equal(a.source.node.loop,true);
  const c=a.context,source=a.source.node;
- c.advance(35);a.playHomeMusic();assert.equal(a.diagnostics.position,3);
+ c.advance(35);a.playMenuMusic('home');assert.equal(a.diagnostics.position,3);
  a.setEffectsVolume(0);assert.equal(a.music.gain.value,.4);
  a.setBgmVolume(0);assert.equal(a.music.gain.value,0);
- a.setBgmVolume(.25);a.pauseHomeMusic();c.advance(1);
- assert.equal(a.diagnostics.position,3);a.playHomeMusic();c.advance(1);
+ a.setBgmVolume(.25);a.pauseMenuMusic();c.advance(1);
+ assert.equal(a.diagnostics.position,3);a.playMenuMusic('home');c.advance(1);
  assert.equal(a.diagnostics.position,4);assert.equal(a.diagnostics.starts,1);
- a.stopHomeMusic();assert.ok(source.stopped>c.currentTime);
+ a.stopMenuMusic();assert.ok(source.stopped>c.currentTime);
  assert.equal(a.buffers.size,0);assert.equal(a.diagnostics.wanted,null);
  a.bgm('pick','live');await a.enable();await flush();
  assert.equal(a.context,c);assert.equal(a.diagnostics.cue,'pick');assert.equal(a.bus.gain.value,0);
  assert.equal(a.music.gain.value,.2);assert.ok(a.destination);
- a.disableMatch();a.bgm(null);a.playHomeMusic();await flush();
+ a.disableMatch();a.bgm(null);a.playMenuMusic('home');await flush();
  assert.equal(a.diagnostics.cue,'home');assert.equal(a.master.gain.value,.8);
  a.disable();assert.equal(a.musicPlaying,false);assert.equal(a.diagnostics.wanted,null);
 });
 
 test('leaving home during a slow load or while autoplay is blocked cannot leak the song into play',async()=>{
  let release;
- const a=harness(url=>new Promise(resolve=>{release=()=>resolve({ok:true,arrayBuffer:async()=>({url})});}));
- a.setMenuEnabled(true);a.playHomeMusic();a.stopHomeMusic();release();await flush();
+ const a=harness(url=>url===MUSIC.home.url?new Promise(resolve=>{release=()=>resolve({ok:true,arrayBuffer:async()=>({url})});}):
+   Promise.resolve({ok:true,arrayBuffer:async()=>({url})}));
+ a.setMenuEnabled(true);a.playMenuMusic('home');a.stopMenuMusic();release();await flush();
  assert.equal(a.diagnostics.starts,0);assert.equal(a.buffers.size,0);
- a.playHomeMusic();release();await flush();
+ a.playMenuMusic('home');release();await flush();
  const source=a.source.node;
- a.pauseHomeMusic();a.stopHomeMusic();
+ a.pauseMenuMusic();a.stopMenuMusic();
  assert.equal(source.stopped,a.context.currentTime);assert.equal(a.musicPlaying,false);
  assert.equal(a.buffers.size,0);
+});
+
+test('solo selection swaps the warmed song synchronously and reuses both menu buffers until launch',async()=>{
+ const files=[];
+ const a=harness(async url=>{files.push(url);return {ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})};});
+ a.setMenuEnabled(true);a.playMenuMusic('home');await flush();
+ assert.deepEqual(files,[MUSIC.home.url,...MUSIC.pick.override,MUSIC.pick.url]);
+ assert.equal(a.context.sources.length,1);assert.equal(a.diagnostics.cue,'home');
+ const home=a.source.node,buffer=a.buffers.get(MUSIC.pick.url);
+ let retired=false;home.disconnect=()=>{retired=true;};
+ a.context.advance(3);a.playMenuMusic('pick');
+ assert.equal(a.source.node.buffer,buffer);assert.equal(a.source.node.started.at,3);
+ assert.equal(a.diagnostics.position,0);assert.ok(home.stopped>3);
+ a.context.advance(.1);a.playMenuMusic('home');
+ assert.equal(a.source.node.buffer,home.buffer);assert.equal(retired,true);
+ a.setBgmVolume(0);a.playMenuMusic('pick');a.context.advance(.2);
+ assert.equal(a.source.node.buffer,buffer);assert.equal(a.music.gain.value,0);
+ a.setBgmVolume(.5);a.playMenuMusic('pick');
+ assert.equal(a.diagnostics.position,.2);assert.equal(a.diagnostics.starts,4);
+ assert.equal(a.buffers.size,2);assert.equal(files.length,4);
+ await a.enable();await flush();
+ assert.equal(a.resolved.has('home'),false);assert.equal(a.buffers.size,2);
+ assert.equal(files.filter(url=>url===MUSIC.match.url).length,1);
+ a.dispose();assert.equal(a.buffers.size,0);assert.equal(a.fadingMenu.size,0);
+});
+
+test('an early solo click keeps home audible until the single pending pick decode can take over',async()=>{
+ let release,loads=0;
+ const a=harness(url=>{
+   if(url===MUSIC.pick.override[0])return new Promise(resolve=>{
+     loads++;release=()=>resolve({ok:true,arrayBuffer:async()=>({url})});
+   });
+   return Promise.resolve({ok:true,arrayBuffer:async()=>({url})});
+ });
+ a.setMenuEnabled(true);a.playMenuMusic('home');await flush();const home=a.source.node;
+ assert.equal(loads,1);a.playMenuMusic('pick');a.context.advance(6);
+ assert.equal(a.diagnostics.wanted,'pick');assert.equal(a.source.node,home);
+ assert.equal(home.stopped,undefined);assert.equal(a.diagnostics.position,6);
+ release();await flush();
+ assert.equal(loads,1);assert.equal(a.source.node.buffer.url,MUSIC.pick.override[0]);
+ assert.equal(a.source.node.started.at,6);assert.ok(home.stopped>6);
+ assert.equal(a.diagnostics.starts,2);assert.equal(a.resolved.has('match'),false);
+ a.disable();assert.equal(a.buffers.size,0);assert.equal(a.diagnostics.wanted,null);
+});
+
+test('late solo warm-up cannot start a source or pin buffers after mute, exit or disposal',async()=>{
+ for(const action of ['disable','stopMenuMusic','dispose']){
+   let release;
+   const a=harness(url=>url===MUSIC.home.url?Promise.resolve({ok:true,arrayBuffer:async()=>({url})}):
+     new Promise(resolve=>{release=()=>resolve({ok:true,arrayBuffer:async()=>({url})});}));
+   a.setMenuEnabled(true);a.playMenuMusic('home');await flush();
+   a[action]();release();await flush();
+   assert.equal(a.diagnostics.starts,1);assert.equal(a.musicPlaying,false);assert.equal(a.buffers.size,0);
+   assert.equal(a.loading.size,0);assert.equal(a.resolved.size,0);
+ }
+});
+
+test('selection, launch, loading and self-check use one source until the first referee pip',async()=>{
+ const files=[];
+ const a=harness(async url=>{files.push(url);return {ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})};});
+ a.setMenuEnabled(true);a.playMenuMusic('home');await flush();
+ a.playMenuMusic('pick');await flush();
+ const c=a.context,pick=a.source.node;
+ assert.equal(pick.buffer.url,MUSIC.pick.url);assert.equal(pick.loop,true);
+ assert.equal(a.enabled,false);assert.equal(a.bus,undefined);assert.ok(!files.includes(MUSIC.match.url));
+ for(let i=0;i<12;i++){c.advance(1);a.playMenuMusic('pick');}
+ a.setBgmVolume(0);assert.equal(a.music.gain.value,0);
+ a.setEffectsVolume(.5);a.setBgmVolume(.25);
+ a.pauseMenuMusic();c.advance(1);a.playMenuMusic('pick');c.advance(1);
+ assert.equal(a.diagnostics.position,13);
+ await a.enable();await a.enable();await flush(); // A failed start can be retried from the same menu.
+ assert.equal(a.music.gain.value,.2);assert.equal(a.stageGain.gain.value,.5);
+ assert.equal(files.filter(file=>file===MUSIC.match.url).length,1);
+ a.stopMenuMusic();c.advance(2);a.bgm('pick','live:1');c.advance(2);
+ a.stopMusic('live:0'); // A previous connection may finish cleanup after the new one starts.
+ a.bgm(broadcastMusicCue({...state,prematch:'self_check'}),'live:1');
+ assert.equal(a.source.node,pick);assert.equal(a.diagnostics.scope,'live:1');
+ assert.equal(a.diagnostics.position,17);assert.equal(a.diagnostics.starts,2);assert.equal(pick.stopped,undefined);
+ a.bgm('match','live:1',0,1,null);a.countdown(5);
+ assert.ok(pick.stopped>c.currentTime&&pick.stopped<c.currentTime+1);
+ assert.equal(a.musicPlaying,false);assert.equal(signals(a,880).length,1);
+ for(let n=4;n>0;n--){c.advance(1);a.countdown(n);}
+ assert.equal(signals(a,880).length,2);assert.equal(signals(a,1320).length,3);
+ c.advance(1);a.countdown(0);a.bgm('match','live:1',420,1,0);await flush();
+ assert.equal(a.diagnostics.file,MUSIC.match.url);assert.equal(a.diagnostics.startOffset,playlist.MATCH_BODY.start);
+ const digits=c.sources.filter(s=>s.buffer?.url===mediaModule.MATCH_CUES['start-countdown'].url);
+ assert.deepEqual(digits.map(s=>[s.started.offset,s.span]),[[0,1],[1,1],[2,1],[3,1],[4,1]]);
+ assert.equal(a.diagnostics.starts,3);assert.equal(a.resolved.has('pick'),false);
+ a.stopMusic('live:1');assert.equal(a.diagnostics.wanted,null);
+});
+
+test('selection can hand off a pending decode, cancel it on return, and re-enter without a stale source',async()=>{
+ let release;
+ const a=harness(url=>url===MUSIC.pick.url?new Promise(resolve=>{release=()=>resolve({ok:true,arrayBuffer:async()=>({url})});}):
+   Promise.resolve({ok:!url.includes('-custom.'),arrayBuffer:async()=>({url})}));
+ a.setMenuEnabled(true);a.playMenuMusic('pick');await flush();a.stopMenuMusic();
+ a.playMenuMusic('home');release();await flush();
+ assert.equal(a.diagnostics.file,MUSIC.home.url);assert.equal(a.diagnostics.starts,1);
+ a.stopMenuMusic();a.playMenuMusic('pick');await flush();const enabled=a.enable();
+ a.bgm('pick','live:1');a.stopMenuMusic();release();await enabled;await flush();
+ assert.equal(a.diagnostics.file,MUSIC.pick.url);assert.equal(a.diagnostics.starts,2);
+ a.disableMatch();a.bgm(null);a.playMenuMusic('pick');await flush();release();await flush();
+ const source=a.source.node;assert.equal(a.diagnostics.starts,3);
+ let disconnected=false;source.disconnect=()=>{disconnected=true;};
+ a.disable();assert.equal(a.musicPlaying,false);assert.equal(a.diagnostics.wanted,null);
+ a.playMenuMusic('pick');assert.equal(a.musicPlaying,false);assert.ok(source.stopped>0);
+ a.setMenuEnabled(true);a.playMenuMusic('pick');await flush();release();await flush();
+ assert.equal(a.diagnostics.starts,4);assert.equal(a.diagnostics.file,MUSIC.pick.url);
+ assert.equal(disconnected,true,'the previous fade cannot overlap a fresh selection');
+ a.stopMenuMusic();assert.equal(a.diagnostics.wanted,null);assert.equal(a.buffers.size,0);
 });
 
 test('the launcher needs no match mixer and effects gain is independent of music',async()=>{

@@ -6,10 +6,117 @@ const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
 const {tdtEye,tdtOptics,tdtLockOrigins,bindTdtSightMask,tdtClearRadius}=require('../frontend/src/tdt.ts');
 const d=require('../config/rules.json').robot_designs['2774'];
 const v=()=>new T.Vector3();
+test('TDT radar stays beside the rear bay on a continuous pedestal through roll',async()=>{
+  const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public',d.asset));
+  const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+  const turret=scene.getObjectByName('Turret'),dome=scene.getObjectByName('Dome'),mount=scene.getObjectByName('DomeMount');
+  assert.equal(dome.parent,turret);assert.equal(mount.parent,dome);
+  scene.updateMatrixWorld(true);
+  // F009 and the F991/F992 stationary shot, 960 x 540. Camera parameters
+  // are fitted to wheels and armour by tdt_fit.py, independently of the dome.
+  const glass=dome.localToWorld(v().set(0,.003,0)).multiplyScalar(1000);
+  for(const [a,e,distance,cx,focal,observed] of [[1.050,.201,1334.237,472.642,938.447,432],[.569,.249,873.279,446.358,741.654,464.5]]){
+    const depth=glass.x*Math.sin(a)+glass.z*Math.cos(a);
+    const scale=focal/(distance-depth*Math.cos(e)-glass.y*Math.sin(e));
+    const u=cx+scale*(glass.x*Math.cos(a)-glass.z*Math.sin(a));
+    assert.ok(Math.abs(u-observed)<9);
+  }
+  const bounds=node=>new T.Box3().setFromObject(node,true);
+  const gap=bounds(dome).min.x-bounds(scene.getObjectByName('Roof')).max.x;
+  assert.ok(Math.abs(gap-.001)<1e-7);
+  // Sample both seats, then check that the web spans the full distance
+  // between them, including the middle where two struts would leave a gap.
+  const height=(part,x,y,z,dy)=>new T.Raycaster(v().set(x,y,z).multiplyScalar(.001),v().set(0,dy,0))
+    .intersectObjects(part.children.filter(o=>o.isMesh),false)[0].point.y;
+  for(let x=78;x<=142;x+=8){
+    for(const z of [73,89,99])assert.ok(Math.abs(height(turret,x,170,z,-1)-height(mount,x,120,z,1))<1e-7);
+    for(const z of [111,129,151])assert.ok(Math.abs(height(dome,x,170,z,1)-height(mount,x,207,z,-1))<1e-7);
+    for(let y=140;y<=188;y+=4){
+      const ray=new T.Raycaster(v().set(x,y,210).multiplyScalar(.001),v().set(0,0,-1));
+      assert.ok(ray.intersectObject(mount,true).length>0);
+    }
+  }
+  const fold=bindFoldingOmni(scene);
+  for(let i=0;i<=48;i++){
+    turret.rotation.y=Math.PI;fold(i/48);scene.updateMatrixWorld(true);
+    const relative=turret.worldToLocal(dome.getWorldPosition(v()));
+    assert.ok(relative.distanceTo(v().set(.110,.073,.129))<1e-7);
+  }
+});
+test('TDT feed connects bay, roll, trim and launcher with eight rounds in the slotted guide',async()=>{
+  const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public',d.asset));
+  const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
+  const frame=scene.getObjectByName('TdtFeedChain'),balls=scene.getObjectByName('TdtFeedBalls');
+  assert.equal(frame.parent,scene.getObjectByName('TrimYaw'));
+  assert.equal(balls.parent,frame);assert.equal(balls.children.length,1);
+  const surface=balls.children[0],vertices=surface.geometry.getAttribute('position');
+  const route=new T.CatmullRomCurve3([[0,17,18],[0,17,36],[-7,18,48],[-17,24,52],
+    [-27,38,54],[-32,60,54],[-27,84,54],[-18,96,54],[-12,99,54],[-6,100,52],[-1.6,100,48],[0,100,42]]
+    .map(p=>v().set(...p)));
+  const centres=Array.from({length:8},(_,i)=>route.getPointAt((i+.5)/8).multiplyScalar(.001));
+  const radius=.0084; // 17 mm category in season2027.rs
+  const samples=centres.map(()=>0);
+  for(let i=0;i<vertices.count;i++){
+    const point=v().fromBufferAttribute(vertices,i);
+    const j=centres.findIndex(c=>Math.abs(c.distanceTo(point)-radius)<1e-7);
+    assert.ok(j>=0);samples[j]++;
+  }
+  assert.ok(samples.every(n=>n>40));
+  for(let i=1;i<centres.length;i++)assert.ok(centres[i].distanceTo(centres[i-1])>2*radius);
+  const fold=bindFoldingOmni(scene);
+  const get=name=>scene.getObjectByName(name);
+  // Check the actual tube rims in the GLB before testing their moving frames.
+  for(const [name,r,...ends] of [
+    ['TdtBayOutlet',11,[-126,84,0],[-103,52,0]],
+    ['TdtRollChute',10,[-64,0,0],[176,76,0]],
+    ['TdtFeedThroat',10,[0,0,0],[0,17,18]],
+    ['TdtLauncherInlet',10,[0,0,37],[6,10,0]]
+  ]){
+    const pos=get(name).children.find(m=>m.material.name==='Gunmetal').geometry.attributes.position;
+    for(const end of ends){
+      const centre=v().set(...end).multiplyScalar(.001);
+      let rim=0;
+      for(let j=0;j<pos.count;j++){
+        if(Math.abs(v().fromBufferAttribute(pos,j).distanceTo(centre)-r*.001)<1e-7)rim++;
+      }
+      assert.ok(rim>=12,name+' rim '+end);
+    }
+  }
+  const joint=(a,x,b,y,gap=0)=>{
+    const point=(name,p)=>get(name).localToWorld(v().set(...p).multiplyScalar(.001));
+    assert.ok(Math.abs(point(a,x).distanceTo(point(b,y))-gap*.001)<1e-7,a+' / '+b);
+  };
+  for(let angle=-10;angle<=35;angle++)for(const pose of [0,.25,.72,1]){
+    get('Turret').rotation.y=.4;
+    get('GunPitch').rotation.z=angle*Math.PI/180;
+    fold(pose,undefined,undefined,.3);scene.updateMatrixWorld(true);
+    joint('TdtBayOutlet',[-103,52,0],'TdtRollChute',[-64,0,0],1);
+    joint('TdtRollChute',[176,76,0],'TdtFeedThroat',[0,0,0]);
+    joint('TdtFeedThroat',[0,17,18],'TdtFeedChain',[0,17,18]);
+    joint('TdtFeedChain',[0,100,42],'TdtLauncherInlet',[0,0,37],5);
+    joint('TdtLauncherInlet',[6,10,0],'TdtRollerMount0',[0,0,0],17);
+  }
+  for(const [i,centre] of centres.entries()){
+    const axis=route.getTangentAt((i+.5)/8);
+    const side=axis.clone().cross(centre.clone().setZ(0).sub(v().set(0,.059,0))).normalize();
+    const radial=side.clone().cross(axis);
+    for(const k of [-1,1]){
+      const rayAt=point=>new T.Raycaster(frame.localToWorld(point.clone().addScaledVector(side,.014*k)),
+        side.clone().multiplyScalar(-k).transformDirection(frame.matrixWorld)).intersectObject(frame,true)[0];
+      assert.ok(rayAt(centre).object===surface,'slot '+i+' side '+k);
+      assert.equal(rayAt(centre.clone().addScaledVector(radial,.009)).object.material.name,'Carbon');
+    }
+  }
+});
 test('TDT annotated low lens, physical bore and self-occlusion before the pilot visibility mask',async()=>{
   const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public',d.asset));
   const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
-  const bounds=new T.Box3().setFromObject(scene),size=bounds.getSize(v()),center=bounds.getCenter(v());
+  // The marked screenshot used the review rig. The fitted CAD wheels
+  // change its framing. Check the actual exported eye against the same rig.
+  const {root:review}=require('./tunnel_trio/models.mjs').build(1);
+  const eyeOf=root=>root.getObjectByName('OpticalCenter').getWorldPosition(v());
+  assert.ok(eyeOf(scene).distanceTo(eyeOf(review))<1e-6);
+  const bounds=new T.Box3().setFromObject(review),size=bounds.getSize(v()),center=bounds.getCenter(v());
   const lens=new T.PerspectiveCamera(33,1.6,.05,45);
   lens.position.set(0,1.68,9.35/1.6);lens.lookAt(0,.69,0);lens.setViewOffset(1440,900,0,900*.017,1440,900);
   lens.updateMatrixWorld(true);
@@ -52,7 +159,9 @@ test('TDT annotated low lens, physical bore and self-occlusion before the pilot 
   assert.equal(scene.getObjectByName('TdtRollBelt').parent,driveBody.parent);
   const axis=v().set(0,0,1).applyQuaternion(driveBody.quaternion);
   assert.ok(axis.distanceTo(v().set(1,0,0))<1e-7);
-  const feed=scene.getObjectByName('TdtGimbalFeed').children[0];
+  const harness=scene.getObjectByName('TdtGimbalFeed');
+  assert.equal(harness.children.length,1); // bindTdtLoom deforms the entire bundle together.
+  const feed=harness.children[0];
   const positions=feed.geometry.getAttribute('position');
   const rest=positions.clone();
   for(const fine of [.4,-.6,0]){

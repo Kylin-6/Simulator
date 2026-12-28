@@ -7,6 +7,7 @@ export function dualLights(root:T.Object3D,studio=false){
   const bar=root.getObjectByName('DualBar')!,chest=root.getObjectByName('ChestSeat')!;
   const source=bar.children.find(o=>o instanceof T.Mesh&&o.material.name==='TeamGlow') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
   const light=source.material;
+  const nominal=light.emissiveIntensity;
   const energy={value:1},colour={value:light.emissive.clone()},installed={value:0};
   // The chest and the armour retain team colour during LI01 protection.
   const team={value:light.emissive.clone()};
@@ -76,7 +77,7 @@ export function dualLights(root:T.Object3D,studio=false){
   if(studio)for(let i=0;i<4;i++)glow(root.getObjectByName('DualPlate_'+i)!, .007,.064,.075,.035,.0025,0,0,Math.PI/2);
   root.addEventListener('removed',()=>passes.forEach(m=>m.dispose()));
   return (time:number,power:boolean,progress:number)=>{
-    energy.value=power?.78+.1*Math.sin(time*5.5):0;
+    energy.value=power?(studio?.78+.1*Math.sin(time*5.5):Math.min(1,.72*light.emissiveIntensity/nominal)):0;
     installed.value=progress;
     colour.value.copy(light.emissive);
   };

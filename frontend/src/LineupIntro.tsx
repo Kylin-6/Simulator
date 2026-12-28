@@ -69,7 +69,7 @@ function TeamCard({frame,metadata,team,images}:{frame:Frame;metadata:Metadata|nu
     <div className="li-slash"/><div className="li-slash two"/>
     <div className="li-team-word">{team==='red'?'RED':'BLUE'}</div>
     <div className="li-team-body">
-      <div className="li-team-crest"><TeamCrest metadata={metadata} team={team} size={250}/></div>
+      <div className="li-team-crest"><TeamCrest team={team} size={250}/></div>
       <div><span className="li-kicker">{TEAM_LABEL[team]} · {metadata?.driver?(metadata.driver.team===team?'本地驾驶':'自动控制'):metadata?MODE_LABELS[metadata.teams[team].mode]:''} · {robots.length} 台机器人</span><h2>{shownName(metadata,team)}</h2>
         <div className="li-team-agents">{metadata?.driver?<span><b>{robots.map(r=>r.slot+' 号 '+ROLE_NAMES[r.role]).join('　')}</b></span>:agents.length?agents.map((a,i)=><span key={i} style={{'--i':i,'--brand':PROVIDERS[providerOf(a)].color} as CSSProperties}><AgentLogo provider={providerOf(a)} size={34}/><b>{agentLabel(a)}</b>{agents.length>1&&<small>×{count(a)}</small>}</span>):<span><b>未标注策略来源</b></span>}</div></div>
     </div>
@@ -84,7 +84,7 @@ function Opening({frame,metadata,standings,free}:{frame:Frame;metadata:Metadata|
     <svg className="li-open-bolt" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden><polyline points="960,0 900,300 1010,420 930,640 1040,760 960,1080"/></svg>
     <div className="li-open-title"><span>RMUC {frameSeason(frame)} · {metadata?.driver?'SINGLE PLAYER':'ROBOT STRATEGY LEAGUE'}</span><h1>{free?'自由对战':'RM 对战'}</h1><small>{free?`${count('red')} V ${count('blue')} · 阵容由 Agent 决定`:`标准 ${count('red')} V ${count('blue')} · 镜像阵容`}</small></div>
     {TEAMS.map(team=>{const s=record(standings,metadata,team),agents=teamAgents(metadata,team);return <div key={team} className={`li-open-team ${team}`}>
-      <TeamCrest metadata={metadata} team={team} size={210}/>
+      <TeamCrest team={team} size={210}/>
       <h2>{shownName(metadata,team)}</h2>
       <p>{metadata?.driver?TEAM_LABEL[team]:agents.length===1?agentLabel(agents[0]):agents.length>1?`${agents.length} 个 Agent 联合`:metadata?MODE_LABELS[metadata.teams[team].mode]:''}</p>
       <div className="li-open-rate">{metadata?.driver?<><b className="new">{metadata.driver.team===team?metadata.driver.slot+' 号':'AUTO'}</b><span>{metadata.driver.team===team?'本地驾驶':'自动控制'}</span></>:s&&s.games?<><b>{Math.round(s.wins/s.games*100)}<i>%</i></b><span>Elo {Math.round(s.rating)} · {s.wins}胜 {s.losses}负 {s.draws}平</span></>:<><b className="new">NEW</b><span>首次登场</span></>}</div>
@@ -97,7 +97,7 @@ function Faceoff({frame,metadata,images,progress}:{frame:Frame;metadata:Metadata
   return <div className="li-face">
     <div className="li-face-shade"/>
     {TEAMS.map(team=>{const robots=frame.robots.filter(r=>r.team===team).sort((a,b)=>a.slot-b.slot);return <div key={team} className={`li-face-team ${team}`}>
-      <div className="li-face-head"><TeamCrest metadata={metadata} team={team} size={96}/><div><span>{TEAM_LABEL[team]}</span><h3>{shownName(metadata,team)}</h3></div></div>
+      <div className="li-face-head"><TeamCrest team={team} size={96}/><div><span>{TEAM_LABEL[team]}</span><h3>{shownName(metadata,team)}</h3></div></div>
       <div className={`li-face-grid n${Math.min(4,Math.ceil(robots.length/4))}`}>{robots.map((r,i)=>{const a=robotAgent(metadata,team,r.slot);return <div key={r.id} className="li-face-bot" style={{'--i':i} as CSSProperties}>
         <span className="li-face-art">{images[`${r.model_asset}|${team}`]&&<img src={images[`${r.model_asset}|${team}`]} alt=""/>}</span>
         {!metadata?.driver&&<span className="li-face-agent" title={agentLabel(a)}><AgentLogo provider={providerOf(a)} size={22}/></span>}<b>{r.slot}</b><small>{ROLE_NAMES[r.role]}</small></div>;})}</div>

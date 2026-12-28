@@ -1,4 +1,4 @@
-//! Player 2771 and 2711 support sequence. Distances in metres, Z up.
+//! Player 2771, 2711 and 2712 support sequence. Distances in metres, Z up.
 //! See scripts/cad_rm27/dogleg/README.md for the closed linkage branch.
 //! The court has 200 mm risers. This is not a rated mechanical limit.
 use super::*;
@@ -31,6 +31,10 @@ pub(super) fn geometry(slot:Option<u32>)->Option<Geometry> {
         // The front belts are inboard of the Mecanum contact patches.
         Some(2711)=>Some(Geometry{front:0.180275,rear:0.180275,radius:0.076903,
             half_front:0.22395,half_rear:0.222925,track_end:0.341658,half_belt:0.18625}),
+        // 2712: the front impact rail extends past the tyre tangent. Use
+        // both steering centres and the leading face of the guard.
+        Some(2712)=>Some(Geometry{front:0.18,rear:0.18,radius:0.085,
+            half_front:0.22,half_rear:0.22,track_end:0.299,half_belt:0.22}),
         _=>None,
     }
 }
@@ -55,6 +59,24 @@ pub(super) fn braced(court:&Court,body:&RigidBody,g:Geometry)->bool {
     (p.z-floor).abs()<g.radius && (height_at(court,front.x,front.y)-floor).abs()<g.radius
         && floor-height_at(court,rear.x,rear.y)>g.radius
 }
+// Positive transfer loads the front wheels. The rear linkage and front
+// slides take opposite strokes, preserving total support on each side.
+pub(super) fn pitch_transfer(body:&RigidBody, r:&Robot, stiffness:f64, travel:f64, drive:Vector<f64>)->f64 {
+    let span=FRONT+REAR;
+    let nose=(body.rotation()*Vector::x()).z;
+    let rate=body.angvel().dot(&(body.rotation()*Vector::y()));
+    let weight=r.mass_kg*9.81;
+    let bias=weight*(REAR-FRONT)/(4.*span);
+    // Remove chassis inclination from the axle readings to isolate terrain.
+    let terrain=0.5*(r.suspension[2]+r.suspension[3]-r.suspension[0]-r.suspension[1])-span*nose;
+    // Driving gains per kg, independent of the slower stair carrier.
+    // Feed forward the current traction and rolling resistance moment at ground level.
+    let thrust=drive.dot(&(body.rotation()*Vector::x()));
+    let torque=r.mass_kg*(1.5*rate-40.*nose)-thrust*body.local_center_of_mass().z;
+    let limit=stiffness*travel;
+    (bias+0.5*stiffness*terrain+torque/(2.*span)).clamp(-limit,limit)
+}
+
 pub(super) fn level(body:&mut RigidBody,mass:f64){
     let up=body.rotation()*Vector::z();
     let spin=*body.angvel();

@@ -170,7 +170,7 @@ async function start(){
       const done=timing.done[i],step_times=done.map(at=>time+1e-7>=at?at:null);
       const rotation=T.MathUtils.radToDeg(get('CoreQ').rotation.x);
       const recovering=timing.done.every(stamps=>time>=stamps[4]);
-      lights.update('blue',{stage:recovering?'complete':'inserting',repeat_cooldown_s:recovering?5:0},{
+      lights.update(i===0?'blue':'red',{stage:recovering?'complete':'inserting',repeat_cooldown_s:recovering?5:0},{
         step_times,inserted:.169-get('CoreUnit').position.x,lifted:get('CoreLift').position.y+.208,
         flipped:time>=done[2]?90:0,target_rotation:timing.targets[i],rotation,confirmed:time>=done[4]
       },time,rotation);

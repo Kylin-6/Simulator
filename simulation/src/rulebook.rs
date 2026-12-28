@@ -1437,6 +1437,8 @@ impl Engine {
             v("y_axis", 1)?,
         );
         let [x, y, z, theta, phi, _] = self.assemblies[team].current_pose;
+        let carriage = self.paired_carriage_2027(team);
+        let x = if carriage > 0. { x + carriage*(theta/self.assemblies[team].pose[3]).abs().min(1.) } else { x };
         let floor = oy.min(self.court.height - oy) * self.court.floor_slope_deg.to_radians().tan();
         let (theta, phi) = (theta.to_radians(), phi.to_radians());
         let (ex, ey, ez) = (phi.sin() * theta.cos(), phi.sin() * theta.sin(), phi.cos());
@@ -1599,7 +1601,10 @@ impl Engine {
                     let core = if r.arm_count < 2 { choice.min(1) as usize } else { 0 };
                     let target = |side| {
                         let (point, mut dir, roll) = self.core_goal_2027(&team, side)?;
-                        if self.player_field && state.difficulty >= 3 && matches!(r.design_slot(), 2711 | 2712) {
+                        // On the nearer player fixture the 2711 can hit its
+                        // inner boom stop even during a level 1 or 2 insert.
+                        if self.player_field && (r.design_slot() == 2711
+                            || state.difficulty >= 3 && r.design_slot() == 2712) {
                             let secondary = side == 1 && r.arm_count == 2;
                             let arm = &self.physics.as_ref().unwrap().design(i)[if secondary { "arm2" } else { "arm" }];
                             dir = physics::assembly_grip::wrist_feed(r, arm, point, dir);

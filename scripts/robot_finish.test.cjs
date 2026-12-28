@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const THREE=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const deps={three:THREE};
-for(const name of ['teamMaterials','rigidMeshes','rmCad','serialInfantry','robotFinish','robotRig']){
+for(const name of ['teamMaterials','rigidMeshes','rmCad','robotFinish','robotRig']){
   // The GLTF loader creates RGBA16 buffers in the host realm. Use the same
   // constructor for material type checks as in the single-realm browser.
   const context={Uint16Array,exports:{},require:id=>deps[id]??require(id)};
@@ -57,16 +57,10 @@ for(const file of models){
     if(active.has(url)||file.startsWith('drone-'))assert.ok(robotFinishes.has(template));
     const before=census(base),after=census(template);
     assert.ok(after.meshes<=before.meshes+1);
-    const serial=url===deps['./serialInfantry'].SERIAL_INFANTRY;
-    assert.ok(after.triangles<=before.triangles+(serial?14000:1500));
+    assert.ok(after.triangles<=before.triangles+1500);
     const red=cloneForTeam(template,'red'),blue=cloneForTeam(template,'blue');
     const a=new THREE.Box3().setFromObject(scene,true),bnds=new THREE.Box3().setFromObject(red,true);
-    if(serial){
-      assert.ok(bnds.max.x-bnds.min.x<=.5);
-      assert.ok(bnds.max.z-bnds.min.z<.805);
-      assert.ok(Math.abs(bnds.min.y-a.min.y)<1e-5);
-      console.log({before,after,size:bnds.getSize(new THREE.Vector3()).toArray()});
-    }else assert.ok(a.min.distanceTo(bnds.min)<1e-5&&a.max.distanceTo(bnds.max)<1e-5,file+' bounds '+a.min.toArray()+' '+bnds.min.toArray()+' '+a.max.toArray()+' '+bnds.max.toArray());
+    assert.ok(a.min.distanceTo(bnds.min)<1e-5&&a.max.distanceTo(bnds.max)<1e-5,file+' bounds '+a.min.toArray()+' '+bnds.min.toArray()+' '+a.max.toArray()+' '+bnds.max.toArray());
     scene.traverse(o=>{
       if(o.isMesh)assert.ok(!o.geometry.hasAttribute('aFinish'));
       else if(o.name)assert.ok(red.getObjectByName(o.name),file+' lost '+o.name);
@@ -154,56 +148,10 @@ for(const file of models){
   });
 }
 
-test('305 moves complete side mounts, keeps the front and rear, and clears the moving leg envelope',async()=>{
-  const {SERIAL_INFANTRY:url,SERIAL_SIDE_MOUNT_M:offset,CARRIER_RADIUS_M:shaft}=deps['./serialInfantry'];
-  const {legRig,poseLegs}=deps['./robotRig'];
-  const b=fs.readFileSync(path.join(assets,path.basename(url)));
-  const {scene}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
-  const root=cloneForTeam(finishRobot(scene,url,batchRigidMeshes),'red');
-  const rig=legRig(root),wheels=[0,1].map(i=>root.getObjectByName('Wheel_'+i));
-  assert.equal(rig.kind,'serial');
-  const hardware=require('../config/rules.json').robot_designs['305'];
-  assert.equal(offset,hardware.armor_side_mount_m);
-  const {leg_min_m:min,leg_nominal_m:nominal,leg_max_m:max}=hardware;
-  let closest=Infinity;
-  for(const i of [0,1,2,3]){
-    const name='ArmorMount_'+i,old=scene.getObjectByName(name),mount=root.getObjectByName(name);
-    assert.deepEqual(mount.quaternion.toArray(),old.quaternion.toArray());
-    assert.equal(mount.position.y,old.position.y);
-    assert.equal(mount.position.x,old.position.x);
-    if(i%2===0)assert.equal(mount.position.z,old.position.z);
-    else{
-      const s=i===1?-1:1;
-      assert.equal(mount.position.z,s*offset);
-      const bounds=new THREE.Box3().setFromObject(old,true);
-      const inside=(s===1?bounds.min.z:-bounds.max.z)+offset-Math.abs(old.position.z);
-      // All leg and wheel motion in the original rig is about local Z.
-      // Its lateral envelope therefore holds even between sampled angles.
-      for(const part of [wheels[i===1?1:0],rig.thigh[i===1?1:0]]){
-        const limit=new THREE.Box3().setFromObject(part,true);
-        closest=Math.min(closest,inside-(s===1?limit.max.z:-limit.min.z));
-      }
-    }
-  }
-  assert.ok(closest>.003);
-  const samples=[];
-  for(const l of [min,nominal,max])for(let i=0;i<=72;i++)samples.push([l,Math.PI*i/36]);
-  const end=new THREE.Vector3(),hub=new THREE.Vector3();
-  const wheelBounds=new THREE.Box3().setFromObject(wheels[0],true);
-  const stockWheel=new THREE.Box3().setFromObject(scene.getObjectByName('Wheel_0'),true);
-  assert.ok(wheelBounds.max.z<=stockWheel.max.z+1e-6);
-  const tyreRadius=wheelBounds.getSize(new THREE.Vector3()).y/2;
-  let tyreGap=Infinity;
-  for(const [length,hip] of samples){
-    poseLegs(rig,[length,length],wheels,hip);
-    root.updateMatrixWorld(true);
-    for(const side of [0,1]){
-      rig.shank[side].localToWorld(end.set(0,-hardware.leg_lower_m,0));
-      wheels[side].getWorldPosition(hub);
-      assert.ok(Math.hypot(hub.x-end.x,hub.y-end.y)<1e-5);
-      tyreGap=Math.min(tyreGap,Math.hypot(hub.x,hub.y-hardware.hip_height_m)-tyreRadius-shaft);
-    }
-  }
-  assert.ok(tyreGap>.009);
-  console.log({closest,samples:samples.length,tyreGap});
+test('305 uses the same CAD asset for simulation, selection and the built-in skin',()=>{
+  const models=require('../player/catalog.json')['drive/models'];
+  assert.equal(require('../config/rules.json').robot_designs[305].asset,BALANCE_CAD);
+  assert.equal(models.models[305].asset,BALANCE_CAD);
+  assert.deepEqual(models.builtin_skins.filter(s=>s.base_model===305).map(s=>s.asset),[BALANCE_CAD]);
+  assert.ok(fs.existsSync(path.join(assets,BALANCE_CAD.slice('/assets/'.length))));
 });

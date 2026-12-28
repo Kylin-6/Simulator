@@ -17,7 +17,7 @@ CONFIG = json.loads((ROOT / "config/rules.json").read_text())
 
 
 # The remaining player models have dedicated CAD pipelines. Never overwrite them.
-BLENDER_MODELS = {"305", "2711", "2712", "2761", "2762", "2763", "2771"}
+BLENDER_MODELS = {"2711", "2712", "2761", "2762", "2763", "2771"}
 
 
 def reset():

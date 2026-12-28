@@ -14,26 +14,70 @@ function screw(p,x,y,z,r=2.4){
 }
 export function taurusLink(hinge,s,h){
   const z=46*s
-  // Keep the leading edge under the head. Widen the trailing flange instead.
-  profile(hinge,carbon,0,0,z,[[-19,-7],[-5,-14],[7,-12],[14,-3],[10,13],[-7,63],
-    [-12,95],[11,h-10],[13,h+9],[4,h+15],[-13,h+14],[-34,h-6],
-    [-33,89],[-38,63],[-34,43],[-26,16]],7,
-    [[[-14,25],[-5,25],[-14,49],[-22,53]],
-     [[-24,74],[-17,71],[-21,91],[-27,94]]],3)
-  profile(hinge,edge,0,0,z+4*s,[[-24,16],[-20,15],[-32,63],[-30,85],
-    [-29,113],[-32,111],[-36,63],[-32,43]],1,[],1)
+  // Two continuous webs join the bearing bosses. Leave solid lands at the
+  // drive pin and the two saddle attachments on the feed side.
+  profile(hinge,carbon,0,0,z,[[-21,-7],[-7,-14],[7,-13],[14,-4],[13,8],
+    [1,37],[-5,63],[-6,84],[1,102],[14,h-7],[15,h+6],[6,h+15],
+    [-9,h+15],[-32,h-3],[-38,91],[-39,62],[-35,38],[-25,15]],7,
+    [[[-17,20],[1,17],[-6,35],[-23,48]],
+     [[-28,57],[-10,44],[-12,73],[-29,89]],
+     [[-26,96],[-12,82],[-5,102],[-16,110]]],3)
+  profile(hinge,edge,0,0,z+4*s,[[-24,17],[-20,17],[-30,48],[-32,86],
+    [-27,112],[-31,111],[-36,87],[-36,60],[-33,39]],1,[],1)
+  if(s<0)for(const y of [h*.29,h*.7]){
+    // Clamp lands at the inboard tangent of each FeedSpine collar.
+    box(hinge,edge,-18,y,-57,16,6,15,1)
+    disc(hinge,steel,-24,y,-64,2.3,2,'z',6)
+  }
   for(const y of [0,h]){
     const r=y?16:14
     ring(hinge,edge,0,y,z+6*s,r,3,3,'z',32)
     ring(hinge,steel,0,y,z+8*s,r-1,1.2,1,'z',32)
   }
-  for(const [x,y] of [[-14,10],[-22,65],[-24,111]])
+  for(const [x,y] of [[-17,8],[-34,64],[-24,111]])
     disc(hinge,steel,x,y,z+4*s,2.4,2,'z',6)
+}
+
+// Fixed lower fork and self-levelling upper fork. Keep the tie at z=65
+// outside both bearing seats, with only the journal crossing the gap.
+export function taurusFork(az,level,hx,mount){
+  const foot=group(az,'',hx,mount,0)
+  for(const upper of [false,true]){
+    const p=upper?level:foot
+    for(const side of sides){
+      const z=side>0?57:-35
+      const plate=upper
+        ?[[-39,-8],[-28,-12],[4,-12],[12,-5],[12,5],[5,12],[-13,12],[-39,7]]
+        :[[-47,-20],[20,-20],[19,-11],[9,9],[1,13],[-26,11],[-45,-7]]
+      const cut=upper?[[-23,-4],[-12,-6],[-12,6],[-23,4]]
+        :[[-31,-12],[-13,-12],[-15,3],[-23,3]]
+      profile(p,edge,0,0,z,plate,4,[cut],2)
+      ring(p,steel,0,0,z+side*2,11,2,1,'z',28)
+      if(!upper){
+        box(p,black,-13,-20,z,70,5,10,1)
+        for(const x of [-42,16])disc(p,steel,x,-17,z,2.5,2,'y',6)
+      }
+    }
+    disc(p,steel,-25,0,60,5,7,'z',20)
+    disc(p,black,0,0,54,7,6,'z',20)
+    disc(p,steel,0,0,60,4,3,'z',6)
+  }
+  // Motor end bells bolt to the rear of the fork, behind the swept crank.
+  for(const side of sides){
+    const z=side>0?57:-35
+    const inner=side>0?24:-14
+    for(const y of [-10,6]){
+      disc(foot,edge,-66,y,(z+inner)/2,3.5,Math.abs(z-inner),'z',12)
+      disc(foot,steel,-66,y,z+side*2,2,2,'z',6)
+    }
+    profile(foot,carbon,0,0,z,[[-71,-16],[-35,-19],[-35,-4],[-59,10],[-71,10]],4,
+      [[[-60,-10],[-46,-12],[-46,-7],[-60,1]]],2)
+  }
 }
 
 export function taurusHarness(tie,az,level,hx,mount,h){
   profile(tie,edge,0,0,0,[[-11,-5],[-4,-10],[5,-10],[11,-4],[11,h+5],
-    [4,h+10],[-5,h+10],[-11,h+4]],7,[slot(0,h/2,3,15,2)],3)
+    [4,h+10],[-5,h+10],[-11,h+4]],7,[slot(0,24,5,10,2),slot(0,h/2,5,15,2),slot(0,h-24,5,10,2)],3)
   for(const y of [0,h]){
     disc(tie,black,0,y,0,10.5,12,'z',24)
     ring(tie,steel,0,y,6,9,2,2,'z',24)
@@ -84,10 +128,17 @@ function actuator(p,x,y,r,inset=0){
   disc(motor,steel,0,0,26,5,6,'z',16)
 }
 function lever(p,len,z,width,depth,mat){
-  panel(p,mat,len/2,0,z,Math.abs(len)+width,width,depth,width*.4)
-  for(const x of [0,len]){
-    disc(p,black,x,0,z+depth/2,width*.4,2,'z',16)
-    disc(p,silver,x,0,z+depth/2+1,width*.23,1.5,'z',6)
+  const r=width/2
+  const body=group(p,'',0,0,z)
+  if(len<0)body.rotation.z=PI
+  const l=Math.abs(len)
+  profile(body,mat,0,0,0,[[-r,-.5*r],[-.5*r,-r],[r,-r],[l*.5,-r*.66],
+    [l-r,-r],[l+r*.5,-r],[l+r,-r*.5],[l+r,r*.5],[l+r*.5,r],
+    [l-r,r],[l*.5,r*.66],[r,r],[-.5*r,r],[-r,r*.5]],depth,
+    l>25?[slot(l/2,0,(l-14)/2,1,.5)]:[],1)
+  for(const x of [0,l]){
+    ring(body,black,x,0,depth/2,r,1.2,1,'z',18)
+    disc(body,silver,x,0,depth/2+.6,r*.51,1.5,'z',6)
   }
 }
 export function taurusPitch(az,hinge,level,head,hx,mount,poses){
@@ -99,6 +150,8 @@ export function taurusPitch(az,hinge,level,head,hx,mount,poses){
   lever(rodLink,length,36,8,4,steel)
   disc(crank,black,radius,0,32,3,6,'z',16)
   disc(hinge,edge,-12,13,40,4,7,'z',16)
+  ring(hinge,steel,-12,13,50,5,1.4,2,'z',24)
+  disc(hinge,black,-12,13,51,3,2,'z',6)
   poses.push(()=>{
     const a=hinge.rotation.z,c=Math.cos(a),s=Math.sin(a)
     const x=57-12*c-13*s,y=2+13*c-12*s,d=Math.hypot(x,y)
@@ -111,9 +164,10 @@ export function taurusPitch(az,hinge,level,head,hx,mount,poses){
   const upper=group(level,'TaurusPitchMotor',-33,0,0)
   actuator(upper,0,0,14.5)
   for(const s of sides){
-    panel(upper,edge,7,-6,s*23,21,8,3,3)
-    disc(upper,black,9,-5,s*32,3,20,'z',12)
-    panel(upper,edge,12,-4,s*40,9,8,3,2)
+    panel(upper,edge,0,-6,s*23,18,8,3,3)
+    // Standoffs are aft of the upper crank and its moving coupler.
+    const end=s>0?55:-33
+    disc(upper,black,-1,-5,(s*24+end)/2,3,Math.abs(end)-24,'z',12)
   }
   const input=group(upper,'TaurusPitchCrank')
   const output=group(head,'TaurusPitchOutput')
@@ -124,6 +178,8 @@ export function taurusPitch(az,hinge,level,head,hx,mount,poses){
     disc(horn,steel,12,0,28,2.5,5,'z',12)
   }
   disc(upper,black,0,0,24,4,4,'z',16)
+  disc(output,steel,0,0,30,5,20,'z',20)
+  ring(output,edge,0,0,33,9,3,3,'z',24)
   lever(link,-33,30,7,3,steel)
   poses.push(()=>{input.rotation.z=head.rotation.z;link.rotation.z=-head.rotation.z})
 }

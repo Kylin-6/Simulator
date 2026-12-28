@@ -334,14 +334,13 @@ function tdt(root,b){
  const outline=[[-225,-166],[-187,-208],[53,-208],[71,-190],[71,190],[53,208],[-187,208],[-225,166]]
  const layer=(g,m,y,t,points)=>plate(g,m,0,y,0,points.map(([x,z])=>[x,-z]),t).rotation.x=-PI/2
  layer(roof,anodized,103,6,outline)
- // Twin vent banks and captive screws on the moving cover (F885).
+ // F434 / F885: smooth chamfered lid, captive screws and the two edge
+ // seams. The diagonal vents belong to the side walls, below the rim.
  for(const k of sides){
-  deck(roof,edge,-60,106.5,k*148,187,1,61,7)
-  deck(roof,black,-60,107.2,k*148,184,1,58,6)
-  for(let j=0;j<13;j++){
-   const u=-132+12*j
-   box(roof,rubber,u,108,k*148,7,1,40).rotation.y=.39*k
-   box(roof,anodized,u+4,108.4,k*148,2,1.5,41).rotation.y=.39*k
+  deck(roof,edge,-65,106.25,k*198,226,.5,2,.4)
+  for(const u of [-158,27]){
+   deck(roof,black,u,106.5,k*184,29,1,8,3)
+   deck(roof,satin,u,107,k*184,21,1,2,.5)
   }
   for(const [u,w] of [[-204,151],[-176,194],[-50,194],[43,194],[59,158],[59,68]]){
    disc(roof,black,u,106.4,w*k,4,1,'y',12)
@@ -355,20 +354,42 @@ function tdt(root,b){
  const belly=group(back,'ElectricalBay')
  deck(belly,black,-145,35,0,62,53,214,24)
  deck(belly,edge,-145,10,0,61,5,215,24)
+ // F434 / F815: the light grey enclosure directly below the middle of
+ // the rear lamp, with a recessed face and a dark return on each side.
+ deck(belly,black,-189,32,0,26,40,69,4)
+ deck(belly,steel,-194,36,0,34,36,64,4)
+ panel(belly,silver,-211,33,0,54,20,1,2).rotation.y=-PI/2
+ for(const k of sides){
+  panel(belly,black,-194,35,32*k,17,10,2,3)
+  wire(belly,rubber,[[-194,35,32*k],[-194,35,46*k],[-188,42,59*k],[-176,44,65*k]],2.3)
+ }
  for(const k of sides){
   const relief=k<0?92:40
   deck(belly,carbon,-20-relief/2,40,89*k,254-relief,43,73,15)
   deck(belly,black,-20-relief/2,22,89*k,254-relief,6,75,14)
   deck(belly,edge,-19-relief/2,58,89*k,259-relief,5,74,16)
-  const face=group(skin,'',-66,82,k*207)
-  const width=237
-  panel(face,anodized,0,0,0,width,40,7,5)
+  const face=group(skin,'',-66,81,k*210)
+  const profile=new T.Shape(oct(118.5,19,4).map(p=>new T.Vector2(...p)))
   for(let j=0;j<14;j++){
-   const cx=-(width/2)+17+j*15
-   box(face,rubber,cx,0,k*4,9,28,3,1).rotation.z=-.62
-   box(face,edge,cx+3,0,k*5,1.7,26,2).rotation.z=-.62
+   const cx=(j-6.5)*15
+   profile.holes.push(new T.Path(oct(4.2,15,2.5).map(([x,y])=>new T.Vector2(cx+x*cos(.62)+y*sin(.62),y*cos(.62)-x*sin(.62)))))
   }
-  for(const q of sides)disc(face,silver,(width/2-6)*q,0,k*5,2.1,2,'z',9)
+  geo(face,anodized,new T.ExtrudeGeometry(profile,{depth:4,bevelEnabled:false}).translate(0,0,-2))
+  for(const q of sides){
+   box(face,edge,0,q*18,k*2,229,1,1)
+   for(const r of sides)disc(face,silver,q*112,r*13,k*2.6,2.1,1.4,'z',8)
+  }
+  // The side visible in F282/F992 has a rectangular socket and a loop
+  // leaving the front of the cover, next to the radar.
+  if(k>0){
+   box(face,black,71,2,9,54,29,14)
+   panel(face,edge,71,2,16,48,24,2,2)
+   panel(face,satin,86,2,17.5,14,15,1,1)
+   box(face,rubber,86,2,18.3,11,12,1)
+   for(let j=0;j<4;j++)box(face,steel,83+j*2,-2,19,1,2,.5)
+   wire(face,rubber,[[97,4,9],[108,6,9],[118,15,6],[132,15,-4],[144,4,-19],[148,-6,-27],[140,-9,-29]],2.6)
+   disc(face,edge,139,-9,-29,5,5,'x',12)
+  }
   heatsink(belly,-107,43,k*124,94,26,12)
   box(skin,black,-221,80,k*52.5,24,37,18,3)
   for(const a of [-189,-144,-86,-41,18,58])disc(skin,silver,a,107,k*104,2,2,'y',8)
@@ -390,6 +411,25 @@ function tdt(root,b){
    for(let q=-2;q<=2;q++)box(board,silver,a,5*q,k*10,6,1,1)
   }
   wire(board,black,[[-45,9,11*k],[-42,17,16*k],[-20,22,13*k],[6,18,11*k]],2.1)
+  // F254/F885: fan guard, upright plug block and a stack of short
+  // service loops below the electrical enclosure. Remain on MainYaw.
+  ring(board,edge,22,0,14*k,18,1.25,1.2,'z',24)
+  for(const dx of [-12,12])for(const dy of [-12,12])disc(board,silver,22+dx,dy,14*k,1.35,2,'z',6)
+  box(board,black,48,0,9*k,13,31,10)
+  box(board,white,48,3,14.5*k,9,20,1)
+  for(let j=-2;j<=2;j++)box(board,edge,47,3+3*j,15.2*k,6,1,.5)
+  for(let j=0;j<3;j++){
+   const z=k*(11+5*j)
+   wire(board,j===1?black:rubber,[[48,-14,10*k],[48,-21,z],[34,-27,z],[-8,-28,z],[-32,-23,z],[-31,-12,9*k]],1.8)
+  }
+  box(board,edge,3,-27,16*k,5,7,16)
+  box(board,black,-31,-12,11*k,12,8,6)
+  // F815: diagonal stays visible below the lamp, and the cable return
+  // just inboard of the corner rollers.
+  const brace=group(belly,'',-147,35,k*108)
+  plate(brace,carbon,0,0,0,[[-38,26],[-14,26],[41,-17],[41,-28],[20,-28],[-38,20]],5)
+  for(const u of [-28,25])disc(brace,silver,u,u<0?20:-20,3*k,2.5,2,'z',8)
+  wire(belly,black,[[-193,61,116*k],[-171,54,116*k],[-150,27,120*k],[-119,15,134*k],[-97,24,130*k]],3.2)
  }
  // The camera shelf belongs to the large yaw stage, above the left armour.
  const pan=group(big,'TdtSightYaw',tdtEye.x*1000,tdtEye.y*1000-b.position.y-big.position.y,tdtEye.z*1000)
@@ -418,9 +458,11 @@ function tdt(root,b){
   box(back,edge,-218,62,32*k,23,6,9,2)
   box(back,edge,-227,60,32*k,42,5,7,1)
  }
- // Position reconstructed from the marked folded overhead view, independent of the roll shaft.
+ // F009/F282/F992: the dome stays beside the front lip of the rear bay,
+ // on the main yaw plate. Its 76 mm tray clears the X=71 lip by 1 mm.
+ // Hold the folded height and fit Z to the two projected glass centres.
  const x=-40
- const dome=group(big,'Dome',189,73,104)
+ const dome=group(big,'Dome',110,73,129)
  deck(dome,black,0,-15,0,76,7,76,12)
  for(const k of sides){
   box(dome,edge,k*30,-9,0,6,15,49,2)
@@ -453,18 +495,26 @@ function tdt(root,b){
   box(guard,edge,0,-6.5,k*32,21,10,8,1)
   for(const q of sides)disc(guard,silver,q*7,-.8,k*32,1.7,1.4,'y',8)
  }
+ // F282/F992: the entire radar shoe is one solid bracket. Extrude its
+ // side profile across the width of the flat seat on the main yaw plate.
+ const mount=group(dome,'DomeMount')
+ plate(mount,black,0,0,0,[[64,-67.5],[20,-67.5],[-31,-44],[-31,-18.5],[31,-18.5],[64,-55]],66).rotation.y=PI/2
+ panel(mount,carbon,0,-31,31.5,65,25,1,3)
+ for(const k of sides)disc(mount,edge,k*27,-38,32.6,2.5,1.4,'z',8)
+ disc(mount,edge,36,-26,11,7,6,'x',12)
+ disc(mount,black,43,-26,11,5,8,'x',12)
+ wire(mount,black,[[47,-26,11],[57,-26,10],[62,-31,1],[58,-40,-17],[48,-48,-37],[44,-55,-49],[44,-62,-49]],3.5)
+ disc(mount,edge,44,-64.5,-49,6,6,'y',12)
  const cradle=group(big,'RollStand')
  deck(cradle,black,x,8,9,132,12,93)
  deck(cradle,anodized,x,14,8,120,4,87)
  for(const k of sides){
   box(cradle,carbon,x+k*43,28,0,18,45,73,5)
   box(cradle,edge,x+k*43,29,37,14,31,4,2)
-  disc(cradle,black,x+k*44,52,0,34,24,'x')
-  disc(cradle,steel,x+k*56,52,0,29,3,'x')
-  disc(cradle,edge,x+k*59,52,0,22,4,'x')
+  ring(cradle,black,x+k*44,52,0,34,17,24,'x')
+  ring(cradle,steel,x+k*56,52,0,29,12,3,'x')
+  ring(cradle,edge,x+k*59,52,0,22,5,4,'x')
   for(let j=0;j<8;j++)disc(cradle,silver,x+k*62,52+19*cos(j*PI/4),19*sin(j*PI/4),1.7,2,'x',7)
-  rod(dome,edge,[k*14-35,-67,-56],[k*14-22,-18,-18],5)
-  disc(dome,edge,k*14-22,-19,-18,6,3,'y')
  }
  // Concentric roll shaft, front output and secondary yaw bearing are separate parts.
  const roll=group(big,'Roll',x,52,0)
@@ -578,6 +628,10 @@ function tdt(root,b){
  const route=[[26,0,4],[44,0,4],[49,4,5],[54,15,9],[57,28,16],
   [58,44,25],[56,62,33],[50,78,36],[41,85,35],[32,86,34]]
  geo(feed,black,new T.TubeGeometry(new T.CatmullRomCurve3(route.map(p=>new T.Vector3(...p))),40,4,10))
+ // Share the feed material and parent so batch() supplies bindTdtLoom
+ // a single deforming mesh. Both leads start at the same shaft gland.
+ for(const k of sides)wire(feed,black,[[26,k*6,3],[44,k*6,3],[50+k*5,7,6],[54+k*6,21,13],
+  [58+k*6,44,25],[56+k*5,62,33],[50+k*4,78,36+k*4],[40,85+k*6,35],[32,86+k*5,34]],1.8)
  const stator=group(lever,'Tdt6020Stator',0,seat,0)
  ring(stator,black,0,19,0,33.35,25,38,'y',48)
  for(const y of [2,6,35,37])ring(stator,anodized,0,y,0,33.35,2,1.4,'y',48)
@@ -595,9 +649,81 @@ function tdt(root,b){
  deck(yaw,black,0,2,0,90,6,82)
  box(yaw,edge,28,10,34,12,12,13,2)
  disc(yaw,rubber,35,10,34,5.5,5,'x')
- wire(yaw,black,[[28,10,34],[26,9,24],[28,12,15],[33,23,13],[31,48,16],
-   [11,67,18],[-18,78,23],[-29,93,30],[-16,100,36],[0,100,36]],3.6)
- disc(yaw,edge,0,100,34,7,7,'z')
+ // F009/F282/F434: the bundled loops behind the cheek pivot with the
+ // neck. They fan out around the cover and return to the strain relief
+ // on the pitch axis, outside the sweep of the moving side plate.
+ const harness=group(yaw,'TdtNeckHarness')
+ wire(harness,black,[[28,10,34],[20,22,30],[14,38,25],[9,56,34],[-11,71,39]],2.6)
+ for(const k of sides){
+  wire(harness,black,[[-29,6,27+k*4],[-43,26,19+k*5],[-53,54,20+k*5],[-50,69,37+k*2],
+    [-36,67,38+k*1.6],[-11,71+k*4,39]],2.2)
+ }
+ box(harness,black,-30,7,28,11,8,12)
+ box(harness,edge,-50,50,23,11,4,23)
+ box(harness,edge,-11,71,39,9,10,5)
+ // F009 shows the outer C. Hidden ducts are a visual reconstruction,
+ // joining on the roll, trim and pitch axes in their own local frames.
+ const curve=points=>new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)))
+ function duct(parent,name,points,radius=10){
+  const part=group(parent,name)
+  geo(part,edge,new T.TubeGeometry(curve(points),32,radius,12))
+  return part
+ }
+ const outlet=duct(back,'TdtBayOutlet',[[-126,84,0],[-126,65,0],[-117,54,0],[-110,52,0],[-103,52,0]],11)
+ ring(outlet,satin,-126,84,0,15,5,6,'y')
+ duct(roll,'TdtRollChute',[[-64,0,0],[100,0,0],[154,0,0],[169,5,0],[176,20,0],[176,76,0]])
+ const throat=duct(yaw,'TdtFeedThroat',[[0,0,0],[0,8,0],[0,15,6],[0,17,13],[0,17,18]])
+ ring(throat,satin,0,17,15,12,3,6)
+ ring(yaw,edge,0,100,39,9.2,.6,8)
+ const feedChain=group(yaw,'TdtFeedChain')
+ const balls=group(feedChain,'TdtFeedBalls')
+ const ball=new T.MeshStandardMaterial({name:'TdtBall17',color:0xbaff52,metalness:0,roughness:.48})
+ const path=curve([[0,17,18],[0,17,36],[-7,18,48],[-17,24,52],
+   [-27,38,54],[-32,60,54],[-27,84,54],[-18,96,54],[-12,99,54],[-6,100,52],[-1.6,100,48],[0,100,42]])
+ const count=Math.floor(path.getLength()/17.5)
+ // Rotate the slotted carbon cheeks with the local feed direction.
+ function section(t){
+  const p=path.getPointAt(t),axis=path.getTangentAt(t)
+  const side=new T.Vector3().crossVectors(axis,new T.Vector3(p.x,p.y-59,0)).normalize()
+  const radial=new T.Vector3().crossVectors(side,axis)
+  return {p,axis,side,radial}
+ }
+ for(let j=0;j<count;j++){
+  const {p}=section((j+.5)/count)
+  geo(balls,ball,new T.SphereGeometry(8.4,12,8),...p.toArray())
+ }
+ for(let j=0;j<=count;j++){
+  const {p,axis,side,radial}=section(j/count)
+  for(const k of sides){
+   const q=p.clone().addScaledVector(radial,k*10.4)
+   rod(feedChain,black,q.clone().addScaledVector(side,-10).toArray(),q.clone().addScaledVector(side,10).toArray(),1.2)
+   for(const h of sides){
+    const head=q.clone().addScaledVector(side,h*11)
+    rod(feedChain,satin,head.toArray(),head.addScaledVector(side,h*.8).toArray(),1.55)
+   }
+   const bridge=box(feedChain,carbon,...p.clone().addScaledVector(side,k*10.4).toArray(),2,21,2.2)
+   bridge.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(axis,radial,side))
+  }
+ }
+ for(const k of sides)for(const h of sides){
+  const vertices=[]
+  let prev
+  for(let i=0;i<=count*6;i++){
+   const {p,side,radial}=section(i/(count*6))
+   const corners=[[9.4,7],[11.4,7],[11.4,12],[9.4,12]].map(([u,v])=>
+    p.clone().addScaledVector(side,k*u).addScaledVector(radial,h*v).toArray())
+   if(prev)for(let j=0;j<4;j++){
+    const n=(j+1)%4
+    const tri=[prev[j],prev[n],corners[n],prev[j],corners[n],corners[j]]
+    vertices.push(...(k*h>0?tri.reverse():tri).flat())
+   }
+   prev=corners
+  }
+  const rail=new T.BufferGeometry()
+  rail.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+  rail.computeVertexNormals()
+  geo(feedChain,carbon,rail)
+ }
  // Roll rotates about +X to -90 degrees. Local -Z is the side that drops.
  // Keep the optical and pitch frames right-handed and reflect only the neck.
  const neck=group(yaw,'TdtNeck')
@@ -682,6 +808,8 @@ function tdt(root,b){
  wire(neck,steel,[[-19,1,39],[-38,54,40],[-26,87,40]],2)
  wire(neck,black,[[-14,0,-13],[-36,45,-27],[-26,98,-28]],4)
  const pitch=group(yaw,'Pitch',0,100,0)
+ const inlet=duct(pitch,'TdtLauncherInlet',[[0,0,37],[0,0,24],[-7,3,13],[-8,8,5],[0,10,0],[6,10,0]])
+ ring(inlet,satin,0,0,33.5,13,4,5)
  plate(pitch,black,0,0,0,[[-50,12],[-41,40],[-5,40],[4,31],[4,-32],[-14,-32],[-26,-23],[-43,-9]],62)
  plate(pitch,carbon,0,0,0,[[-51,20],[-40,55],[-27,66],[12,65],[18,56],[4,50],[4,14],[-45,12]],56)
  deck(pitch,edge,-6,66,0,48,3,55)
@@ -719,10 +847,18 @@ function tdt(root,b){
   for(const j of [-1,1])bolt(pitch,-21+j*18,21,s*33)
   box(pitch,edge,-21,15,32*s,44,19,3,1)
   for(let i=0;i<4;i++)box(pitch,black,-34+i*9,15,34*s,4,14,1).rotation.z=-.42
-  if(s>0)wire(pitch,black,[[-3,-22,s*34],[-29,-31,s*44],[-52,2,s*40],[-48,26,s*34]],3)
+  if(s>0){
+   // Return the pitch lead to two seats on the moving cover.
+   disc(pitch,edge,-24,-6,32,4,3,'z',10)
+   disc(pitch,edge,-40,10,34,3,2,'z',10)
+   wire(pitch,black,[[-24,-6,33],[-35,-7,35],[-44,-3,35],[-47,5,35],[-40,10,34]],2.3)
+  }
  }
- camera(pitch,101,-29,0,11)
- box(pitch,steel,121,-29,0,8,32,37,3)
+ camera(pitch,155,-29,0)
+ for(const s of sides)for(const x of [80,127]){
+  box(pitch,edge,x,-33,s*21,12,17,4)
+  disc(pitch,steel,x,-33,s*28,2,2,'z',10)
+ }
  barrel(pitch,70,10,0,80)
  for(const s of sides){
   const z=s*25
@@ -756,182 +892,293 @@ function tdt(root,b){
 }
 export const njArm=128
 function njust(root,b){
- deck(b,carbon,0,0,0,313,90,293,63)
- deck(b,black,0,-46,0,320,6,288,61)
+ // F701 underside, F1259 extended corners and F1424 two-tier guard.
+ // The main shell stops behind the four shoulder axes.
+ deck(b,black,0,-1,0,302,86,282,126)
+ plate(b,carbon,0,52,0,oct(154,144,119),18,[[0,0,68]]).rotation.x=PI/2
+ deck(b,carbon,0,-46,0,309,6,285,123)
  drive(b,red,'3',191,-4,181)
  for(const s of sides){
-  box(b,yellow,0,52,159*s,115,5,22)
-  box(b,carbon,0,56,150*s,90,4,32)
-  for(const k of sides)disc(b,silver,k*51,55,s*161,2.3,3,'y')
-  deck(b,black,-89,52,63*s,125,16,111)
-  cover(b,-92,62,65*s,109,93)
-  for(const k of sides){
-   box(b,black,80*k,26,128*s,28,43,13,3)
-   for(let j=0;j<3;j++)disc(b,silver,k*(70+10*j),36,s*136,2.4,3,'z',6)
+  deck(b,carbon,0,52,149*s,122,5,37,6)
+  plate(b,yellow,0,56,159*s,[[-56,-11],[-34,-11],[-34,5],[34,5],[34,-11],[56,-11],[56,11],[-56,11]].map(([x,z])=>[x,z*s]),3,
+   [[-46,0,3],[46,0,3]]).rotation.x=PI/2
+  for(const k of sides)disc(b,silver,k*46,58,s*159,2.3,2,'y')
+  deck(b,carbon,118*s,63,0,99,4,104,11)
+  deck(b,black,121*s,66,0,88,2,91,6)
+  for(const z of [-45,45])for(const x of [83,153])disc(b,steel,s*x,66,z,2,2,'y',8)
+  // Two paired tracks of small belly rollers, above the wheel contact plane.
+  for(const offset of [-11,11]){
+   const z=s*(70+offset)
+   rod(b,steel,[-90,-59,z],[90,-59,z],3,8)
+   for(let i=-4;i<=4;i++)disc(b,cream,19*i,-59,z,10,17,'x',12)
+   for(const x of [-89,89])box(b,edge,x,-55,z,4,16,16,2)
   }
-  heatsink(b,116,49,67*s,60,13,74)
   for(let i=-2;i<=2;i++){
-   disc(b,cream,i*36,-58,84*s,14,22)
-   disc(b,steel,i*36,-58,84*s,5,32)
+   box(b,carbon,33*i,-51,s*32,3,4,40)
+   for(const dir of sides)box(b,carbon,33*i,-52,s*32,38,3,3).rotation.y=dir*.94
   }
-  box(b,red,0,-49,s*36,118,3,6)
+  box(b,red,0,-52,s*103,81,4,5)
  }
+ ring(b,edge,0,-51,0,29,5,4,'y')
+ disc(b,steel,0,-54,0,15,4,'y',16)
  const corners=[]
  for(const s of sides)for(const k of sides){
   const idx=corners.length
   const pivot=group(b,'Shoulder'+idx,s*99,14,k*99)
   pivot.rotation.y=-atan2(k,s)
   const fork=group(pivot,'Fork'+idx)
-  hub(pivot,0,0,0,32,71)
-  disc(pivot,edge,0,0,39,19,8)
+  // A pair of fixed cheeks around the driven upper pivot. The lower
+  // pivots carry the parallel links and the fork stays level.
+  for(const q of sides){
+   plate(pivot,carbon,0,0,33*q,[[-36,-38],[-10,-38],[11,-27],[13,20],[6,33],[-36,33]],5,
+    [[0,-20,6],[0,20,8],[-19,0,9]])
+   disc(pivot,edge,0,20,36*q,13,3)
+   disc(pivot,steel,0,-20,36*q,9,3)
+   for(const y of [-29,26])disc(pivot,silver,-19,y,37*q,2,4,'z',8)
+  }
+  hub(pivot,0,20,0,21,48)
+  disc(pivot,steel,0,-20,0,8,75)
   const arms=[]
   for(const h of [-20,20]){
    const arm=group(pivot,'Bar'+idx+(h>0?'Top':'Bottom'),0,h)
    arms.push(arm)
    for(const q of sides){
-    plate(arm,carbon,njArm/2,0,29*q,oct(njArm/2+10,11,7),8,[[-33,0,6],[0,0,6],[33,0,6]])
+    const z=42*q
+    plate(arm,carbon,0,0,z,[[-9,-5],[-4,-10],[14,-10],[30,-6],[98,-6],[114,-10],[132,-10],[137,-5],[137,5],[132,10],[114,10],[98,6],[30,6],[14,10],[-4,10],[-9,5]],5,
+     [[0,0,5],[njArm,0,5],[15,0,2.5],[njArm-15,0,2.5]])
     for(const x of [0,njArm]){
-     disc(arm,edge,x,0,33*q,10,6)
-     disc(arm,silver,x,0,37*q,4,3,'z',6)
+     disc(arm,edge,x,0,41*q,8,8)
+     disc(arm,steel,x,0,46*q,6,2)
+     disc(arm,black,x,0,48*q,3.6,2,'z',6)
+     disc(arm,silver,x,0,49*q,1.8,1,'z',6)
     }
+    box(arm,edge,64,0,39*q,72,4,2)
    }
-   rod(arm,edge,[44,0,-30],[44,0,30],4)
+   rod(arm,black,[94,0,-40],[94,0,40],3)
+   if(h>0){
+    plate(arm,carbon,51,7,0,oct(25,39,4),3,[[-14,0,6],[5,0,6]]).rotation.x=PI/2
+    for(const q of sides)for(const x of [31,71])disc(arm,steel,x,9,q*33,1.6,2,'y',8)
+   }
   }
-  box(fork,black,0,0,0,44,58,51,5)
-  disc(fork,steel,21,0,0,30,12,'x')
+  box(fork,black,3,0,0,35,58,61,4)
+  for(const q of sides){
+   panel(fork,carbon,1,0,33*q,36,60,5,5)
+   for(const h of [-20,20])disc(fork,steel,0,h,36*q,8,5)
+  }
+  disc(fork,edge,23,0,0,26,6,'x')
+  deck(fork,black,3,31,0,41,4,74,4)
+  for(const q of sides)for(const x of [-12,17])for(const z of [15,31])
+   disc(fork,steel,x,34,q*z,1.8,2,'y',8)
   const mount=group(fork,'WheelBase'+idx,48)
   mount.rotation.y=PI/2
   const tyre=wheel(mount,'Omni'+idx,65,43)
   ring(tyre,yellow,0,0,22,39,3,4)
+  const guard=group(fork,'NjustGuard'+idx)
+  // One continuous U per layer. The rear lugs bolt to the fork on
+  // the wheel side of the two parallel links.
+  const path=[[14,35],[14,58],[27,80],[73,80],[93,59],[93,-59],[73,-80],[27,-80],[14,-58],[14,-35],
+    [24,-35],[24,-54],[32,-69],[68,-69],[82,-54],[82,54],[68,69],[32,69],[24,54],[24,35]]
+  for(const y of [-11,1])plate(guard,black,0,y,0,path,10).rotation.x=PI/2
   for(const q of sides){
-   box(fork,carbon,42,-5,77*q,100,21,7,3)
-   rod(fork,edge,[0,-4,29*q],[4,-4,q*79],6)
-   box(fork,black,91,-5,q*54,9,21,54,2).rotation.y=q*.39
-   disc(fork,silver,33,6,q*77,3.6,3,'y',6)
+   box(guard,edge,19,-5,44*q,9,24,18,2)
+   for(const [x,z] of [[19,48],[34,74],[66,74],[87,49]]){
+    disc(guard,edge,x,-5,q*z,3.5,2,'y',10)
+    disc(guard,steel,x,7,q*z,2,2,'y',8)
+   }
   }
-  box(fork,black,101,-5,0,10,21,66)
   corners.push({s,k,fork,tyre,arms})
  }
- // Centre bearing on the original chassis. The optical frame and trunnions have
- // their own group, separate from the light bar, aft enclosures and fixed deck.
- pivot(b,0,61,0,75,18)
+ // F195, F947 and F1244. Keep the game pivot and the moving optical centre.
+ // The outer shells follow the video silhouettes. Internal clearances are model dimensions.
+ pivot(b,0,57,0,66,24)
  const yaw=group(b,'Yaw',0,71)
  const head=group(yaw,'HeadFrame')
- // Keep the large deck. F195 and F226 show relatively small and offset front apertures.
- pivot(head,0,6,0,76,12)
- ring(head,edge,0,13,0,68,4,4,'y')
- deck(head,black,18,22,0,188,6,253,29)
+ ring(head,steel,0,2,0,68,8,4,'y')
+ deck(head,carbon,-31,7,0,218,6,246,33)
+ deck(head,black,-24,11,0,184,2,208,24)
  for(const s of sides){
-  const side=group(head,'',0,0,s*73-6)
-  plate(side,carbon,0,0,0,[[-69,19],[84,19],[88,28],[68,43],[55,65],[42,73],[24,70],[-11,44],[-60,38]],4,
-    [[-42,29,7],[-18,30,8],[7,37,8],[43,55,14],[68,29,5]])
-  for(const x of [-55,-21,12,72])disc(side,silver,x,24,s*2,1.7,3,'z',8)
-  hub(head,43,56,s*64-6,17,15)
-  ring(head,steel,43,56,s*73-6,15,2,3)
-  for(let j=0;j<6;j++)disc(head,silver,43+12*cos(j*PI/3),56+12*sin(j*PI/3),s*76-6,1.4,2,'z',7)
-  deck(head,edge,-14,27,s*104,98,4,39,5)
-  wire(head,black,[[-54,26,s*73],[-61,41,s*83],[-12,55,s*83],[22,53,s*75]],2)
+  const z=-6+s*75
+  plate(head,carbon,0,0,z,[[-40,12],[76,12],[76,24],[57,64],[48,72],[35,72],[9,40],[-40,27]],4,
+   [[43,56,10],[36,32,8],[57,26,6],[-12,22,5]])
+  box(head,edge,14,15,z+s*5,116,6,7)
+  for(const x of [-32,0,29,62])disc(head,silver,x,19,z+s*6,2,2,'y',8)
+  // Outboard pitch bearing and motor end cap. No axle through the wheel channel.
+  ring(head,steel,43,56,z+4*s,14,5,4)
+  disc(head,black,43,56,z+12*s,16,12)
+  disc(head,edge,43,56,z+19*s,14,2)
+  disc(head,silver,43,56,z+21*s,5,2)
+  for(let j=0;j<6;j++)disc(head,silver,43+11*cos(j*PI/3),56+11*sin(j*PI/3),z+21*s,1.4,2,'z',8)
+  const bay=group(head,'',11,26,s*111-6)
+  box(head,carbon,10,10,s*109-6,100,5,31)
+  deck(bay,black,0,0,0,98,27,27,6)
+  deck(bay,carbon,0,15,0,100,3,29,5)
+  for(let j=-3;j<=3;j++)box(bay,edge,12*j,0,14*s,5,19,2).rotation.z=-.36
+  wire(head,black,[[35,55,z+18*s],[8,46,z+24*s],[-19,44,z+30*s],[-51,35,z+20*s]],2)
  }
- // Separate lateral ends. A small opening and fasteners remain visible below the left cage.
- for(const s of sides){
-  const wing=group(head,'',45,32,112*s-11)
-  box(wing,black,0,0,0,93,33,38,4)
-  plate(wing,carbon,48,0,0,oct(21,19,4),4,[[-2,-3,7]]).rotation.y=PI/2
-  for(const q of sides){
-   disc(wing,steel,51,13,q*15,1.9,3,'x',8)
-   box(wing,edge,-15,-14,q*17,52,4,4,1)
-  }
-  for(let j=0;j<5;j++)box(wing,edge,-31+13*j,3,20*s,5,17,3).rotation.z=-.4
-  if(s<0){
-   box(wing,black,14,1,22*s,55,29,13,2).rotation.x=.39
-   wire(wing,black,[[-34,2,-15],[-50,-3,-19],[-48,-12,0],[8,-7,18]],3)
-  }
- }
- // The front photo places the optical axis about 58 px from the bore on a 390 px track.
- const optic=group(head,'OpticFrame',139,71.5,53)
- plate(optic,carbon,-5,19.5,0,oct(42,20,2),2,[-36,-21,-6,9,24].map(x=>[x,0,5.5])).rotation.x=PI/2
- deck(optic,black,-5,-21,0,84,2,40,2)
+ // Offset slotted camera cage, supported from the side rail.
+ const optic=group(head,'OpticFrame',146,71.5,61)
+ camera(optic,31,-1,0)
+ deck(optic,black,-9,-21,0,92,2,45,2)
  for(const k of sides){
-  plate(optic,carbon,0,0,k*19,[[-47,-21],[36,-21],[36,19],[29,19],[29,-16],[-41,-16],[-41,19],[-47,19]],1.7)
-  rod(optic,edge,[30,18,k*18],[14,-17,k*18],1.4)
-  disc(optic,silver,35,-.5,k*19,1,40,'y',8)
-  box(optic,black,-36,-32,k*16,18,23,4)
-  for(const x of [-41,31])disc(optic,steel,x,20.5,k*15,1.6,1,'y',8)
+  box(optic,black,-9,19,k*20,92,2,5)
+  box(optic,edge,-48,-41,k*16,9,38,4)
+  box(optic,black,-48,0,k*21,6,38,3)
  }
- box(optic,black,-15,-1,0,49,30,29,3)
- disc(optic,edge,15,-3,0,15,18,'x')
- ring(optic,black,25,-3,0,14,4,13,'x')
- ring(optic,steel,31,-3,0,13,1,2,'x')
- disc(optic,rubber,30,-3,0,11.5,1,'x')
- disc(optic,glass,31,-3,0,6.2,1,'x')
- disc(optic,ice,32,-1,2,1,1,'x')
- wire(head,black,[[96,53,63],[82,40,73],[10,47,84],[-55,55,84],[-85,52,48]],2.6)
- const status=group(head,'HeadStatus',103,11,-13)
- box(status,black,0,0,0,18,20,50,2)
+ for(let j=0;j<7;j++)box(optic,black,-52+14*j,19,0,6,2,36)
+ box(head,carbon,92,9,61,50,7,51)
+ const status=group(head,'HeadStatus',70,23,-6)
+ box(status,black,0,0,0,14,20,44,2)
  for(let j=-2;j<=2;j++){
-  box(status,j%2?green:blue,10,4*j,0,2,2,10)
-  box(status,j%2?steel:blue,10,4*j,20,2,2,5)
-  box(status,ice,10,4*j,-6,2,3,2)
+  box(status,j%2?green:blue,8,4*j,0,2,2,10)
+  box(status,j%2?steel:blue,8,4*j,17,2,2,5)
+  box(status,ice,8,4*j,-6,2,3,2)
  }
- // F000, F945 and F1244. The full lamp is parallel to the barrel on local -Z.
+ // F1244: the computer and feed cover have separate outlines and finishes.
  const rear=group(yaw,'RearElectronics')
- cassette(rear,-116,42,44,98,56,111)
- cassette(rear,-108,43,-58,92,53,79)
- deck(rear,carbon,-111,74,44,106,4,113)
- for(const k of sides){
-  rod(rear,edge,[-84,18,k*87],[-164,38,k*115],5)
-  box(rear,black,-149,42,k*52.5,21,27,16,2)
-  wire(rear,black,[[-121,71,k*22],[-83,82,k*25],[-55,74,k*35],[-39,62,k*45]],3)
+ const pc=group(rear,'NjustComputer')
+ const twill=carbon.clone()
+ twill.name='NjustTwill'
+ twill.color.setHex(0x323237)
+ deck(pc,black,-115,40,71,149,54,121,9)
+ deck(pc,edge,-115,68,71,151,2,123,8)
+ plate(pc,twill,0,71,0,[[-190,10],[-53,10],[-39,20],[-39,124],[-46,134],[-184,134],[-192,127],[-192,17]],4).rotation.x=PI/2
+ deck(pc,black,-173,74,72,34,2,123,3)
+ for(const x of [-149,-103,-47])for(const z of [17,126]){
+  ring(pc,edge,x,73.4,z,2.8,1,.8,'y')
+  disc(pc,silver,x,73.6,z,1.7,1.2,'y',8)
  }
+ for(let j=0;j<9;j++)box(pc,edge,-143+j*11,43,132,5,32,2,1).rotation.z=-.27
+ const shield=group(rear,'NjustFeedCover')
+ deck(shield,black,-112,41,-48,130,55,102,6)
+ // The return along the lamp rail leaves the charging window uncovered.
+ const cap=[[-179,4],[-49,4],[-46,-22],[-34,-30],[-34,-74],[-12,-74],[-12,-90],[28,-90],[37,-105],[37,-129],[27,-137],[-63,-137],[-74,-105],[-86,-99],[-170,-99],[-179,-89]]
+ plate(shield,black,0,72,0,cap,6).rotation.x=PI/2
+ box(shield,carbon,-111,75.5,-80,131,1,31)
+ box(shield,black,-44,55,-116,5,29,30)
+ box(shield,black,13,55,-112,4,29,29)
+ for(const x of [-167,-48])for(const z of [-89,-5])disc(shield,edge,x,75.8,z,1.8,1.6,'y',8)
+ for(const s of sides){
+  wire(rear,black,[[-69,61,42*s],[-36,61,45*s],[-22,48,39*s],[-15,27,31*s]],2.3)
+ }
+ const tray=group(rear,'NjustUwb')
+ for(const s of sides){
+  const z=-119+s*11
+  box(tray,carbon,-134,61,z,158,6,6,1)
+  box(tray,edge,-134,65,z,158,2,3)
+  for(const x of [-184,-110,-77])disc(tray,steel,x,67,z,2,2,'y',8)
+ }
+ for(const x of [-176,-127,-89])box(tray,black,x,61,-119,8,5,18)
+ wire(tray,black,[[-214,66,-119],[-170,65,-119],[-122,67,-118],[-89,66,-114],[-75,57,-91]],2)
+ deck(tray,carbon,-216,65,-119,55,4,50,8)
+ deck(tray,black,-216,73,-119,47,12,43,9)
+ deck(tray,edge,-216,80,-119,42,2,38,8)
+ deck(tray,black,-216,82,-119,38,2,34,7)
+ plate(tray,edge,-217,83,-119,[[-15,7],[-6,14],[14,8],[8,4],[-11,0]],1).rotation.x=PI/2
+ for(const s of sides)disc(tray,silver,-216+s*22,68,-119,1.7,2,'y',8)
  lightBar(yaw,red,-12,44,-166,PI,-.40)
  for(const k of sides){
-  box(yaw,edge,-12+k*52.5,30,-128,15,16,60,3)
-  disc(yaw,steel,-12+k*52.5,39,-128,3,3,'y')
+  box(yaw,edge,-12+k*52.5,17,-134,15,8,56,3)
+  disc(yaw,steel,-12+k*52.5,22,-128,3,3,'y')
  }
  const pitch=group(head,'Pitch',43,56,-6)
- // Low centre body and two flat drive discs visible on either side of the yellow upper plate.
- plate(pitch,steel,0,0,0,[[-66,-8],[-35,-23],[43,-23],[59,-13],[59,13],[48,24],[-48,24],[-66,15]],55)
- deck(pitch,black,4,-22,0,70,4,56)
+ const shell=white.clone()
+ shell.name='WheelCover'
+ shell.color.setHex(0xbcc0c1)
+ const cradle=group(pitch,'WheelHousing')
  for(const k of sides){
-  const drive=group(pitch,'Drive'+(k>0?'Right':'Left'),6,0,38*k)
-  disc(drive,steel,0,0,0,25,39,'y',32)
-  ring(drive,black,0,-16,0,25.5,3,4,'y')
-  disc(drive,silver,0,20,0,22,2,'y',32)
-  disc(drive,edge,0,22,0,12,3,'y')
-  disc(drive,silver,0,24,0,6,3,'y')
-  for(let j=0;j<6;j++)disc(drive,black,17*cos(j*PI/3),22,17*sin(j*PI/3),1.8,2,'y',8)
-  box(pitch,edge,-36,6,k*29,32,31,9,3)
+  const z=36.75*k
+  const drive=group(pitch,'Drive'+(k>0?'Right':'Left'),-12,11,z)
+  ring(drive,rubber,0,0,0,30,10,22,'y')
+  disc(drive,edge,0,0,0,20,21,'y')
+  disc(drive,steel,0,-17,0,20.9,12,'y')
+  disc(drive,steel,0,10,0,10,2,'y')
+  disc(drive,silver,0,11.5,0,8,1,'y')
+  // Two different guard outlines. Leave the shaft and a band of the
+  // moving tyre visible through each opening, including in the game LOD.
+  const rim=k<0?[[-33,-13],[-33,22],[-24,34],[18,34],[33,19],[33,-10]]
+   :[[-33,-14],[-33,6],[-28,20],[-17,30],[-6,34],[11,34],[24,27],[32,14],[33,-13]]
+  const lip=[]
+  const cut=k<0?18:19
+  for(let i=0;i<=20;i++){
+   const a=PI*i/20
+   lip.push([cut*cos(a),cut*sin(a)-(k<0?6:2)])
+  }
+  const top=[...rim,[cut,-12],...lip,[-cut,-12]]
+  plate(cradle,shell,-12,29,z,top.map(([x,v])=>[x,k*v]),2).rotation.x=PI/2
+  const cap=group(pitch,k>0?'NjustHubRight':'NjustHubLeft',-12,0,z)
+  const radius=k>0?13:9
+  disc(cap,steel,0,24,0,radius,2,'y',32)
+  disc(cap,silver,0,26,0,radius-1,2,'y',32)
+  disc(cap,edge,0,28,0,4.5,2,'y',12)
+  disc(cap,silver,0,29,0,3,1,'y',8)
+  for(let j=0;j<3;j++)disc(cap,black,(radius-4)*cos(j*turn/3),27.5,(radius-4)*sin(j*turn/3),1.45,1,'y',10)
+  // Vertical returns follow the perimeter only.
+  for(let i=1;i<rim.length;i++){
+   const [x,v]=rim[i-1],[u,w]=rim[i]
+   box(cradle,shell,-12+(x+u)/2,11,z+k*(v+w)/2,hypot(u-x,w-v)+.5,34,2).rotation.y=-atan2(k*(w-v),u-x)
+  }
+  ring(cradle,black,-12,-8,z,34,12,3,'y')
+  for(const [x,v] of [[-26,1],[0,27],[26,2]])disc(cradle,edge,-12+x,31,z+k*v,2,2,'y',8)
+  disc(cradle,steel,0,0,72*k,6,6)
+  box(cradle,edge,0,0,k*69,12,12,3,2)
+  box(cradle,shell,21,10,k*27,4,35,5,2)
+  box(cradle,shell,21,11,k*17,4,16,16,1)
+  box(cradle,edge,-45,11,k*23,4,32,25,1)
+  box(cradle,edge,-45,29,16*k,5,4,8)
+  box(cradle,edge,17,29,16*k,6,4,8)
+ }
+ ring(cradle,steel,-54,11,0,12,3,18,'x')
+ ring(cradle,shell,21,11,0,11,2,5,'x')
+ // A window through the yellow bridge exposes the feed connection.
+ for(const s of sides)box(cradle,yellow,-22,32,13*s,85,3,5)
+ box(cradle,yellow,-62,32,0,5,3,21)
+ box(cradle,yellow,1,32,0,39,3,21)
+ for(const x of [-58,-32,14])for(const s of sides)disc(cradle,black,x,34,13*s,1.55,1,'y',8)
+ const charging=group(pitch,'NjustCharge')
+ const violet=ice.clone()
+ violet.name='ChargeLight'
+ violet.color.setHex(0xaca9ff)
+ violet.emissive.setHex(0x4945ff)
+ violet.emissiveIntensity=1.65
+ deck(charging,edge,-51,24.5,0,56,3,20,2)
+ box(charging,glass,-71,26,0,13,5,25,2)
+ box(charging,violet,-72,29,0,8,1.5,23)
+ for(const s of sides)box(charging,silver,-72,27,13*s,13,6,2,1)
+ for(const s of sides){
+  box(charging,silver,-47,28,9*s,40,4,2)
+  box(charging,violet,-50,28,6*s,31,3,3)
+  box(charging,violet,-68,26,9*s,5,5,5,1)
+ }
+ box(charging,glass,-46,27,0,37,2,8)
+ for(const x of [-54,-33]){
+  box(charging,steel,x,29,0,5,2,19)
+  for(const s of sides)disc(charging,black,x,30,6*s,1.3,1,'y',8)
  }
  const tube=group(pitch,'Shroud',0,11,0)
  speed17(tube,134,0,0)
- for(const k of sides){
-  disc(tube,steel,54,0,21*k,15,7,'z')
-  disc(tube,black,54,0,25*k,10,3,'z')
-  for(const q of sides)disc(tube,silver,54,10*q,25*k,1.8,2,'z',8)
- }
- // Plate cutout and connector are visible from above at 41.509 s.
- plate(pitch,yellow,-18,26,0,[[-46,-20],[-20,-20],[-20,-24],[41,-24],[46,-17],[46,16],[34,23],[-46,23]],4,
-  [[-39,-14,2],[-12,-15,2],[23,-16,2],[28,16,2],[-39,17,2]]).rotation.x=PI/2
- box(pitch,black,-41,28,0,39,2,21)
- for(let j=0;j<4;j++)box(pitch,j?steel:blue,-56+8*j,30,0,4,3,15)
- wire(pitch,black,[[-49,22,20],[-27,33,39],[5,21,57],[23,1,55]],1.7)
- for(const [j,m] of [black,yellow,copper].entries()){
-  wire(pitch,m,[[-27,21,-24],[-10,34-j*4,-38],[14,34-j*4,-52],[32,18-j*3,-67],[38,-1-j*3,-53],[49,-3-j*3,-27]],1.4)
- }
+ for(const [j,m] of [black,yellow,copper].entries())
+  wire(pitch,m,[[21,33-j,-21],[32,32-j*3,-32],[43,17-j*4,-36],[50,5-j*4,-26],[49,3-j*4,-23]],1.25)
+ box(pitch,black,21,32,-20,5,3,6,1)
+ box(pitch,black,49,0,-24,7,10,4,1)
  // A short parallel linkage carries the slender raised sight. Its offset is independent of the camera.
  const scope=group(pitch,'Sight')
  deck(scope,black,-1,-vt03Lens[1]-1.5,0,85,3,41,3)
  populateVT03(group(scope,'VT03',40.5-vt03Lens[0],-vt03Lens[1],0))
  const rods=[],linkLength=39,rootZ=-26
  for(const x of [78,118]){
-  disc(tube,black,x,-4,-22,7,8,'z')
-  const link=group(pitch,x===78?'SightRear':'SightFront',x,7,rootZ)
-  plate(link,silver,0,0,0,[[-5,0],[-3,20],[-7,33],[-6,39],[6,39],[5,35],[3,17],[5,0]],5)
-  plate(link,steel,0,0,0,[[-4,0],[4,0],[4,15],[7,32],[4,39],[-4,39],[-1,31],[-3,18]],4,[[0,10,1.5],[1,20,1.5]]).rotation.y=PI/2
+  // The two pins run along X outside the speed windows. Equal offsets
+  // at both ends retain the measured VT03 path.
+  box(tube,black,x,-24,-33,12,6,22,2)
+  box(tube,steel,x,-21,-18,12,5,15)
+  box(tube,black,x,-19.5,0,12,4,27,1)
+  for(const side of sides)box(tube,steel,x+side*6,-24,-46,2,7,9)
+  const link=group(pitch,x===78?'SightRear':'SightFront',x,-13,rootZ-22)
+  plate(link,silver,0,0,0,[[-4,0],[-2,20],[-3.8,33],[-4,39],[4,39],[3.8,35],[2,17],[4,0]],3)
   for(const y of [0,linkLength]){
-   disc(link,edge,0,y,0,6,9,'x')
-   disc(link,silver,0,y,0,3,10,'x')
+   disc(link,edge,0,y,0,4,7,'x')
+   disc(link,silver,0,y,0,2,14,'x')
   }
+  for(const side of sides)box(scope,black,x-98+side*6,-25,-22,2,17,8,1)
   rods.push(link)
  }
  return ({f,a,e,t,wheels,sight,suspension})=>{

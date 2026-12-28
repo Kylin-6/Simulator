@@ -1,4 +1,4 @@
-import type {ShowClock} from './player/showMotion';
+import {heavyAxes,type ShowClock} from './player/showMotion';
 import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
@@ -23,18 +23,33 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
   const stageRef=useRef(0);
   useFrame((_,dt)=>{
     if(demo&&playing)playhead.current+=Math.min(dt,.05);
-    const {stage,t,pitch,age}=previewHeavy(rig,clock?.action==='底盘行驶'?0:playhead.current,demo,core);
-    if(clock)for(const wheel of rig.wheels)wheel.rotation.z=clock.action==='底盘行驶'?-clock.phase*Math.PI*8:0;
+    const action=clock?.action,p=clock?.phase??0,cycle=Math.sin(Math.PI*p)**2;
+    const joint=action?heavyAxes.indexOf(action):-1;
+    const chassis=action==='底盘行驶'||action==='悬挂压缩';
+    const axis=action==='云台偏航'||action==='云台俯仰'||action==='摩擦轮'?{
+      yaw:action==='云台偏航'?.65*Math.sin(2*Math.PI*p):0,
+      pitch:.1+(action==='云台俯仰'?.26*cycle:0),
+      spinTime:action==='摩擦轮'?p*480/482:0,
+    }:undefined;
+    const {stage,t,age}=previewHeavy(rig,axis?20:chassis||joint>=0?0:playhead.current,demo&&!chassis,core,axis,joint,cycle);
+    if(clock){
+      const travel=action==='悬挂压缩'?.02*cycle:0;
+      for(let i=0;i<2;i++)rig.suspension(i,travel,travel);
+      asset.position.y=-travel;
+      for(const wheel of rig.wheels)wheel.rotation.z=action==='底盘行驶'?-p*Math.PI*8:0;
+    }
     if(stage!==stageRef.current){stageRef.current=stage;onStage(stage);}
-    socket.current!.visible=demo&&clock?.action!=='底盘行驶'&&t<3.8;
+    socket.current!.visible=demo&&!chassis&&joint<0&&t<3.8;
     bench.current!.visible=demo&&stage===2;
-    ore.visible=demo&&clock?.action!=='底盘行驶'&&t<2.5;
+    ore.visible=demo&&!chassis&&joint<0&&t<2.5;
     const shot=ball.current!;
     shot.visible=demo&&age<.48;
     if(shot.visible){
       // Slow-motion sample of the 2027 heavy's 15.6 m/s trajectory.
-      const flight=age/10,d=.3+15.6*flight;
-      shot.position.set(d*Math.cos(pitch),.64+d*Math.sin(pitch)-4.905*flight*flight,0);
+      const flight=age/10;
+      shot.position.set(.304+15.6*flight,0,0);
+      rig.root.worldToLocal(rig.launcher.localToWorld(shot.position));
+      shot.position.y-=4.905*flight*flight;
     }
   });
   return <group scale={demo?1.32:1.65} position={[demo?-.27:-.23,0,0]}>
@@ -52,9 +67,8 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
       <mesh position={[.665,.38,0]} receiveShadow><boxGeometry args={[.55,.04,.45]}/><meshStandardMaterial color="#415568" metalness={.6}/></mesh>
       {[-1,1].map(side=><group key={side}>
         <mesh position={[.68,.18,side*.18]}><boxGeometry args={[.38,.36,.035]}/><meshStandardMaterial color="#203545"/></mesh>
-        <mesh position={[.475,.44,side*.1125]}><boxGeometry args={[.1,.08,.14]}/><meshStandardMaterial color="#917044" metalness={.65}/></mesh>
       </group>)}
     </group>
-    <mesh ref={ball}><sphereGeometry args={[.02125,20,14]}/><meshStandardMaterial color="#ffda68" emissive="#ff9d19" emissiveIntensity={2}/></mesh>
+    <mesh ref={ball}><sphereGeometry args={[.02125,20,14]}/><meshStandardMaterial color="#ffffff" emissive="#e8fff6" emissiveIntensity={1.3}/></mesh>
   </group>;
 }

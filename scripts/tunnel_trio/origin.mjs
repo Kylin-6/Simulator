@@ -1,3 +1,4 @@
+import {hipDrive} from '../balance_drive.mjs'
 import {legRig,poseLegs} from '../../frontend/src/robotRig.ts'
 import {populateVT03} from './vt03.mjs'
 import {vt03Length} from '../ground_parts.mjs'
@@ -101,7 +102,7 @@ export function loadedDrive(v,command,drag,dt){
 
 import * as T from 'three'
 import {PI,turn,sides,sin,cos,atan2,hypot,black,carbon,edge,silver,steel,white,rubber,cream,orange,yellow,glass,copper,blue,red,green,ice,
-group,geo,box,disc,ring,rod,wire,oct,plate,panel,bolt,hub,armor,lightBar,barrel,wheel,shield,rig,batch} from './parts.mjs'
+camera,group,geo,box,disc,ring,rod,wire,oct,plate,panel,bolt,hub,armor,lightBar,barrel,wheel,shield,rig,batch} from './parts.mjs'
 import fit from './fit.json' with {type:'json'}
 export const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n))
 export const smooth=n=>clamp(n)**2*(3-2*clamp(n))
@@ -142,22 +143,6 @@ function cap(p,x,y,z,s,r=2.8){
 }
 function rimBolts(p,x,y,z,s,r,n){
  for(let i=0;i<n;i++)cap(p,x+r*cos(turn*i/n),y+r*sin(turn*i/n),z,s,Math.min(2.5,r*.17))
-}
-function links(p,x,y,z,s,r){
- const path=Array.from({length:12},(_,i)=>[x+(r+9)*cos(i*PI/6),y+(r+9)*sin(i*PI/6)])
- plate(p,orange,0,0,z,path,7)
- disc(p,belt,x,y,z+s*5,r+3,5)
- const holes=Array.from({length:10},(_,i)=>[.68*r*cos(i*PI/5),.68*r*sin(i*PI/5),r*.125])
- plate(p,enamel,x,y,z+9*s,Array.from({length:36},(_,i)=>[(r-4)*cos(i*PI/18),(r-4)*sin(i*PI/18)]),6,holes)
- disc(p,matte,x,y,z+14*s,14,5)
- rimBolts(p,x,y,z+17*s,s,10,6)
- for(let i=0;i<22;i++){
-  const a=i*turn/22,xx=x+r*cos(a),yy=y+r*sin(a)
-  disc(p,steel,xx,yy,z+9*s,4.2,5,'z',10)
-  disc(p,black,xx,yy,z+12*s,1.85,2,'z',8)
-  rod(p,steel,[xx,yy,z+10*s],[x+r*cos(a+turn/22),y+r*sin(a+turn/22),z+10*s],2.2)
- }
- for(const a of [0,PI/2,-PI/2])cap(p,x+(r+5)*cos(a),y+(r+5)*sin(a),z+s*4,s,2.1)
 }
 // Slotted rear and side cheeks from the reverse view at 20.40 s.
 // The slots go through the sidewall, exposing the dark cable tray.
@@ -261,13 +246,9 @@ function ecust(root,b){
  const legs=[]
  for(const s of sides){
   const stem=s>0?'Right':'Left'
-  hub(b,hip,hy,105*s,43,30)
-  hub(b,92,-7,109*s,39,24)
-  links(b,77,-6,126*s,s,38)
-  for(const q of sides){
-   rod(b,steel,[-23,hy+36*q,133*s],[77,-6+36*q,133*s],2.4)
-   for(let i=0;i<11;i++)disc(b,black,-23+9*i,hy+36*q-1.45*i,133*s,2,8,'z',8)
-  }
+  const gearbox=group(b,s>0?'RightHipDrive':'LeftHipDrive',hip,hy)
+  gearbox.scale.setScalar(cadScale/1000)
+  hipDrive(gearbox,s,true)
   for(const k of sides)wire(b,k===1?black:copper,[[-142,49,74*s],[-88,64,86*s],[-53,53,104*s],[-16,26+8*k,105*s]],3)
   const index=s>0?0:1
   const wheel=driveWheels[index],upper=serialRig.thigh[index]
@@ -282,10 +263,13 @@ function ecust(root,b){
   pin(parallel,0,0,.014)
   const rocker=upper.getObjectByName(upper.name+'_Rocker')
   pin(parallel,0,serialRig.shank[index].position.y-rocker.position.y,.0215)
-  const skin=group(serialRig.shank[index],stem+'ShinCover')
-  skin.scale.setScalar(1/cadScale)
-  const shinLength=serialRig.geometry.lower_m*cadScale
-  for(let j=-2;j<=2;j++)rod(skin,matte,[j*8,-24,s*26],[j*10,-shinLength+31,s*26],5,12)
+  for(const joint of [tie,parallel]){
+   const end=joint===tie?[-.135,0]:[0,serialRig.shank[index].position.y-rocker.position.y]
+   for(const [x,y,h] of [[0,0,joint===tie?.015:.014],[...end,joint===tie?.014:.0215]]){
+    ring(joint,steel,x,y,inner+s*(h-.006),.007,.003,.0015,'z',12)
+    disc(joint,edge,x,y,inner+s*(h-.005),.003,.002,'z',6)
+   }
+  }
   const axle=group(wheel,stem+'Axle')
   axle.scale.setScalar(1/cadScale)
   const wheelZ=Math.abs(wheel.position.z)*cadScale
@@ -315,27 +299,68 @@ function ecust(root,b){
  deck(turret,carbon,0,4,0,216,10,142)
  originCabin(turret,lightRail(turret,1))
  for(const s of sides){
-  box(turret,black,26,21,s*60,61,38,7,4)
-  hub(turret,31,35,s*68,25,15)
-  box(turret,matte,67,28,75*s,45,32,26,5)
-  box(turret,steel,67,53,75*s,54,17,23,2)
-  box(turret,black,92,32,75*s,6,38,29,2)
-  for(let q=0;q<6;q++)disc(turret,silver,31+16*cos(q*PI/3),35+16*sin(q*PI/3),s*89,1.6,2,'z',6)
-  box(turret,green,52,33,s*74,4,17,4)
+  // Open bearing supports leave the two roller treads visible at the sides.
+  box(turret,matte,31,11,s*60,70,6,8,2)
+  for(const x of [3,59]){
+   rod(turret,silver,[x,12,60*s],[x,38,60*s],3.5)
+   rod(turret,edge,[x,38,60*s],[31,35,60*s],3.3)
+   cap(turret,x,38,s*64,s,2)
+  }
+  hub(turret,31,35,s*60,10,12)
+  disc(turret,steel,31,35,s*54,5,8)
  }
  const tilt=group(turret,'Pitch',31,35)
  const tube=barrel(tilt,27,0,0,133)
+ // Bridge the roller guides to the SM01 rear face at X=50.17.
+ ring(tilt,black,39,0,0,12,3,26,'x')
+ ring(tilt,steel,48,0,0,13,2,4,'x')
+ box(tilt,matte,43,15,0,14,7,22,1)
  for(const s of sides){
   box(tilt,black,108,-4,23*s,97,16,2)
   for(let j=0;j<18;j++)box(tilt,steel,68+j*4.8,-4,25*s,2.5,7,1)
   box(tilt,blue,61,-4,26*s,3,5,2)
  }
- box(tilt,black,-16,0,0,109,52,109,6)
- // Centre the foot on the barrel roof, flush with the front of the shroud.
- const transmitter=group(tilt,'VT03',tube.front-vt03Length,tube.top,tube.z)
+ // ECUST 0531 / 0612. Open lower frame beneath the upper drive case.
+ box(tilt,matte,-53,0,0,34,44,91,4)
+ deck(tilt,silver,-10,11,0,91,3,106,6)
+ deck(tilt,carbon,-10,-21,0,91,3,106,6)
+ for(const s of sides){
+  const z=s*30
+  const roller=group(tilt,s>0?'OriginRightRoller':'OriginLeftRoller',0,0,z)
+  ring(roller,rubber,0,0,0,22,6,17,'y',40)
+  disc(roller,nickel,0,0,0,16,16,'y',32)
+  // Flush shaft end under the recessed camera seat.
+  disc(roller,edge,0,-1,0,7,37,'y')
+  for(let j=0;j<6;j++)disc(roller,black,11*cos(j*PI/3),-8,11*sin(j*PI/3),2.2,1,'y',8)
+  disc(tilt,edge,0,15,z,20,5,'y',32)
+  ring(tilt,steel,0,17,z,19,3,1,'y')
+  ring(tilt,steel,0,-20,z,10,4,6,'y')
+  for(const x of [-32,29]){
+   disc(tilt,silver,x,-5,s*47,3.8,31,'y',8)
+   disc(tilt,black,x,-23,s*47,3.4,3,'y',6)
+   disc(tilt,steel,x,13,s*47,3,2,'y',6)
+  }
+  box(tilt,black,-9,s<0?13.575:15,s*52,88,s<0?2.15:5,3,1)
+  box(tilt,steel,31,0,s*12,13,18,3)
+ }
+ // The SM01 starts at X=50.17. Locate both bodies from the roller
+ // axis, keeping the full VT03 foot on the bridge behind the SM01.
+ const opticalX=10.9,seat=20.5
+ deck(tilt,edge,-2,seat-1.5,11,104,3,84,4)
+ const transmitter=group(tilt,'VT03',opticalX-vt03Length/2,seat,tube.z)
  populateVT03(transmitter)
- deck(tilt,edge,-6,26,0,93,4,102)
- for(const s of sides)wire(tilt,black,[[-75,-8,s*43],[-51,30,s*44],[0,34,s*44],[50,17,s*39]],2.8)
+ // VT03 foot reaches Z=-30.212. The shared bridge steps down beside
+ // the foot, leaving 0.788 mm to the HIK shell and 0.15 above the guide.
+ const aim=group(tilt,'OriginAimCamera',opticalX,36.65,-50)
+ const lensOffset=40.5
+ camera(aim,lensOffset,0,0,true)
+ group(aim,'OriginAimLens',lensOffset,0,0)
+ for(const x of [-27,29]){
+  box(tilt,edge,x,16.15,-50,9,3,38,.5)
+  box(tilt,edge,x,16.075,-29,9,2.85,4)
+  for(const z of [-38,-62])disc(tilt,steel,x,13.85,z,2,1.6,'y',10)
+ }
+ for(const s of sides)wire(tilt,black,[[-75,-8,s*43],[-56,27,s*42],[-41,27,s*32],[-29,27,s*15]],2.8)
  return ({f,a,e,t,wheels})=>{
   // Keep both link lengths fixed. The root rises off the plane only during the flight phase.
   const airTime=2*Math.sqrt(2*.186/fit.gravity),leap=clamp((t-.32)/airTime),flight=4*leap*(1-leap)

@@ -101,18 +101,51 @@ test('TDT offsets turn about the bearing, including legacy assets and a moving, 
     }
   }
 });
-test('ORIGIN VT03 rides the barrel roof and the pilot sees from its recessed glass',async()=>{
+test('NJUST camera and simulated sight share the moving VT03 through a tunnel and back',async()=>{
+  const d=designs[2734],asset=await load(d.asset),get=n=>asset.getObjectByName(n);
+  const pitch=get('GunPitch'),eye=get('OpticalCenter'),fold=bindFoldingOmni(asset),optic=bindGroundOptics(asset);
+  assert.equal(eye.parent.name,'VT03');
+  assert.equal(eye.parent.parent,get('Sight'));
+  assert.equal(get('Sight').parent,pitch);
+  const rows=fs.readFileSync(path.join(__dirname,'../simulation/src/njust_eye.in'),'utf8');
+  const table=JSON.parse(rows.trim().replace(/,\s*\]$/,']'));
+  const count=table.length-1;
+  assert.equal(count,get('Chassis').userData.foldTracks.find(([key])=>key==='Sight')[1].length/7-1);
+  asset.position.set(1,.01,2);asset.rotation.set(...attitudes[1]);
+  for(let i=0;i<=4*count;i++){
+    const u=2*count-Math.abs(i-2*count),p=u/(2*count),at=Math.floor(u/2);
+    const yaw=.4,pitchAngle=d.pitch_limits_rad[1];
+    get('Turret').rotation.y=yaw;pitch.rotation.z=pitchAngle;fold(p);
+    const pose=optic.sample({muzzle_reach_m:d.muzzle_reach_m},yaw,pitchAngle);
+    const [x,y,z]=table[at].map((a,j)=>u%2?(a+table[at+1][j])/2:a);
+    check(pose,eye);check(pose,pitch,v(x,z,y));
+    close(pose.forward,pose.direction);
+  }
+});
+test('ORIGIN gas springs stay extended throughout the tunnel track after death',async()=>{
+  const d=designs[2735],asset=await load(d.asset),fold=bindFoldingOmni(asset);
+  const cad=asset.getObjectByName('Robot'),data=cad.userData.originLeg;
+  const hip=(typeof data==='string'?JSON.parse(data):data).hip_height_m;
+  for(const progress of [0,.1,.5,1]){
+    fold(progress,[d.leg_max_m,d.leg_max_m],0,undefined,true);
+    for(const name of ['Wheel_0','Wheel_1']){
+      const {x,y}=asset.getObjectByName(name).position;
+      assert.ok(Math.abs(Math.hypot(x,hip-y)*cad.scale.x-d.leg_max_m)<1e-6);
+    }
+  }
+});
+test('ORIGIN VT03 rides the roller deck and the pilot sees from its recessed glass',async()=>{
   const d=designs[2735],asset=await load(d.asset),get=n=>asset.getObjectByName(n);
   const head=get('GunPitch'),tx=get('VT03'),eye=get('OpticalCenter'),optic=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
   assert.equal(tx.parent,head);assert.equal(eye.parent,tx);
-  close(tx.position,v(.081495,.02521,0));close(eye.position,v(.073602,.0139504,0));
+  close(tx.position,v(-.0283525,.0205,0));close(eye.position,v(.073602,.0139504,0));
   const chassis=[];asset.traverse(o=>{if(o.isMesh&&!get('Turret').getObjectById(o.id))chassis.push(o)});
   for(const p of [0,.25,.5,.75,1])for(const angle of [0,...d.pitch_limits_rad]){
     for(let i=0;i<24;i++){
       const yaw=i*Math.PI/12;
       get('Turret').rotation.y=yaw;head.rotation.z=angle;fold(p);asset.updateMatrixWorld(true);
       const pose=optic.sample({},yaw,angle);
-      check(pose,head,v(.155097,.0391604,0));
+      check(pose,head,v(.0452495,.0344504,0));
       // Probe the glass clear of both the centre coating and the radial seams.
       const from=eye.localToWorld(v(.02,.00465,.001));
       const hit=new T.Raycaster(from,pose.forward.clone().negate(),0,.03).intersectObject(tx)[0];
@@ -150,6 +183,26 @@ test('Folded and raised infantry and sentry shots use the lens in the posed rig'
     }
   }
 });
+test('heavy steering stops on the sight ray and horizon leveling preserves the lens',async()=>{
+  const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
+  const optics=bindGroundOptics(asset),cam=new T.PerspectiveCamera();
+  const frame=time=>({time,court:{width:28,height:15,terrain:[]}});
+  for(const launcher of ['locked','fitted'])for(const hz of [30,60,120]){
+    const r={role:'heavy',alive:true,team:'red',model_slot:2711,x:0,y:0,z:0,arm_mode:'stow',
+      launcher,ammo:1,carried_units:0,muzzle_height_m:.64,muzzle_reach_m:.3};
+    for(let i=0;i<=hz;i++){
+      const t=i/hz,yaw=Math.min(1.5,4.5*t)-1.5*t,pitch=.04*Math.sin(t*12);
+      asset.rotation.set(.12*Math.sin(t*10),-1.5*t,0);
+      poseHeavyFrame(rig,frame(t),i?frame(t-1/hz):null,r,r,1,yaw,pitch,true);
+      const pose=optics.sample(r,yaw,pitch);
+      const ray=v(Math.cos(pitch)*Math.cos(yaw),Math.sin(pitch),-Math.cos(pitch)*Math.sin(yaw)).applyQuaternion(asset.quaternion);
+      rideLens(cam,pose,undefined,true);
+      close(cam.position,pose.position);
+      close(cam.getWorldDirection(v()),ray);
+      assert.ok(Math.abs(v(1,0,0).applyQuaternion(cam.quaternion).y)<1e-6);
+    }
+  }
+});
 test('H01 quick connector carries the lens before and after fitting; 2712 mast moves independently',async()=>{
   const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
   const quick=bindGroundOptics(asset);
@@ -173,5 +226,31 @@ test('H01 quick connector carries the lens before and after fitting; 2712 mast m
     close(pos,b.position);close(forward,b.forward);
     assert.equal(mast.getObjectByName('MastYaw').rotation.y,yaw);
     assert.equal(mast.getObjectByName('MastPitch').rotation.z,pitch);
+  }
+});
+
+test('sentry cockpit retains the rig and follows the optical frame through death and inversion',async()=>{
+  for(const id of [2771,2773,2774,2775,2776]){
+    const d=designs[id],asset=await load(d.asset),root=new T.Group();
+    root.add(asset);
+    const lens=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
+    const cam=new T.PerspectiveCamera(64,16/9,.01,160);
+    const glass=asset.getObjectByName('VisionGlass');
+    lens.cockpit(true);
+    if(id===2771)assert.equal(glass.visible,false);
+    fold(.6,undefined,undefined,0);lens.steer(0,0);
+    rideLens(cam,lens.sample({...d,alive:true},0,0));
+    const origin=cam.position.clone(),forward=cam.getWorldDirection(v()),up=cam.up.clone();
+    for(const angle of [-.4,-Math.PI/2,-Math.PI,-2*Math.PI]){
+      root.position.set(angle,.3,1);
+      root.rotation.set(.23,.47,angle);
+      rideLens(cam,lens.sample({...d,alive:false},0,0));
+      close(cam.position,root.localToWorld(origin.clone()));
+      close(cam.getWorldDirection(v()),forward.clone().applyQuaternion(root.quaternion));
+      close(cam.up,up.clone().applyQuaternion(root.quaternion));
+      for(const name of ['Chassis','Turret','GunPitch'])assert.ok(asset.getObjectByName(name).visible);
+    }
+    lens.cockpit(false);
+    if(id===2771)assert.equal(glass.visible,true);
   }
 });

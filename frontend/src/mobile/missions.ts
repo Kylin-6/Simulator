@@ -27,6 +27,7 @@ function pointInfantry(f:Frame,friends:Robot[]){
 // fire, short contests and folds. Dwell starts on arrival, never on dispatch.
 export class Mission{
   nav=new Navigator();
+  refillSince?:number;
   readonly patrol=new Patrol();
   job='';
   goal?:Point;
@@ -43,7 +44,7 @@ export class Mission{
   private lastProgress=0;
   private retreat=0;
 
-  decide(f:Frame,r:Robot){
+  decide(f:Frame,r:Robot,resupply=false){
     const a=f.court,team=r.team,enemy=other(team),now=f.time;
     if(r.role==='sentry'&&r.commander_marker){
       const action=this.patrol.drive(f,r);
@@ -92,7 +93,7 @@ export class Mission{
       return this.goal=local(a,team,points[this.index]);
     };
     let goal:Point;
-    if(r.weak)goal=choose('recover',[[1.65,13.45]]);
+    if(r.weak||resupply)goal=choose('recover',guard?[[2.1,12.48]]:[[1.65,13.45]]);
     else if((guard||r!==lead)&&(base.controller!==team||base.active.includes(enemy)))goal=choose('base',[[6.571,7.5],[4.15,6],[4.15,9]]);
     else if(guard&&rm26(r)&&tunnel&&!contest&&covered&&attack.active.includes(team))
       goal=captured&&f.bases[enemy].armor_open?choose('siege',siege):choose('support',support);

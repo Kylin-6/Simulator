@@ -47,22 +47,20 @@ fs.mkdirSync(out,{recursive:true});
     await tap('单人训练');
     await page.setViewportSize({width:640,height:320});
     await snap('compact-seat');
-    const rail=await page.locator('.bay-rail').boundingBox();
-    for(const button of await page.locator('.bay-members button').all()){
-      const box=await button.boundingBox();
-      assert.ok(box.y>=rail.y-.5&&box.y+box.height<=rail.y+rail.height+1);
+    for(const team of await page.locator('.bay-rail').all()){
+      const rail=await team.boundingBox();
+      for(const button of await team.locator('.bay-members button').all()){
+        const box=await button.boundingBox();
+        assert.ok(box.y>=rail.y-.5&&box.y+box.height<=rail.y+rail.height+1);
+      }
     }
     await page.setViewportSize({width:844,height:390});
     await tap('蓝方');
-    await page.locator('[data-slot="4"]').tap();
+    await page.locator('[data-team="blue"] [data-slot="4"]').tap();
     await snap('blue');
     await tap('红方');
-    await page.locator('[data-slot="7"]').tap();
-    await tap('编辑阵容与外观');
-    await page.locator('[data-slot="7"]').tap();
-    await page.locator('[data-model="2773"]').tap();
-    await snap('formation');
-    await tap('完成编成');
+    await page.locator('[data-team="red"] [data-slot="7"]').tap();
+    await page.locator('[data-model-picker]').selectOption('2773');
     await snap('seat');
     await tap('开始比赛');
     await page.locator('.cer-skip').waitFor();
@@ -124,7 +122,7 @@ fs.mkdirSync(out,{recursive:true});
     await page.waitForFunction(()=>Math.hypot(...window.lastStep.red[7].move)===0);
     await tap('暂停');await tap('退出驾驶');await tap('确认结束比赛');
     await tap('调整阵容');
-    await page.locator('[data-slot="6"]').tap();
+    await page.locator('[data-team="red"] [data-slot="6"]').tap();
     await tap('开始比赛');
     await tap('跳过展示');
     await tap('进入倒计时');

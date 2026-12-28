@@ -78,7 +78,7 @@ async function open() {
   for (const event of ['will-navigate','will-redirect'])
     win.webContents.on(event,(e,url)=>{if(!owned(url))e.preventDefault()});
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'云房间',submenu:[
-    require('./update.cjs').install(app,ses,origin,()=>win),
+    require('./update.cjs').install(origin,()=>win),
     {label:'读取已有完整版资源…',click:async()=>{
       const result=await dialog.showOpenDialog(win,{title:'选择完整版的 frontend/dist/assets 文件夹',properties:['openDirectory']});
       if(result.canceled)return;

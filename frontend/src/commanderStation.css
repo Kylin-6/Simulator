@@ -100,6 +100,8 @@
 .command-deliveries b{color:var(--signal)}
 .command-sentry .sentry-tabs button[aria-pressed=true],.command-sentry .sentry-submit button:enabled{background:var(--signal);color:#101b15}
 .command-station .command-dart-monitor{left:auto;right:var(--inset);top:23%;z-index:3;width:min(31cqw,42cqh,460px)}
+.command-station .command-dart-monitor:has(figure:nth-child(2)){width:min(39cqw,82cqh,760px)}
+.command-station .command-dart-monitor:has(figure:nth-child(3)){width:min(39cqw,58cqh,720px)}
 .command-station:has(.command-dart-monitor canvas:not([hidden])) .command-ordnance{visibility:hidden}
 @container(max-height:680px){
   .command-drawer{padding:12px}

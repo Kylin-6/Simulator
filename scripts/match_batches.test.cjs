@@ -12,7 +12,7 @@ function load(name,extra=''){
   return scope.exports;
 }
 const {batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
-for(const name of ['teamMaterials','rigidMeshes','rmCad','serialInfantry','robotFinish'])deps['./'+name]=load(name+'.ts');
+for(const name of ['teamMaterials','rigidMeshes','rmCad','robotFinish'])deps['./'+name]=load(name+'.ts');
 const {cloneForTeam}=deps['./teamMaterials'];
 const {batchStaticStructure,batchFlyingBody}=deps['./rigidMeshes'];
 async function model(name,prepare=s=>s){

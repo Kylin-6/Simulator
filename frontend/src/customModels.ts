@@ -1,9 +1,8 @@
-import {installSpeedWindows} from './sm01';
 import rm26Assets from './rm26Assets.json';
 import {prepareLightBar} from './refereeLightBar';
 import {withSidePlates} from './sidePlate';
 import {BALANCE_CAD,OMNI_CAD} from './rmCad';
-import {bindBalancePitch} from './balancePitch';
+import {bindBalancePitch,splitHeadRollers,install3508} from './balancePitch';
 import * as THREE from 'three';
 import {useGLTF} from '@react-three/drei';
 import {robotAssetUrl} from './heavyConcept';
@@ -52,11 +51,12 @@ export function prepareRobotScene(scene:THREE.Object3D,url:string,animated:boole
 }
 function finishScene(scene:THREE.Object3D,url:string,animated:boolean){
   if(url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb'||Object.prototype.hasOwnProperty.call(rm26Assets,url)){
+    splitHeadRollers(scene);install3508(scene);
     scene.userData.whiteArmorDigits=true;
     return finishCadRobot(scene);
   }
   if(url===BALANCE_CAD)bindBalancePitch(scene);
-  if(!isCustomAsset(url))installSpeedWindows(scene);
+  if(url===BALANCE_CAD||url===OMNI_CAD||['dogleg','A234'].includes(scene.getObjectByName('Chassis')?.userData.rm27)){splitHeadRollers(scene);install3508(scene);}
   if(url===OMNI_CAD||url===BALANCE_CAD||scene.getObjectByName('Chassis')?.userData.rm27==='dogleg'||scene.getObjectByName('Chassis')?.userData.rm27==='A234'||scene.getObjectByName('Chassis')?.userData.rm27==='TDT')return finishCadRobot(scene);
   if(isCustomAsset(url))return fitCustomModel(scene,url);
   if(DRONE_ASSET.test(url))return finishRobot(scene,url,batchFlyingBody);

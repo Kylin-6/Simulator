@@ -1,4 +1,5 @@
-import {writeFileSync,mkdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import * as T from 'three';
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {rig} from './geometry.mjs';
@@ -6,7 +7,8 @@ import {sample,clips} from './motion.mjs';
 
 const out=new URL('../../build/dual-heavy/',import.meta.url);
 mkdirSync(new URL('views/',out),{recursive:true});
-const {scene,tracks,apply}=await rig();
+const compare=process.argv.includes('--compare');
+const {scene,tracks,apply}=await rig(compare);
 const animations=clips.map(clip=>{
   const times=[],values=tracks.map(()=>[]);
   for(let i=0;i<=Math.round(clip.seconds*60);i++){
@@ -32,7 +34,7 @@ globalThis.FileReader=class{
 };
 const glb=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true,animations});
 const target=new URL('../../frontend/public/assets/robot-heavy-dual.glb',import.meta.url);
-writeFileSync(new URL('robot-heavy-dual.glb',out),new Uint8Array(glb));
+if(!compare)writeFileSync(new URL('robot-heavy-dual.glb',out),new Uint8Array(glb));
 // The field owns its fixtures. Ship a rig with no demonstration geometry or
 // animation buffers. Live joints are driven by the simulation clock.
 for(const n of ['Station','Level4Station'])scene.getObjectByName(n).removeFromParent();
@@ -40,7 +42,19 @@ for(const [node] of tracks)node.userData.motionBoundary=true;
 for(const key of ['DualBar','ChestSeat'])scene.getObjectByName(key).userData.motionBoundary=true;
 for(const n of ['ChestModule','LeftUnit','RightUnit'])scene.getObjectByName(n).scale.setScalar(1);
 const runtime=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true});
+if(compare){
+  writeFileSync(new URL('frames.glb',out),new Uint8Array(runtime));
+  process.exit(0);
+}
 writeFileSync(target,new Uint8Array(runtime));
+// The gallery and match viewer cache models by the runtime GLB digest.
+const revisions=new URL('../../frontend/src/heavyConcept.ts',import.meta.url);
+const source=readFileSync(revisions,'utf8');
+const revision=createHash('sha256').update(new Uint8Array(runtime)).digest('hex').slice(0,12);
+const entry=/\[HEAVY_DUAL,'[a-f0-9]{12}'\]/;
+if(!entry.test(source))throw Error('Missing HEAVY_DUAL asset revision');
+const updated=source.replace(entry,`[HEAVY_DUAL,'${revision}']`);
+if(updated!==source)writeFileSync(revisions,updated);
 let faces=0,parts=0;
 scene.traverse(o=>{if(o.isMesh){parts++;faces+=(o.geometry.index??o.geometry.attributes.position).count/3}});
 console.log({parts,faces,bytes:glb.byteLength,runtime:runtime.byteLength,animations:animations.map(c=>c.name)});

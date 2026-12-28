@@ -365,3 +365,36 @@ impl Scheduler {
         Ok(json!({"motion":motion,"cross":nav.crossing.is_some()}))
     }
 }
+
+#[test]
+#[ignore = "runs a complete match"]
+fn ammo_economy_full_match() {
+    let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    let seats: Vec<_> = e.robots.iter().filter(|r| r.role != "aerial").map(|r|
+        json!({"team":r.team,"slot":r.slot,"kind":if r.role=="heavy" {"heavy"} else {"ground"}})).collect();
+    let mut scheduler = Scheduler::default();
+    scheduler.setup(&e, &json!({"interval":2,"seats":seats,"orders":{}})).unwrap();
+    let q = json!({"commands":{"red":{},"blue":{},"player_drive":true},"manual":{},"patrols":[]});
+    let mut purchases = [0_u64; 2];
+    while e.status != "finished" {
+        let (frame, actions) = scheduler.step(&mut e, 1, &q).unwrap();
+        for event in list(&frame["events"]) {
+            if event["type"] == "ammo_purchase" && e.robots.iter().any(|r| r.role == "infantry" && event["robot"] == r.id) {
+                purchases[usize::from(yes(&event["remote"]))] += event["amount"].as_u64().unwrap();
+            }
+        }
+        for r in &e.robots {
+            if r.role == "sentry" {
+                assert!(actions[&r.team][r.slot.to_string()].get("buy_ammo").is_none());
+            }
+        }
+        if e.tick % 1200 == 0 || e.status == "finished" {
+            println!("{}s local/remote {purchases:?} red {} blue {} {:?}", e.time(), e.teams["red"].purchased_17, e.teams["blue"].purchased_17,
+                e.robots.iter().filter(|r| r.role=="infantry" || r.role=="sentry")
+                    .map(|r| (&r.id,r.ammo,r.instant_revives,r.last_shot_time)).collect::<Vec<_>>());
+            if e.time() <= 300. {
+                assert!(e.teams.values().all(|team| team.purchased_17 < 1000));
+            }
+        }
+    }
+}

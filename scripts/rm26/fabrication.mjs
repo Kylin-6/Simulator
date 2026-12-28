@@ -1,6 +1,6 @@
 import {vt03Body,vt03Lens} from '../ground_parts.mjs'
 import * as T from 'three'
-import {plate,group,disc,ring,geo,rod,wire,panel,box,black,edge,steel,glass,carbon,silver,PI,sides,oct} from '../tunnel_trio/parts.mjs'
+import {camera,plate,group,disc,ring,geo,rod,wire,panel,box,black,edge,steel,glass,carbon,silver,PI,sides,oct} from '../tunnel_trio/parts.mjs'
 
 // Cut profiles are local to the plate, with straight webs and small internal fillets.
 function outline(path,pts,r){
@@ -45,13 +45,11 @@ export function truss(p,m,x,y,z,w,h,t,count=3){
   }
   return profile(p,m,x,y,z,oct(w/2,h/2,7),t,holes,3)
 }
-const lens=glass.clone(),filter=glass.clone()
-lens.color.setHex(0x162946);filter.color.setHex(0x222b32)
 // +Z projects to the left of a front-on observer. The camera pose remains
-// upright even though the VT03 casting sits upside down under its top plate.
-export function transmitter(head,eye){
-  const vt=group(head,'VT03Inverted',...eye)
-  vt.rotation.x=PI
+// upright for both the roof-mounted and suspended versions.
+export function transmitter(head,eye,inverted=true){
+  const vt=group(head,inverted?'VT03Inverted':'VT03Upright',...eye)
+  if(inverted)vt.rotation.x=PI
   vt03Body((g,color,x,y,z)=>{
     const mat=black.clone()
     mat.color.setHex(color)
@@ -62,30 +60,19 @@ export function transmitter(head,eye){
 export function optics(head,eye,aim,compact=false){
   transmitter(head,eye)
   aimCamera(head,aim,compact)
-  for(const [x,y,z] of [eye,aim]){
-    box(head,steel,x-48,y-17,z*.77,11,4,Math.abs(z)*.74,1)
-    wire(head,black,[[x-63,y-5,z],[x-76,y-8,z*.94],[x-80,y-8,z*.68],[x-52,y-12,z*.38]],2.2)
-  }
+  const [x,y,z]=eye
+  box(head,steel,x-48,y-17,z*.77,11,4,Math.abs(z)*.74,1)
+  wire(head,black,[[x-63,y-5,z],[x-76,y-8,z*.94],[x-80,y-8,z*.68],[x-52,y-12,z*.38]],2.2)
 }
 export function aimCamera(head,aim,compact){
   const cam=group(head,'AimCamera',...aim)
-  const r=compact?16.5:18.5
-  box(cam,black,-59,0,0,52,37,37,3)
-  for(let k=0;k<4;k++)disc(cam,edge,-56,(k-1.5)*9,-20,4.3,54,'x',10)
-  disc(cam,black,-21,0,0,r,37,'x',36)
-  for(let i=0;i<3;i++)ring(cam,edge,-26+i*8,0,0,r+.7,2.5,2,'x',26)
-  disc(cam,filter,-1.5,0,0,r-2,1.5,'x',30)
-  ring(cam,steel,-1,0,0,r,2,3,'x',32)
-  ring(cam,black,-.6,0,0,r-1,3.3,3,'x',32)
-  disc(cam,lens,0,0,0,r*.63,1,'x',32)
-  disc(cam,glass,.5,0,0,r*.27,1,'x',22)
-  const front=group(cam,'',-1,0,0)
-  front.rotation.y=PI/2
-  for(const s of sides){
-    box(front,steel,s*21,0,0,3,43,4,1)
-    box(front,edge,0,s*20,0,43,3,4,1)
-    for(const k of sides)disc(front,silver,s*21,k*17,2,1.8,2,'z',8)
+  camera(cam,0,0,0)
+  // Taurus bridges to the pitch frame. TCR already has a full CAD sleeve.
+  if(compact)for(const x of [-69,-18]){
+    box(head,steel,aim[0]+x,aim[1]-15,aim[2]+34,9,5,30,1)
+    disc(cam,silver,x,-15,-19.7,2,1.4,'z',10)
   }
+  wire(head,black,[[aim[0]-86,aim[1]+6,aim[2]],[aim[0]-94,aim[1]+6,aim[2]],[aim[0]-102,aim[1],aim[2]+7],[aim[0]-108,aim[1]-8,aim[2]+26]],2)
   return cam
 }
 

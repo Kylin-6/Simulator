@@ -7,7 +7,7 @@ import {bindFoldingOmni as bindInfantry} from './rmCad';
 // Scene and preview supply the total yaw and the absolute head elevation each frame.
 // The two yaw axes are parallel but 30 mm apart. Counter-rotate the head on the 113 mm arm.
 // This simulator clearance sequence is also used by physics::muzzle.
-export function bindFoldingOmni(asset:Object3D):(progress:number,legs?:number[],hip?:number,fine?:number)=>void {
+export function bindFoldingOmni(asset:Object3D):(progress:number,legs?:number[],hip?:number,fine?:number,dead?:boolean)=>void {
   const model=asset.getObjectByName('Chassis')?.userData.rm27;
   if(model==='NJUST'||model==='ORIGIN'||Object.prototype.hasOwnProperty.call(rm26Assets,'/assets/rm27/'+model+'.glb'))return bindFoldingInfantry(asset);
   if(model==='TDT')return bindTdt(asset);

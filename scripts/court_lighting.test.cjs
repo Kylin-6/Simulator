@@ -157,9 +157,9 @@ test('FI02: four recessed windows use the plate diffuser and follow the chassis'
   g.geometry.dispose();plate.dispose();
 });
 
-test('the 17 mm charge stays with the feed and only the moving projectile has a short streak',()=>{
+test('the 17 mm tracer emits only the moving projectile with no chassis-space glow',()=>{
   for(const name of ['types','ricochets'])deps['./'+name]=load(name+'.ts');
-  const {FxWorld}=load('Effects.tsx','\nexport {FxWorld};');
+  const {FxWorld}=load('effects.tsx','\nexport {FxWorld};');
   const r={id:'red-7',x:14,y:7.5,z:.15,role:'sentry',alive:true,ammo:2,muzzle_height_m:.45,aim:0,pitch:0};
   const p={x:15,y:7.5,z:.6,id:1,vx:23,vy:0,vz:0,radius:.0084,role:'sentry'};
   const frame={court:{width:28,height:15},robots:[r],projectiles:[p],dt:.05};
@@ -172,19 +172,12 @@ test('the 17 mm charge stays with the feed and only the moving projectile has a 
     assert.ok(Math.abs(balls.instanceMatrix.array[0]-p.radius)<1e-6);
     const width=spark.getAttribute('aEnd').getX(0)-spark.getAttribute('aStart').getX(0);
     const colour=new THREE.Vector3().fromBufferAttribute(light.getAttribute('aColor'),light.drawRange.count-1);
-    const feed=new THREE.Vector3().fromBufferAttribute(light.getAttribute('position'),0);
-    return {width,feed,colour,points:light.drawRange.count};
+    return {width,colour,points:light.drawRange.count};
   }
   const a=sample();
-  assert.equal(a.points,2);
+  assert.equal(a.points,1);
   assert.ok(a.colour.y>a.colour.x&&a.colour.x>a.colour.z);
   assert.ok(a.width>.1&&a.width<.22);
-  r.aim=2.7;r.pitch=-.6;
-  assert.deepEqual(sample().feed,a.feed);
-  r.quaternion=[0,Math.sin(.1),0,Math.cos(.1)];
-  const tilted=sample().feed;
-  assert.ok(tilted.x>.07&&tilted.y<a.feed.y);
-  assert.ok(Math.abs(tilted.distanceTo(new THREE.Vector3(0,.15,0))-.395)<1e-6);
   r.ammo=0;assert.equal(sample().points,1);
   r.ammo=2;r.alive=false;assert.equal(sample().points,1);
   r.alive=true;r.role='heavy';p.role='heavy';p.radius=.02125;
@@ -192,10 +185,106 @@ test('the 17 mm charge stays with the feed and only the moving projectile has a 
   assert.ok(Math.abs(sample().width-23*.035)<1e-5);
 });
 
+function fieldEffects(){
+  for(const name of ['types','ricochets'])deps['./'+name]=load(name+'.ts');
+  const {FxWorld}=load('effects.tsx','\nexport {FxWorld};');
+  const fx=new FxWorld();
+  fx.court={width:28,height:15,terrain:[],obstacles:[]};
+  return fx;
+}
+
+test('a scored contact keeps its rebound without lighting the same plate twice',()=>{
+  const fx=fieldEffects(),r={id:'blue-4',team:'blue',x:14,y:7.5,z:0};
+  const feed={frame:{court:fx.court,robots:[r],projectiles:[]}};
+  const at={x:14.25,y:7.5,z:.25,team:'red',tick:1};
+  fx.spawn({...at,type:'hit',robot:r.id,damage:19},feed,1);
+  const sparks=fx.sparks.items.length,lights=fx.glow.items.length;
+  assert.ok(sparks>0&&sparks<=5&&lights>0);
+  assert.ok(fx.glow.items.every(s=>s.p.x===.25&&Math.max(s.s0,s.s1)<.4));
+  fx.spawn({...at,type:'impact',radius:.0084,rebound:{vx:-2,vy:0,vz:1}},feed,1);
+  assert.equal(fx.glow.items.length,lights);
+  assert.equal(fx.sparks.items.length,sparks);
+  const balls=new THREE.InstancedMesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial(),1);
+  fx.tracers(feed,1,balls);
+  assert.equal(balls.count,1);
+  assert.ok(Math.abs(balls.instanceMatrix.array[0]-.0084)<1e-6);
+  fx.spawn({...at,type:'outpost_hit',target_team:'blue',damage:200},feed,1);
+  assert.ok(fx.sparks.items.length-sparks>sparks);
+  assert.ok(fx.flashes[0].range<2);
+});
+
+test('destruction is local, retains team colour and expires when the match advances',()=>{
+  for(const team of ['red','blue']){
+    const fx=fieldEffects(),feed={frame:null};
+    fx.explode(new THREE.Vector3(0,.3,0),team);
+    const flash=fx.flashes[0];
+    assert.equal(flash.c.r>flash.c.b,team==='red');
+    assert.ok(flash.range<=2&&fx.sparks.items.length<=24&&fx.smoke.items.length<=8);
+    const before=fx.sparks.items[0].p.clone();
+    fx.step(0,feed,1);fx.writeLights([],0);
+    assert.equal(flash.age,0);
+    assert.ok(fx.sparks.items[0].p.equals(before));
+    for(let i=0;i<36;i++){fx.step(.05,feed,1);fx.writeLights([],.05);}
+    assert.equal(fx.sparks.geometry.instanceCount+fx.glow.geometry.drawRange.count+
+      fx.smoke.geometry.drawRange.count+fx.flashes.length,0);
+  }
+});
+
+test('respawn ticks are sampled at the new pose, conform to the slope and skip a high ledge',()=>{
+  const fx=fieldEffects();
+  fx.court.floor_slope_deg=1.5;
+  fx.court.terrain=[{x:14.12,y:3,w:1,h:2,elevation:.35}];
+  const r={id:'red-3',team:'red',x:14,y:4,z:.105};
+  const feed={frame:{court:fx.court,robots:[r]},previous:{robots:[{...r,x:5}]}};
+  fx.spawn({type:'respawn',robot:r.id,tick:10},feed,0);
+  const marks=fx.sparks.items;
+  assert.equal(marks.length,6);
+  assert.ok(marks.every(({p,floor})=>p.x<0&&Math.abs(p.x)<.6&&p.y>floor&&floor===fx.ground(p.x,p.z)));
+  assert.ok(new Set(marks.map(s=>s.floor)).size>1);
+  fx.clear();assert.equal(fx.sparks.items.length,0);
+});
+
+test('combat readouts group by match timestamps and reset on gaps, respawn or seek',()=>{
+  for(const name of ['types','pilotRune','matchBatches','mechanismProgress','teamMaterials'])deps['./'+name]={};
+  const {emptyReadout,recordStrike,damp}=load('hud.tsx','\nexport {emptyReadout,recordStrike,damp};');
+  const state=emptyReadout();
+  for(const tick of [269,270,273,274,274,276,277])recordStrike(state,{type:'hit',tick,damage:19},.05);
+  recordStrike(state,{type:'level_up',tick:278},.05);
+  assert.equal(state.hits,7);assert.equal(state.damage,133);assert.equal(state.levelAt,278*.05);
+  recordStrike(state,{type:'hit',tick:288,time:14.44,damage:16},.05);
+  assert.equal(state.hits,1);assert.equal(state.damage,16);assert.equal(state.hitAt,14.44);
+  recordStrike(state,{type:'respawn',tick:290},.05);
+  assert.equal(state.hits,0);assert.equal(state.damage,0);
+  const bar={},feed={generation:'start',speed:2,paused:false};
+  damp(bar,1,.02,feed);damp(bar,.5,.02,feed);
+  assert.ok(bar.trail>.5&&bar.flash>0);
+  const previous={...bar};feed.paused=true;damp(bar,.5,.05,feed);
+  assert.deepEqual(bar,previous);
+  feed.generation='seek';damp(bar,.25,.05,feed);
+  assert.equal(bar.trail,.25);assert.equal(bar.flash,0);
+});
+
+test('crowded combat labels clear a neighbouring health bar in the current camera plane',()=>{
+  for(const name of ['types','pilotRune','matchBatches','mechanismProgress','teamMaterials'])deps['./'+name]={};
+  const {BILLBOARDS,alignBillboards,fitPlate,fitReadout}=load('hud.tsx','\nexport {BILLBOARDS,fitPlate,fitReadout};');
+  const eye=new THREE.PerspectiveCamera(42,16/10,.1,220);
+  eye.updateMatrixWorld();
+  const bar=new THREE.Group(),label=new THREE.Mesh();
+  bar.position.set(0,.33,-6);label.position.set(0,0,-6);
+  label.userData={structure:false,aspect:2};
+  BILLBOARDS.set(label,fitReadout);BILLBOARDS.set(bar,fitPlate);
+  alignBillboards(eye,{width:1440,height:900});
+  assert.ok(label.position.y-label.scale.y/2>bar.position.y+bar.scale.y*.31);
+  const lifted=label.position.y;
+  bar.visible=false;label.position.set(0,0,-6);
+  alignBillboards(eye,{width:1440,height:900});
+  assert.ok(label.position.y<lifted);
+});
+
 test('A234 and PlateFace exports distinguish armour from LI01 and speed modules',()=>{
   const {plateLamp,frontOnZ}=deps['./robotSignals'];
   const files=['/assets/rm27/A234.glb','/assets/rm27/ORIGIN.glb','/assets/rm27/NJUST.glb',
-    ...Object.keys(require('../frontend/src/rm26Assets.json'))];
+    ...Object.keys(JSON.parse(fs.readFileSync(path.join(__dirname,'../frontend/src/rm26Assets.json'),'utf8')))];
   for(const url of files){
     const file=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
     const g=JSON.parse(file.subarray(20,20+file.readUInt32LE(12)));

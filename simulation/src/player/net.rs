@@ -15,11 +15,111 @@ use tokio_rustls::{
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as Remote};
 type ResultNet<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const PROTOCOL: &str = "ARTINX-SOUL/1";
+#[derive(Clone, Copy)]
+enum Endpoint {
+    Lan,
+    Team(&'static FilePath),
+    Public,
+}
+fn cloud_endpoint() -> Endpoint {
+    for root in [FilePath::new("."), FilePath::new(".soul_data/cloud")] {
+        if root.join("scripts/cloud-address.txt").is_file() {
+            return Endpoint::Team(root);
+        }
+    }
+    Endpoint::Public
+}
+// The portable game uses the Android player's HTTPS endpoint and trust anchor.
+// Neither a URL from the UI nor a discovered LAN host can receive a room password.
+#[cfg(windows)]
+fn public_room() -> ResultNet<(SocketAddrV4, TlsConnector)> {
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_slice(include_bytes!(
+        "../../../android/res/raw/artinx_room.crt"
+    ))?)?;
+    let cfg = rustls::ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok((
+        "111.170.46.186:62719".parse()?,
+        TlsConnector::from(Arc::new(cfg)),
+    ))
+}
+#[cfg(not(windows))]
+fn public_room() -> ResultNet<(SocketAddrV4, TlsConnector)> {
+    Err("此版本未配置云房间".into())
+}
+#[derive(Debug)]
+struct Admission(StatusCode);
+impl std::fmt::Display for Admission {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "房间准入失败 ({})", self.0)
+    }
+}
+impl std::error::Error for Admission {}
+
 struct Upstream {
     addr: SocketAddrV4,
     tls: Option<TlsConnector>,
     cookie: String,
     config: V,
+    dist: std::path::PathBuf,
+}
+// A checkout can be ahead of the live server. Only use an unpacked release
+// from this project if its actual files reproduce the server's build ID.
+// Keep the ordering and page set in sync with scripts/player_build.cjs.
+fn verified_dist(root: &FilePath, expected: &str) -> Option<()> {
+    let manifest: V = serde_json::from_slice(&fs::read(root.join("release.json")).ok()?).ok()?;
+    if manifest["build"] != expected
+        || fs::read_to_string(root.join("build.txt")).ok()?.trim() != expected
+    {
+        return None;
+    }
+    let files = manifest["files"].as_object()?;
+    let mut names = vec!["client.html", "host.html", "assets/referee.html"];
+    files.get("index.html")?;
+    for name in files.keys() {
+        if name != "index.html"
+            && (!name.starts_with("assets/")
+                || name.ends_with(".html")
+                || name.split('/').any(|s| matches!(s, "" | "." | ".."))
+                || name.contains([':', '\\']))
+        {
+            return None;
+        }
+        names.push(name);
+    }
+    names.sort_unstable();
+    let mut hash = Sha256::new();
+    for name in names {
+        let data = fs::read(root.join(name)).ok()?;
+        let digest = Sha256::digest(&data);
+        if let Some(entry) = files.get(name) {
+            if entry[0] != format!("{digest:x}") || entry[1] != data.len() {
+                return None;
+            }
+        }
+        hash.update(name);
+        hash.update([0]);
+        hash.update(digest);
+    }
+    (format!("{:x}", hash.finalize()) == expected).then_some(())
+}
+async fn checkout_release(build: &str) -> Option<std::path::PathBuf> {
+    if !FilePath::new("scripts/prepare_play.cjs").is_file() {
+        return None;
+    }
+    let expected = build.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let root = std::path::PathBuf::from(format!(
+            "build/public-{}/ARTINX-Soul/frontend/dist",
+            env!("CARGO_PKG_VERSION")
+        ));
+        verified_dist(&root, &expected)?;
+        Some(root)
+    })
+    .await
+    .ok()?
 }
 trait Wire: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Wire for T {}
@@ -78,13 +178,16 @@ impl Upstream {
                 .to_vec(),
         ))
     }
-    async fn join(q: &V, cloud: bool) -> ResultNet<Self> {
-        let (addr, tls, code) = if cloud {
-            let root = if FilePath::new("scripts/cloud-address.txt").is_file() {
-                FilePath::new(".")
-            } else {
-                FilePath::new(".soul_data/cloud")
-            };
+    async fn join(q: &V, endpoint: Endpoint) -> ResultNet<Self> {
+        let public = matches!(endpoint, Endpoint::Public);
+        let code = q["code"].as_str().unwrap_or("");
+        if !matches!(endpoint, Endpoint::Lan)
+            && (!q.is_null() || public)
+            && (code.is_empty() || code.chars().count() > 64)
+        {
+            return Err(Admission(StatusCode::BAD_REQUEST).into());
+        }
+        let (addr, tls) = if let Endpoint::Team(root) = endpoint {
             let url = fs::read_to_string(root.join("scripts/cloud-address.txt"))?;
             let addr = url
                 .trim()
@@ -96,10 +199,6 @@ impl Upstream {
             if !invitation.starts_with(b"ARTINX-ROOM-2\n") {
                 return Err("请更新队内联机包".into());
             }
-            let code = q["code"].as_str().unwrap_or("");
-            if !q.is_null() && (code.is_empty() || code.chars().count() > 64) {
-                return Err("请输入房间密码".into());
-            }
             let mut roots = RootCertStore::empty();
             roots.add(CertificateDer::from_pem_file(
                 root.join("scripts/server.crt"),
@@ -110,11 +209,10 @@ impl Upstream {
                     vec![CertificateDer::from_pem_slice(&invitation)?],
                     PrivateKeyDer::from_pem_slice(&invitation)?,
                 )?;
-            (
-                addr,
-                Some(TlsConnector::from(Arc::new(cfg))),
-                Some(code.to_owned()),
-            )
+            (addr, Some(TlsConnector::from(Arc::new(cfg))))
+        } else if public {
+            let (addr, tls) = public_room()?;
+            (addr, Some(tls))
         } else {
             let addr = q["url"]
                 .as_str()
@@ -125,19 +223,30 @@ impl Upstream {
             if !addr.ip().is_private() {
                 return Err("请填写局域网或训练私网的房间地址。".into());
             }
-            (addr, None, None)
+            (addr, None)
         };
         let mut dest = Self {
             addr,
             tls,
             cookie: String::new(),
             config: V::Null,
+            dist: "frontend/dist".into(),
         };
-        if let Some(code) = code.filter(|s| !s.is_empty()) {
+        if dest.tls.is_some() && !code.is_empty() {
             let encoded = form_urlencoded::Serializer::new(String::new())
-                .append_pair("code",&code).finish().into_bytes();
-            let (status,h,_) = dest.http("/api/room/access", Some(encoded)).await?;
-            if status != 303 {
+                .append_pair("code", code)
+                .finish()
+                .into_bytes();
+            let (status, h, _) = dest.http("/api/room/access", Some(encoded)).await?;
+            if public
+                && matches!(
+                    status,
+                    StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+                )
+            {
+                return Err(Admission(status).into());
+            }
+            if status != StatusCode::SEE_OTHER {
                 return Err("房间准入失败".into());
             }
             dest.cookie = h
@@ -147,24 +256,52 @@ impl Upstream {
                 .split(';')
                 .next()
                 .unwrap()
-                .to_owned()
+                .to_owned();
+            if public
+                && !dest
+                    .cookie
+                    .starts_with(&format!("__Host-artinx-{}=", addr.port()))
+            {
+                return Err("房间会话无效".into());
+            }
         }
-        let (status, _, data) = dest.http("/api/lan/room", None).await?;
-        let room: V = serde_json::from_slice(&data)?;
-        if status != 200
-            || room["game"] != PROTOCOL
-            || (!q["instance"].is_null() && q["instance"] != room["instance"])
-        {
-            return Err("房间已更换".into());
-        }
-        if cloud && q.is_null() {
-            dest.config = json!({"room":room});
-            return Ok(dest);
+        // The HTTPS player service deliberately has no pre-login room listing.
+        let mut room = V::Null;
+        if !public {
+            let (status, _, data) = dest.http("/api/lan/room", None).await?;
+            room = serde_json::from_slice(&data)?;
+            if status != 200
+                || room["game"] != PROTOCOL
+                || (!q["instance"].is_null() && q["instance"] != room["instance"])
+            {
+                return Err("房间已更换".into());
+            }
+            if matches!(endpoint, Endpoint::Team(_)) && q.is_null() {
+                dest.config = json!({"room":room});
+                return Ok(dest);
+            }
         }
         let (status, _, data) = dest.http("/api/lan/client", None).await?;
         dest.config = serde_json::from_slice(&data)?;
-        if status != 200 || dest.config["build"] != build()? {
-            return Err("资源版本不匹配".into());
+        let cloud = !matches!(endpoint, Endpoint::Lan);
+        let current = status == 200 && dest.config["build"] == build()?;
+        let release = match dest.config["build"].as_str() {
+            Some(id) if cloud && status == 200 && !current => checkout_release(id).await,
+            _ => None,
+        };
+        let use_browser = public || release.is_some();
+        if let Some(dist) = release {
+            dest.dist = dist;
+        } else if !current {
+            if cloud {
+                let _ = dest.http("/api/room/logout", Some(b"{}".to_vec())).await;
+            }
+            return Err(Admission(StatusCode::CONFLICT).into());
+        }
+        if use_browser {
+            // Reuse the password-only lobby's existing logout and expiry flow.
+            dest.config["health"]["cloud"] = json!(true);
+            dest.config["health"]["cloud_client"] = json!(false);
         }
         dest.config["room"] = room;
         Ok(dest)
@@ -188,9 +325,11 @@ async fn relay(mut ws: WebSocket, dest: Arc<Upstream>, path: String) -> ResultNe
     }
     Ok(())
 }
-pub async fn connect(q: V, cloud: bool) -> ResultNet<u16> {
-    let dest =
-        Arc::new(tokio::time::timeout(Duration::from_secs(12), Upstream::join(&q, cloud)).await??);
+async fn connect(q: V, endpoint: Endpoint, home: String) -> ResultNet<u16> {
+    let dest = Arc::new(
+        tokio::time::timeout(Duration::from_secs(12), Upstream::join(&q, endpoint)).await??,
+    );
+    let public = dest.config["health"]["cloud"] == true && !matches!(endpoint, Endpoint::Lan);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let addr = listener.local_addr()?;
     let mut r = Router::new();
@@ -206,6 +345,7 @@ pub async fn connect(q: V, cloud: bool) -> ResultNet<u16> {
             ),
         );
     }
+    let (signed_out, mut shutdown) = watch::channel(false);
     let r = r
         .route(
             "/api/{*path}",
@@ -229,46 +369,89 @@ pub async fn connect(q: V, cloud: bool) -> ResultNet<u16> {
                 },
             ),
         )
-        .fallback_service(tower_http::services::ServeDir::new("frontend/dist"))
+        .fallback_service(tower_http::services::ServeDir::new(dest.dist.clone()))
         .with_state(dest)
         .layer(axum::middleware::from_fn(
-            move |req: axum::extract::Request, next: axum::middleware::Next| async move {
-                if !valid(&req, addr, false) {
-                    return StatusCode::FORBIDDEN.into_response();
+            move |req: axum::extract::Request, next: axum::middleware::Next| {
+                let signed_out = signed_out.clone();
+                let home = home.clone();
+                async move {
+                    if !valid(&req, addr, false) {
+                        return StatusCode::FORBIDDEN.into_response();
+                    }
+                    if *signed_out.borrow() {
+                        if req.method() == "GET" && req.uri().path() == "/" {
+                            return axum::response::Redirect::to(&home).into_response();
+                        }
+                        return (
+                            StatusCode::UNAUTHORIZED,
+                            Json(json!({"detail":"请重新登录"})),
+                        )
+                            .into_response();
+                    }
+                    let logout = req.method() == "POST" && req.uri().path() == "/api/room/logout";
+                    // The lobby reloads / after logout. A cached index would skip the
+                    // redirect and try to load the previous, revoked room again.
+                    let session_page = public
+                        && (req.uri().path() == "/" || req.uri().path().starts_with("/api/"));
+                    let mut response = next.run(req).await;
+                    if session_page {
+                        response.headers_mut().insert(
+                            axum::http::header::CACHE_CONTROL,
+                            axum::http::HeaderValue::from_static("no-store"),
+                        );
+                    }
+                    if public
+                        && (response.status() == StatusCode::UNAUTHORIZED
+                            || logout && response.status().is_success())
+                    {
+                        signed_out.send_replace(true);
+                    }
+                    response
                 }
-                next.run(req).await
             },
         ));
     tokio::spawn(async move {
-        let _ = axum::serve(listener, r).await;
+        let _ = axum::serve(listener, r)
+            .with_graceful_shutdown(async move {
+                // Logging out and a concurrent lobby poll can both reload /. Reject all
+                // API calls immediately but allow home redirects until the poll times out.
+                let _ = shutdown.wait_for(|ended| *ended).await;
+                tokio::time::sleep(FORWARD_TIMEOUT).await;
+            })
+            .await;
+        announce("closed", addr.port());
     });
     announce("player", addr.port());
     Ok(addr.port())
 }
+const FORWARD_TIMEOUT: Duration = Duration::from_secs(9);
 async fn forward(
     State(d): State<Arc<Upstream>>,
     Path(path): Path<String>,
     body: axum::body::Bytes,
 ) -> Response {
-    if !matches!(
-        path.as_str(),
-        "lan/join"
-            | "lan/ready"
-            | "lan/leave"
-            | "lan/state"
-            | "lan/start"
-            | "lan/desk"
-            | "lan/ruling"
-            | "drive/input"
-            | "drive/control"
-            | "drive/armor"
-            | "commander"
-            | "highlights"
-    ) {
+    if !(path == "room/logout" && d.config["health"]["cloud"] == true)
+        && !matches!(
+            path.as_str(),
+            "lan/join"
+                | "lan/ready"
+                | "lan/leave"
+                | "lan/state"
+                | "lan/start"
+                | "lan/desk"
+                | "lan/ruling"
+                | "drive/input"
+                | "drive/control"
+                | "drive/armor"
+                | "commander"
+                | "highlights"
+        )
+    {
         return StatusCode::FORBIDDEN.into_response();
     }
     match tokio::time::timeout(
-        Duration::from_secs(9),
+        FORWARD_TIMEOUT,
         d.http(&format!("/api/{path}"), Some(body.to_vec())),
     )
     .await
@@ -297,7 +480,11 @@ pub fn valid(req: &axum::extract::Request, addr: std::net::SocketAddr, tls: bool
         .get("sec-fetch-site")
         .is_none_or(|v| v == "same-origin" || v == "none" || req.uri().path() == "/")
 }
-pub async fn local(Path(path): Path<String>, Json(q): Json<V>) -> Response {
+pub async fn local(
+    State(app): State<Shared>,
+    Path(path): Path<String>,
+    Json(q): Json<V>,
+) -> Response {
     if path == "hosting" {
         let Ok(ip) = q["ip"].as_str().unwrap_or("").parse::<std::net::Ipv4Addr>() else {
             return StatusCode::BAD_REQUEST.into_response();
@@ -329,8 +516,19 @@ pub async fn local(Path(path): Path<String>, Json(q): Json<V>) -> Response {
     if !matches!(path.as_str(), "connect" | "cloud/connect") {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match connect(q, path == "cloud/connect").await {
+    let endpoint = if path == "cloud/connect" {
+        cloud_endpoint()
+    } else {
+        Endpoint::Lan
+    };
+    match connect(q, endpoint, app.url.clone()).await {
         Ok(port) => Json(json!({"port":port})).into_response(),
+        Err(e) if matches!(endpoint, Endpoint::Public) => {
+            let status = e
+                .downcast_ref::<Admission>()
+                .map_or(StatusCode::BAD_GATEWAY, |a| a.0);
+            (status, Json(json!({"ok":false}))).into_response()
+        }
         Err(_) => reply(Err(
             "未能连接房间，请检查玩家端口、网络和 HTTPS 证书。".into()
         )),
@@ -350,15 +548,32 @@ pub fn addresses() -> Vec<std::net::Ipv4Addr> {
     out
 }
 pub async fn status(Path(path): Path<String>) -> Response {
-    match path.as_str(){
- "hosting"=>Json(json!({"addresses":addresses(),"running":tokio::net::TcpStream::connect(("127.0.0.1",62717)).await.is_ok()})).into_response(),
- "rooms"=>Json(json!({"available":true,"rooms":rooms()})).into_response(),
- "cloud"=>{let enabled=FilePath::new("scripts/cloud-address.txt").is_file()||FilePath::new(".soul_data/cloud/scripts/cloud-address.txt").is_file();
- let mut v=json!({"enabled":enabled,"online":false});
- if enabled{if let Ok(Ok(d))=tokio::time::timeout(Duration::from_secs(4),Upstream::join(&V::Null,true)).await{v=d.config["room"].clone();v["enabled"]=json!(true);v["online"]=json!(true)}}
- Json(v).into_response()},
- _=>StatusCode::NOT_FOUND.into_response()
- }
+    match path.as_str() {
+        "hosting" => {
+            let running = tokio::net::TcpStream::connect(("127.0.0.1", 62717))
+                .await
+                .is_ok();
+            Json(json!({"addresses":addresses(),"running":running})).into_response()
+        }
+        "rooms" => Json(json!({"available":true,"rooms":rooms()})).into_response(),
+        "cloud" => {
+            let endpoint = cloud_endpoint();
+            if matches!(endpoint, Endpoint::Public) {
+                return Json(json!({"enabled":cfg!(windows),"password_only":true})).into_response();
+            }
+            let mut v = json!({"enabled":true,"online":false});
+            if let Ok(Ok(d)) =
+                tokio::time::timeout(Duration::from_secs(4), Upstream::join(&V::Null, endpoint))
+                    .await
+            {
+                v = d.config["room"].clone();
+                v["enabled"] = json!(true);
+                v["online"] = json!(true);
+            }
+            Json(v).into_response()
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 static ROOMS: LazyLock<Mutex<Vec<(Instant, V)>>> = LazyLock::new(Default::default);
 fn rooms() -> V {

@@ -1,15 +1,26 @@
 // node scripts/rm26/build.mjs [--register]   (Node 22+)
 import * as T from 'three'
-import {readFileSync,writeFileSync} from 'node:fs'
+import {fitWheels} from '../drive_wheels.mjs'
+import {existsSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {mergeGeometries,mergeVertices} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js'
+import {storedBall} from './dreamChaser.mjs'
 import {alignment,build,vehicles} from './vehicles.mjs'
 import {blue,black,carbon,rubber,glass,ice,edge} from '../tunnel_trio/parts.mjs'
 
 const file=path=>new URL('../../'+path,import.meta.url)
-const write=(path,data)=>writeFileSync(file(path),data)
+// Keep unchanged assets and simulation inputs untouched during model iteration.
+function write(path,data){
+  const dest=file(path)
+  if(existsSync(dest)&&readFileSync(dest).equals(Buffer.from(data)))return
+  const tmp=file(path+'.'+process.pid+'.tmp')
+  try{
+    writeFileSync(tmp,data)
+    renameSync(tmp,dest)
+  }finally{rmSync(tmp,{force:true})}
+}
 const source=path=>readFileSync(file(path),'utf8')
 const round=x=>+x.toFixed(8),metres=x=>round(x*.001)
 globalThis.FileReader=class{async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}}
@@ -18,7 +29,7 @@ const led=blue.clone();led.name='TeamGlow'
 const palette=new Map([[carbon,0x404653],[black,0x20232d],[rubber,0x11151b],[glass,0x204564],[edge,0x515763]])
 // One material draw per rigid group, keeping the four LED pairs separate for the referee.
 function bake(node){
-  const solids=[],lamps=[]
+  const solids=[],lamps=[],rounds=[]
   function visit(o,relative){
     o.updateMatrix()
     const matrix=relative.clone().multiply(o.matrix)
@@ -26,7 +37,8 @@ function bake(node){
       let g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()
       g.applyMatrix4(matrix);g.deleteAttribute('uv');g.deleteAttribute('uv1')
       const m=o.material
-      if(m===blue||m===ice)lamps.push(g)
+      if(m===storedBall)rounds.push(g)
+      else if(m===blue||m===ice)lamps.push(g)
       else{
         const c=palette.has(m)?new T.Color(palette.get(m)):m.color
         const values=new Float32Array(g.attributes.position.count*3)
@@ -40,7 +52,7 @@ function bake(node){
     if(!child.isMesh&&child.name){bake(child);continue}
     visit(child,new T.Matrix4());child.removeFromParent()
   }
-  for(const [parts,material] of [[solids,finish],[lamps,led]]){
+  for(const [parts,material] of [[solids,finish],[lamps,led],[rounds,storedBall]]){
     if(!parts.length)continue
     const g=mergeVertices(mergeGeometries(parts),.0001)
     g.scale(.001,.001,.001)
@@ -69,6 +81,7 @@ for(const m of vehicles){
     for(const [o,track] of tracks)track.push([...o.position.toArray().map(metres),...o.quaternion.toArray().map(round)])
     const box=new T.Box3().setFromObject(root,true)
     const {x,y,z}=box.getSize(new T.Vector3())
+    assert.ok([x,y,z].every(Number.isFinite),m.key+' invalid geometry at fold sample '+j)
     dims.push([x,z,box.max.y].map(metres))
     // Engine faces go from +X toward +field Y, which is +Three Z.
     const centers=[0,3,2,1].flatMap(i=>{
@@ -91,7 +104,7 @@ for(const m of vehicles){
     o.position.multiplyScalar(.001)
     if(o.isMesh){triangles+=o.geometry.index.count/3;calls++}
   })
-  const bytes=new Uint8Array(await new GLTFExporter().parseAsync(root,{binary:true,trs:true}))
+  const bytes=fitWheels(await new GLTFExporter().parseAsync(root,{binary:true,trs:true}),m.slot)
   const asset='/assets/rm27/'+m.key+'.glb'
   write('frontend/public'+asset,bytes)
   revisions[asset]=createHash('sha256').update(bytes).digest('hex').slice(0,12)
@@ -130,7 +143,7 @@ if(process.argv.includes('--register')){
     if(rules.robot_designs[m.slot])assert.equal(rules.robot_designs[m.slot].asset,fields.asset)
     const design={...structuredClone(rules.robot_designs[base]),...fields,
       name_en:m.key+' RM26 '+(base===2773?'Sentry':'Infantry'),
-      focus_en:({taurus:m.slot===2775?'Forward offset secondary yaw, rear-folding gimbal and one front lidar':'Single yaw with forward mount and rear-folding gimbal',tcr:'Linear suspension and direct-drive folding gimbal',legs:'Four swing arms and folding gimbal',bit:'Telescoping front and rear chassis with a vertically lowering yaw platform'})[m.family]}
+      focus_en:({taurus:m.slot===2775?'Forward offset secondary yaw, rear-folding gimbal and one front lidar':'Single yaw with forward mount and rear-folding gimbal',tcr:'Linear suspension and direct-drive folding gimbal',legs:'Four swing arms and folding gimbal',bit:'Wheelbase expands from 342 to 390 mm as the turret drops 119 mm'})[m.family]}
     if(m.family==='legs')design.chassis_type=design.capabilities.drive='mecanum'
     rules.robot_designs[m.slot]=design
     const {initial_stats,initial_stats_by_season}=hardware.models[base]

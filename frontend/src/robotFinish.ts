@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import {robotFinishes} from './teamMaterials';
-import {dressSerialInfantry,SERIAL_INFANTRY} from './serialInfantry';
 import type {TeamId} from './types';
 
 // Material grain follows the exported parts. Do not project fake vents,
 // bolt heads, seams or cable routes across unrelated robot assemblies.
-const enum Surface { Plain, Carbon, Alloy, Rubber, Plate, Laminate }
+const enum Surface { Plain, Carbon, Alloy, Rubber, Plate, Laminate, Twill }
 type Finish=readonly [color:string,roughness:number,metalness:number,surface:Surface];
 const stock:Record<string,Finish>={
   CarbonPlate:['#222328',.61,.04,Surface.Carbon],
@@ -32,9 +31,8 @@ const sticker:Finish=['#19191a',.76,.035,Surface.Plate];
 const surround:Finish=['#131315',.64,.09,Surface.Plain];
 const numeral:Finish=['#faf9f2',.77,.01,Surface.Plain];
 const silver:Finish=['#a2a199',.43,.67,Surface.Alloy];
-const purple:Finish=['#745397',.51,.33,Surface.Alloy];
 const ivory:Finish=['#e3d6af',.69,.03,Surface.Rubber];
-function surfaceFor(mesh:THREE.Mesh,material:string,serial:boolean):Finish|undefined {
+function surfaceFor(mesh:THREE.Mesh,material:string):Finish|undefined {
   const group=mesh.parent!;
   // Static cards show the exported identifier. The live rig replaces it
   // with the actual roster number when a model is assigned to a slot.
@@ -44,7 +42,7 @@ function surfaceFor(mesh:THREE.Mesh,material:string,serial:boolean):Finish|undef
     if(material==='RobotMatteGraphite')return surround;
     if(material==='RobotMatteAluminum')return silver;
   }
-  if(mesh.name==='GunPitch_RobotMatteAluminum')return serial?purple:stock.RobotMatteAluminum;
+  if(mesh.name==='GunPitch_RobotMatteAluminum')return stock.RobotMatteAluminum;
   if(mesh.name==='GunPitch_PolyurethaneRoller')return ivory;
   if(mesh.name==='GunPitch_MachinedAlloy')return ['#424144',.5,.46,Surface.Alloy];
   return stock[material];
@@ -87,8 +85,6 @@ export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.
   if(!construction)return batch(source);
   const scene=source.clone(true);
   if(dual)scene.userData.whiteArmorDigits=true;
-  const serial=url===SERIAL_INFANTRY;
-  if(serial)dressSerialInfantry(scene);
   const materials=new Map<THREE.Material,Map<Finish,THREE.MeshStandardMaterial>>();
   const optics=new Map<THREE.MeshStandardMaterial,THREE.MeshStandardMaterial>();
   scene.traverse(o=>{
@@ -111,7 +107,7 @@ export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.
       o.material=lens;
       return;
     }
-    const finish=(dual?dualSurfaces[m.name]:undefined)??surfaceFor(o,m.name,serial);
+    const finish=(dual?dualSurfaces[m.name]:undefined)??surfaceFor(o,m.name);
     if(finish===sticker)scene.userData.whiteArmorDigits=true;
     if(finish){
       let variants=materials.get(m);
@@ -188,7 +184,16 @@ float finishReflectance=1.;
   float grain=(fract((hashP.x+hashP.y)*hashP.z)-.5)*nearDetail;
   float shade=1.0+.085*grain;
   float polish=.06*grain;
-  if(kind==${Surface.Carbon}){
+  if(kind==${Surface.Twill}){
+    // Two-over-two diagonal weave on the computer lid, in its local XZ plane.
+    vec2 weave=p.xz/2.25;
+    float over=step(2.,mod(floor(weave.x)-floor(weave.y),4.));
+    float strand=mix(fract(weave.x),fract(weave.y),over);
+    float fibre=(.32*(over-.5)-.14*cos(6.283185*strand))*(1.-smoothstep(.65,2.6,px));
+    shade+=fibre;
+    polish-=fibre*.34;
+    finishReflectance=.55;
+  }else if(kind==${Surface.Carbon}){
     finishReflectance=.48;
     vec2 t=vec2(q.x+q.y,q.x-q.y)*.24;
     float twill=sin(3.14159*t.x)*sin(3.14159*t.y)*(1.-smoothstep(.48,1.9,px));
@@ -224,7 +229,14 @@ export function finishCadRobot(scene:THREE.Object3D){
 // Preserve their original hue and the different grades of silver hardware.
 const namedCad=new Map<string,readonly [Surface,number,number,number]>([
   // surface, linear albedo scale, minimum roughness, metalness
+  ['NjustTwill',[Surface.Twill,1,.48,.08]],
   ['Carbon',[Surface.Carbon,.72,.61,.04]],
+  ['Tyre',[Surface.Rubber,1,.86,.015]],
+  ['Rubber',[Surface.Rubber,1,.86,.015]],
+  ['OmniRoller',[Surface.Rubber,1,.72,.025]],
+  ['TdtRoller',[Surface.Rubber,1,.8,.025]],
+  ['TdtAnodized',[Surface.Alloy,.8,.5,.36]],
+  ['TdtSatin',[Surface.Alloy,.82,.42,.69]],
   ['Casing',[Surface.Laminate,.86,.7,.02]],
   ['Black',[Surface.Laminate,.73,.64,.04]],
   ['Anodized',[Surface.Alloy,.74,.5,.3]],
@@ -287,7 +299,9 @@ const bakedSurface=/* glsl */`
   float code=floor(color.a*65535.+.5);
   vCadSurface=vec2(floor(code/256.),mod(code,256.))/255.;
   vColor.a=1.;
-  if(code==${packedCode(.40,.31)}){
+  if(code==${packedCode(.86,.015)}||code==${packedCode(.66,.025)}){
+    vFinish.w=${Surface.Rubber}.;
+  }else if(code==${packedCode(.40,.31)}){
     vFinish.w=${Surface.Carbon}.;
     vColor.rgb*=.65;
     vCadSurface=vec2(.59,.045);
@@ -326,6 +340,7 @@ const cadSurface=/* glsl */`
     vCadSurface=vec2(.77,.035);
     vColor.rgb=vec3(vColor.g);
   } else if(${paint(0x11151b)}) {
+    vFinish.w=${Surface.Rubber}.;
     vCadSurface=vec2(.89,.015);
     vColor.rgb=mix(vColor.rgb,vec3(vColor.g),.72);
   } else if(${paint(0x20232d)} || ${paint(0x404653)}) {
@@ -336,6 +351,15 @@ const cadSurface=/* glsl */`
     vFinish.w=${Surface.Alloy}.;
     vColor.rgb*=.64;
     vCadSurface=vec2(.51,.35);
+  } else if(${paint(0xd3cdbb)} || ${paint(0x595654)} || ${paint(0x545653)} || ${paint(0xe0d7bf)}) {
+    vFinish.w=${Surface.Rubber}.;
+    vCadSurface=vec2(.79,.025);
+  } else if(${paint(0x737981)} || ${paint(0xbbbdbc)} || ${paint(0x83909d)} || ${paint(0xbecbd5)}) {
+    vFinish.w=${Surface.Alloy}.;
+    vCadSurface=vec2(.43,.69);
+  } else if(${paint(0x242629)} || ${paint(0x393b40)} || ${paint(0x515763)} || ${paint(0x3879c7)}) {
+    vFinish.w=${Surface.Alloy}.;
+    vCadSurface=vec2(.5,.36);
   } else if(${paint(0x204564)}) {
     vCadSurface=vec2(.2,.045);
   }

@@ -50,7 +50,11 @@ async function init(){
       next.apply()
     }else camera()
     car=next
-    $('motion').hidden=!car.rig.root.getObjectByName('TaurusPitchMotor')
+    const bit=model.slot===2776
+    $('motion').hidden=!bit&&!car.rig.root.getObjectByName('TaurusPitchMotor')
+    const legend=$('driveLegend').children
+    legend[0].textContent=bit?'曲槽与丝杆 · 游戏拟合':'大 Pitch · 收折'
+    legend[1].textContent=bit?'托架与滚子':'小 Pitch · 俯仰'
     highlight(car.rig.root,marked)
     for(const [j,b] of [...$('list').children].entries())b.setAttribute('aria-pressed',String(j===i))
     text('team',team==='red'?'红方':'蓝方')
@@ -85,7 +89,7 @@ async function init(){
     if(cut){camera();return}
     if(marked){marked=false;highlight(car.rig.root,false)}
     front=false;cut=true
-    Object.assign(world.view,{az:-.23,el:.14,dist:.69})
+    Object.assign(world.view,car.model.slot===2776?{az:.17,el:.09,dist:.84}:{az:-.23,el:.14,dist:.69})
     dirty=true
   }
   function openFrames(){
@@ -126,7 +130,7 @@ async function init(){
     text('speed',Math.hypot(t.speed,t.slide).toFixed(2)+' m/s');text('clock',t.elapsed.toFixed(2)+' s')
     $('car').style.left=clamp(t.x/course.finish*100,0,100)+'%'
     text('message',t.paused?'已暂停 · 按空格继续':t.block?hints[t.block]:front?'正视云台 · 按 J 返回 · 拖动滑块查看收车过程':!drive?'拖动旋转 · 滚轮缩放 · 拖动滑块检查收车姿态':t.done?'已通过 · 按 Tab 重新试车':t.auto?'自动过洞中 · 按方向控制键接管':t.inside?'保持低姿，继续前进':t.x>course.end?t.fold>.001?'已出洞，按 E 展开':'驶过终点线':high?'按 W 前进，在洞口前按 E 收车':'高度合格，按 W 通过隧道')
-    if(cut&&!t.paused)text('message','拖动滑块看收折 · 展开后用 ↑ ↓ 调俯仰 · K 返回')
+    if(cut&&!t.paused)text('message',t.model.slot===2776?'拖动滑块看轮架与云台联动 · K 返回':'拖动滑块看收折 · 展开后用 ↑ ↓ 调俯仰 · K 返回')
     $('message').className=t.block?'warn':t.done?'success':''
   }
   $('tunnel').style.left=course.start/course.finish*100+'%'
@@ -216,9 +220,10 @@ async function init(){
   }
   requestAnimationFrame(animate)
   if(location.hash==='#review')window.review={
-    run:(i,p,az,el,dist,red=false,detail=false,pitch=0,cutaway=false)=>{
+    run:(i,p,az,el,dist,red=false,detail=false,pitch=0,cutaway=false,focus=null)=>{
       drive=false;marked=false;front=false;team=red?'red':'blue';select(i)
       car.pitch=pitch;car.setFold(p)
+      world.view.focus=focus
       if(detail)driveFocus(car,world.view)
       Object.assign(world.view,{az,el,dist})
       draw()

@@ -4,8 +4,11 @@ import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {Color} from 'three';
+import {Box3,Color,Quaternion} from 'three';
+import {stair} from './stair.mjs';
+import {dualFeedPath,deckFeed,feedPointAt,feedCapacity,spec} from './motion.mjs';
 import {V,name,sides,upper,fore,coreFrame,exchange,timing,datum,demoPose} from './motion.mjs';
+import {axis,blendArm,deploy,half,hub,solve,tool} from './motion.mjs';
 
 const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../frontend/src/',import.meta.url)),contents:[
   "export {bindDualHeavy} from './dualHeavy'",
@@ -24,6 +27,128 @@ const bytes=readFileSync(new URL('../../frontend/public'+asset,import.meta.url))
 const {scene,animations}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
 const model=finishRobot(scene,asset,batchRigidMeshes);
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,x+' != '+y);
+
+test('both elbows stay continuous through the former pole and equivalent shoulder angles',()=>{
+  for(const s of sides){
+    const at=hub().add(V(0,0,s*half));
+    const elbow=q=>{
+      const p=V(upper,0,0);
+      for(let i=2;i>=0;i--)p.applyAxisAngle(axis[i],q[i]);
+      return p;
+    };
+    let last;
+    for(let i=-100;i<=100;i++){
+      const tip=V(i/1000,-1,s*.84).normalize().multiplyScalar(.29).add(at);
+      tip.x+=tool;
+      const q=solve(s,tip,new Quaternion());
+      const p=elbow(q);
+      if(last)assert.ok(p.distanceTo(last)<.001);
+      last=p;
+      const equivalent=q.slice();
+      equivalent[0]+=Math.PI;equivalent[1]=Math.PI-q[1];equivalent[2]+=Math.PI;
+      const rest=deploy(0,s);
+      near(elbow(blendArm(rest,q,.5)).distanceTo(elbow(blendArm(rest,equivalent,.5))),0);
+    }
+  }
+});
+
+test('pneumatic rods follow the rear axle and the cylinder bodies stay fixed',()=>{
+  const raw=scene.clone(),slide=raw.getObjectByName('CornerSlide_0');
+  const housing=raw.getObjectByName('RearAirGuide'),rods=raw.getObjectByName('RearPistons_0');
+  assert.ok(housing&&rods);
+  const initial=new Box3().setFromObject(housing,true);
+  const rest=new Box3().setFromObject(rods,true);
+  for(let j=-50;j<=200;j++){
+    slide.position.y=-j/1000;
+    raw.updateMatrixWorld(true);
+    const fixed=new Box3().setFromObject(housing,true),moving=new Box3().setFromObject(rods,true);
+    near(initial.min.distanceTo(fixed.min),0);near(initial.max.distanceTo(fixed.max),0);
+    near(moving.max.y,rest.max.y-j/1000);
+    assert.ok(moving.max.y<.846&&moving.max.y-.009>.580);
+  }
+});
+
+test('each rear guide moves a complete steering pod without dragging its neighbours or the bridge',()=>{
+  const root=cloneForTeam(model,'blue'),rig=bindDualHeavy(root);
+  const frame=root.getObjectByName('FrameC');
+  const bridge=new Box3().setFromObject(frame,true);
+  for(const i of [2,3]){
+    assert.ok(root.getObjectByName('FrontMount_'+i).getObjectByName('SteerModule_'+i));
+    for(const name of ['Runner_','CornerSlide_','CornerGuide_'])assert.ok(!root.getObjectByName(name+i));
+  }
+  for(let i=0;i<2;i++){
+    const {pod,runner}=rig.corners[i];
+    assert.ok(pod.getObjectByName('SteerModule_'+i)&&pod.getObjectByName('TruckC_'+i));
+    rig.travel(i,.2);
+    near(runner.position.y,-.1);
+    for(let j=0;j<4;j++){
+      near(root.getObjectByName('Wheel_'+j).getWorldPosition(V()).y,spec.wheel_radius_m-(i===j?.2:0));
+      if(j<2)near(root.getObjectByName('CornerGuide_'+j).getWorldPosition(V()).y,0);
+    }
+    assert.ok(bridge.equals(new Box3().setFromObject(frame,true)));
+    rig.travel(i,0);
+  }
+});
+test('rear slides return to the tread in the inspection fixture',()=>{
+  const root=cloneForTeam(model,'blue'),slide=root.getObjectByName('RearSlide');
+  for(let i=0;i<4;i++)assert.equal(!!slide.getObjectByName('SteerModule_'+i),i<2);
+  const rig=bindDualHeavy(root);
+  assert.ok(!root.getObjectByName('FrameA')&&!root.getObjectByName('FrameB'));
+  const radius=spec.wheel_radius_m;
+  for(let j=0;j<=500;j++){
+    const t=j/500,{y,angle,edge,extension}=stair(t,spec.wheelbase_m,radius);
+    root.position.y=y;root.rotation.z=angle;for(const i of [0,1])rig.travel(i,extension);
+    assert.ok(extension>=-1e-8&&extension<=.090001);
+    for(let i=0;i<4;i++){
+      const p=root.getObjectByName('Wheel_'+i).getWorldPosition(V());
+      assert.ok(Math.hypot(Math.max(0,edge-p.x),Math.max(0,p.y-.09))>=radius-1e-6);
+      if(t<=.68&&i<2)near(p.y,radius);
+      if(t>=.33&&i>=2||t>=.86)near(p.y,radius+.09);
+    }
+  }
+  for(const {pod} of rig.corners)near(pod.position.y,0);
+});
+
+test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',()=>{
+  const root=cloneForTeam(model,'red'),rig=bindDualHeavy(root);
+  const at=(name,p=V())=>root.getObjectByName(name).localToWorld(p);
+  const r={team:'red',alive:true,carried_units:0,launcher:'installed',ammo:feedCapacity};
+  const tick=(time,rise,yaw,pitch,ammo=feedCapacity)=>{
+    const state={...r,ammo,last_shot_time:1,dual_launcher:{rise,yaw,pitch,ready:true,trigger:true}};
+    rig.live({time,court:{width:28,height:15}},null,state,state,1,0,0,false);
+  };
+  let min=Infinity;
+  for(let i=0;i<=160;i++){
+    const u=i/160;
+    tick(2,u,.08*(2*u-1),spec.pitch_limits_rad[0]*(1-u)+spec.pitch_limits_rad[1]*u);
+    near(at('Waist',deckFeed.getPointAt(1)).distanceTo(at('SpinePitch',dualFeedPath.getPointAt(0))),0);
+    near(root.getObjectByName('DualYawInput').rotation.y,rig.waist.rotation.y);
+    const chain=root.getObjectByName('DualYawChain').children[0];
+    assert.ok(chain.isInstancedMesh&&chain.count===44);
+    near(at('Waist',deckFeed.getPointAt(0)).distanceTo(V(.117,.253,0)),0);
+    near(at('DualPitchLink',V(.055,0,0)).distanceTo(at('DualPitchSeat',V(0,-.049,0))),0);
+    near(at('ChestSeat').distanceTo(at('ChestModule')),0);
+    const fold=root.getObjectByName('SpinePitch').rotation.z;
+    for(let j=1;j<feedCapacity;j++){
+      const p=feedPointAt(j,0,fold,V());
+      near(at('DualBall_'+j).distanceTo(at('Waist',p)),0);
+      for(let k=0;k<=50;k++){
+        const shift=k/50;
+        if(j+shift<=feedCapacity-.65)min=Math.min(min,feedPointAt(j,shift,fold,V()).distanceTo(feedPointAt(j-1,shift,fold,V())));
+      }
+    }
+  }
+  assert.ok(min>.042,String(min));
+  tick(1.05,1,0,.2,2);
+  const first=at('DualBall_0');
+  assert.equal(root.getObjectByName('DualBall_2').visible,false);
+  tick(2,1,0,.2,0);
+  assert.equal(root.getObjectByName('DualBall_0').visible,false);
+  tick(1.05,1,0,.2,2);
+  near(at('DualBall_0').distanceTo(first),0);
+  tick(1.2,1,0,.2,2);
+  assert.ok(at('DualBall_0').distanceTo(first)>.02);
+});
 
 test('live chassis retains its joints, two handle frames, four team lamps and power state after batching',()=>{
   assert.equal(animations.length,0);
@@ -66,8 +191,9 @@ test('live chassis retains its joints, two handle frames, four team lamps and po
     const lamps=robot.getObjectsByProperty('name','SideArmorLamps');
     assert.equal(lamps.length,4);
     for(const alive of [true,false,true]){
-      tick({...r,alive},7);
+      // Match CourtScene: the glow samples the powered lamp material.
       lights.power(alive);
+      tick({...r,alive},7);
       assert.equal(halo.energy.value>0,alive);
       for(const lamp of lamps){
         assert.ok(lamp.material.emissive.equals(new Color(team==='red'?'#ff2015':'#005aff')));
@@ -123,18 +249,21 @@ test('four distinct slots travel folded, including playback, yaw and fitted or i
 });
 
 test('live left and right grippers follow their respective inclined sockets after a team switch',()=>{
-  for(const team of ['red','blue']){
+  for(const pose of [demoPose,[-.042,.2,.5,45,60,0]])for(const team of ['red','blue']){
     const bot=cloneForTeam(model,team),rig=bindDualHeavy(bot);
     const other=team==='red'?'blue':'red';
     const robot={team,alive:true,carried_units:0,last_raw_zones:[team+'_assembly']};
     const fixtures=[-1,1].map(s=>{
-      const g=coreGeometry(),{center,rot}=coreFrame(s);
+      const g=coreGeometry(),{center,rot}=coreFrame(s,pose);
+      if(pose!==demoPose)center.z+= (s>0?.4-.35:0)-datum.z;
       g.head.position.copy(center);g.head.quaternion.copy(rot);
       return g;
     });
     const seats={[team]:fixtures[0].unit,[other]:fixtures[1].unit};
     for(const time of [1,2.6,3.3,4.1,4.93,5.5,5.76]){
       const progress=fixtures.map((g,i)=>{
+        // Reuse the clip's linear strokes. The live rig below solves the
+        // wrist and torso for each fixture, independently of the clip IK.
         const {core}=exchange(time,i===0?-1:1);
         g.slide.position.y=core.slide;g.q.rotation.x=core.q;g.p.rotation.z=core.p;
         g.unit.position.x=core.depth;
@@ -209,5 +338,41 @@ test('demo uses permitted E coordinates, inclined face normals, paired deadlines
     }
     assert.ok(clearance>=0,'clearance '+clearance);
     rig.dispose();
+  }
+});
+test('dual jaws preserve the dispenser bore through axial withdrawal and bay handoff',()=>{
+  const seats=JSON.parse(readFileSync(new URL('../../config/resource_units_2027.json',import.meta.url))).red;
+  for(const arm of [0,1])for(const seat of seats){
+    const bot=cloneForTeam(model,'red'),rig=bindDualHeavy(bot),a=rig.arms.find(a=>a.k===arm);
+    const dir=V(-seat.axis[0],seat.axis[2],-seat.axis[1]).normalize();
+    const center=V(.36,.59,a.s*.15),bore=center.clone().addScaledVector(dir,-.075);
+    const xyz=v=>[v.x+14,v.z+7.5,v.y];
+    const source={instance:String(seat.instance),axis:[dir.x,dir.z,dir.y],feed:[1,0,0],bore:xyz(bore)};
+    const frame={time:30,court:{width:28,height:15},teams:{red:{resource_units:[source]}}};
+    const tip=xyz(center.clone().add(V(.04,0,0)));
+    const r={team:'red',alive:true,arm_tip:tip,arm2_tip:tip,carried_units:0,
+      dual_cargo:{bays:[null,null],hands:[null,null],extension:1}};
+    r.unit_pickup={arm,instance:source.instance,stage:'gripping',held:false,progress:.5};
+    rig.live(frame,null,r,r,1,0,0,false);
+    near(a.tcp.getWorldPosition(V()).distanceTo(center),0);
+    near(V(1,0,0).applyQuaternion(a.tcp.getWorldQuaternion(new Quaternion())).distanceTo(V(1,0,0)),0);
+    let last;
+    for(let i=0;i<=100;i++){
+      const progress=.5+i/200;
+      r.unit_pickup={arm,instance:source.instance,stage:i<50?'lifting':'stowing',held:true,progress};
+      const previous={...frame};
+      frame.time+=.016;
+      rig.live(frame,previous,r,r,1,0,0,false);
+      const mesh=a.unit.getObjectByName('HeavyEnergyUnit');
+      const opening=mesh.localToWorld(V()),cap=mesh.localToWorld(V(.15,0,0));
+      if(i<=21){
+        near(cap.sub(opening).normalize().distanceTo(dir),0);
+        near(opening.clone().sub(bore).cross(dir).length(),0);
+        if(i===0||i===21)near(opening.distanceTo(bore),i===0?0:.12);
+      }
+      if(last)assert.ok(last.distanceTo(opening)<.03,'step '+i+' '+last.distanceTo(opening));
+      last=opening;
+    }
+    near(last.distanceTo(a.parked.getObjectByName('HeavyEnergyUnit').localToWorld(V())),0);
   }
 });

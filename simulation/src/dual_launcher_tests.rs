@@ -69,7 +69,12 @@ fn held_fire_waits_for_pose_and_releases_without_tracking() {
             assert_eq!(r.ammo, 4);
             continue;
         }
-        assert!(tick >= 31 && gun.ready && gun.trigger);
+        // The chassis now turns during deployment. Only pitch and fine yaw
+        // remain after the rise, not the old full 1.35 rad waist rotation.
+        let rate = m.robot_models["2712"]["turret_pitch_rate_rad_s"].as_f64().unwrap();
+        let earliest = dual_launcher::DEPLOY_SECONDS + gun.pitch.abs() / rate - physics::PHYSICS_DT;
+        assert!(tick as f64 * DT + 1e-9 >= earliest && gun.ready && gun.trigger);
+        assert!((r.heading - yaw).abs() <= dual_launcher::YAW_TRIM);
         assert_eq!(
             (gun.rise, r.ammo, r.launcher.as_str()),
             (1., 3, "installed")
@@ -98,6 +103,58 @@ fn held_fire_waits_for_pose_and_releases_without_tracking() {
         previous = gun;
     }
     assert_eq!(previous.rise, 0.);
+    assert_eq!(m.robots[i].ammo, 3);
+}
+
+#[test]
+fn heat_guard_and_target_switch_keep_the_launcher_up_but_never_queue_a_shot() {
+    let (mut m, i) = rig(2712);
+    m.robots[i].ammo = 12;
+    let initial = m.robots[i].heading;
+    let interval = m.robot_models["2712"]["trigger_interval_s"].as_f64().unwrap();
+    let mut shots = Vec::new();
+    let mut cooling = 0;
+    let mut turning = 0;
+    for _ in 0..400 {
+        let r = &m.robots[i];
+        let first = shots.len() < 6;
+        let aim = initial + if first { -1. } else { 1. };
+        let fire = r.launcher == "fitted" || r.heat + m.specs["heavy"].heat_per_shot <= r.max_heat;
+        // A chassis route is asking to face forward. The tracking command
+        // must win while the driver keeps the trigger down.
+        m.advance(&json!({"red":{"1":{"aim":aim,"heading":initial,"pitch":0.1,
+            "fire":fire,"track_launcher":true,"brake":true}}}));
+        let r = &m.robots[i];
+        let gun = r.dual_launcher.unwrap();
+        let shot = m.events.iter().any(|e| e["type"]=="shot" && e["robot"]=="red-1");
+        if !shots.is_empty() {
+            assert!(gun.trigger);
+            assert_eq!(gun.rise, 1.);
+        }
+        if !fire {
+            cooling += 1;
+            assert!(!shot);
+        }
+        if !first && (aim - r.heading).abs() > dual_launcher::YAW_TRIM {
+            turning += 1;
+            assert!(!gun.ready && !shot);
+        }
+        if shot {
+            assert!(gun.ready && (aim - r.heading).abs() <= dual_launcher::YAW_TRIM);
+            assert!((physics::muzzle(r).1[1] - aim.sin() * 0.1_f64.cos()).abs() < 0.002);
+            shots.push(m.time());
+            if shots.len() == 9 { break; }
+        }
+        assert!(!r.overheated);
+    }
+    assert_eq!(shots.len(), 9);
+    assert!(cooling > 0 && turning > 0);
+    assert!((shots[1] - shots[0] - interval).abs() < 1e-8);
+    assert!(shots.windows(2).all(|w| w[1] - w[0] >= interval - 1e-8));
+    for _ in 0..48 {
+        assert!(!step(&mut m, false, initial, 0.));
+    }
+    assert_eq!(m.robots[i].dual_launcher.unwrap().rise, 0.);
     assert_eq!(m.robots[i].ammo, 3);
 }
 

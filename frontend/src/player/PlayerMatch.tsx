@@ -179,7 +179,9 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
       window.removeEventListener('pagehide',leave);
       document.removeEventListener('visibilitychange',visibility);
       document.removeEventListener('fullscreenchange',resize);
-      leave();connection.dispose();audio.drones(null);audio.bgm(null);audio.cancelAnnouncements();audio.setPaused(false);
+      // Suspense tears down layout effects while loading the court. Release
+      // music with the connection, and only if a retry hasn't taken over.
+      leave();connection.dispose();audio.drones(null);audio.stopMusic('live:'+connection.matchId);audio.cancelAnnouncements();audio.setPaused(false);
       if(document.pointerLockElement)document.exitPointerLock();
       if(document.fullscreenElement===viewport.current&&document.fullscreenElement)void document.exitFullscreen().catch(noop);
       delete host.soulDiagnostics;
@@ -228,7 +230,9 @@ export default function PlayerMatch({connection,config,audio,sound,onSound,pendi
   const shot=useMemo(()=>cut?{key:cut.cut.key,segment:cut.cut.segment,length:cut.length}:null,[cut?.cut.key,cut?.length]);
   const sting=useCallback((c:IntroCut)=>{if(audio.enabled)audio.sting(c.segment.kind);},[audio]);
   useEffect(()=>{if(!flash)return;const t=window.setTimeout(()=>setFlash(false),1400);return()=>clearTimeout(t);},[flash]);
-  const cue=!drawn||(finished&&!post.phase)?null:broadcastMusicCue({page:'court',hangar:false,prematch:stage?.stage??null,post:post.phase,status:frame?.status,started:flash});
+  // Keep the local selection score while the first snapshot and court are loading.
+  const cue=!drawn?(!lan&&!finished?'pick':null):finished&&!post.phase?null:
+    broadcastMusicCue({page:'court',hangar:false,prematch:stage?.stage??null,post:post.phase,status:frame?.status,started:flash});
   const matchTime=cue==='match'&&frame?(stage?null:Math.floor(frame.time)):undefined;
   const remaining=cue==='match'&&frame&&!stage?Math.ceil(frame.remaining):0;
   const speed=live?.speed??1;

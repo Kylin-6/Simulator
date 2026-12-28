@@ -26,6 +26,9 @@ export function highlight(root,on){
 // In the review sheet and the trial, show the drives behind the side plates.
 // A normal draw must keep the exact same materials and depth behaviour.
 const driveColors=new Map(Object.entries({
+  CamFrontR:colors.link,CamFrontL:colors.link,CamRearR:colors.link,CamRearL:colors.link,
+  FollowerFrontR:colors.head,FollowerFrontL:colors.head,FollowerRearR:colors.head,FollowerRearL:colors.head,
+  BridgeR:colors.head,BridgeL:colors.head,LiftNut:colors.head,LiftScrew:colors.link,
   TaurusLiftMotor:0x9b5930,TaurusLiftCrank:colors.link,TaurusLiftRod:colors.link,
   TaurusPitchMotor:0x1a758e,TaurusPitchCrank:colors.head,TaurusPitchOutput:colors.head
 }).map(([key,c])=>[key,new MeshStandardMaterial({color:c,roughness:.65,metalness:.14,emissive:c,emissiveIntensity:.2})]))
@@ -67,6 +70,10 @@ export function showDrives(root,{cam,ren}){
 }
 
 export function driveFocus(car,view){
+  if(car.model.slot===2776){
+    view.focus=pt(car.rig.root.getObjectByName('Chassis')).add(new Vector3(0,.032,0))
+    return
+  }
   const joint=car.rig.root.getObjectByName('ElevationLink')
   view.focus=pt(joint).lerp(pt(car.head),.55)
 }
@@ -116,7 +123,7 @@ export function labels(canvas,camera,car,front,marked){
     ctx.fillStyle='#fff';ctx.fillText(name,x,y)
   }
   if(front){
-    const marks=[['VT03Inverted','倒置 VT03'],['Bore','枪口'],['AimCamera','自瞄相机']].filter(([n])=>get(n))
+    const marks=[['VT03Upright','正置 VT03'],['VT03Inverted','倒置 VT03'],['Bore','枪口'],['AimCamera','自瞄相机']].filter(([n])=>get(n))
       .sort(([a],[b])=>get(b).position.z-get(a).position.z)
     for(const [i,[n,title]] of marks.entries()){
       const [x,y]=project(pt(get(n)))

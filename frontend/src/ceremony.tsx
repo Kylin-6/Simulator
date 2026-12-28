@@ -42,8 +42,8 @@ export function Victory({frame}:{frame:Frame}){
         <linearGradient id="vic-face" x1="0" y1="-1" x2="0" y2="1"><stop offset="0" className="s0"/><stop offset="1" className="s1"/></linearGradient>
         <linearGradient id="vic-wing" x1="0" y1="0" x2="1" y2="0"><stop offset="0" className="w0"/><stop offset="1" className="w1"/></linearGradient></defs>
         <g className="vic-wings"><path className="wing l" d="M-70 -40 L-250 -88 L-220 -52 L-248 -40 L-205 -14 L-232 -2 L-150 22 L-70 10 Z"/><path className="wing r" d="M70 -40 L250 -88 L220 -52 L248 -40 L205 -14 L232 -2 L150 22 L70 10 Z"/></g>
-        <g className="vic-hex"><polygon points="0,-128 108,-64 108,64 0,128 -108,64 -108,-64" className="hex-edge"/><polygon points="0,-112 94,-56 94,56 0,112 -94,56 -94,-56" fill="url(#vic-face)"/>
-          <polygon points="0,-112 94,-56 0,0 -94,-56" className="hex-hi"/><path d="M-40 70 L-40 -62 L22 -62 Q56 -62 56 -26 Q56 6 24 10 L60 70 L30 70 L0 14 L-12 14 L-12 70 Z M-12 -36 L-12 -10 L18 -10 Q28 -10 28 -23 Q28 -36 18 -36 Z" className="hex-r"/></g>
+        <g className="vic-hex">{w?<g transform="translate(-128 -128)"><TeamCrest team={w} size={256}/></g>:<><polygon points="0,-128 108,-64 108,64 0,128 -108,64 -108,-64" className="hex-edge"/><polygon points="0,-112 94,-56 94,56 0,112 -94,56 -94,-56" fill="url(#vic-face)"/>
+          <polygon points="0,-112 94,-56 0,0 -94,-56" className="hex-hi"/><path d="M-40 70 L-40 -62 L22 -62 Q56 -62 56 -26 Q56 6 24 10 L60 70 L30 70 L0 14 L-12 14 L-12 70 Z M-12 -36 L-12 -10 L18 -10 Q28 -10 28 -23 Q28 -36 18 -36 Z" className="hex-r"/></>}</g>
       </svg>
     </div>
     <div className="vic-title"><span>{title}</span></div>
@@ -70,7 +70,7 @@ export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=
     <div className="res-bg red"/><div className="res-bg blue"/>
     {TEAMS.map(t=>{const r=hero(t),img=r&&images[`${r.model_asset}|${t}|showcase`];return img?<img key={t} className={`res-robot ${t}`} src={img} alt=""/>:null;})}
     <div className="res-layout">
-      <header className="res-head">{TEAMS.map(t=><div key={t} className={`res-team ${t}`}>{w===t&&<span className="res-win">WIN</span>}<div><h2>{teamName(metadata,t)}</h2><small>{metadata?MODE_LABELS[metadata.teams[t].mode]:''}</small></div><TeamCrest metadata={metadata} team={t} size={112}/></div>)}
+      <header className="res-head">{TEAMS.map(t=><div key={t} className={`res-team ${t}`}>{w===t&&<span className="res-win">WIN</span>}<div><h2>{teamName(metadata,t)}</h2><small>{metadata?MODE_LABELS[metadata.teams[t].mode]:''}</small></div><TeamCrest team={t} size={112}/></div>)}
         <div className="res-score"><b className="red">{w==='red'?1:0}</b><span>VS</span><b className="blue">{w==='blue'?1:0}</b></div></header>
       <section className="res-verdict"><h3>胜利判定条件</h3>
         <div className="res-structures">{TEAMS.map(t=>{const b=frame.bases[t],o=frame.outposts?.[t];return <div key={t} className={`res-struct ${t}`}>
@@ -220,7 +220,7 @@ export function MvpCard({mvp,metadata,image,onBack,onClose,closeLabel='回到战
     <div className="mvp-content">
       <div className="award-crew"><AwardPortrait role="操作手"/><AwardPortrait role="研发代表"/></div>
       <div className="mvp-word">MVP</div>
-      <div className="mvp-team"><TeamCrest metadata={metadata} team={team} size={244}/><h2>{teamName(metadata,team)}</h2></div>
+      <div className="mvp-team"><TeamCrest team={team} size={244}/><h2>{teamName(metadata,team)}</h2></div>
       <div className="mvp-robot">{image&&<img src={image} alt=""/>}</div>
       <div className="mvp-panel">
         <div className="mvp-id"><em>{r.slot}</em><div><span>{name}</span><b>{r.role==='aerial'?'指挥手':robotName(r)}</b></div>{code&&<small>{code}</small>}</div>

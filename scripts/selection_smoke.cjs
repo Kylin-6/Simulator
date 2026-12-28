@@ -1,0 +1,116 @@
+// Use a disposable RMUC_USER_DATA directory on a private loopback player.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const [url,executablePath]=process.argv.slice(2);
+assert.equal(new URL(url).hostname,'127.0.0.1');
+(async()=>{
+  const browser=await chromium.launch({headless:true,executablePath,args:['--mute-audio','--enable-gpu']});
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  await page.addInitScript(()=>{
+    window.spokenDigits=[];
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      const result=start.apply(this,args);
+      if(args[2]===1&&Math.abs(this.buffer.duration-5)<.05)window.spokenDigits.push(args[1]);
+      return result;
+    };
+  });
+  page.setDefaultTimeout(60000);
+  const errors=[],requests=[];
+  page.on('pageerror',err=>errors.push(err.message));
+  page.on('request',r=>{if(r.url().endsWith('/api/drive/start'))requests.push(r.postDataJSON());});
+  const press=name=>page.getByRole('button',{name}).first().click();
+  const slot=(team,id)=>page.locator('[data-team="'+team+'"] [data-slot="'+id+'"]');
+  const pick=page.locator('[data-model-picker]');
+  const cue=async name=>{
+    await page.waitForFunction(expected=>window.soulDiagnostics?.().audio?.cue===expected,name);
+    return page.evaluate(()=>window.soulDiagnostics().audio);
+  };
+  try{
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await press('单人游戏');
+    assert.equal((await cue('pick')).file,'/assets/audio/pick-bgm.mp3');
+    await press('关闭游戏声音');await cue(null);
+    await press('开启游戏声音');await cue('pick');
+    await page.keyboard.press('Escape');await cue('home');
+    await press('单人游戏');
+    const initial=await cue('pick');
+    assert.equal(initial.scope,'launcher');
+    let position=initial.position;
+    const continuous=async stage=>{
+      const state=await page.evaluate(()=>window.soulDiagnostics().audio);
+      assert.equal(state.file,initial.file);
+      assert.equal(state.starts,initial.starts);
+      assert.ok(state.position>=position);
+      position=state.position;
+      console.log(stage,state.scope,position,state.starts);
+    };
+    await press('游戏设置');
+    await page.locator('.bay-dialog').getByRole('button',{name:'声音',exact:true}).click();
+    const volume=page.getByRole('slider',{name:'音乐音量'});
+    await volume.press('Home');
+    assert.equal((await cue('pick')).bgmVolume,0);
+    for(let i=0;i<6;i++)await volume.press('PageUp');
+    await page.keyboard.press('Escape');
+    await continuous('volume');
+    await page.locator('.bay-side-picker .side-blue').click();
+    await slot('blue',7).click();
+    await page.getByLabel('哨兵云台').selectOption('dogleg-three');
+    await page.locator('[data-team="blue"] [data-edit-slot="3"]').click();
+    await page.locator('[data-mode="idle"]').click();
+    for(const id of [1,3,4,6]){
+      await slot('red',id).click();
+      await page.locator('[data-mode="off"]').click();
+    }
+    await slot('red',7).click();
+    assert.ok(await page.locator('[data-mode="off"]').isDisabled());
+    await pick.selectOption('2774');
+    assert.equal(await slot('blue',7).getAttribute('data-control'),'player');
+    await continuous('lineup');
+    const created=page.waitForResponse(r=>r.url().endsWith('/api/drive/start'));
+    await page.locator('.bay-deploy .bay-action').dblclick();
+    const res=await created;
+    assert.equal(res.status(),200);
+    const config=requests[0];
+    assert.equal(config.team,'blue');assert.equal(config.slot,7);
+    assert.equal(config.blue_skins['2771'],'dogleg-three');
+    assert.equal(config.opponent_lineup[7],2774);
+    assert.equal(config.modes.blue[3],'idle');
+    await page.getByRole('button',{name:'跳过展示'}).waitFor();
+    await continuous('intro');
+    assert.equal((await cue('pick')).scope,'live:'+(await res.json()).match_id);
+    await press('跳过展示');
+    await page.locator('.drive-inspection').waitFor();
+    await continuous('inspection');
+    await press('进入倒计时');
+    await page.waitForFunction(()=>window.soulDiagnostics().prematch==='countdown'&&window.soulDiagnostics().audio.wanted==='match');
+    const countdown=await cue(null);
+    assert.equal(countdown.starts,initial.starts);
+    await page.waitForFunction(()=>window.soulDiagnostics().tick>=10);
+    const digits=await page.evaluate(()=>window.spokenDigits);
+    console.log('countdown offsets',digits);
+    assert.deepEqual(digits,[0,1,2,3,4]);
+    const match=await cue('match');
+    assert.equal(match.file,'/assets/audio/match-bgm.mp3');
+    assert.equal(match.starts,initial.starts+1);
+    assert.ok(match.startOffset>=6.77);
+    assert.equal(requests.length,1);
+    const live=await page.evaluate(()=>window.soulMotion.frame.robots.map(r=>[r.id,r.model_slot,r.friction_wheels]));
+    assert.equal(live.length,6);
+    assert.deepEqual(live.find(r=>r[0]==='blue-7'),['blue-7',2771,3]);
+    assert.equal(live.find(r=>r[0]==='red-7')[1],2774);
+    console.log('start',match.startOffset,match.starts,live);
+    await page.keyboard.press('p');
+    await page.waitForFunction(()=>window.soulDiagnostics().paused);
+    await press('退出驾驶');await press('确认结束比赛');
+    await press('调整阵容');
+    const back=await cue('pick');
+    assert.equal(back.scope,'launcher');
+    await press('返回首页');await cue('home');
+    assert.deepEqual(errors,[]);
+    console.log('PASS selection, audio and return');
+  }catch(e){
+    console.log(await page.evaluate(()=>window.soulDiagnostics?.()));
+    throw e;
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

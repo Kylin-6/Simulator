@@ -146,10 +146,11 @@ mod tests {
         let mut distances = Vec::new();
         for (team, large, slot, model) in [
             ("red", false, 3, 2733), ("blue", true, 3, 2733),
+            ("red", false, 3, 2735), ("blue", true, 3, 2735),
             ("red", false, 7, 2771), ("blue", true, 7, 2773),
             ("red", false, 7, 2773), ("blue", true, 7, 2771),
         ] {
-            let mut m = if slot == 3 {
+            let mut m = if model == 2733 {
                 Engine::new_with_terrain(42, 420.0, "rmuc2027", None, None, true).unwrap()
             } else {
                 let list = vec![Deployment { slot, model }];
@@ -160,17 +161,33 @@ mod tests {
             let id = slot.to_string();
             let i = m.robots.iter().position(|r| r.id == key).unwrap();
             assert_eq!(m.robots[i].model_slot, Some(model));
+            if model == 2735 {
+                let stops = &m.robot_models["2735"]["pitch_limits_rad"];
+                assert_eq!(stops[1].as_f64().unwrap(), 30_f64.to_radians());
+            }
             m.robots[i].ammo = 50;
             m.advance(&json!({"player_drive":true,"player_field":true}));
             m.tick = if large { 3600 } else { 2 };
             m.advance(&json!({team:{(id.clone()):{"rune_start":true}}}));
             let r = &m.runes[team];
+            if model == 2735 && !large {
+                // Stress the old 24-degree stop with an elevated test target.
+                // Keep the large rune at its normal field height.
+                m.court.rune["z"] = json!(m.court.rune["z"].as_f64().unwrap() + 1.0);
+                m.rune_angle = std::f64::consts::FRAC_PI_2
+                    - r.lit[0] as f64 * std::f64::consts::TAU / 5.0
+                    - m.rune_direction * m.rune_motor_integral(m.time(), m.time() + 16.0 * DT);
+            }
             let lock = json!({"arm":r.lit[0],"hit_deadline":r.hit_deadline,"pair_deadline":r.pair_deadline,
                               "last_shot_time":m.robots[i].last_shot_time});
             let mut shots = 0;
             let mut hits = 0;
             for tick in 0..30 {
                 m.advance(&json!({team:{(id.clone()):{"rune_target":lock,"fire":tick>=10}}}));
+                if model == 2735 && !large && tick == 10 {
+                    let pitch = m.robots[i].pitch.to_degrees();
+                    assert!(pitch > 24.0 && pitch <= 30.0, "{team} ORIGIN pitch {pitch}");
+                }
                 shots += m
                     .events
                     .iter()
@@ -183,7 +200,9 @@ mod tests {
                         && e["robot"] == key && e["arm"] == lock["arm"])
                 {
                     hits += 1;
-                    distances.push(event["distance_m"].as_f64().unwrap());
+                    if model != 2735 {
+                        distances.push(event["distance_m"].as_f64().unwrap());
+                    }
                 }
                 if tick < 10 {
                     assert_eq!(shots, 0);

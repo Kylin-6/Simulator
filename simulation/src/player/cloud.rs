@@ -42,7 +42,6 @@ struct Gateway {
     password: String,
     host: Vec<String>,
     networks: Vec<(u32, u32)>,
-    website: V,
     release: V,
     index: String,
 }
@@ -194,59 +193,6 @@ impl Gateway {
         )
             .into_response()
     }
-    async fn site(&self, req: Request) -> Response {
-        let name = req.uri().path().trim_start_matches("/soul/");
-        let file_name = if name.is_empty() { "index.html" } else { name };
-        let download = file_name.strip_prefix("download/");
-        let path = if let Some(n) = download {
-            let Some(hash) = self.website[n]
-                .as_str()
-                .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-            else {
-                return StatusCode::NOT_FOUND.into_response();
-            };
-            if !n
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
-            {
-                return StatusCode::NOT_FOUND.into_response();
-            }
-            format!("/opt/artinx/downloads/{}-{n}", &hash[..14])
-        } else if matches!(
-            file_name,
-            "index.html"
-                | "favicon.svg"
-                | "site.js"
-                | "site.css"
-                | "2734.webp"
-                | "2735.webp"
-                | "2774.webp"
-                | "game0.png"
-                | "game1.png"
-                | "game2.png"
-                | "notices.txt"
-                | "files.json"
-        ) {
-            format!("frontend/website/{file_name}")
-        } else {
-            return StatusCode::NOT_FOUND.into_response();
-        };
-        let attachment = download.map(|n| format!("attachment; filename=\"{n}\""));
-        let mut res = file(path, req).await;
-        let h = res.headers_mut();
-        h.insert(
-            header::CONTENT_SECURITY_POLICY,
-            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
-                .parse()
-                .unwrap(),
-        );
-        h.insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
-        h.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
-        if let Some(value) = attachment {
-            h.insert(header::CONTENT_DISPOSITION, value.parse().unwrap());
-        }
-        res
-    }
     async fn handle(
         &self,
         mut req: Request,
@@ -268,19 +214,31 @@ impl Gateway {
         {
             return no();
         }
+        // Old bookmarks never read files from the room server. Only redirect
+        // known public packages. No caller-supplied URL or query is forwarded.
         if site {
-            if path == "/soul" {
-                return axum::response::Redirect::temporary("/soul/").into_response();
-            }
-            return self.site(req).await;
+            let target = match path {
+                "/soul" | "/soul/" | "/soul/index.html" => "https://snowstain.github.io/Simulator/",
+                "/soul/download/ARTINX-Soul.zip" => "https://github.com/SnowStain/Simulator/releases/latest/download/ARTINX-Soul.zip",
+                "/soul/download/ARTINX-Soul-Online.exe" => "https://github.com/SnowStain/Simulator/releases/latest/download/ARTINX-Soul-Online.exe",
+                "/soul/download/ARTINX-Soul-Online.app.zip" => "https://github.com/SnowStain/Simulator/releases/latest/download/ARTINX-Soul-Online.app.zip",
+                "/soul/download/ARTINX-Soul-mobile.9.apk"
+                | "/soul/download/ARTINX-Soul-mobile.10.apk" => "https://snowstain.github.io/Simulator/#download",
+                _ => return StatusCode::NOT_FOUND.into_response(),
+            };
+            return axum::response::Redirect::temporary(target).into_response();
         }
         if web && get {
             match path {
                 "/api/room/desktop/release.json" => {
-                    return file("scripts/desktop-release.json", req).await
+                    return axum::response::Redirect::temporary(
+                        "https://github.com/SnowStain/Simulator/releases/latest/download/desktop-release.json",
+                    ).into_response()
                 }
                 "/api/room/android/release.json" => {
-                    return file("scripts/android-release.json", req).await
+                    return axum::response::Redirect::temporary(
+                        "https://github.com/SnowStain/Simulator/releases/latest/download/android-release.json",
+                    ).into_response()
                 }
                 _ => {}
             }
@@ -423,7 +381,7 @@ impl Gateway {
                 _ => {}
             }
         }
-        if !web && get && path == "/api/lan/client" {
+        if get && path == "/api/lan/client" {
             let mut cfg = net::client();
             cfg["health"]["cloud_client"] = json!(true);
             return Json(cfg).into_response();
@@ -503,7 +461,6 @@ pub(super) async fn serve(
     }
     let mut host = vec![];
     let mut networks = vec![];
-    let mut website = V::Null;
     let mut release = V::Null;
     let mut index = String::new();
     let mut web_listener = None;
@@ -522,7 +479,6 @@ pub(super) async fn serve(
                 .unwrap_or(0);
             networks.push((u32::from(ip.parse::<Ipv4Addr>()?) & mask, mask));
         }
-        website = serde_json::from_slice(&fs::read("frontend/website/files.json")?)?;
         release = serde_json::from_slice(&fs::read("frontend/dist/release.json")?)?;
         if release["build"] != net::build()? {
             return Err("Mismatched frontend".into());
@@ -548,7 +504,6 @@ pub(super) async fn serve(
         password,
         host,
         networks,
-        website,
         release,
         index,
     });

@@ -56,6 +56,41 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
 
 type FiveBarRig={kind:'five_bar';upper:THREE.Object3D[];lower:THREE.Object3D[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;pivot_x_m:number;pivot_above_hip_m:number}};
 type SerialRig={kind:'serial';thigh:THREE.Object3D[];shank:THREE.Object3D[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;cadRadiusDelta?:number;cadForwardKnee?:boolean}};
+// Absolute shaft angles keep a paused replay and a scrubbed preview identical.
+export function bindLauncherRollers(asset:THREE.Object3D){
+  const kind=asset.getObjectByName('Chassis')?.userData.rm27;
+  const get=(name:string)=>asset.getObjectByName(name);
+  if(kind==='ORIGIN'||kind==='NJUST'){
+    const left=get(kind==='ORIGIN'?'OriginLeftRoller':'DriveLeft');
+    const right=get(kind==='ORIGIN'?'OriginRightRoller':'DriveRight');
+    const leftHub=get('NjustHubLeft'),rightHub=get('NjustHubRight');
+    return (angle:number)=>{
+      if(left)left.rotation.y=angle;
+      if(right)right.rotation.y=-angle;
+      if(leftHub)leftHub.rotation.y=angle;
+      if(rightHub)rightHub.rotation.y=-angle;
+    };
+  }
+  if(get('ChestModule')){
+    const shafts=[0,1,2].map(i=>get('HCSpin'+i)).filter((o):o is THREE.Object3D=>!!o);
+    const rest=shafts.map(o=>o.quaternion.clone());
+    return (angle:number)=>shafts.forEach((o,i)=>{o.quaternion.copy(rest[i]);o.rotateZ(angle);});
+  }
+  if(kind==='TDT'){
+    const rollers=[0,1,2].map(i=>get('TdtFriction'+i));
+    return (angle:number)=>{for(const wheel of rollers)if(wheel)wheel.rotation.z=angle;};
+  }
+  if(get('DoglegRoller0')){
+    const s=Math.sqrt(3)/2;
+    const axes=[new THREE.Vector3(0,-s,.5),new THREE.Vector3(0,0,-1),new THREE.Vector3(0,s,.5)];
+    const wheels=axes.map((_,i)=>get('DoglegRoller'+i)!);
+    return (angle:number)=>wheels.forEach((wheel,i)=>wheel.quaternion.setFromAxisAngle(axes[i],angle));
+  }
+  const left=get('LeftRoller'),right=get('RightRoller');
+  if(left&&right)return (angle:number)=>{left.rotation.y=angle;right.rotation.y=-angle;};
+  return ()=>{};
+}
+
 export type LegRig=FiveBarRig|SerialRig;
 export function legRig(asset:THREE.Object3D):LegRig|null{
   const raw=asset.userData?.leg_geometry??asset.getObjectByName('Robot')?.userData?.leg_geometry;if(!raw)return null;

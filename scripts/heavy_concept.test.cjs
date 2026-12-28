@@ -3,20 +3,38 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const T=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const modules={three:T,'./rm26Assets.json':{default:require('../frontend/src/rm26Assets.json')},'./speedModule.json':{default:require('../frontend/src/speedModule.json')}};
-for(const name of ['terrain','teamMaterials','rigidMeshes','techCoreGeometry','techCore','heavyConcept','stockGripper','sm11','heavySpeedModule']){
+for(const name of ['terrain','teamMaterials','rigidMeshes','techCoreGeometry','techCore','heavyFeed','feedLight','heavyConcept','stockGripper','sm11','heavySpeedModule']){
   const context={exports:{},require:id=>modules[id]??require(id)};
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',name+'.ts'),'utf8');
   vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
   modules['./'+name]=context.exports;
 }
 const {HEAVY_CONCEPT,bindHeavyConcept,poseHeavyFrame,previewHeavy,heavyUnit,demoCore}=modules['./heavyConcept'];
+test('free arm travel accelerates, brakes and holds on pause across frame rates',()=>{
+  for(const dual of [false,true])for(const fps of [30,60,120]){
+    const drive=modules['./heavyConcept'].armServo(dual);
+    const home=Array(dual?7:6).fill(0),target=home.slice();
+    target[0]=Math.PI/2;
+    drive(home,0,false);
+    let last=0,velocity=0;
+    for(let i=1;i<=fps;i++){
+      const q=drive(target,i/fps,true),speed=(q[0]-last)*fps;
+      assert.ok(Number.isFinite(speed)&&Math.abs(speed)<=.75*Math.PI/.32+1e-6);
+      assert.ok(Math.abs(speed-velocity)*fps<=3*Math.PI/.32**2+1e-6);
+      assert.equal(drive(target,i/fps,true)[0],q[0]);
+      last=q[0];velocity=speed;
+    }
+    assert.ok(Math.abs(last-target[0])<1e-6&&Math.abs(velocity)<1e-6);
+    assert.equal(drive(home,0,true)[0],0);
+  }
+});
 async function load(url){
   const b=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
   return (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'')).scene;
 }
 test('cached ground model URLs identify the shipped rigs',()=>{
   const {robotAssetUrl}=modules['./heavyConcept'];
-  for(const url of [HEAVY_CONCEPT,'/assets/rm27/balance.glb','/assets/robot-2733-spec2027.glb','/assets/rm27/robot-2771-spec2027.glb']){
+  for(const url of [HEAVY_CONCEPT,modules['./heavyConcept'].HEAVY_DUAL,'/assets/rm27/balance.glb','/assets/robot-2733-spec2027.glb','/assets/rm27/robot-2771-spec2027.glb']){
     const data=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
     const revision=require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0,12);
     assert.equal(robotAssetUrl(url),url+'?v='+revision);
@@ -82,11 +100,11 @@ test('HeavyConcept preview keeps one unit through grasp, bay, extraction and ins
   assert.equal(rig.launcher.visible,false);
 });
 
-test('the six HTML axes keep their fixed lengths and joint rates throughout the ore preview',async()=>{
+test('the six H01 axes keep their fixed lengths and joint rates throughout the ore preview',async()=>{
   const rig=await makeRig(),core=demoCore();
   const node=name=>rig.root.getObjectByName(name);
   const axes=['HCYaw','HCRootPitch','HCEndPitch','HCInputRoll','HCWristPitch','HCWristRoll'].map(node);
-  const lengths=[.105,.22,.208,.26,.035],limits=[8,100*Math.PI/30,10,12,12,15];
+  const lengths=[.105,.30,.208,.26,.035],limits=[8,100*Math.PI/30,10,12,12,15];
   const ranges=[[-180,180],[-80,180],[-150,150],[-177.44,177.44],[-100,100],[-180,180]];
   const channels=['y','z','z','x','z','x'];
   const previous=[];
@@ -108,7 +126,7 @@ test('the six HTML axes keep their fixed lengths and joint rates throughout the 
       previous[i]=value;
     });
   }
-  const solution=modules['./heavyConcept'].solveHeavyArm(v(2,.4523,0),new T.Quaternion());
+  const solution=modules['./heavyConcept'].solveHeavyArm(v(2,.39647455,0),new T.Quaternion());
   assert.equal(solution.length,6);
   assert.equal(Math.abs(solution[2]),0);
   core.dispose();
@@ -123,12 +141,12 @@ test('the legacy approach stops at the joint limit and the unit stays rigid in t
   const origin=v(.46-14,.730113809804565,6.35);
   pose(rig,{...robot,unit_pickup:{...robot.unit_pickup,stage:'approaching',progress:0,elapsed:1,held:false}});
   const entry=rig.held.localToWorld(v()).sub(origin);
-  assert.ok(entry.distanceTo(v(0,0,.085))>.01);
+  assert.ok(entry.distanceTo(v(0,0,.085))<.0051);
   pose(rig,robot);
   const pitch=rig.root.getObjectByName('HCWristPitch').rotation.z;
   assert.ok(Math.abs(Math.abs(pitch)-T.MathUtils.degToRad(100))<1e-8);
   const residual=rig.held.localToWorld(v()).distanceTo(origin);
-  assert.ok(residual>.001&&residual<.002);
+  assert.ok(residual<.00003);
   const feed=rig.root.getObjectByName('HCSideGrip');
   close(feed.localToWorld(v(.10)),rig.held.localToWorld(v(.075)));
   const touches=rig.jaws.map((jaw,i)=>{
@@ -180,6 +198,43 @@ test('red and blue workbenches retain the detached module across cancellation an
   }
 });
 
+test('both heavy rigs have a continuous open sleeve from fork tips to detector',async()=>{
+  for(const url of [HEAVY_CONCEPT,modules['./heavyConcept'].HEAVY_DUAL]){
+    const gun=(await load(url)).getObjectByName('HCLauncher');
+    gun.removeFromParent();
+    gun.position.setScalar(0);
+    gun.quaternion.identity();
+    gun.updateMatrixWorld(true);
+    // Probe both broadened shoulders of all six stationary plates, excluding the tyres.
+    const fixed=gun.children.filter(n=>n.isMesh);
+    for(let j=0;j<3;j++){
+      const wheel=gun.getObjectByName('HCSpin'+j);
+      for(const side of [-1,1])for(const x of [-.016,.016]){
+        const start=wheel.localToWorld(v(x,.014,side*.015));
+        const dir=v(0,0,side).transformDirection(wheel.matrixWorld);
+        const hit=new T.Raycaster(start,dir,0,.003).intersectObjects(fixed,false);
+        assert.ok(hit.length,JSON.stringify({url,j,side,x}));
+      }
+    }
+    for(let mm=49.5;mm<137;mm++){
+      for(let i=0;i<3;i++){
+        const a=(2*i+1)*Math.PI/3;
+        const ray=new T.Raycaster(v(mm/1000),v(0,Math.cos(a),Math.sin(a)));
+        const hit=ray.intersectObjects(fixed,false)[0];
+        assert.ok(hit && hit.distance>.02125 && hit.distance<.027,JSON.stringify({url,mm,i,bore:hit?.distance}));
+      }
+    }
+    for(let mm=137.5;mm<185;mm++){
+      for(let i=0;i<6;i++){
+        const a=i*Math.PI/3;
+        const ray=new T.Raycaster(v(mm/1000),v(0,Math.cos(a),Math.sin(a)));
+        const hit=ray.intersectObject(gun)[0];
+        assert.ok(hit && hit.distance>.02125 && hit.distance<.027,JSON.stringify({url,mm,i,bore:hit?.distance}));
+      }
+    }
+  }
+});
+
 test('quick-change launcher has one open detector and three independent tangential wheels',async()=>{
   const robot=await source;
   const {heavySpeedModule}=modules['./heavySpeedModule'];
@@ -221,7 +276,7 @@ test('fitted muzzle tracks the physics origin and the shot, wheels and rollers s
   for(const pitch of [-.2,0,.65,1.1])for(const aim of [-1.9,0,2.5]){
     pose(rig,{launcher:'fitted',aim,pitch});
     const dir=v(Math.cos(aim)*Math.cos(pitch),Math.sin(pitch),Math.sin(aim)*Math.cos(pitch));
-    close(rig.launcher.localToWorld(v(.304)),v(0,.64).addScaledVector(dir,.3));
+    close(rig.launcher.localToWorld(v(.304)),v(-.006925217205,.39647455+Math.sqrt(.09-(.122*Math.cos(pitch))**2)+.122*Math.sin(pitch)).addScaledVector(dir,.3));
   }
   const firing={launcher:'installed',last_shot_time:1,wheel_angular_velocity:[4,-2,0,0]};
   const rotor=rig.root.getObjectByName('HCSpin0'),round=rig.root.getObjectByName('HCRound');
@@ -323,6 +378,21 @@ test('tilted core keeps both pads on the waist through lift and chassis interpol
   }
   head.dispose();
 });
+test('level 3 explicit arm orders keep the seated grip during interpolation',async()=>{
+  const rig=await makeRig(),head=modules['./techCore'].createTechCore('red');
+  const r={...armRobot,arm_mode:'manual'};
+  const sampleAt=flipped=>sample(assembly(liftPose,{difficulty:3,lifted:.1,flipped,
+    requirements:{tip_tolerance_m:.015},cores:[{alignment:{position_error_m:0}}]}),r);
+  const old=sampleAt(18),next=sampleAt(27);
+  rig.root.parent.position.set(13.482540508546094-14,.551800030308546,6.992325559926785-7.5);
+  rig.root.parent.quaternion.set(-.031670737946457334,-.37748333360941816,.0337341448436508,.9248596134964026).normalize();
+  for(const t of [0,.5,1]){
+    head.update(next,old,t);
+    poseHeavyFrame(rig,next,old,r,r,t,0,0,false,{red:head.unit});
+    checkContact(rig,head.unit);
+  }
+  head.dispose();
+});
 test('level 4 follows the occupied pin through a flip even with a transient alignment error',async()=>{
   const rig=await makeRig(),head=modules['./techCore'].createTechCore('blue');
   rig.root.parent.position.set(13.265224312022797-14,.5531984609965226,7.171586721692486-7.5);
@@ -379,4 +449,58 @@ test('resource pickup stays on the field socket as the displayed chassis moves',
     const [x,y,z]=opening.map((p,i)=>p+.075*axis[i]);
     close(a.lerp(b,.5),v(x-14,z,y-7.5));
   }
+});
+
+test('H01 feed joins both pitch bearings and keeps white rounds behind the tool face',async()=>{
+  const rig=await makeRig(),core=demoCore(),get=name=>rig.root.getObjectByName(name);
+  const {feedPoint,feedLengths}=modules['./heavyFeed'];
+  const axes=['HCYaw','HCRootPitch','HCEndPitch'].map(get);
+  const beads=get('HCFeedRounds'),round=get('HCRound'),matrix=new T.Matrix4();
+  for(const m of [beads.material,round.children[0].material]){
+    assert.equal(m.color.getHex(),0xffffff);
+    assert.equal(m.emissive.getHex(),0);
+  }
+  for(let k=0;k<480;k++){
+    const t=k/20;
+    previewHeavy(rig,t,true,core);
+    rig.root.updateMatrixWorld(true);
+    for(let i=0;i<3;i++){
+      const end=feedPoint(i,feedLengths[i]).applyMatrix4(axes[i].matrixWorld);
+      close(end,i<2?feedPoint(i+1,0).applyMatrix4(axes[i+1].matrixWorld):get('HCConnector').getWorldPosition(v()));
+    }
+    const inlet=get('HCFeedTray').getWorldPosition(v());
+    const base=axes[0].getWorldPosition(v());
+    assert.ok(Math.hypot(inlet.x-base.x,inlet.z-base.z)<1e-6);
+    assert.ok(beads.count>6&&beads.count<=beads.instanceMatrix.count);
+    const points=[];
+    for(let i=0;i<beads.count;i++){
+      beads.getMatrixAt(i,matrix);
+      const p=v().setFromMatrixPosition(matrix);
+      for(const q of points)assert.ok(p.distanceTo(q)>.0425,'round overlap at '+t);
+      points.push(p);
+    }
+    if(t<20)assert.ok(get('HCConnector').worldToLocal(points[6].applyMatrix4(beads.matrixWorld)).x<-.02125);
+  }
+});
+
+test('H01 keeps both seats fixed and closes three radial jaws only at coaxial contact',async()=>{
+  const rig=await makeRig(),core=demoCore(),qc=rig.root.getObjectByName('HCConnector');
+  const locks=[0,1,2].map(i=>rig.root.getObjectByName('HCLock'+i));
+  assert.equal(rig.root.getObjectByName('HCLock3'),undefined);
+  for(let k=0;k<=600;k++){
+    const t=k/600;
+    previewHeavy(rig,14+6*t,true,core);
+    const end=qc.getWorldPosition(v());
+    if(t>=.33&&t<1)close(rig.forearm.getWorldPosition(v()),v(.42,.54,-.1125));
+    if(t<=.76)close(rig.launcher.getWorldPosition(v()),v(.42,.54,.1125));
+    if((t>=.27&&t<=.33)||(t>=.69&&t<=.76)){
+      const z=t<.5?-.1125:.1125;
+      close(end,v(.42,.54,z));
+      close(qc.getWorldDirection(v()),v(0,0,1));
+      assert.ok(Math.abs(rig.root.position.z-z)<1e-6);
+    }
+    for(let i=0;i<3;i++)assert.ok(Math.abs(locks[i].position.angleTo(locks[(i+1)%3].position)-2*Math.PI/3)<1e-6);
+    if(t>=.39&&t<=.62)assert.ok(end.x<.36);
+  }
+  core.dispose();
 });

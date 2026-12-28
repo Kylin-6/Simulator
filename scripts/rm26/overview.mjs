@@ -32,7 +32,7 @@ export async function overview(browser,fleet,designs){
     [2775,'left','top','左置灯条 · 前置小 Yaw'],
     [2737,'low','side','转台与侧装甲上沿'],
     [2738,'low','side','双侧碳板 · 中置悬挂'],
-    [2776,'low','mid','前后伸展 · 中间下沉']
+    [2776,'low','mid','轴距展开 · 云台下沉']
   ]
   const html='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RM26 · 五车试车记录</title><style>'+
     '*{box-sizing:border-box}body{margin:0;background:#130f20;color:#f6f4fa;font:16px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}'+

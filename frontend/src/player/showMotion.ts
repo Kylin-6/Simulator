@@ -1,21 +1,35 @@
 import {DEMO_STAGES,HEAVY_CONCEPT,HEAVY_DUAL} from '../heavyConcept';
+import type {Object3D,Vector3} from 'three';
 import type {RobotHardware} from '../types';
 
+export const dualAxes=['肩部偏航','肩部抬升','上臂旋转','肘部屈伸','前臂旋转','腕部俯仰','腕部旋转','夹爪开合'];
+export const heavyAxes=['基座偏航','大臂俯仰','肘部齿轮','前臂旋转','腕部俯仰','腕部带传动','夹爪开合'];
 export type Clip={label:string;at:number;duration:number};
 export function clipsFor(m:RobotHardware){
   const clips:Clip[]=[];
   function add(label:string,duration:number,at=0){clips.push({label,at,duration});}
   if(m.drone_count){
     for(let i=0;i<m.drone_count;i++)add('机位 '+(i+1)+' 起降',8,8*i);
-    add('机库云台',5);
+    add('平台升降',4);add('旋翼对转',4);add('机库偏航',5);add('机库俯仰',5);
     return clips;
   }
   if(m.asset===HEAVY_CONCEPT){
+    add('悬挂压缩',4);add('云台偏航',5);add('云台俯仰',5);add('摩擦轮',4);
+    heavyAxes.forEach(label=>add(label,3));
     DEMO_STAGES.forEach(({label,at},i)=>add(label,(DEMO_STAGES[i+1]?.at??24)-at,at));
   }else if(m.asset===HEAVY_DUAL){
-    add('展臂',2.75);add('双臂前伸',3.05,2.75);add('双臂取矿',5);add('协同兑矿',5);add('安装模块',6,5.8);
-    add('模块俯仰',1.45,11.8);add('发射',3,12);add('收臂',2.75,13.25);
+    add('舵轮转向',4);add('展臂',2.75);
+    dualAxes.forEach(label=>add(label,3));
+    add('双臂前伸',3.05,2.75);add('双臂取矿',5);add('协同兑矿',5);add('安装模块',6,5.8);
+    add('腰部偏航',4);add('模块俯仰',4);add('摩擦轮',4);add('发射',3,12);add('收臂',2.75,13.25);
   }else{
+    add('云台偏航',5);
+    if([2773,2774,2775].includes(m.slot))add('小轴微调',4);
+    if(m.slot===2774)add('云台横滚',5);
+    add('云台俯仰',5);
+    add('摩擦轮',4);
+    if(m.leg_type)add('轮腿伸缩',4);
+    if(m.slot===2771)add('四连杆悬挂',4);
     add('云台瞄准',5);
     add('发射',3);
     if(m.transform_allowed)add('过洞收展',6);
@@ -29,7 +43,7 @@ export function clipsFor(m:RobotHardware){
 export type ShowClock={
   clips:Clip[];selected:number;playing:boolean;speed:number;elapsed:number;
   current:number;action:string;phase:number;duration:number;
-  zoom:number;invalidate?:()=>void;
+  zoom:number;focusY?:number;detail?:{node:Object3D;point:Vector3};invalidate?:()=>void;
   report:(clock:ShowClock)=>void;
 };
 export function advance(c:ShowClock,dt:number){
@@ -58,7 +72,10 @@ export function legMotion(m:RobotHardware,c:ShowClock){
     const t=Math.max(0,Math.min(1,(p-a)/(b-a)));
     return t*t*(3-2*t);
   };
-  if(c.action==='普通跳'||c.action==='大跳'||c.action==='登阶'){
+  if(c.action==='轮腿伸缩'){
+    length+=(high-nominal)*Math.sin(Math.PI*p)**2;
+    lift=length-nominal;
+  }else if(c.action==='普通跳'||c.action==='大跳'||c.action==='登阶'){
     const step=c.action==='登阶'?m.step_climb_m!:0;
     const tuck=nominal-low,extend=high-nominal;
     length+=-tuck*ease(.05,.24)+(extend+tuck)*ease(.24,.34)

@@ -26,7 +26,7 @@ try{
  '<header><h1><em>ARTINX / RM26</em>'+title+'</h1><nav><span style="color:#5fe7ff">上俯仰与附件</span><span style="color:#ffc35f">支承与折臂</span><span style="color:#b69aff">偏航座及随动舱</span><span style="color:#b9ff45">虚线 · 供弹示意</span><span>白虚线 · 底盘</span></nav><button onclick="document.body.classList.toggle(&quot;plain&quot;)">切换原图</button></header>'+
  '<main>'+shots.map(r=>'<figure class="'+(r.file.startsWith('bit')?'bit':'')+'"><div>'+annotated(r)+'</div><figcaption>'+r.caption+'</figcaption><p>'+r.note+'</p></figure>').join('')+'</main></html>'
  for(const [name,title,shots] of [
- ['bit','北理哨兵 · 前后伸展与中央下沉',[references[2776][0],references[2776][1]]],
+ ['bit','北理哨兵 · 中央升降台与枪管槽',[references[2776][0],references[2776][1]]],
  ['heads','华农与嘉庚 · 云台范围',[references[2736][0],references[2775][0],references[2738][0],references[2737][0]]],
  ['ranges','五车云台范围',[2736,2775,2737,2738,2776].flatMap(slot=>references[slot])]
  ]){

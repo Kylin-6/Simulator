@@ -7,16 +7,27 @@ const {cloneForTeam,chassisLighting}=require('../frontend/src/teamMaterials.ts')
 const rm26=JSON.parse(fs.readFileSync(path.join(__dirname,'../frontend/src/rm26Assets.json'),'utf8'))
 const rigs=[
   ...Object.keys(rm26),'/assets/rm27/NJUST.glb','/assets/rm27/ORIGIN.glb','/assets/rm27/TDT.glb',
-  '/assets/rm27/balance.glb','/assets/rm27/robot-2771-spec2027.glb','/assets/robot-2733-spec2027.glb','/assets/rm27/A234.glb',
+  '/assets/rm27/balance.glb','/assets/rm27/robot-2771-three.glb','/assets/rm27/robot-2771-spec2027.glb','/assets/robot-2733-spec2027.glb','/assets/rm27/A234.glb',
   '/assets/robot-heavy-concept.glb','/assets/robot-heavy-dual.glb'
 ]
+// Compare every exported triangle against the original CAD in 0.01 mm units.
+const cad=require('./sm01-cad.json')
+function checkShell(g){
+  assert.equal(g.index.count,cad.indices.length)
+  const p=g.attributes.position
+  for(let i=0;i<g.index.count;i++){
+    const v=g.index.getX(i),k=3*cad.indices[i]
+    if(Math.round(p.getX(v)*1e5)!==cad.points[k]||Math.round(p.getY(v)*1e5)!==cad.points[k+1]||
+       Math.round(p.getZ(v)*1e5)!==cad.points[k+2])assert.fail('SM01 CAD mismatch at corner '+i)
+  }
+}
 for(const url of rigs)test('Both detector windows follow team and power '+url,async()=>{
   const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public',url))
   const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
   const template=prepareRobotScene(scene,url,false)
   for(const team of ['red','blue']){
     const root=cloneForTeam(template,team)
-    const detector=root.getObjectByName('SM01Windows')??root.getObjectByName('MuzzleSpeedModule')
+    const detector=root.getObjectByName('MuzzleSpeedModule')
     assert.ok(detector,url)
     const lamps=[]
     detector.traverse(o=>{if(o.isMesh&&o.material.name==='TeamGlow')lamps.push(o)})
@@ -29,14 +40,28 @@ for(const url of rigs)test('Both detector windows follow team and power '+url,as
     assert.ok(max.y-min.y>=(heavy ? .026 : .0109))
     assert.ok(max.z-min.z>=(heavy ? .074 : .040))
     if(!heavy)assert.ok(Math.abs(max.y-min.y-.011)<1e-6,'SM01 clear opening')
-    if(detector.name==='MuzzleSpeedModule'){
-      const shell=detector.children.find(o=>o.material?.name==='DetectorShell')
-      assert.ok(shell)
-      assert.equal(shell.material.color.getHex(),0x191b20)
-      assert.equal(shell.material.roughness,.64)
-      assert.equal(shell.material.metalness,.19)
-    }
+    assert.equal(root.getObjectsByProperty('name','MuzzleSpeedModule').length,1)
+    const shell=detector.children.find(o=>o.material?.name==='DetectorShell')
+    assert.ok(shell)
+    if(!heavy&&team==='red')checkShell(shell.geometry)
+    if(url==='/assets/robot-2733-spec2027.glb')assert.equal(detector.parent.name,'GunPitch_CAD')
+    assert.equal(shell.material.color.getHex(),0x191b20)
+    assert.equal(shell.material.roughness,.64)
+    assert.equal(shell.material.metalness,.19)
     const light=chassisLighting(root)
+    const main=root.getObjectByName('LightBarMain')
+    const signals=light.lamps.map(g=>g.m)
+    if(main)signals.push(main.material)
+    const nominal=signals.map(m=>m.emissiveIntensity)
+    assert.ok(light.windows.includes(lamps[0]))
+    for(const [time,gain] of [[0,1.7],[.25,.38],[.5,1.7]]){
+      light.flash(time,0)
+      signals.forEach((m,i)=>assert.ok(Math.abs(m.emissiveIntensity/nominal[i]-gain)<1e-6))
+    }
+    light.power(false)
+    light.flash(0,1)
+    assert.ok(signals.every(m=>m.emissiveIntensity===0))
+    light.power(true)
     const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'}
     material.onBeforeCompile(shader)
     const {detectorLevel,detectorGrid}=shader.uniforms

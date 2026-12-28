@@ -6,7 +6,7 @@ const {prepareRobotScene}=require('../frontend/src/customModels.ts');
 const {cloneForTeam,chassisLighting}=require('../frontend/src/teamMaterials.ts');
 const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
 const {bindDualHeavy}=require('../frontend/src/dualHeavy.ts');
-const old=require('../frontend/src/lightBarExports.json');
+const old=JSON.parse(fs.readFileSync(path.join(__dirname,'../frontend/src/lightBarExports.json'),'utf8'));
 const folder=path.join(__dirname,'../frontend/public/assets');
 const rm26=JSON.parse(fs.readFileSync(path.join(__dirname,'../frontend/src/rm26Assets.json'),'utf8'));
 const current={
@@ -147,7 +147,7 @@ test('LI01 world dimensions, support, team power and negative controls across bo
     assert.ok(main.material.emissive.equals(lit));
     fitted++;
   }
-  assert.equal(fitted,16+Object.keys(rm26).length);
+  assert.equal(fitted,new Set([...Object.keys(current),...Object.keys(old)]).size);
 });
 test('LI01 stays rigid and visible through all folding sequences and a seek back',async()=>{
   for(const url of ['/assets/rm27/TDT.glb','/assets/rm27/A234.glb','/assets/robot-2733-spec2027.glb']){

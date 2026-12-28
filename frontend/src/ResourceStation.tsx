@@ -2,7 +2,7 @@ import {useLayoutEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {batchStationUnits} from './matchBatches';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
-import {HEAVY_CONCEPT,heavyUnit,returnedSocket} from './heavyConcept';
+import {HEAVY_CONCEPT,heavyUnit,stationOrientation,returnedSocket} from './heavyConcept';
 import {liveAlpha} from './world';
 import type {Frame,RenderFeed,ResourceUnit,TeamId} from './types';
 
@@ -11,9 +11,8 @@ const vec=([x,y,z]:number[])=>new THREE.Vector3(x,z,y);
 // is the direction of lateral approach in the robot's tool frame.
 export function stationUnitPose(unit:ResourceUnit,frame:Frame){
   const axis=vec(unit.axis).normalize(),feed=vec(unit.feed).normalize();
-  const up=feed.clone().cross(axis).normalize();
   return {bore:vec(unit.bore).sub(new THREE.Vector3(frame.court.width/2,0,frame.court.height/2)),
-    orientation:new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis,up,feed))};
+    orientation:stationOrientation(axis,feed)};
 }
 
 export function returningInstance(f:Frame|null,previous:Frame|null,team:TeamId,alpha:number){

@@ -119,6 +119,11 @@ impl Pilot {
             if std::mem::take(&mut self.fire) {
                 a["fire"] = json!(true)
             }
+            // Heat protection and lob settling can inhibit a held trigger.
+            // Keep the dual mount tracking until the actual release arrives.
+            if a["fire"] == true && !r["dual_launcher"].is_null() {
+                a["track_launcher"] = json!(true);
+            }
             if a["fire"] == true
                 && !(r["posture"] == "attack" && yes(&r["posture_enhanced"]))
                 && r["launcher"] != "fitted"
@@ -190,7 +195,8 @@ impl Pilot {
                             a["fire"] = json!(false)
                         }
                     } else {
-                        a["fire"] = json!(false)
+                        a["fire"] = json!(false);
+                        a.as_object_mut().unwrap().remove("track_launcher");
                     }
                 }
             }
@@ -206,5 +212,24 @@ impl Pilot {
             }
         }
         (a, active)
+    }
+}
+
+#[test]
+fn dual_heat_guard_keeps_tracking_until_release() {
+    let mut pilot = Pilot::default();
+    let teams = ["red", "blue"].map(|team| (team.to_owned(), vec![rmuc_sim::Deployment { slot: 1, model: 2712 }]));
+    let engine = rmuc_sim::Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams.into()), None, true).unwrap();
+    let court = json!(engine.court);
+    let mut sight = Sight::new(&court);
+    let design = &engine.robot_models["2712"];
+    let robot = json!({"role":"heavy","launcher":"installed","heat":260.,"max_heat":300.,
+        "dual_launcher":{"rise":1.,"yaw":0.,"pitch":0.1,"ready":true,"trigger":true}});
+    for held in [true, false] {
+        pilot.send(&json!({"action":{"fire":held,"aim":1.,"pitch":0.1}}), &design["slot"]);
+        let (a, active) = pilot.sample(&json!({"tick":1}), &robot, &court, &mut sight, design);
+        assert!(active);
+        assert_eq!(a["fire"], false);
+        assert_eq!(a["track_launcher"] == true, held);
     }
 }

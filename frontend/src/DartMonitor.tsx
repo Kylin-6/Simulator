@@ -1,13 +1,13 @@
 import {useId,useLayoutEffect,useMemo,useRef} from 'react';
 import type {HangarGimbal} from './commandView';
 import {DartCamera} from './dartCamera';
-import {dartTargets,isGuidedDart,type DartState} from './dartScene';
-import type {TeamId} from './types';
+import {dartFeeds,dartTargets,isGuidedDart,type DartFeed,type DartState} from './dartScene';
+import type {MatchEvent,TeamId} from './types';
 import './dartMonitor.css';
 
-type Flight=DartState['flights'][number];
-function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:Flight;time:number;filter:string}){
+function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:DartFeed;time:number;filter:string}){
   const canvas=useRef<HTMLCanvasElement>(null);
+  const phase=useRef<HTMLSpanElement>(null);
   const target=useRef<HTMLDivElement>(null),pitch=useRef<HTMLOutputElement>(null),heading=useRef<HTMLOutputElement>(null);
   const dart=useRef<SVGPathElement>(null),pointer=useRef<SVGPathElement>(null);
   // Update with the captured image, including intermediate render frames
@@ -17,6 +17,7 @@ function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:Flight;time:
     pointer.current!.setAttribute('transform',`rotate(${bearing})`);
     pitch.current!.value=elevation.toFixed(1)+'°';
     heading.current!.value=(Math.round(bearing*10)%3600/10).toFixed(1)+'°';
+    if(phase.current)phase.current.textContent=elevation>0?'上升':filter?'俯冲 · 520 nm':'俯冲';
     const box=target.current!;
     box.hidden=!mark;
     if(mark){
@@ -26,8 +27,11 @@ function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:Flight;time:
       box.style.height=mark.height*100+'%';
     }
   }),[camera,flight.fired,filter]);
+  useLayoutEffect(()=>{
+    if(flight.decision)camera.finish(flight.decision);
+  },[camera,flight.decision]);
   return <figure>
-    <canvas ref={canvas} width={640} height={400} aria-label="制导飞镖第一视角"/>
+    <canvas ref={canvas} width={640} height={400} aria-label={filter?'制导飞镖第一视角':'固定靶镖第一视角'}/>
     <i aria-hidden="true"/>
     <div ref={target} className="dart-target" aria-label="飞镖装甲模块识别框" hidden/>
     <div className="dart-attitude">
@@ -48,12 +52,18 @@ function Lens({camera,flight,time,filter}:{camera:DartCamera;flight:Flight;time:
         </svg>
       </div>
     </div>
-    <figcaption>{dartTargets[flight.target]}<time>{Math.max(0,flight.due-time).toFixed(2)} s</time></figcaption>
+    <figcaption>
+      <b>{dartTargets[flight.target]}</b>
+      {flight.result?<strong role="status" data-hit={flight.result==='命中'}>
+        {flight.result}{flight.detail&&<small>{flight.detail}</small>}
+      </strong>:
+        <><span ref={phase}/><time>{Math.max(0,flight.due-time).toFixed(2)} s</time></>}
+    </figcaption>
   </figure>;
 }
 
-export function DartMonitor({gimbal,team,flights,time}:{
-  gimbal:HangarGimbal;team:TeamId;flights:Flight[];time:number;
+export function DartMonitor({gimbal,team,darts,events,time}:{
+  gimbal:HangarGimbal;team:TeamId;darts:DartState;events:MatchEvent[];time:number;
 }){
   const camera=useMemo(()=>new DartCamera(team),[team]);
   const id=useId();
@@ -61,9 +71,9 @@ export function DartMonitor({gimbal,team,flights,time}:{
     gimbal.dartCamera=camera;
     return ()=>{delete gimbal.dartCamera;};
   },[camera,gimbal]);
-  const guided=flights.filter(f=>isGuidedDart(f.target));
-  if(!guided.length)return null;
-  return <aside className="command-dart-monitor" aria-label="飞镖末端图传">
+  const feeds=dartFeeds(team,darts.flights,events,time);
+  if(!feeds.length)return null;
+  return <aside className="command-dart-monitor" aria-label="飞镖图传">
     {/* Approximate the 520 nm filter on the rendered RGB image. Require green
         to exceed both red and blue, then bloom only that signal. A weak green
         exposure preserves a trace of the surrounding geometry. */}
@@ -81,7 +91,8 @@ export function DartMonitor({gimbal,team,flights,time}:{
         <feBlend in2="light" mode="screen"/>
       </filter></defs>
     </svg>
-    <header>飞镖末端图传<span>520 nm</span></header>
-    <div>{guided.map(f=><Lens key={f.fired} camera={camera} flight={f} time={time} filter={'url(#'+id+')'}/>)}</div>
+    <header>飞镖第一视角<span>余 {darts.remaining} 枚</span></header>
+    <div>{feeds.map(f=><Lens key={f.fired} camera={camera} flight={f} time={time}
+      filter={isGuidedDart(f.target)?'url(#'+id+')':''}/>)}</div>
   </aside>;
 }

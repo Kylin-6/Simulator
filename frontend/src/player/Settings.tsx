@@ -35,7 +35,8 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
     setPrefs(next);
     onLanguage(next.language);
   }
-  const tabs=[tr('画质','畫質','Graphics','画質'),tr('声音','聲音','Audio','サウンド'),tr('按键','按鍵','Controls','キー設定'),tr('语言','語言','Language','言語')];
+  const tabs=[tr('画质','畫質','Graphics','画質'),tr('声音','聲音','Audio','サウンド'),tr('按键','按鍵','Controls','キー設定'),
+    tr('语言','語言','Language','言語'),tr('鸣谢','鳴謝','Credits','謝辞')];
   const quality=[tr('流畅','流暢','Fast','軽量'),tr('均衡','均衡','Balanced','標準'),tr('高画质','高畫質','High','高画質')];
   const names=actionNames();
   return <>
@@ -69,6 +70,17 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
       {tab===3&&<div className="prefs-languages">{(Object.keys(languages) as Language[]).map(lang=>
         <button key={lang} lang={lang} aria-pressed={prefs.language===lang} onClick={()=>update({language:lang})}>
           {prefs.language===lang&&<Check size={16}/>}{languages[lang]}</button>)}</div>}
+      {tab===4&&<div className="prefs-credits">
+        <h3>ARENA-1</h3>
+        <p>{tr('感谢 RM-Arena 团队和每一位贡献者。','感謝 RM-Arena 團隊和每一位貢獻者。',
+          'Thank you to the RM-Arena team and all contributors.','RM-Arena チームと貢献者の皆さんに感謝します。')}</p>
+        <p>{tr(
+          '开发 ARTINX-Soul 时，我们借鉴了你们的仿真设计思路和软件架构。',
+          '開發 ARTINX-Soul 時，我們借鑑了你們的模擬設計思路和軟體架構。',
+          'Your approach to simulation and your software architecture helped shape ARTINX-Soul.',
+          'ARTINX-Soul の開発にあたり、シミュレーションの設計思想とソフトウェアアーキテクチャを参考にしました。'
+        )}</p>
+      </div>}
       {!saved&&<p role="alert">{tr('当前设置仅本次有效','目前設定僅本次有效','Settings apply to this session only','設定は今回のみ有効です')}</p>}
     </section>
   </>;

@@ -13,6 +13,18 @@ const catalog={...raw.health,...hardware,skins:hardware.builtin_skins}
 const labels={2736:['折叠','展开'],2737:['折叠','展开'],2738:['降姿','复位'],2775:['折叠','展开'],2776:['降台','升台']}
 const controls=robot=>renderToStaticMarkup(createElement(TouchControls,{pilot:{current:null},robot}))
 
+test('305 keeps the CAD rig when the lobby or replay supplies a stale model URL',()=>{
+  const {BALANCE_CAD}=require('../frontend/src/rmCad.ts')
+  const server=structuredClone(raw['drive/models'])
+  server.models[305].asset=''
+  assert.equal(playerHardware(server).models[305].asset,BALANCE_CAD)
+  assert.equal(server.models[305].asset,'')
+  const frame={season:'2027',robots:[{model_slot:305,model_asset:''},{model_slot:2735,model_asset:catalog.models[2735].asset}]}
+  applyPlayerModels(frame)
+  assert.equal(frame.robots[0].model_asset,BALANCE_CAD)
+  assert.equal(frame.robots[1].model_asset,catalog.models[2735].asset)
+})
+
 for(const id of [2736,2737,2738,2775,2776]){
   const model=catalog.models[id]
   const seats=id<2775?[3,4]:[7]

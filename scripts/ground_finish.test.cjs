@@ -7,7 +7,8 @@ const budgets=[
   ['rm27/balance.glb',35020,42706],
   ['rm27/robot-2771-spec2027.glb',68860,76486],
   ['robot-2733-spec2027.glb',48848,51620],
-  ['robot-heavy-concept.glb',54829,65482],
+  // H01 includes the fork, moving feed, four-bar and perforated body panels.
+  ['robot-heavy-concept.glb',168000,251000],
 ];
 
 // SW sheet bodies 5 (lens), 31 (hood) and 47 (foot). All probes use mm
@@ -23,7 +24,7 @@ for(const [file,x,y,z] of [
     const root=(await new GLTFLoader().parseAsync(Uint8Array.from(b).buffer,'')).scene;
     const head=root.getObjectByName('GunPitch_CAD');
     assert.equal(head.parent.name,'GunPitch');
-    assert.deepEqual(head.children.map(o=>o.material.name),['RobotMatteGraphite','MachinedAlloy']);
+    assert.deepEqual(head.children.filter(o=>o.isMesh).map(o=>o.material.name),['RobotMatteGraphite','MachinedAlloy']);
     const camera=head.children[0];
     const probe=(point,axis,expected)=>{
       const origin=head.localToWorld(new T.Vector3(...point).multiplyScalar(.001));
@@ -64,7 +65,22 @@ for(const [file,faces,vertices] of budgets){
       assert.ok(color.normalized&&color.array instanceof Uint16Array);
       for(let i=3;i<color.array.length;i+=4)finishes.add(color.array[i]);
     });
-    assert.ok(triangles<=faces&&points<=vertices);
+    // Keep the original chassis limits and account for one full SM01 export.
+    const sm01=root.getObjectByName('MuzzleSpeedModule')&&file!=='robot-heavy-concept.glb';
+    // Budget the four neck/drive batches independently of the chassis and optics.
+    let driveFaces=0,drivePoints=0;
+    if(file.startsWith('rm27/')){
+      for(const name of ['BalanceNeck','Turret_CAD','BalanceCrank','BalanceCoupler']){
+        root.getObjectByName(name).traverse(o=>{
+          if(o.isMesh){driveFaces+=o.geometry.index.count/3;drivePoints+=o.geometry.attributes.position.count;}
+        });
+      }
+      assert.ok(driveFaces<=23000&&drivePoints<=32000);
+    }
+    // Seven panels and the Orin enclosure replace the low-poly shell and box.
+    const bay=file.startsWith('rm27/');
+    assert.ok(triangles-driveFaces<=faces+(sm01?11174:0)+(bay?7600:0));
+    assert.ok(points-drivePoints<=vertices+(sm01?12928:0)+(bay?9200:0));
     assert.ok(finishes.size>=7);
     if(!file.startsWith('rm27/'))return;
     const pitch=root.getObjectByName('GunPitch'),head=pitch.getObjectByName('GunPitch_CAD');
@@ -120,6 +136,50 @@ test('Balance and both dogleg heads have carbon cheeks without the old double wa
       const dir=new T.Vector3(0,0,-1).transformDirection(pitch.matrixWorld);
       const hits=new T.Raycaster(origin,dir,0,.014).intersectObject(pitch,true);
       assert.ok(hits.every(h=>h.distance>=.00499),file+' old outer housing');
+    }
+  }
+});
+
+test('Balance feed stays on yaw and the 4310 four-bar closes throughout pitch',async()=>{
+  const {bindBalanceDrive,splitHeadRollers,install3508}=require('../frontend/src/balancePitch.ts');
+  for(const file of ['balance','robot-2771-spec2027','robot-2771-three']){
+    const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public/assets/rm27',file+'.glb'));
+    const root=(await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')).scene;
+    const get=name=>root.getObjectByName(name);
+    splitHeadRollers(root);install3508(root);
+    const yaw=get('Turret'),pitch=get('GunPitch'),neck=get('BalanceNeck');
+    const crank=get('BalanceCrank'),bar=get('BalanceCoupler'),drive=bindBalanceDrive(root);
+    assert.equal(neck.parent,yaw);
+    assert.equal(bar.parent,yaw);
+    assert.equal(crank.parent,pitch);
+    assert.equal(get('Turret_CAD').parent,pitch);
+    const wheels=file==='robot-2771-three'?['DoglegRoller0','DoglegRoller1','DoglegRoller2']:['LeftRoller','RightRoller'];
+    for(const wheel of wheels)assert.equal(get(wheel).parent,get('GunPitch_CAD'));
+    for(const [name,side] of [['BalanceUVRight',1],['BalanceUVLeft',-1]]){
+      const board=get(name);
+      assert.equal(board.parent,pitch);
+      assert.ok(board.position.distanceTo(new T.Vector3(.0265,0,side*.0105))<1e-7);
+      board.geometry.computeBoundingBox();
+      const box=board.geometry.boundingBox.clone().translate(board.position);
+      assert.ok(box.min.x>.016&&box.max.x<.037);
+      assert.ok(side>0?box.min.z>.010:box.max.z<-.010);
+    }
+    // Planar skins of the computer bay must not share normals with hole walls.
+    const g=get('GunPitch_CAD_1').geometry,{position,normal}=g.attributes;
+    let bottom=0;
+    for(let i=0;i<g.index.count;i+=3){
+      const ids=[0,1,2].map(k=>g.index.getX(i+k));
+      if(!ids.every(j=>Math.abs(position.getY(j)+.0414)<1e-6&&position.getZ(j)<-.028&&position.getX(j)<-.019))continue;
+      for(const j of ids)assert.ok(Math.abs(normal.getY(j))>.99,file+' bay floor');
+      bottom++;
+    }
+    assert.ok(bottom>20);
+    const lug=new T.Vector3(.01550131,-.04542807,0);
+    for(const angle of [-.31,0,.48,-.12]){
+      yaw.rotation.y=angle*2;pitch.rotation.z=angle;drive(angle);root.updateMatrixWorld(true);
+      const end=bar.localToWorld(new T.Vector3(-.095,-.0054,0));
+      assert.ok(end.distanceTo(crank.localToWorld(lug.clone()))<1e-7);
+      assert.ok(bar.getWorldPosition(new T.Vector3()).distanceTo(yaw.localToWorld(pitch.position.clone().add(lug)))<1e-7);
     }
   }
 });

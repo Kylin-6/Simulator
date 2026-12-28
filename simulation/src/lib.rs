@@ -308,6 +308,8 @@ pub struct Robot {
     pub quaternion: [f64; 4],
     pub angular_velocity: [f64; 3],
     pub suspension: [f64; 4],
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub rear_slide_m: Option<f64>,
     pub wheel_loads_n: [f64; 4],
     pub wheel_angular_velocity: [f64; 4],
     pub grounded: bool,
@@ -1012,6 +1014,26 @@ impl Engine {
             court.terrain = patch.terrain;
             court.obstacles = patch.obstacles;
             court.field_geometry["player_terrain"] = Value::Bool(true);
+            if player_terrain {
+                // Move the paired heads together along the card normal.
+                // This leaves room both for the 2712 at full flip and for
+                // the 2711's minimum reach at a close stop. Contact, AI,
+                // camera, clients and recordings all use this same frame.
+                let stroke = 0.085;
+                let floor = |y: f64| y.min(court.height - y) * court.floor_slope_deg.to_radians().tan();
+                for team in ["red", "blue"] {
+                    let frame = &mut court.assembly_frames[team];
+                    let old_y = frame["origin"][1].as_f64().unwrap();
+                    for k in 0..2 {
+                        let xy = frame["origin"][k].as_f64().unwrap()
+                            + stroke * frame["x_axis"][k].as_f64().unwrap();
+                        frame["origin"][k] = json!(xy);
+                    }
+                    // z0_m is relative to the sloping floor at the datum.
+                    let dz = floor(old_y) - floor(frame["origin"][1].as_f64().unwrap());
+                    frame["z0_m"] = json!(frame["z0_m"].as_f64().unwrap() + dz);
+                }
+            }
         }
         let season_key = court.season.clone();
         let season: u32 = season_key.parse().map_err(|_| "Unknown rules season")?;
@@ -1260,6 +1282,7 @@ impl Engine {
                     },
                     angular_velocity: [0.0; 3],
                     suspension: [0.09; 4],
+                    rear_slide_m: None,
                     wheel_loads_n: [0.0; 4],
                     wheel_angular_velocity: [0.0; 4],
                     grounded: role != "aerial",

@@ -137,7 +137,11 @@ impl Heavy {
             || yes(&out["install_launcher"])
             || yes(&out["assembly_confirm"])
             || !r["unit_pickup"].is_null();
-        if !busy && !yes(&r["weak"]) {
+        if yes(&out["track_launcher"]) {
+            // The dual mount aims with the chassis. No defensive spin while
+            // tracking, including the gaps between heat-limited shots.
+            out["heading"] = out["aim"].clone();
+        } else if !busy && !yes(&r["weak"]) {
             v.spin(&mut out);
         }
         out
@@ -434,6 +438,9 @@ impl View<'_> {
     }
     fn dock(&self) -> (P, f64) {
         let h = angle(scale(self.x, -1.));
+        if self.dual && self.done.contains(&json!(3)) {
+            return (self.paired_stop(0.), h);
+        }
         if self.dual {
             return (
                 self.paired_stop(n(&self.frame["initial_pose"][1])),
@@ -513,67 +520,53 @@ impl View<'_> {
         let core = self.core;
         let a = &core["cores"][0];
         let b = &core["cores"][1];
-        let tol = n(&core["requirements"]["rotation_tolerance_deg"]);
-        let lead = n(&b["target_rotation"]).abs() - 2. * tol;
-        let side: usize = if a["operation"] == "inserting" && n(&a["operation_progress"]) < 0.95 {
-            0
-        } else if b["operation"] == "inserting"
-            || b["operation"] == "lifting" && n(&b["operation_progress"]) < 0.5
-        {
-            1
-        } else if matches!(a["operation"].as_str(), Some("inserting" | "lifting")) {
-            0
-        } else if b["operation"] == "lifting"
-            || b["operation"] == "flipping" && (lead > 0. || n(&b["operation_progress"]) < 0.9)
-            || b["operation"] == "rotating" && n(&b["rotation"]).abs() < lead
-        {
-            1
-        } else {
-            yes(&a["confirmed"]) as usize
-        };
-        let c = &core["cores"][side];
-        let op = c["operation"].as_str().unwrap_or("");
-        let mut offset = n(&core["current_pose"][1])
-            - core["core_spacing_m"].as_f64().unwrap_or(0.35) * side as f64;
-        let mut target = n(&c["target_rotation"]);
-        if !matches!(op, "inserting" | "lifting") && target.abs() > 2. * tol {
-            offset += 0.5 * (0.169 - 0.100 + 0.075 - 0.015) * target.to_radians().sin();
+        let offset = n(&core["current_pose"][1]) - n(&core["core_spacing_m"]) / 2.;
+        let mut goal = self.paired_stop(offset);
+        // Stay at the card centre until both lifts finish. Move to the
+        // measured 480 mm stop for the shared flip and independent Q turns.
+        if ![a,b].iter().any(|c| matches!(c["operation"].as_str(), Some("inserting" | "lifting"))) {
+            goal = plus(plus(self.origin, 0.480, self.x), offset, self.y);
         }
-        let goal = self.paired_stop(offset);
-        let h = wrap(h - side as f64 * PI / 2.);
         let mut out = brake(h);
-        out["assembly_core"] = json!(side);
+        out["assembly_core"] = json!(2);
         if dist(self.p, goal) > 0.018 {
             merge(&mut out, self.approach_core(goal, h));
             out["brake"] = json!(false);
         }
-        match op {
-            "inserting" => out["assembly_insert"] = json!(true),
-            "lifting" => out["assembly_lift"] = json!(true),
-            "flipping" => out["assembly_flip"] = json!(true),
-            "rotating" => {
-                if side == 1 && !yes(&a["confirmed"]) {
-                    target = lead.copysign(target);
-                }
-                out[if side == 1 {
-                    "assembly_rotate2"
-                } else {
-                    "assembly_rotate"
-                }] = json!(target);
+        // Keep the two arms on the same step until both have settled.
+        for (op, key) in [("inserting", "assembly_insert"), ("lifting", "assembly_lift"),
+                          ("flipping", "assembly_flip")] {
+            if a["operation"] == op || b["operation"] == op {
+                out[key] = json!(true);
+                return out;
             }
-            "complete" if self.t >= n(&core["retry_at"]) => out["assembly_confirm"] = json!(true),
-            _ => {}
+        }
+        if a["operation"] == "rotating" || b["operation"] == "rotating" {
+            out["assembly_rotate"] = a["target_rotation"].clone();
+            out["assembly_rotate2"] = b["target_rotation"].clone();
+        } else if a["operation"] == "complete" && b["operation"] == "complete"
+            && self.t >= n(&core["retry_at"]) {
+            out["assembly_confirm"] = json!(true);
         }
         out
     }
     fn dual_flip(&mut self, h: f64) -> V {
         let c = self.core;
         let (grip, _) = self.grip();
-        let mut work = self.paired_stop(dot(sub(grip, self.origin), self.y));
+        let work = self.paired_stop(dot(sub(grip, self.origin), self.y));
         let margin = n(&c["requirements"]["tip_tolerance_m"]);
         let mut heading = h;
-        if c["operation"] == "flipping" && n(&c["target_rotation"]) > 0. {
-            work = plus(work, -margin, self.x);
+        // A pin far across the card can take the wrist outside the square
+        // workspace as Q turns. Centre on that pin during P, then stay
+        // braked for small offsets instead of chasing the moving grip.
+        if c["operation"] == "flipping" && dist(self.p, work) > self.tolerance() {
+            self.state.centering = true;
+        }
+        if self.state.centering {
+            if dist(self.p, work) > margin {
+                return self.approach_core(work, h);
+            }
+            self.state.centering = false;
         }
         if matches!(
             c["operation"].as_str(),
@@ -584,9 +577,7 @@ impl View<'_> {
                 return self.assemble(heading);
             }
         }
-        if (c["blocked_reason"] == "arm_out_of_reach" || c["operation"] == "flipping")
-            && dist(self.p, work) > margin
-        {
+        if c["blocked_reason"] == "arm_out_of_reach" && dist(self.p, work) > margin {
             return self.approach_core(work, heading);
         }
         self.assemble(heading)

@@ -127,7 +127,7 @@ export function DartCommander({matchId,frame,events,paused,piloting,station,feed
         <div>命中<b>{d.hits}</b></div><div>舱门<b>{Math.round(d.gate*100)}%</b></div>
       </div>
       <progress aria-label="舱门开度" max={1} value={d.gate}/>
-      <h3><Target size={14}/>{draft?'当前目标 · 前哨站':d.phase==='closed'?'选择目标':'本次目标'}<span>{isGuidedDart(selected)?'制导 · 末端图传':'固定靶镖'}</span></h3>
+      <h3><Target size={14}/>{draft?'当前目标 · 前哨站':d.phase==='closed'?'选择目标':'本次目标'}<span>{isGuidedDart(selected)?'制导镖':'固定靶镖'} · 全程图传</span></h3>
       <div className="command-list">
         {choices.map(([id,label],i)=><button key={id} data-command aria-label={label} aria-pressed={selected===id}
           disabled={!canSelect(id)} onClick={()=>select(id)}>

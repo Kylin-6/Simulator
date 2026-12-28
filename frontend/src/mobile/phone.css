@@ -11,8 +11,7 @@
 @media(orientation:landscape){
   .handset .bay{--head:clamp(46px,11.6vh,64px);--foot:clamp(55px,14vh,82px);--pad:3vw;--rail:29vw}
   .handset .bay-title>p,.handset .bay-title>.bay-overline,
-  .handset .bay-pages,.handset .bay-steps b,.handset .bay-readout,.handset .bay-art,
-  .handset .bay-rail>.bay-caption,.handset .bay-rail>h2,.handset .bay-tools button span{display:none}
+  .handset .bay-pages,.handset .bay-tools button span{display:none}
   .handset .bay-tools{gap:4px}
   .handset .bay-tools button,.handset .bay-back,.handset .bay-rotator>button{min-width:43px;min-height:42px;padding:7px}
   .handset .bay-title{left:6%;width:min(34vw,315px);top:52%;max-height:calc(100% - var(--head) - 30px);overflow:auto}
@@ -29,25 +28,6 @@
   .handset .bay-dossier .bay-back{margin:0}
   .handset .bay-dossier h2{font-size:21px}
   .handset .bay-dossier dl{padding:5px 0;flex-wrap:wrap}
-  .handset .bay-steps button{font-size:14px;padding:0 8px;letter-spacing:normal}
-  .handset .bay-rail,.handset .bay-console{top:calc(var(--head) + 2vh);max-height:calc(100% - var(--head) - var(--foot) - 4vh);gap:5px;overscroll-behavior:contain}
-  .handset .bay-rail .bay-switches button{height:clamp(36px,9.5vh,50px)}
-  .handset .bay-members{gap:4px}
-  .handset .bay-members button{min-height:0;height:clamp(34px,calc(((96dvh - var(--head) - var(--foot))/max(1,var(--menu-scale)) - clamp(36px,9.5vh,50px) - 23px)/5),65px);padding:0 9px;gap:9px}
-  .handset .bay-members b{font-size:19px}
-  .handset .bay-members small{max-width:15vw;overflow:hidden;display:block;text-overflow:ellipsis;font-size:11px;margin-top:0}
-  .handset .bay-members span{font-size:11px}
-  .handset .bay-team-counts{flex-wrap:wrap}
-  .handset .bay-console{padding:11px 13px;gap:8px;background:#160e2abb}
-  .handset .bay-console .bay-caption{font-size:12px;letter-spacing:0;gap:5px}
-  .handset .bay-console h2{font-size:20px}
-  .handset .bay-console p,.handset .bay-console .touch-help{font-size:13px}
-  .handset .bay-control,.handset .bay-specs{flex-wrap:wrap}
-  .handset .bay-control button,.handset .bay-models button,.handset .bay-skin select{font-size:13px;min-height:40px}
-  .handset .bay-control button{flex:1 0 60px;padding:3px}
-  .handset .bay-specs b{font-size:15px}
-  .handset .bay-deploy .bay-action{width:var(--rail);min-height:44px;height:85%;font-size:18px}
-  .handset .bay-deploy>div{font-size:13px}
   .handset .bay-dialog>div{padding:12px 18px;gap:9px}
   .handset .bay-dialog-head h2{font-size:20px;margin:0}
   .handset .bay-dialog .bay-overline{display:none}
@@ -133,7 +113,6 @@
 .handset :is(.touch-controls,.touch-top) button,.handset .touch-look,.handset .touch-stick{touch-action:none;-webkit-touch-callout:none}
 .handset :is(.touch-top,.touch-controls) button *,.handset .touch-stick span{pointer-events:none}
 .handset .touch-fire .touch-shoot.pressed,.handset .touch-top button.pressed{background:#e3dbfc;color:#0f091f}
-.handset .bay-models button{white-space:normal;text-align:left;line-height:1.25;height:auto}
 .handset .drive-check{max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
 .handset .drive-check .gimbal-sensitivity{gap:6px}
 .handset .drive-check .gimbal-sensitivity button{min-height:32px}
@@ -190,12 +169,7 @@
 .handset #viewport .drive-countdown-rule{font-size:12px;padding:6px 10px}
 @media(max-height:360px){
   .touch-motion button,.touch-tools button,.touch-top button{min-height:36px;font-size:12px;padding:4px 7px}
-  .handset .bay-steps button{font-size:12px}
   .handset .bay{--head:42px;--foot:50px}
-  .handset .bay-rail{width:31vw;top:calc(var(--head) + 1vh);max-height:calc(98dvh - var(--head) - var(--foot));gap:3px}
-  .handset .bay-members small{display:none}
-  .handset .bay-members{gap:2px}
-  .handset .bay-members button{height:clamp(30px,calc(((98dvh - var(--head) - var(--foot))/max(1,var(--menu-scale)) - 50px)/5),40px)}
   .handset .bay-tools button,.handset .bay-back{min-height:38px}
 }
 

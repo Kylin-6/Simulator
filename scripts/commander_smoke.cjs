@@ -56,21 +56,16 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    });
    await page.goto(url);
    await press('单人游戏');
-   await page.locator('[data-slot="6"]').click();
+   await page.locator('[data-team="red"] [data-slot="6"]').click();
    await page.getByLabel('无人机库').selectOption('2761');
    await page.getByLabel('哨兵控制方式').selectOption('semi_automatic');
    // Keep the sentry out of combat so both remote purchases can be exercised.
-   await press('编辑阵容与外观');
    for(const slot of [1,3,4,7]){
-     await page.locator('[data-slot="'+slot+'"]').click();
+     await page.locator('[data-team="red"] [data-edit-slot="'+slot+'"]').click();
+     await page.locator('[data-mode="idle"]').click();
+     await page.locator('[data-team="blue"] [data-slot="'+slot+'"]').click();
      await page.locator('[data-mode="idle"]').click();
    }
-   await press('蓝方 · 对手');
-   for(const slot of [1,3,4,7]){
-     await page.locator('[data-slot="'+slot+'"]').click();
-     await page.locator('[data-mode="idle"]').click();
-   }
-   await press('完成编成');
    await page.reload();
    await page.locator('[data-slot="6"][data-control="player"]').waitFor();
    await page.waitForTimeout(1300);

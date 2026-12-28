@@ -205,9 +205,6 @@ def verify_robot_envelope(slot,d):
     assert all(a<=b+.002 for a,b in zip(stowed,limit['stowed_m'])),f'{slot} stowed mesh exceeds specification: {stowed}'
     turret=bpy.data.objects.get('Turret');pitch=bpy.data.objects.get('GunPitch');maximum=stowed[:]
     poses=[(d['leg_min_m'],0),(d['leg_max_m'],0)] if legged else [None]
-    if legged and d.get('leg_type')=='serial':
-        # Self-righting swings tucked or nominal legs a full turn about the hips.
-        poses+=[(length,k*math.pi/4) for length in (d['leg_min_m'],d['leg_nominal_m']) for k in range(1,8)]
     for legs in poses:
         if legs:pose_legs(d,*legs)
         if turret and pitch:
@@ -518,25 +515,7 @@ def link_angle(p,q):
     return math.atan2(-(q[0]-p[0]),-(q[1]-p[1]))
 
 
-def serial_leg_points(d,length,swing=0.0):
-    """Serial leg (side view, robot X/Z): hip joint, knee and wheel axle. The knee trails
-    the hip-axle line; `swing` turns the whole leg about the hip (the engine's hip angle)."""
-    hip=d['hip_height_m'];a,b=d['leg_upper_m'],d['leg_lower_m']
-    length=max(abs(a-b)+.002,min(a+b-.002,length))
-    bend=math.acos(max(-1,min(1,(a*a+length*length-b*b)/(2*a*length))))
-    knee=(-a*math.sin(swing+bend),hip-a*math.cos(swing+bend))
-    return (0,hip),knee,(-length*math.sin(swing),hip-length*math.cos(swing))
-
-
 def pose_legs(d,length,swing=0.0):
-    if d.get('leg_type')=='serial':
-        hip,knee,axle=serial_leg_points(d,length,swing)
-        for side,suffix in ((0,'R'),(1,'L')):
-            thigh=bpy.data.objects[f'Leg{suffix}_Thigh'];shank=bpy.data.objects[f'Leg{suffix}_Shank']
-            au=link_angle(hip,knee);al=link_angle(knee,axle)
-            thigh.rotation_euler[1]=au;shank.rotation_euler[1]=al-au
-            wheel=bpy.data.objects[f'Wheel_{side}'];wheel.location[0]=axle[0];wheel.location[2]=axle[1]
-        return
     front,rear,axle=leg_points(d,length)
     for side,suffix in ((0,'R'),(1,'L')):
         for pivot,label,out in ((front,'F',1),(rear,'B',-1)):
@@ -562,44 +541,15 @@ def hub_wheel(d,parent,name,location):
     return wheel
 
 
-def serial_legs(d,body,hw,track):
-    """I-L serial legs per side: a joint motor on the hip axle (no end stops), the thigh
-    with the knee belt drive, the shank and the hub wheel outboard of the leg. Nodes
-    Leg{R,L}_Thigh (at the hip) and Leg{R,L}_Shank (at the knee) carry the animation."""
-    hip=d['hip_height_m'];a,b=LEG_UPPER,LEG_LOWER;width=d['wheel_width_m']
-    for side,suffix,wheel_index in ((-1,'R',0),(1,'L',1)):
-        inner=hw+.004;plane=track-width/2-.012
-        box('HipMountPlate',(.15,.008,.11),(0,side*(hw+.002),hip),ROBOT_ALUMINUM,body,.003)
-        for x in (-.06,.06):box('HipMountRib',(.012,.012,.10),(x,side*(hw-.006),hip),ROBOT_ALUMINUM,body,.002)
-        # Hip joint actuator: stator housing, output flange and the coaxial knee motor inboard.
-        rod('HipJointStator',(0,side*inner,hip),(0,side*(inner+.024),hip),.047,MOTOR,body,32)
-        rod('HipJointRing',(0,side*(inner+.024),hip),(0,side*(inner+.028),hip),.042,MOTOR_CAP,body,32)
-        for k in range(8):
-            t=k*math.tau/8;rod('HipJointBolt',(.036*math.cos(t),side*(inner+.028),hip+.036*math.sin(t)),(.036*math.cos(t),side*(inner+.031),hip+.036*math.sin(t)),.004,ALLOY,body,6)
-        rod('KneeDriveMotor',(0,side*(hw-.05),hip),(0,side*(hw-.004),hip),.034,MOTOR,body,24)
-        thigh=empty(f'Leg{suffix}_Thigh',body);thigh.location=(0,side*(plane-.01),hip)
-        rod('HipOutputFlange',(0,-side*.006,0),(0,side*.002,0),.032,ALLOY,thigh,24)
-        for y in (-.005,.005):bar('ThighPlate',(0,y,.012),(0,y,-a-.012),.04,.004,ROBOT_ALUMINUM,thigh)
-        bar('KneeBeltCover',(0,side*.009,-.01),(0,side*.009,-a+.01),.03,.006,CARBON,thigh)
-        rod('HipPulley',(0,-.006,0),(0,.006,0),.026,ALLOY,thigh,20)
-        rod('KneePulley',(0,-.006,-a),(0,.006,-a),.02,ALLOY,thigh,20)
-        shank=empty(f'Leg{suffix}_Shank',thigh);shank.location=(0,side*.014,-a)
-        rod('KneeJointCap',(0,-side*.004,0),(0,side*.008,0),.022,MOTOR_CAP,shank,20)
-        bar('ShankTube',(0,0,.01),(0,0,-b+.03),.028,.012,CARBON,shank)
-        bar('ShankFork',(0,0,-b+.045),(0,0,-b),.04,.012,ROBOT_ALUMINUM,shank)
-        rod('AxleBoss',(0,-side*.006,-b),(0,side*.012,-b),.018,ALLOY,shank,16)
-        hub_wheel(d,body,f'Wheel_{wheel_index}',(0,side*track,hip-d['leg_nominal_m']))
-
-
 def spec_wheel_legged(d):
     """W3: balancing two-wheel-legged infantry. Body at the hip axle, five-bar
     legs per side (Leg{R,L}{F,B}_Upper/_Lower), hub-motor wheels Wheel_0 (right)
     and Wheel_1 (left) whose height follows the leg length."""
     global LEG_UPPER,LEG_LOWER
     LEG_UPPER=d.get('leg_upper_m',.15);LEG_LOWER=d.get('leg_lower_m',.29)
-    reset();root=empty('Robot');body=empty('Chassis',root);serial=d.get('leg_type')=='serial'
+    reset();root=empty('Robot');body=empty('Chassis',root)
     # Leg geometry travels in glTF extras so the viewer solves the same linkage.
-    root['leg_geometry']=json.dumps({'type':'serial','hip_height_m':d['hip_height_m'],'upper_m':LEG_UPPER,'lower_m':LEG_LOWER} if serial else
+    root['leg_geometry']=json.dumps(
         {'hip_height_m':d['hip_height_m'],'upper_m':LEG_UPPER,'lower_m':LEG_LOWER,'pivot_x_m':.075,'pivot_above_hip_m':.07})
     length,width,height=d['chassis_size_m'];hip=d['hip_height_m'];r=d['wheel_radius_m'];hl,hw=length/2,width/2
     c4_local_prism('BodyBottomPlate',[(hl-.03,-hw),(hl,-hw+.03),(hl,hw-.03),(hl-.03,hw),(-hl+.03,hw),(-hl,hw-.03),(-hl,-hw+.03),(-hl+.03,-hw)],.006,CARBON,body,'z',hip-height/2,.002)
@@ -617,9 +567,8 @@ def spec_wheel_legged(d):
             # Side plates hang below the body on two drop brackets, clear of the hip joints.
             for x in (-.05,.05):bar('ArmorDropBracket',(x,mount.location[1]*.93,hip-height/2+.004),(x,mount.location[1]*.93,z+.03),.016,.006,ROBOT_ALUMINUM,body)
     track=d['track_m']/2
-    if serial:serial_legs(d,body,hw,track)
     # Legs: two hip motors per side drive a five-bar linkage to the wheel axle.
-    for side,suffix,wheel_index in (() if serial else ((-1,'R',0),(1,'L',1))):
+    for side,suffix,wheel_index in ((-1,'R',0),(1,'L',1)):
         y=side*(track+.012)
         front,rear,axle=leg_points(d,d['leg_nominal_m'])
         for pivot,label in ((front,'F'),(rear,'B')):

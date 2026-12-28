@@ -1,6 +1,7 @@
 //! RMUC 2027 §5.7.3 and table 5-2. Times are game seconds. The target trajectory,
 //! guidance, spread and closing speed are Court approximations, not referee data.
 use super::*;
+use rapier3d::na::Vector3;
 
 const OPEN: f64 = 7.0;
 const FIRE: f64 = 30.0;
@@ -41,6 +42,7 @@ struct Flight {
 // is the guide lamp in the STEP export, before carriage motion and spread.
 struct DartArc {
     start: [f64; 3],
+    axis: [f64; 3],
     end: [f64; 3],
     lift: f64,
 }
@@ -49,11 +51,23 @@ impl DartArc {
     fn point(&self, u: f64, lateral: f64, vertical: f64) -> [f64; 3] {
         let u = u.clamp(0., 1.);
         let v = 1. - u;
-        [
+        let air = [
             self.start[0] * v + self.end[0] * u,
             self.start[1] * v + (self.end[1] + lateral) * u,
             self.start[2] * v + (self.end[2] + vertical) * u + self.lift * u * v,
-        ]
+        ];
+        // Stay on the spring rail until the tail clears its front edge
+        // (0.518 m ahead plus 0.2164 m of shaft). Round up to a full tick
+        // so snapshot interpolation stays axial until the fins are clear.
+        let travel = (self.end[0] - self.start[0]) / self.axis[0];
+        let clear = (0.735 / travel * FLIGHT / DT).ceil() * DT / FLIGHT;
+        if u >= 0.25 { return air; }
+        let t = ((u - clear) / (0.25 - clear)).clamp(0., 1.);
+        let blend = t * t * (3. - 2. * t);
+        std::array::from_fn(|i| {
+            let rail = self.start[i] + self.axis[i] * travel * u;
+            rail + (air[i] - rail) * blend
+        })
     }
 
     fn sample(&self, f: &Flight, time: f64, detector: f64) -> [f64; 3] {
@@ -186,8 +200,17 @@ impl Darts {
 
 impl Engine {
     fn dart_arc(&self, team: &str, outpost: bool) -> DartArc {
-        let id = format!("{team}_dart_station");
-        let pad = self.court.obstacles.iter().find(|w| w.id == id).expect("2027 dart station");
+        // The marked rear stop sets the slide travel (410.568 mm). The tip
+        // sits above it with the two hooks centred in the carriage slots.
+        let slope = self.court.floor_slope_deg.to_radians();
+        let (sin, cos) = slope.sin_cos();
+        let (x, y, z) = (-0.1230888783651947, 0.4903774291074565, -0.003130379611567984);
+        let side_sign = if team == "red" { 1. } else { -1. };
+        let start = [
+            self.court.width / 2. + side_sign * (x - 13.293496),
+            self.court.height / 2. + side_sign * (z * cos - y * sin - 6.670947),
+            (self.court.height / 2. - 6.670947) * slope.tan() + 0.205 / cos + y * cos + z * sin,
+        ];
         let enemy = opponent(team);
         let b = if outpost { &self.outposts[enemy] } else { &self.bases[enemy] };
         // DartGuideLight bounding-box centres, local X/Y/Z in Three.js metres,
@@ -198,8 +221,12 @@ impl Engine {
             [0.091798, 1.041916, -0.000004]
         };
         let sign = if enemy == "red" { 1. } else { -1. };
+        // Longitudinal edge of the lower slide in DartAssembly (GLB metres).
+        let (dx, dy, dz) = (0.320901 + 0.434837, 0.720238 - 0.239250, -0.002403 - 0.012694);
+        let axis = Vector3::new(side_sign * dx, side_sign * (dz * cos - dy * sin), dy * cos + dz * sin).normalize();
         DartArc {
-            start: [pad.x + pad.w/2., pad.y + pad.h/2., pad.bottom + pad.height],
+            start,
+            axis: axis.into(),
             end: [b.x + sign * x, b.y + sign * side, b.z + height],
             lift: 0.5 * n(&self.sim, "gravity_mps2") * FLIGHT * FLIGHT,
         }
@@ -255,7 +282,6 @@ impl Engine {
         }
     }
     pub(crate) fn intercept_darts(&mut self) {
-        use rapier3d::na::Vector3;
         let now = self.time();
         for team in ["red","blue"] {
             if self.darts[team].flights.is_empty() { continue; }
@@ -333,6 +359,7 @@ impl Engine {
                 let before = now - physics::PHYSICS_DT;
                 let prior = arc.sample(f, before, d.detector(before).0);
                 let direction: [f64; 3] = std::array::from_fn(|i| position[i] - prior[i]);
+                entry["origin"] = json!(arc.start);
                 entry["position"] = json!(position);
                 entry["direction"] = json!(direction);
                 entry
@@ -659,6 +686,23 @@ mod tests {
         }
     }
     #[test]
+    fn spring_rail_precedes_free_flight() {
+        let m = game();
+        for team in ["red", "blue"] {
+            for out in [true, false] {
+                let arc = m.dart_arc(team, out);
+                assert!((arc.start[2] - 0.717).abs() < 0.002);
+                let axis = Vector3::from(arc.axis);
+                for u in [0.01, DT / FLIGHT, 2. * DT / FLIGHT] {
+                    let d = Vector3::from(arc.point(u, 0.4, -0.03)) - Vector3::from(arc.start);
+                    assert!(d.dot(&axis) > 0. && d.cross(&axis).norm() < 1e-10);
+                }
+                assert!(arc.point(0.5, 0., 0.)[2] > arc.start[2]);
+                assert_eq!(arc.point(1., 0., 0.), arc.end);
+            }
+        }
+    }
+    #[test]
     fn dart_arc_climbs_turns_and_finishes_at_the_guide_light() {
         for name in ["outpost", "fixed", "random_moving", "terminal_moving"] {
             let mut m = game();
@@ -707,7 +751,6 @@ mod tests {
     }
     #[test]
     fn dart_mass_contact_draw_and_disabled_body() {
-        use rapier3d::na::Vector3;
         let mut outcomes = [false; 2];
         for seed in 0..32 {
             let mut m = Engine::new(seed, 420., "rmuc2027").unwrap();
@@ -721,8 +764,9 @@ mod tests {
             let b = Vector3::from(arc.sample(f, m.time(), 0.));
             let a = Vector3::from(arc.sample(f, m.time()-m.micro_dt, 0.));
             let velocity = (b-a)/m.micro_dt;
-            let radius = n(&m.robot_models["2761"]["drone"],"radius_m");
-            let mass = n(&m.robot_models["2761"]["drone"],"mass_kg");
+            let design = &m.robot_models[&m.robots[i].design_slot().to_string()]["drone"];
+            let radius = n(design,"radius_m");
+            let mass = n(design,"mass_kg");
             let dir = velocity.normalize();
             let offset = dir.cross(&Vector3::z()).normalize() * (0.3 * radius);
             let center = (a+b)*0.5 + dir * (radius*radius-offset.norm_squared()).sqrt() + offset;
@@ -763,7 +807,7 @@ mod tests {
                 let d = &m.robots[i].drones[0];
                 assert_eq!(d.state,"disabled");
                 assert!(d.grounded && d.z<center.z-0.5, "z={} grounded={}",d.z,d.grounded);
-                assert!(d.vx.hypot(d.vy).hypot(d.vz)<0.1);
+                assert!(d.vx.hypot(d.vy).hypot(d.vz)<0.1, "{}",json!(d));
             } else {
                 assert_eq!(d.recover_until, m.time()+n(&m.sim["drone_impact"],"recovery_s"));
                 for _ in 0..90 { m.advance(&json!({})); }

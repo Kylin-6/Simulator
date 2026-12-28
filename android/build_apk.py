@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
 
 ANDROID = Path(__file__).resolve().parent
 ROOT = ANDROID.parent
@@ -20,6 +21,63 @@ TARGET = "wasm32-unknown-unknown"
 
 def run(*args, **kwargs):
     subprocess.run([str(a) for a in args], cwd=ROOT, check=True, **kwargs)
+
+
+def release_info():
+    manifest = ET.parse(ANDROID / "AndroidManifest.xml").getroot()
+    ns = "{http://schemas.android.com/apk/res/android}"
+    info = {"package": manifest.attrib["package"], "versionName": manifest.attrib[ns+"versionName"],
+            "versionCode": int(manifest.attrib[ns+"versionCode"])}
+    game = json.loads((ROOT / "package.json").read_bytes())["version"]
+    if (info["versionName"] != f"{game}-mobile.{info['versionCode']}" or
+            info != json.loads((ROOT / "scripts/android-release.json").read_bytes())):
+        raise ValueError("AndroidManifest.xml, package.json and scripts/android-release.json must agree")
+    return info
+
+
+def source_stamp():
+    # Include the actual APK inputs, including the Rust engine and offline missions.
+    digest = hashlib.sha256()
+    for name in ("android/AndroidManifest.xml", "android/src", "android/res", "android/build_apk.py",
+                 "android/engine/src", "android/engine/Cargo.toml", "android/engine/Cargo.lock",
+                 "simulation/src", "simulation/Cargo.toml", "config", "player/catalog.json",
+                 "frontend/src", "frontend/public", "frontend/index.html", "frontend/vite.config.ts",
+                 "scripts/compact_assets.cjs", "package.json", "bun.lock", "THIRD_PARTY_NOTICES.md"):
+        source = ROOT / name
+        for item in sorted(source.rglob("*")) if source.is_dir() else [source]:
+            if item.is_dir() or "-custom." in item.name:
+                continue
+            digest.update(item.relative_to(ROOT).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(item.read_bytes()).digest())
+    return {**release_info(), "source": digest.hexdigest()}
+
+
+def verify_release(apk_file, output=None):
+    stamp = source_stamp()
+    with zipfile.ZipFile(apk_file) as apk:
+        if "assets/android-build.json" not in apk.namelist() or json.loads(apk.read("assets/android-build.json")) != stamp:
+            raise ValueError("Rebuild the current Android APK with python android/build_apk.py")
+        if apk.testzip() or not apk.read("assets/soul_mobile.wasm").startswith(b"\0asm"):
+            raise ValueError("Invalid APK or missing offline engine")
+        models = json.loads((ROOT / "player/catalog.json").read_bytes())["drive/models"]
+        if json.loads(apk.read("assets/api/drive/models")) != models:
+            raise ValueError("Stale APK model catalog")
+        desktop = ROOT / "frontend/dist"
+        for name, (digest, _) in json.loads((desktop / "release.json").read_bytes())["files"].items():
+            if not name.startswith("assets/") or name.endswith((".js", ".css", ".bin")):
+                continue
+            if hashlib.sha256(apk.read("assets/" + name)).hexdigest() != digest:
+                raise ValueError("Desktop / Android asset mismatch: " + name)
+    if output:
+        info = release_info()
+        info["apk"] = {
+            "name": f"ARTINX-Soul-mobile.{info['versionCode']}.apk",
+            "size": apk_file.stat().st_size,
+            "digest": "sha256:" + hashlib.sha256(apk_file.read_bytes()).hexdigest(),
+        }
+        with output.open("x", encoding="utf-8", newline="\n") as f:
+            print(json.dumps(info), file=f)
+    print("Verified Android release", stamp["versionName"], stamp["source"])
 
 
 def prepare():
@@ -96,7 +154,15 @@ def package():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--reuse-web", action="store_true", help="Package an existing Android Vite build")
+    parser.add_argument("--verify-release", type=Path, help="Check a signed APK against this checkout and desktop assets")
+    parser.add_argument("--release-manifest", type=Path, help="Write the verified GitHub Release update asset")
     args = parser.parse_args()
+    if args.release_manifest and not args.verify_release:
+        parser.error("--release-manifest requires --verify-release")
+    if args.verify_release:
+        verify_release(args.verify_release, args.release_manifest)
+        sys.exit(0)
+    stamp = source_stamp()
     OUT.mkdir(parents=True, exist_ok=True)
     if not args.reuse_web:
         run("cargo", "build", "--locked", "--release", "--target", TARGET, "--manifest-path", ANDROID / "engine/Cargo.toml")
@@ -105,4 +171,11 @@ if __name__ == "__main__":
             "--outDir", WEB, "--emptyOutDir")
     run("node", "-e", "require('./scripts/compact_assets.cjs').compactAssets(process.argv[1])", WEB)
     prepare()
+    metadata = WEB / "android-build.json"
+    if args.reuse_web:
+        metadata.unlink(missing_ok=True)
+    else:
+        if stamp != source_stamp():
+            raise RuntimeError("Game sources changed while building the APK")
+        metadata.write_text(json.dumps(stamp), encoding="utf-8")
     package()

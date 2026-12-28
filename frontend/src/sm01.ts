@@ -18,24 +18,3 @@ export function speedWindows17(halfWidth:number){
   g.computeVertexNormals()
   return g
 }
-
-// CAD exports with the detector baked into GunPitch. Coordinates measured
-// on the two lamp covers in that joint, independent of the simulated reach.
-const mounts=new Map([
-  ['balance',[214.7,0,0,22.7]],
-  ['dogleg',[214.7,0,0,22.7]],
-  ['omni',[190.79,0,-.99934,22.7]],
-  ['A234',[219.33,-.05,-13.9,21.7]],
-])
-export function installSpeedWindows(scene:T.Object3D){
-  const mount=mounts.get(scene.getObjectByName('Chassis')?.userData.rm27)
-  if(!mount)return
-  const pitch=scene.getObjectByName('GunPitch')
-  if(!pitch||pitch.getObjectByName('SM01Windows'))return
-  const [x,y,z,w]=mount
-  const g=speedWindows17(w+.05).translate(x,y,z).scale(.001,.001,.001)
-  const lamp=new T.MeshStandardMaterial({name:'TeamGlow',emissive:0xffffff,toneMapped:false})
-  const mesh=new T.Mesh(g,lamp)
-  mesh.name='SM01Windows'
-  pitch.add(mesh)
-}

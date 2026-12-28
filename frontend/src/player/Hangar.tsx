@@ -11,7 +11,28 @@ import {HeavyPreview} from '../HeavyPreview';
 
 // Keep the same WebGL scene and interpolate its lens between layouts.
 function Lens({wide,reduced,model,studio}:{studio?:ShowClock;wide:boolean;reduced:boolean;model:RobotHardware}){
-  const {camera,size,invalidate}=useThree();
+  const {camera,size,invalidate,gl}=useThree();
+  // The model picker grows when a seat offers skins, team controls or both.
+  // Frame the unobstructed part of the stage, including at large UI scales.
+  const space=useRef({center:.44,height:.46});
+  useLayoutEffect(()=>{
+    if(wide||studio)return;
+    const bay=gl.domElement.closest('.bay-prepare');
+    const title=bay?.querySelector<HTMLElement>('.bay-unit-title');
+    const controls=bay?.querySelector<HTMLElement>('.bay-console');
+    const picker=bay?.querySelector<HTMLElement>('.bay-side-picker');
+    if(!title||!controls||!picker)return;
+    const measure=()=>{
+      const top=title.offsetHeight?title.offsetTop+title.offsetHeight:picker.getBoundingClientRect().bottom;
+      const bottom=controls.offsetTop;
+      space.current={center:(top+bottom)/(2*size.height),height:Math.max(.15,(bottom-top)/size.height)};
+      invalidate();
+    };
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(title);observer.observe(controls);observer.observe(picker);
+    return()=>observer.disconnect();
+  },[wide,studio,gl,size,invalidate]);
   const blend=useRef(wide?1:0),intro=useRef(reduced?1:0);
   useLayoutEffect(()=>{invalidate();},[wide,reduced,size,invalidate]);
   useFrame((_,delta)=>{
@@ -24,21 +45,26 @@ function Lens({wide,reduced,model,studio}:{studio?:ShowClock;wide:boolean;reduce
     const aspect=size.width/size.height;
     if(studio){
       cam.zoom=studio.zoom;cam.clearViewOffset();
-      cam.position.set(0,model.drone_count?3.55:1.65,Math.max(model.leg_type?5.5:4.5,5.2/aspect));
-      cam.lookAt(0,model.leg_type?1:.72,0);
+      const shift=studio.focusY??0;
+      cam.position.set(0,(model.drone_count?3.55:1.65)+shift,Math.max(model.leg_type?5.5:4.5,5.2/aspect));
+      cam.lookAt(0,(model.leg_type?1:.72)+shift,0);
       return;
     }
     const portrait=size.width<=810&&aspect<1.15;
     // Position the optical centre over the machine, away from the controls.
     const tall=model.leg_type||model.role==='aerial';
     const home=Math.max(tall?4.96:4.25,(tall?6.9:6.35)/aspect);
-    const ready=Math.max(5.05,(size.width<1000?10.6:9.35)/aspect);
-    const z=portrait?Math.max(wide?8.2:11,5.3/aspect):THREE.MathUtils.lerp(ready,home,w);
+    const balance=model.slot===305;
+    const ready=Math.max(6.5,(balance?3.28:2.94)/space.current.height,(portrait?5.3:10.3)/aspect);
+    // The extended legs and the tall camera mast occupy more of the upper half.
+    const bias=balance?0:model.leg_type?.1:model.role==='aerial'?.075:.02;
+    const offset=.5-space.current.center+bias*6.6/ready;
+    const z=THREE.MathUtils.lerp(ready,portrait?Math.max(8.2,5.3/aspect):home,w);
     const height=model.leg_type ? .87 : .69;
     cam.position.set(-1.5*start,(model.drone_count?3.55:1.68)+.7*start,z+1.55*start);
     cam.lookAt(0,height,0);
     cam.setViewOffset(size.width,size.height,portrait?0:-size.width*.185*w,
-      size.height*(portrait?(wide?.22:.265):.017+.028*w),size.width,size.height);
+      size.height*THREE.MathUtils.lerp(offset,portrait?.22:.045,w),size.width,size.height);
     if(blend.current!==target||start>0)invalidate();
   });
   return null;
@@ -101,6 +127,22 @@ function Studio({team}:{team:TeamId}){
   </>;
 }
 
+// Run after the joint samplers. Save the hit in the moving mesh's own
+// frame so rotating the turntable or scrubbing never loses that point.
+function DetailLens({clock}:{clock:ShowClock}){
+  const target=useMemo(()=>new THREE.Vector3(),[]),direction=useMemo(()=>new THREE.Vector3(),[]);
+  useFrame(({camera})=>{
+    if(!clock.detail)return;
+    const {node,point}=clock.detail;
+    node.localToWorld(target.copy(point));
+    target.y+=clock.focusY??0;
+    const distance=camera.position.z;
+    camera.position.copy(target).addScaledVector(camera.getWorldDirection(direction),-distance);
+    camera.lookAt(target);
+  });
+  return null;
+}
+
 function Machine({model,team,slot,reduced,onInspect,clock}:{clock?:ShowClock;model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void}){
   const rig=useRef<THREE.Group>(null),playhead=useRef(0);
   const {gl,invalidate}=useThree();
@@ -125,10 +167,14 @@ function Machine({model,team,slot,reduced,onInspect,clock}:{clock?:ShowClock;mod
   },[invalidate,reduced,clock,clock?.playing]);
   useEffect(()=>{
     const canvas=gl.domElement;
-    let last:number|null=null;
-    const down=(e:PointerEvent)=>{manual.current=true;angle.current=rig.current?.rotation.y??angle.current;last=e.clientX;canvas.setPointerCapture(e.pointerId);};
+    let last:number|null=null,lastY=0;
+    const down=(e:PointerEvent)=>{manual.current=true;angle.current=rig.current?.rotation.y??angle.current;last=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);};
     const move=(e:PointerEvent)=>{
       if(last===null||!rig.current)return;
+      if(clock){
+        clock.focusY=THREE.MathUtils.clamp((clock.focusY??0)+(e.clientY-lastY)*2.5/(canvas.clientHeight*clock.zoom),-.7,.9);
+        lastY=e.clientY;
+      }
       angle.current+=(e.clientX-last)*.009;last=e.clientX;invalidate();
     };
     const up=()=>{last=null;};
@@ -140,8 +186,14 @@ function Machine({model,team,slot,reduced,onInspect,clock}:{clock?:ShowClock;mod
       canvas.removeEventListener('pointermove',move);
       canvas.removeEventListener('lostpointercapture',up);
     };
-  },[gl,invalidate]);
-  return <group ref={rig} rotation={[0,-2.31,0]} position={[0,.006,0]} onClick={event=>{
+  },[gl,invalidate,clock]);
+  return <group ref={rig} rotation={[0,-2.31,0]} position={[0,.006,0]} onDoubleClick={event=>{
+    if(!clock)return;
+    event.stopPropagation();
+    clock.detail={node:event.object,point:event.object.worldToLocal(event.point.clone())};
+    clock.focusY=0;clock.zoom=3;
+    clock.report(clock);invalidate();
+  }} onClick={event=>{
     event.stopPropagation();
     if(event.nativeEvent.isTrusted&&event.button===0&&event.delta<=3)onInspect();
   }}>
@@ -160,6 +212,7 @@ export function Hangar({model,slot,team,wide,onInspect,clock}:{clock?:ShowClock;
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>
           <Machine clock={clock} reduced={!!clock||reduced} key={model.asset+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
+          {clock&&<DetailLens clock={clock}/>}
         </Suspense>
       </Canvas>
     </PreviewBoundary>

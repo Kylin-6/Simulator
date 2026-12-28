@@ -287,19 +287,20 @@ export function DeckPreview({model,team,demo,clock}:{clock?:import('./player/sho
     const t=clock?.current??elapsed.current+1.9,phase=t%8;
     if(clock)deck.cameras.forEach((head,i)=>{
       const {pan,pitch}=sideAngles(i);
-      const turn=clock.action==='机库云台'?Math.sin(2*Math.PI*clock.phase):0;
-      head.rotation.set(-pitch-turn*.35,-pan-turn,0,'YXZ');
+      const turn=Math.sin(2*Math.PI*clock.phase);
+      head.rotation.set(-pitch-(clock.action==='机库俯仰'?turn*.35:0),-pan-(clock.action==='机库偏航'?turn:0),0,'YXZ');
     });
     const smooth=THREE.MathUtils.smoothstep;
     craft.forEach(({body,seat,rotors},i)=>{
       const {platform}=deck.pads[i];
-      const chosen=clock?.action!=='机库云台'&&i===(Math.floor(t/8)+(clock?0:1))%count;
-      const rise=!demo?1:chosen?smooth(phase,0,2.2)-smooth(phase,5.8,8):0;
+      const spin=clock?.action==='旋翼对转';
+      const chosen=(!clock||clock.action==='机位 '+(i+1)+' 起降')&&i===(Math.floor(t/8)+(clock?0:1))%count;
+      const rise=!demo||spin?1:clock?.action==='平台升降'?Math.sin(Math.PI*clock.phase)**2:chosen?smooth(phase,0,2.2)-smooth(phase,5.8,8):0;
       const flight=chosen&&demo?smooth(phase,2.5,3.8)-smooth(phase,4.2,5.5):0;
       platform.position.y=liftY-.108*(1-rise);
       body.position.copy(platform.position);
       body.position.y+=halfPlate+seat+.103*flight;
-      for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?(chosen?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
+      for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?spin?clock.phase*Math.PI*16*(k%2?1:-1):(chosen?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
     });
   });
   return <group scale={4.65}>

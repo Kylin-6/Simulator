@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type {Frame,TeamId} from './types';
+import type {Frame,MatchEvent,TeamId} from './types';
 import {LED_COLORS} from './teamMaterials';
 
 export const dartTargets={
@@ -20,7 +20,7 @@ export function selectDartModel(slot:THREE.Object3D,target:DartTarget){
 }
 export type DartAction={dart_open:DartTarget}|{dart_switch:DartTarget}|{dart_fire:true};
 type Point=[number,number,number];
-type Flight={position:Point;direction?:Point;target:DartTarget;fired:number;due:number;aim:number;error:[number,number]};
+type Flight={origin?:Point;position:Point;direction?:Point;target:DartTarget;fired:number;due:number;aim:number;error:[number,number]};
 export type DartState={
   phase:'closed'|'opening'|'open'|'closing'|'cooldown'|'disabled';
   gate:number;phase_left:number;remaining:number;credits:number;hits:number;
@@ -29,12 +29,34 @@ export type DartState={
   pause_until:number;base_disabled_until:number;outpost_disabled_until:number;
 };
 
+export type DartFeed=Pick<Flight,'fired'|'due'|'target'>&{
+  decision?:MatchEvent;result?:'命中'|'脱靶'|'被拦截'|'未命中';detail?:string;
+};
+
+// Keep the same canvas for one game second after the referee's decision.
+// A pause holds the still. A lost packet alone never counts as a hit.
+export function dartFeeds(team:TeamId,flights:Flight[],events:MatchEvent[],time:number){
+  const feeds:DartFeed[]=flights.slice();
+  for(let i=events.length-1;i>=0;i--){
+    const e=events[i];
+    if(e.time==null||e.time>time)continue;
+    if(time-e.time>=1)break;
+    if(e.team!==team||(e.type!=='dart_hit'&&e.type!=='dart_miss')||e.fired==null||
+       !e.target||!Object.hasOwn(dartTargets,e.target)||feeds.some(f=>f.fired===e.fired))continue;
+    const hit=e.type==='dart_hit';
+    const result=hit?'命中':e.drone?'被拦截':e.reason==='落点偏离'?'脱靶':'未命中';
+    const detail=hit&&e.damage!=null?'−'+e.damage+' HP':result==='未命中'?e.reason:undefined;
+    feeds.push({fired:e.fired,due:e.time,target:e.target as DartTarget,decision:e,result,detail});
+  }
+  return feeds.sort((a,b)=>a.fired-b.fired);
+}
+
 const axis=new THREE.Vector3(0,1,0),heading=new THREE.Vector3(),prior=new THREE.Vector3();
 export function updateDartFlights(fleet:THREE.Group,frame:Frame,previous:Frame|null,alpha:number,
   monitor?:import('./dartCamera').DartCamera){
   const t=THREE.MathUtils.clamp(alpha,0,1);
   let count=0;
-  function pose(team:TeamId,target:DartTarget,point:Point,old?:Flight,direction?:Point){
+  function pose(team:TeamId,target:DartTarget,point:Point,old?:Pick<Flight,'position'|'direction'>,direction?:Point){
     const body=fleet.children[count++];
     const model=selectDartModel(body,target);
     // Slots are reused when a shot lands, including across teams.
@@ -59,15 +81,34 @@ export function updateDartFlights(fleet:THREE.Group,frame:Frame,previous:Frame|n
     const was=previous?.darts?.[team].flights;
     for(const f of frame.darts?.[team].flights??[]){
       if(!f.position)continue;
-      const tip=pose(team,f.target,f.position,was?.find(p=>p.fired===f.fired),f.direction);
-      if(monitor?.team===team&&isGuidedDart(f.target))monitor.track(f.fired,tip.position,heading);
+      let old:Pick<Flight,'position'|'direction'>|undefined=was?.find(p=>p.fired===f.fired);
+      // The first snapshot is already a step downrange. Use the launch
+      // datum from Engine::dart_arc only on the actual launch tick.
+      if(!old&&f.origin&&frame.events.some(e=>e.type==='dart_launch'&&e.team===team&&e.time===f.fired)){
+        old={position:f.origin};
+      }
+      const tip=pose(team,f.target,f.position,old,f.direction);
+      // Preserve the mounted roll at handoff. A direction vector alone
+      // cannot keep the two hooks pointing down into the carriage slots.
+      const seated=tip.userData.seated as THREE.Quaternion|undefined;
+      if(seated&&f.origin){
+        const slope=(frame.court.floor_slope_deg??0)*Math.PI/180;
+        const mount=new THREE.Quaternion().setFromEuler(new THREE.Euler(-slope,team==='red'?0:-Math.PI,0,'YXZ')).multiply(seated);
+        const distance=Math.hypot(tip.position.x+frame.court.width/2-f.origin[0],
+          tip.position.z+frame.court.height/2-f.origin[1],tip.position.y-f.origin[2]);
+        const turn=new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(mount),heading);
+        tip.quaternion.copy(mount).slerp(turn.multiply(mount),THREE.MathUtils.smoothstep(distance,.4105676308700983,.735));
+      }
+      if(monitor?.team===team)monitor.track(f.fired,tip.position,heading);
     }
     // Scoring removes the flight on the impact tick. Draw the last segment
     // to the recorded contact, even if the carriage has already moved again.
     if(was?.length)for(const e of frame.events){
       if(e.team!==team||(e.type!=='dart_hit'&&e.type!=='dart_miss')||e.x==null||e.y==null||e.z==null)continue;
       const old=was.find(p=>p.fired===e.fired);
-      if(old)pose(team,old.target,[e.x,e.y,e.z],old);
+      if(!old)continue;
+      const body=pose(team,old.target,[e.x,e.y,e.z],old);
+      if(monitor?.team===team)monitor.finish(e,body);
     }
   }
   for(;count<fleet.children.length;count++)fleet.children[count].visible=false;

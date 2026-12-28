@@ -52,11 +52,13 @@ function livePlate(plate:THREE.Mesh){
 export function fieldLighting(capacity:number){
   const span=Math.max(1,capacity),centres=Array.from({length:span},()=>new THREE.Vector4());
   const active={value:0},point=new THREE.Vector3(),centre=new THREE.Vector3();
+  const windows=new Map<string,ReturnType<typeof import('./teamMaterials').chassisLighting>>();
   const plates=new Map<string,THREE.Mesh[]>();
   const axles=new Map<string,THREE.Object3D[]>();
   const tyres=Array.from({length:span*2},()=>new THREE.Vector4());
   const sources=Array.from({length:span*4},()=>new THREE.Vector4());
   const rigs=new Map<string,THREE.Object3D>();
+  const offsets=Array.from({length:span},()=>new THREE.Vector2());
   const readers=Array.from({length:span},()=>new THREE.Vector4());
   // One bit per square metre. The shader tests a 1.1 m radius, so include
   // every tile touched by its bounding square, with a margin for float rounding.
@@ -96,6 +98,7 @@ export function fieldLighting(capacity:number){
         const matrix=rig.matrixWorld;
         centre.set(0,reader.y,0).applyMatrix4(matrix);
         const e=matrix.elements;
+        offsets[active.value].set(centre.x-point.x,centre.z-point.z);
         fi.set(e[0],e[2],centre.y-h,readerPower(r,f.time));
       }
       // The side plates contribute a smaller, higher pool than FI02.
@@ -132,20 +135,21 @@ export function fieldLighting(capacity:number){
         `:''}
       `);
       shader.uniforms.uWheelPair={value:tyres};
+      shader.uniforms.uReaderOffset={value:offsets};
       shader.uniforms.uReader={value:readers};
       shader.uniforms.uPlate={value:sources};
       shader.uniforms.uGroundTiles={value:rows};
       shader.uniforms.uGroundCount=active;
       shader.uniforms.uGroundCentre={value:centres};
       const varying='varying vec3 vFieldPoint;\n';
-      shader.fragmentShader='uniform vec4 uReader['+span+'];\n'+shader.fragmentShader;
+      shader.fragmentShader='uniform vec2 uReaderOffset['+span+'];\nuniform vec4 uReader['+span+'];\n'+shader.fragmentShader;
       shader.vertexShader=varying+shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvFieldPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
       shader.fragmentShader=varying+'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\nuniform int uGroundTiles[16];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n'+
         shader.fragmentShader.replace('#include <opaque_fragment>',bounce+'\n#include <opaque_fragment>');
     };
   }
-  return {update,bind,axles,plates,rigs,capacity:span};
+  return {update,bind,axles,plates,windows,rigs,capacity:span};
 }
 
 // Rebalance the two neutral albedos in the JPEG without flattening its
@@ -169,7 +173,9 @@ const rubber=/* glsl */`
 // dominant plane so that vertical faces do not stretch the floor grain.
 const kerb=/* glsl */`
 {
-  vec3 face=abs(cross(dFdx(vFieldPoint),dFdy(vFieldPoint)));
+  // At lens contact adjacent world positions round to the same float.
+  // Take derivatives near the eye, then rotate the face back to world axes.
+  vec3 face=abs(cross(dFdx(vViewPosition),dFdy(vViewPosition))*mat3(viewMatrix));
   vec2 st=face.y>max(face.x,face.z)?vFieldPoint.xz:(face.x>face.z?vFieldPoint.zy:vFieldPoint.xy);
   vec3 grain=texture2D(uGrain,st*.42).rgb-.5;
   float aggregate=texture2D(uGrain,st.yx*.93).b-.5;
@@ -207,17 +213,18 @@ const bounce=/* glsl */`
     // Fold the receiver into FI02's local quadrant. Two finite line
     // segments are the nearest pair of the four recessed side diffusers.
     if(fi.w>0.0 && rr<.36 && fi.z>.0 && fi.z<.18){
-      vec2 q=abs(vec2(dot(d.xz,fi.xy),dot(d.xz,vec2(-fi.y,fi.x))));
+      vec2 local=d.xz-uReaderOffset[i];
+      vec2 q=abs(vec2(dot(local,fi.xy),dot(local,vec2(-fi.y,fi.x))));
       vec2 gap=q-vec2(${reader.x},${reader.z});
       vec2 off=max(q.yx-.022,vec2(0.));
       vec2 dist2=gap*gap+off*off;
       vec2 beam=.16+.84*smoothstep(vec2(-.055),vec2(.04),gap);
-      vec3 ray=vec3(-d.x,fi.z-d.y,-d.z);
+      vec3 ray=vec3(-local.x,fi.z-d.y,-local.y);
       float incidence=max(0.,dot(surfaceNormal,ray)/max(length(ray),.0001));
       float height=fi.z-.062;
       float falloff=exp2(-82.*height*height)*smoothstep(.0,.034,ray.y);
       float power=dot(beam,exp2(-dist2*39.))*fi.w*falloff*(.32+incidence);
-      if(power>.002)energy=power*2.25*lightPath(lamp.xyz+vec3(0.,fi.z,0.),vFieldPoint);
+      if(power>.002)energy=power*2.25*lightPath(lamp.xyz+vec3(uReaderOffset[i].x,fi.z,uReaderOffset[i].y),vFieldPoint);
     }
     float plateEnergy=0.;
     {
@@ -280,7 +287,7 @@ export function CourtLighting({season}:{season:Season}){
 export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLighting>;feed:MutableRefObject<RenderFeed>}){
   const {scene,camera}=useThree();
   const data=useMemo(()=>{
-    const geo=new THREE.BufferGeometry(),n=lighting.capacity*(4*2*3+4*3);
+    const geo=new THREE.BufferGeometry(),n=lighting.capacity*(4*2*3+4*3+7+2+3);
     const positions=new THREE.BufferAttribute(new Float32Array(n*3),3).setUsage(THREE.DynamicDrawUsage);
     const colors=new THREE.BufferAttribute(new Float32Array(n*3),3).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position',positions);geo.setAttribute('color',colors);
@@ -301,6 +308,7 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
       updateHalos();
     };
     return ()=>{scene.onBeforeRender=previous;};
+    const overheat=new THREE.Color(1,.045,.38);
     function updateHalos(){
       const {geo,positions,colors,p,v}=data;
       let n=0;
@@ -323,6 +331,36 @@ export function ArmourHalos({lighting,feed}:{lighting:ReturnType<typeof fieldLig
         data.signals.draw(rig,r,frame.time,lamp,glow);
       }
       data.signals.end();
+      // Sample only lit segments, in the moving lens's own coordinates.
+      for(const state of lighting.windows.values())for(const mesh of state.windows){
+        const m=livePlate(mesh);
+        if(!m)continue;
+        p.setFromMatrixPosition(mesh.matrixWorld);
+        v.subVectors(camera.position,p);
+        if(v.lengthSq()>144)continue;
+        const box=mesh.geometry.boundingBox!,detector=state.detectorGrid(mesh);
+        const facing=v.dot(p.setFromMatrixColumn(mesh.matrixWorld,detector?2:0));
+        if(detector){
+          const {grid,pitch}=detector;
+          const count=Math.round(Math.min(1,state.display?.value??0)*grid.z);
+          const samples=Math.min(3,count);
+          const z=facing>0?box.max.z+.001:box.min.z-.001;
+          for(let i=0;i<samples;i++){
+            const x=grid.x+((i+.5)*count/samples-grid.z/2)*pitch;
+            glow(p.set(x*.001,grid.y*.001,z).applyMatrix4(mesh.matrixWorld),state.display?.value===2?overheat:m.emissive,m.emissiveIntensity*count/grid.z);
+          }
+        }else if(facing>0){
+          const level=mesh.userData.li01Level;
+          if(level&&mesh.parent?.name==='DualBar')continue; // Dedicated DualGlow panel.
+          const y=(box.min.y+box.max.y)/2;
+          const count=level?Math.ceil(7*level.value):2;
+          for(let i=0;i<count;i++){
+            const z=level?box.max.z-(box.max.z-box.min.z)*level.value*(i+.5)/count:
+              (i?1:-1)*box.max.z*.8;
+            glow(p.set(box.max.x+.001,y,z).applyMatrix4(mesh.matrixWorld),m.emissive,m.emissiveIntensity*(level?1:.55));
+          }
+        }
+      }
       for(const plates of lighting.plates.values())for(const plate of plates){
         const m=livePlate(plate);
         if(!m)continue;

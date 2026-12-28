@@ -1,3 +1,4 @@
+import {balanceDetails} from './balance_drive.mjs';
 // node scripts/ground_finish.mjs — refresh the three CAD rigs from their tracked
 // exports. build_heavy_concept.mjs applies the same bake to the fourth rig.
 // After changes also bake_robot_lod.ts and refresh robotAssetUrl revisions.
@@ -9,7 +10,8 @@ import {createHash} from 'node:crypto';
 import {Color,BufferAttribute,BufferGeometry,Vector3,Ray,DoubleSide} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
 import {MeshoptSimplifier as opt} from 'meshoptimizer';
-import {dress} from './ground_parts.mjs';
+import neck from './balance_neck.json' with {type:'json'};
+import {dress,cadParts} from './ground_parts.mjs';
 await opt.ready;
 opt.useExperimentalFeatures=true;
 
@@ -31,7 +33,7 @@ const finishes=new Map([
 
 // Identify whole solids (even across hard-normal seams). Match the exact
 // donor's local dimensions, never delete triangles by a world-space crop.
-function removeProxies(p,ix,omni){
+function removeProxies(p,ix,omni,drive=false){
   const weld=new Map(),parent=[];
   for(let i=0;i<p.length;i+=3){
     const key=p.slice(i,i+3).map(x=>Math.round(x*1e5)).join();
@@ -49,6 +51,16 @@ function removeProxies(p,ix,omni){
     const {min,max,ids}=groups.get(r);
     for(let c=0;c<3;c++){min[c]=Math.min(min[c],p[i*3+c]);max[c]=Math.max(max[c],p[i*3+c]);}
     ids.push(i);
+  }
+  if(drive){
+    const legacy=new Set(['161,70,70,12','164,66,66,3','169,21.1,21.1,2','167,34,34,3']);
+    const removed=new Set();
+    for(const {min,max,ids} of groups.values()){
+      const center=max.map((v,k)=>Math.abs(Math.round((v+min[k])*5000)/10));
+      const size=max.map((v,k)=>Math.round((v-min[k])*1e4)/10);
+      if(center[0]===95&&center[1]===265&&legacy.has([center[2],...size].join()))for(const i of ids)removed.add(i);
+    }
+    return ix.filter(i=>!removed.has(i));
   }
   const discard=new Set(['237,6,127','216,160,5.5','60,19,60','42,24,42','34,3,34','155,26,16','35,9,64','50,39,65','90,70,34']);
   const keep=[];
@@ -97,35 +109,22 @@ function occlude(positions,normals,indices,colors){
   }
 }
 
-// Whole components from the pinned source exports. Drop the old mirrored
-// side covers, their screws, the rectangular computer housing and roof.
-// Keep the neck, pitch links and bearings. Dogleg has a longer fixed prefix.
-function oldCover(index,alloy){
-  return alloy ? (index>=1272&&index<1752)||index>=3024 :
-    (index>=600&&index<876)||(index>=2592&&index<3072)||
-    (index>=3384&&index<3660)||(index>=5376&&index<5856)||(index>=6432&&index<7884)||(index>=8316&&index<8520);
-}
-
-function refinish(id,node,material,doc,p,n,c,indices,three){
+function refinish(id,node,material,doc,p,n,c,indices,three,detail){
   const head=node==='GunPitch_CAD'&&(id===305||id===2771);
   const omni=id===2733&&node==='GunPitch_CAD';
-  if(id===305&&node==='Turret_CAD'){
-    const alloy=material==='MachinedAlloy';
-    if(indices.length!==(alloy?3576:8952))throw Error('Balance head topology changed');
-    indices=indices.filter((_,i)=>!oldCover(i,alloy));
-  }
   let ix=head||omni?removeProxies(p,indices,omni):indices;
+  if(id===305&&node==="Chassis_CAD")ix=removeProxies(p,ix,false,true);
   // Recover the hardware budget from tessellated cylinders and sub-mm
   // fasteners. Do this before adding the new cutouts and their hard edges.
-  const error=id===305?.00082:id===2711?.00076:.00048;
-  // balancePitch.ts splits exactly this original index stream into neck and bridge.
-  const neck=id===305&&node==='Turret_CAD'&&material==='RobotMatteGraphite';
-  if(!neck&&ix.length>300){
+  const error=id===305?(node==='Chassis_CAD'?.0014:.00082):id===2711?.00076:.00048;
+  if(ix.length>300){
     const source=Uint32Array.from(ix),pos=Float32Array.from(p);
     const [reduced]=opt.simplify(source,pos,3,0,head?Math.min(error,.00035):error,['ErrorAbsolute','Prune']);
     if(reduced.length)ix=Array.from(reduced);
   }
-  for(const {g,color} of dress(id,node,material,doc,three)){
+  const details=detail??dress(id,node,material,doc,three);
+  if(id===305&&material==='MachinedAlloy')details.push(...balanceDetails(node));
+  for(const {g,color} of details){
     const base=p.length/3;
     const pigment=new Color(color).toArray();
     for(const v of g.attributes.position.array)p.push(v*.001);
@@ -134,7 +133,7 @@ function refinish(id,node,material,doc,p,n,c,indices,three){
     for(const j of g.index.array)ix.push(j+base);
   }
   const compact=Uint32Array.from(ix);
-  const [remap,count]=neck?[Uint32Array.from({length:p.length/3},(_,i)=>i),p.length/3]:opt.compactMesh(compact);
+  const [remap,count]=opt.compactMesh(compact);
   const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
   const colors=new Uint16Array(count*4),rgb=new Color();
   for(let i=0;i<remap.length;i++){
@@ -157,8 +156,7 @@ function refinish(id,node,material,doc,p,n,c,indices,three){
   return {positions,normals,colors,indices:count>65535?compact:Uint16Array.from(compact)};
 }
 
-// Keep the original node graph, extras, materials and pivots byte-for-byte
-// in meaning, replacing only the four geometry streams of painted primitives.
+// Preserve the authored pivots and add the two moving links at their CAD axes.
 export function bakeGround(input,id,three=false){
   const b=Buffer.from(input),length=b.readUInt32LE(12);
   const doc=JSON.parse(b.toString('utf8',20,length+20));
@@ -184,30 +182,47 @@ export function bakeGround(input,id,three=false){
     }
     streams[a.bufferView]=Buffer.from(data.buffer,data.byteOffset,data.byteLength);
   }
-  // The dogleg has the same head vertex stream as the 305 after the first
-  // three bearing cylinders (1152 indices) and shim (384). Apply the same
-  // split as balancePitch.ts at export, adding no motion nodes or draws.
+  // The head assemblies share the same neck and linkage. The original export
+  // mirrored the single crank and fused the long links to the moving housing.
   const components=new Map();
-  if(id===2771){
+  if(id===305||id===2771){
     const get=name=>doc.nodes.find(n=>n.name===name);
-    const pitch=get('GunPitch').translation;
+    const pitch=get('GunPitch'),yaw=get('Turret'),fixed=get('Turret_CAD');
+    const mesh=doc.meshes[fixed.mesh], [base,metal]=mesh.primitives;
+    const dog=id===2771;
+    if(values(base.indices).length!==(dog?10104:8952)||values(metal.indices).length!==(dog?3960:3576))
+      throw Error('Balance head topology changed');
     if(three)get('GunPitch_CAD').extras={friction_wheels:3};
-    for(const from of doc.meshes[get('Turret_CAD').mesh].primitives){
-      const alloy=doc.materials[from.material].name==='MachinedAlloy';
-      const offset=alloy?384:1152,idx=values(from.indices);
-      if(idx.length!==offset+(alloy?3576:8952))throw Error('Dogleg head topology changed');
-      const moving=[],fixed=[];
-      idx.forEach((v,i)=>{
-        const t=i-offset;
-        if(t>=0&&oldCover(t,alloy))return;
-        (t<0||(!alloy&&(t<600||(t>=3072&&t<3384)))?fixed:moving).push(v);
-      });
-      components.set(from,{ix:fixed});
-      const to=doc.meshes[get('GunPitch_CAD').mesh].primitives.find(p=>p.material===from.material);
-      const attrs=from.attributes;
-      components.set(to,{ix:values(to.indices),moving,
-        p:values(attrs.POSITION).map((x,i)=>x-pitch[i%3]),n:values(attrs.NORMAL),c:values(attrs.COLOR_0)});
+    const mm=a=>a.map(v=>v/1000);
+    const copy=i=>{
+      const a=accessors[i],view=bufferViews.push({...bufferViews[a.bufferView]})-1;
+      streams.push(streams[a.bufferView]);
+      return accessors.push({...a,bufferView:view})-1;
+    };
+    function joint(parent,name,translation,parts,reuse=false){
+      const prim=reuse?metal:{...metal,indices:copy(metal.indices),
+        attributes:Object.fromEntries(Object.entries(metal.attributes).map(([k,i])=>[k,copy(i)]))};
+      const detail=[];
+      cadParts(parts,'MachinedAlloy',detail);
+      components.set(prim,{ix:[],detail});
+      const index=doc.meshes.push({name,primitives:[prim]})-1;
+      parent.children.push(doc.nodes.push({name,translation,mesh:index})-1);
     }
+    fixed.name=mesh.name='BalanceNeck';
+    const detail=[];
+    cadParts(neck.parts.neck,'MachinedAlloy',detail);
+    for(const {g} of detail)g.translate(...pitch.translation.map(v=>1000*v));
+    // Keep the dogleg bearing stack. The old solid 64 mm drum filled the feed opening above both mounting faces.
+    components.set(base,{ix:values(base.indices).slice(0,dog?1152:0),detail});
+    if(dog)components.set(metal,{ix:values(metal.indices).slice(0,384)});
+    else mesh.primitives.pop();
+    joint(pitch,'Turret_CAD',[0,0,0],neck.parts.motor,!dog);
+    // 紫外灯板+散热片-1/-2, origin on the inward face. The three-wheel
+    // variant reserves the same pair of mounting positions behind its rear plate.
+    joint(pitch,'BalanceUVRight',mm([26.5,0,10.5]),neck.parts.right);
+    joint(pitch,'BalanceUVLeft',mm([26.5,0,-10.5]),neck.parts.left);
+    joint(pitch,'BalanceCrank',mm(neck.motor),neck.parts.crank);
+    joint(yaw,'BalanceCoupler',pitch.translation.map((v,i)=>v+neck.anchor[i]/1000),neck.parts.bar);
   }
   let triangles=0,vertices=0;
   for(const node of doc.nodes){
@@ -224,12 +239,7 @@ export function bakeGround(input,id,three=false){
       if(mat==='RobotMatteGraphite'||mat==='MachinedAlloy'){
         const part=components.get(p);
         const pos=values(POSITION),norm=values(NORMAL),rgb=values(COLOR_0),ix=part?.ix??values(p.indices);
-        if(part?.moving){
-          const base=pos.length/3;
-          ix.push(...part.moving.map(i=>base+i));
-          pos.push(...part.p);norm.push(...part.n);rgb.push(...part.c);
-        }
-        const mesh=refinish(id,key,mat,doc,pos,norm,rgb,ix,three);
+        const mesh=refinish(id,key,mat,doc,pos,norm,rgb,ix,three,part?.detail);
         update(POSITION,mesh.positions,3);update(NORMAL,mesh.normals,3);
         update(COLOR_0,mesh.colors,4);update(p.indices,mesh.indices,1);
       }
@@ -260,4 +270,5 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
     writeFileSync(path,bakeGround(src,id));
     if(id===2771)writeFileSync('frontend/public/assets/rm27/robot-2771-three.glb',bakeGround(src,id,true));
   }
+  await import('./upgrade_sm01.mjs');
 }

@@ -83,9 +83,18 @@ function remapProfiles(g:THREE.BufferGeometry,src:Uint32Array,full:THREE.BufferG
   return {kept,next};
 }
 
+const wheelsOnly=process.argv.includes('--wheels')
+const previous=wheelsOnly?await readFile('frontend/src/robotLod.bin'):null
 async function bake(tolerance:number){
   const bytes:Buffer[]=[],saved=new Map<number,Uint32Array>();
-  for(const url of [BALANCE_CAD,OMNI_CAD,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/robot-2771-three.glb',HEAVY_CONCEPT,STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-ch4v2.glb','/assets/rune-rmuc2027.glb',HEAVY_DUAL,'/assets/rm27/A234.glb']){
+  if(previous){
+    const buf=Uint8Array.from(previous).buffer,len=previous.readUInt32LE(0)
+    const levels=tolerance===lodError?readLevels(buf,4,len):readLevels(buf,4+len)
+    for(const [key,index] of levels)saved.set(key,Uint32Array.from(index))
+    bytes.push(tolerance===lodError?previous.subarray(4,4+len):previous.subarray(4+len))
+  }
+  for(const url of [BALANCE_CAD,OMNI_CAD,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/robot-2771-three.glb',HEAVY_CONCEPT,STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-ch4v2.glb','/assets/rune-rmuc2027.glb',HEAVY_DUAL,'/assets/rm27/A234.glb','/assets/rm27/TCR4Leg.glb']){
+    if(wheelsOnly&&![OMNI_CAD,HEAVY_CONCEPT,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/TCR4Leg.glb'].includes(url))continue;
     const buf=await readFile('frontend/public'+url);
     const loader=new GLTFLoader();
     // Only index and vertex streams are read. Bun has no browser image decoder.
@@ -96,6 +105,11 @@ async function bake(tolerance:number){
     let before=0,after=0,interior=0;
     root.traverse(n=>{
       if(!(n instanceof THREE.Mesh)||Array.isArray(n.material))return;
+      if(wheelsOnly||url==='/assets/rm27/TCR4Leg.glb'){
+        let parent=n.parent;
+        while(parent&&!/^(Wheel_|HCWheel)[0-3]$/.test(parent.name))parent=parent.parent;
+        if(!parent)return;
+      }
       if(url===STEP_FIELD&&!fieldDetailNodes.has(n.name))return;
       // Simplify the opaque CAD surface of each joint separately. Keep
       // status lenses, plate lights and the two carried units independent.
@@ -125,7 +139,8 @@ async function bake(tolerance:number){
           simplified=Uint32Array.from(face);
         }else if(g.getAttribute('color')?.array instanceof Uint16Array){
           const sharedHead=url===BALANCE_CAD||url==='/assets/rm27/robot-2771-spec2027.glb';
-          const pitch=n.parent?.name==='GunPitch_CAD';
+          // Split rollers and replacement motors share this parent but have no camera or deck.
+          const pitch=n.parent?.name==='GunPitch_CAD'&&(n.name==='GunPitch_CAD_1'||n.name==='GunPitch_CAD_2');
           let shell=src;
           if((sharedHead||url===OMNI_CAD||url==='/assets/rm27/robot-2771-three.glb')&&pitch&&n.material.name==='RobotMatteGraphite'){
             const omni=url===OMNI_CAD;

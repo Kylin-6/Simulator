@@ -158,6 +158,15 @@ test('mobile crossing locks fire, waits for alignment, yields and unfolds past t
     place(target,d+1);
     f.robots.push(target);
     assert.equal(trainingBot(f,r,memory).fire,true);
+    if(r.role==='infantry'){
+      Object.assign(f,{remaining:300,teams:{[team]:{purchased_17:800}}});
+      r.last_shot_time=f.time-.1;
+      assert.equal(trainingBot(f,r,memory).fire,false);
+      f.remaining=20;
+      assert.equal(trainingBot(f,r,memory).fire,true);
+      target.invulnerable=true;
+      assert.ok(!trainingBot(f,r,memory).fire);
+    }
   }
 });
 
@@ -180,4 +189,80 @@ test('a blocked RM26 chassis backs out folded even past the normal retry timeout
     assert.equal(trainingBot(f,r,memory).transform,false);
     assert.equal(m.nav.crossing,undefined);
   }
+});
+
+test('sentry collects only free supply, including after emptying at an outpost',()=>{
+  const r=robot(2775),f=frame(r,robot(2736,'blue')),memory=new Map();
+  Object.assign(f,{season:'2027',teams:{red:{resources:800,purchased_17:0}}});
+  r.ammo=0;
+  for(const [time,id] of [[0,'red_supply'],[40,'red_outpost'],[62,'red_outpost']]){
+    Object.assign(f,{time,tick:time/dt});
+    r.last_raw_zones=[id];
+    assert.equal(trainingBot(f,r,memory).buy_ammo,undefined);
+  }
+  assert.equal(memory.get(r.id).job,'recover');
+  r.supply_grants_taken=1;
+  trainingBot(f,r,memory);
+  assert.notEqual(memory.get(r.id).job,'recover');
+});
+
+test('infantry pace shared purchases, deliveries and paid revivals',()=>{
+  const a=robot(2736),b=robot(2737,'red',4),f=frame(a,b),team={resources:800,purchased_17:0};
+  Object.assign(f,{season:'2027',duration:420,time:0,tick:0,remaining:420,teams:{red:team}});
+  const memory=new Map(),act=r=>trainingBot(f,r,memory);
+  for(const r of [a,b]){
+    Object.assign(r,{ammo:0,last_raw_zones:['red_supply']});
+    assert.deepEqual(act(r).buy_ammo,{remote:false,amount:100});
+  }
+  team.purchased_17=200;
+  a.ammo=100;
+  assert.equal(act(a).buy_ammo,undefined);
+  Object.assign(f,{time:120,tick:120/dt,remaining:300});
+  Object.assign(a,{ammo:10,last_raw_zones:[],last_shot_time:115});
+  assert.equal(act(a).buy_ammo,undefined);
+  assert.equal(memory.get(a.id).job,'recover');
+  a.last_shot_time=114;
+  a.ammo=0;
+  assert.equal(act(a).buy_ammo,undefined);
+  assert.equal(memory.get(a.id).job,'recover');
+  Object.assign(f,{time:138,tick:138/dt,remaining:282});
+  assert.deepEqual(act(a).buy_ammo,{remote:true,amount:100});
+  a.last_raw_zones=['red_base'];
+  assert.deepEqual(act(a).buy_ammo,{remote:false,amount:100});
+  a.last_raw_zones=[];
+  Object.assign(f,{time:120,tick:120/dt,remaining:300});
+  a.pending_ammo=[[126,100]];
+  assert.equal(act(a).buy_ammo,undefined);
+  Object.assign(a,{alive:false,respawn_required:22,respawn_progress:0,level:1});
+  assert.equal(act(a).revive,true);
+  team.resources=479;
+  assert.equal(act(a).revive,undefined);
+  team.resources=800;
+  a.respawn_progress=15;
+  assert.equal(act(a).revive,undefined);
+});
+
+test('short supplies keep both infantry able to fight and preserve a return reserve',()=>{
+  const a=robot(2736),b=robot(2737,'red',4),f=frame(a,b),memory=new Map();
+  const team={resources:500,purchased_17:200};
+  Object.assign(f,{season:'2027',duration:420,time:0,tick:0,remaining:420,teams:{red:team}});
+  const act=r=>trainingBot(f,r,memory);
+  Object.assign(a,{ammo:26,last_raw_zones:[]});
+  b.ammo=60;
+  assert.equal(act(a).buy_ammo,undefined);
+  assert.equal(memory.get(a.id).job,'recover');
+  a.last_raw_zones=['red_supply'];
+  assert.deepEqual(act(a).buy_ammo,{remote:false,amount:10});
+  Object.assign(f,{time:360,remaining:60,tick:360/dt});
+  team.purchased_17=940;
+  Object.assign(a,{ammo:0});
+  Object.assign(b,{ammo:0,last_raw_zones:['red_base']});
+  assert.deepEqual(act(a).buy_ammo,{remote:false,amount:30});
+  assert.equal(act(b).buy_ammo,undefined);
+  team.purchased_17+=30;
+  a.ammo=30;
+  f.tick+=2;
+  assert.deepEqual(act(b).buy_ammo,{remote:false,amount:30});
+  team.purchased_17+=30;
+  assert.equal(act(b).buy_ammo,undefined);
 });

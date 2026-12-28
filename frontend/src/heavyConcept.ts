@@ -1,3 +1,4 @@
+import {feedLengths,feedPoint,H01_BASE as BASE,H01_SHOULDER as SHOULDER,H01_UPPER as UPPER,H01_YAW} from './heavyFeed';
 import * as THREE from 'three';
 import rm26Assets from './rm26Assets.json';
 import type {Frame,Robot,TeamId} from './types';
@@ -10,16 +11,16 @@ export const HEAVY_DUAL='/assets/robot-heavy-dual.glb';
 // Keep saved model IDs stable and invalidate the year-long asset cache on rebuild.
 const assetRevisions=new Map([
   ...Object.entries(rm26Assets),
-  ['/assets/rm27/NJUST.glb','685828526a4c'],
-  [HEAVY_DUAL,'3ccaa89eaf58'],
-  ['/assets/rm27/A234.glb','d455b6512369'],
-  ['/assets/rm27/TDT.glb','a4c87e327de9'],
-  ['/assets/rm27/ORIGIN.glb','e76a7d040b04'],
-  [HEAVY_CONCEPT,'caf2b208578d'],
-  ['/assets/rm27/balance.glb','81abc6602a0e'],
-  ['/assets/robot-2733-spec2027.glb','e2c180f7ae1c'],
-  ['/assets/rm27/robot-2771-spec2027.glb','e81ea36802f0'],
-  ['/assets/rm27/robot-2771-three.glb','cefbd6429423'],
+  ['/assets/rm27/NJUST.glb','145df15f1f75'],
+  [HEAVY_DUAL,'78749ec1abf6'],
+  ['/assets/rm27/A234.glb','78e1dcec8c9e'],
+  ['/assets/rm27/TDT.glb','4987314a3e30'],
+  ['/assets/rm27/ORIGIN.glb','cd3b79cc06a1'],
+  [HEAVY_CONCEPT,'ee5a88c8366a'],
+  ['/assets/rm27/balance.glb','2d7727115245'],
+  ['/assets/robot-2733-spec2027.glb','c3effae407eb'],
+  ['/assets/rm27/robot-2771-spec2027.glb','85a39bf4eeb6'],
+  ['/assets/rm27/robot-2771-three.glb','ba837a5fd598'],
 ]);
 export function robotAssetUrl(url:string){
   const revision=assetRevisions.get(url);
@@ -29,12 +30,58 @@ const {PI,sin,cos,atan2,hypot}=Math;
 const {clamp,lerp,degToRad}=THREE.MathUtils;
 const X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0),Z=new THREE.Vector3(0,0,1);
 const turn=(angle:number)=>atan2(sin(angle),cos(angle));
+
+// Peak speed and acceleration of a quarter turn over the rig's 320 ms
+// handoff curve. Work in simulation seconds, independent of render FPS.
+export function armServo(dual=false){
+  const duration=.32,speed=.75*PI/duration,accel=3*PI/(duration*duration);
+  let time=-Infinity,position:number[]=[],velocity:number[]=[];
+  return (desired:number[],now:number,continuous:boolean,constrained=false)=>{
+    const dt=now-time;
+    time=now;
+    if(!continuous||dt<0||dt>.15||position.length!==desired.length){
+      velocity=desired.map(()=>0);
+      return position=desired.slice();
+    }
+    if(!dt)return position;
+    const target=desired.slice();
+    // The same YZX shoulder or XZX wrist can be written two ways.
+    // Follow the nearer branch before applying joint acceleration limits.
+    for(const j of dual?[0,4]:[3]){
+      const triple=target.slice(j,j+3);
+      const alt=[triple[0]+PI,(j===0?PI:0)-triple[1],triple[2]+PI];
+      const cost=(q:number[])=>q.reduce((n,x,k)=>n+turn(x-position[j+k])**2,0);
+      if(cost(alt)<cost(triple))target.splice(j,3,...alt);
+    }
+    // Share the angular speed budget across the shoulder axes so a
+    // diagonal reach cannot run three motors at full speed at once.
+    const group=dual?3:2;
+    const span=Math.hypot(...target.slice(0,group).map((x,i)=>turn(x-position[i])));
+    const brakingSpeed=(distance:number)=>Math.sqrt(2*accel*distance+(accel*dt/2)**2)-accel*dt/2;
+    position=target.map((x,i)=>{
+      const error=turn(x-position[i]);
+      if(constrained&&dual){
+        velocity[i]=clamp(error/dt,-speed,speed);
+        return position[i]+error;
+      }
+      const braking=brakingSpeed(Math.abs(error));
+      const cap=i<group&&span>0?speed*Math.abs(error)/span:speed;
+      const wanted=Math.sign(error)*Math.min(cap,Math.abs(error)/dt,constrained?speed:braking);
+      velocity[i]+=clamp(wanted-velocity[i],-accel*dt,accel*dt);
+      // Start braking before the elbow reserve, including a moving target.
+      if(!dual&&i===2&&x<=-degToRad(4)&&position[i]<=-degToRad(4))
+        velocity[i]=Math.min(velocity[i],(-degToRad(4)-position[i])/dt,brakingSpeed(-degToRad(4)-position[i]));
+      return position[i]+velocity[i]*dt;
+    });
+    return position;
+  };
+}
 const ease=(n:number,a=0,b=1)=>{
   const t=clamp((n-a)/(b-a),0,1);
   return t*t*t*(10+t*(-15+6*t));
 };
 // HTML joint frames in metres. The second link runs through the connector and input roll.
-const BASE=.12,SHOULDER=.3473+.105,UPPER=.22,QC=.118,LOWER=QC+.09+.26;
+const QC=.118,LOWER=QC+.09+.26;
 export const MUZZLE=.304;
 const FROM_BORE=.075,FLIP=new THREE.Quaternion().setFromAxisAngle(Y,PI);
 // HTML An(): wrist pitch to roll is 35 mm, then 100 mm to the jaw centre.
@@ -47,10 +94,17 @@ const AT_STATION=new THREE.Quaternion().setFromAxisAngle(X,PI);
 const IN_HAND=new THREE.Quaternion().setFromAxisAngle(Y,-PI/2);
 const REVERSE=new THREE.Quaternion().setFromAxisAngle(Z,PI);
 const PARKED=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(Y,Z.clone().negate(),X.clone().negate()));
-const BAY=[new THREE.Vector3(-.245,.328,-.22),new THREE.Vector3(-.245,.328,.22)];
+const BAY=[new THREE.Vector3(.225,.342,-.22),new THREE.Vector3(.225,.342,.22)];
 // In the GLB the jaw origins are ±14 mm at contact. The contoured shoes
 // then touch the Ø60 waist and seat on its paired rails at ±30 degrees.
 const CLOSED=(.014-.002)/.058,OPEN=.52;
+// Project the feed onto the transverse plane on the sloping floor.
+export function stationOrientation(axis:THREE.Vector3,feed:THREE.Vector3){
+  const up=feed.clone().cross(axis).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(axis,up,axis.clone().cross(up)));
+}
+
 let unitTemplate:THREE.Group|undefined;
 // Same hollow Ø40 x 100 unit as the actual core. Local +X runs from the open
 // end to the solid cap. The middle is gripped over two opposing Ø7 side rails.
@@ -82,11 +136,12 @@ export function solveHeavyArm(tip:THREE.Vector3,tool:THREE.Quaternion){
   const bend=Math.min(degToRad(150),Math.acos(clamp((r*r+h*h-UPPER*UPPER-LOWER*LOWER)/(2*UPPER*LOWER),-1,1)));
   const limit=degToRad(100);
   let best=Infinity,result=HOME;
-  for(const reverse of [false,true])for(const elbow of [-bend,bend]){
+  // Keep the raised elbow throughout a transfer, including when the wrist
+  // passes behind the shoulder. Reject solutions below the ore deck.
+  const elbow=-bend;
+  for(const reverse of [false,true]){
     const yaw=reverse?turn(bearing+PI):bearing;
     const shoulder=clamp(turn(atan2(h,reverse?-r:r)-atan2(LOWER*sin(elbow),UPPER+LOWER*cos(elbow))),degToRad(-80),PI);
-    // The folded elbow must clear the top of the ore deck. Do not choose
-    // the below-deck branch just because it matches a tool axis exactly.
     if(SHOULDER+UPPER*sin(shoulder)<BAY[0].y+.05)continue;
     const relative=orientation(yaw,shoulder+elbow).invert().multiply(tool);
     const axis=X.clone().applyQuaternion(relative);
@@ -114,7 +169,7 @@ export function sideGrip(bore:THREE.Vector3,axis:THREE.Quaternion,gap=0,reverse=
 }
 // Approach each socket from its outside edge. This keeps the elbow up and
 // the fingers clear of the neighbouring unit, with a fixed 468 mm forearm.
-const BAY_AXES=BAY.map(p=>PARKED.clone().multiply(new THREE.Quaternion().setFromAxisAngle(X,Math.sign(p.z)*degToRad(144))));
+const BAY_AXES=BAY.map(p=>PARKED.clone().multiply(new THREE.Quaternion().setFromAxisAngle(X,Math.sign(p.z)*degToRad(14))));
 function bayGrip(index:number,lift=0,gap=0,reverse=false){
   const q=sideGrip(BAY[index].clone().addScaledVector(Y,lift),BAY_AXES[index],gap,reverse);
   // The two X-Z-X decompositions are equivalent. Keep the same branch
@@ -143,15 +198,13 @@ function wristFrame(angles:number[]){
   q.multiply(new THREE.Quaternion().setFromAxisAngle(Z,bend)).multiply(new THREE.Quaternion().setFromAxisAngle(X,last));
   return {point:point.add(WRIST.clone().applyQuaternion(q)),q};
 }
-// HTML exchange sequence, resampled to launcher_progress (including pause, cancel and seek).
-const steps=[2.4,2.6,1.6,1.1,.9,1.8,2.2,1.8,.8,1,1.7,2,2.5];
-const ends=steps.map((_,i)=>steps.slice(0,i+1).reduce((a,b)=>a+b,0));
-export function exchangePhase(progress:number){
-  const t=clamp(progress,0,1)*ends[12];
-  const step=(i:number)=>ease(t,i===0?0:ends[i-1],ends[i]);
+// Absolute phase boundaries allow reversing an exchange or seeking in a replay.
+export function exchangePhase(t:number){
   return {
-    release:step(4),retreat:step(5),across:step(6),approach:step(7),secure:step(9),
-    lift:step(10),back:step(11),ready:step(12),align:step(0),lower:ease(t,ends[0],ends[2]),
+    align:ease(t,0,.13),lower:ease(t,.13,.27),release:ease(t,.27,.33),
+    retreat:ease(t,.33,.39),clear:ease(t,.39,.43),across:ease(t,.43,.57),
+    descend:ease(t,.57,.62),approach:ease(t,.62,.69),secure:ease(t,.69,.76),
+    lift:ease(t,.76,.85),back:ease(t,.85,.90),ready:ease(t,.90,1),
   };
 }
 type Dock={forearm:THREE.Vector3;launcher:THREE.Vector3;rotation:THREE.Quaternion};
@@ -170,22 +223,59 @@ function localDock(frame:Frame,robot:Robot,root:THREE.Object3D):Dock|null{
   return {forearm:root.worldToLocal(front.clone().add(side)),launcher:root.worldToLocal(front.sub(side)),rotation};
 }
 
-function gunPose(yaw:number,pitch:number,height:number,reach:number){
-  // Move the bearing on the deck during quick-change. Solve the two pitches backwards
-  // from physics::muzzle so the muzzle ring and first projectile agree even at high pitch.
-  const radius=.038,back=reach-MUZZLE-QC;
-  const root=Math.acos(clamp((back*cos(pitch)-radius)/UPPER,-1,1));
-  return {angles:[yaw,root,pitch-root,0,0,0],
-    offset:new THREE.Vector3(radius*cos(yaw)-BASE,height+back*sin(pitch)-UPPER*sin(root)-SHOULDER,-radius*sin(yaw))};
+// Fold the upper link to retain the horizontal shot reach with a fixed yaw
+// bearing. The vertical origin follows the elbow. See physics::muzzle.
+function gunPose(yaw:number,pitch:number,reach:number){
+  const root=Math.acos(clamp((reach-MUZZLE-QC)*cos(pitch)/UPPER,-1,1));
+  return [yaw,root,pitch-root,0,0,0];
+}
+
+// 08B, 44 links. Both CAD sprockets have 25 teeth on 120 mm centres.
+function yawChain(mount:THREE.Object3D){
+  const radius=.0127/(2*sin(PI/25)),span=.12,arc=PI*radius,loop=2*(span+arc);
+  const links=new THREE.InstancedMesh(new THREE.BoxGeometry(.014,.0014,.007),
+    new THREE.MeshStandardMaterial({color:0xb6abbf,metalness:.6,roughness:.34}),88);
+  const rollers=new THREE.InstancedMesh(new THREE.CylinderGeometry(.0035,.0035,.017,10),
+    new THREE.MeshStandardMaterial({color:0x575663,metalness:.6,roughness:.37}),44);
+  links.name='HCChainPlates';rollers.name='HCChainRollers';
+  for(const part of [links,rollers]){
+    part.frustumCulled=false;part.position.set(BASE,H01_YAW+.00994,0);mount.add(part);
+  }
+  function at(d:number,p:THREE.Vector3){
+    d=(d%loop+loop)%loop;
+    if(d<arc)return p.set(radius*sin(d/radius),0,radius*cos(d/radius));
+    d-=arc;
+    if(d<span)return p.set(-d,0,-radius);
+    d-=span;
+    if(d<arc)return p.set(-span-radius*sin(d/radius),0,-radius*cos(d/radius));
+    return p.set(d-arc-span,0,radius);
+  }
+  const m=new THREE.Matrix4(),a=new THREE.Vector3(),b=a.clone();
+  let previous=Infinity;
+  return (angle:number)=>{
+    if(previous===angle)return;
+    previous=angle;
+    for(let i=0;i<44;i++){
+      const d=loop*(i+angle*25/(2*PI))/44;
+      at(d,a);at(d+loop/44,b);
+      rollers.setMatrixAt(i,m.makeTranslation(a.x,0,a.z));
+      m.makeRotationY(atan2(a.z-b.z,b.x-a.x));
+      for(let j=0;j<2;j++)links.setMatrixAt(2*i+j,m.setPosition((a.x+b.x)/2,(j?1:-1)*(i%2?.0081:.0064),(a.z+b.z)/2));
+    }
+    rollers.instanceMatrix.needsUpdate=links.instanceMatrix.needsUpdate=true;
+  };
 }
 
 function dockPose(point:THREE.Vector3,lift=0){
-  const yaw=atan2(-point.z,point.x-BASE);
+  const yaw=0;
   const root=Math.asin(clamp((point.y+lift-SHOULDER)/UPPER,-1,1));
   return [yaw,root,-root,0,0,0];
 }
 
 type Pose={
+  sightDriven?:boolean;
+  continuous?:boolean;
+  tracking?:boolean;
   angles:number[];opening:number;held:boolean;bays:number;dock:Dock|null;seat?:THREE.Quaternion;measured?:boolean;reverse?:boolean;
   install:number;aim:number;pitch:number;height:number;reach:number;loaded:boolean;age:number;time:number;alive:boolean;
 };
@@ -238,9 +328,42 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
   const root=get('HeavyConcept'),mount=get('HCMount'),yaw=get('HCYaw'),shoulder=get('HCRootPitch'),elbow=get('HCEndPitch');
   const pinion=get('HCPinion'),qc=get('HCConnector'),forearm=get('HCForearm'),input=get('HCInputRoll');
   const wrist=get('HCWristPitch'),tool=get('HCWristRoll'),pulley=get('HCPulley'),jaws=list('HCJaw',2);
-  const launcher=get('HCLauncher'),round=get('HCRound'),spinners=list('HCSpin',3),locks=list('HCLock',6);
+  const launcher=get('HCLauncher'),round=get('HCRound'),spinners=list('HCSpin',3),locks=list('HCLock',3);
   const wheels=list('HCWheel',4),axes=spinners.map(s=>s.quaternion.clone()),spin=new THREE.Quaternion();
-  const lift=get('HCLift');
+  const drive=get('HCYawDrive'),chain=yawChain(mount),tray=get('HCFeedTray'),disk=get('HCFeedDisk');
+  const guides=[yaw,shoulder,elbow];
+  const beads=new THREE.InstancedMesh(new THREE.SphereGeometry(.02125,18,12),
+    new THREE.MeshStandardMaterial({color:0xffffff,roughness:.38}),32);
+  beads.name='HCFeedRounds';
+  beads.frustumCulled=false;
+  root.add(beads);
+  const matrices=guides.map(()=>new THREE.Matrix4());
+  const local=new THREE.Matrix4(),sample=new THREE.Vector3(),translation=new THREE.Matrix4();
+  const place=(p:THREE.Vector3)=>beads.setMatrixAt(beads.count++,translation.makeTranslation(p.x,p.y,p.z));
+  function advanceFeed(engaged:boolean,loaded:boolean,age:number){
+    beads.count=0;
+    const travel=engaged&&age<.2?ease(age,.04,.2):1;
+    disk.rotation.y=travel*PI/3;
+    if(!loaded)return;
+    for(let i=0;i<6;i++){
+      const a=(i-travel)*PI/3;
+      place(sample.set(tray.position.x+.049*(cos(a)-1),tray.position.y,tray.position.z+.049*sin(a)));
+    }
+    // Move one pocket per shot. Start at the breech and work backwards
+    // so changing lift extension never changes the spacing at the coupler.
+    let d=engaged?.092-.048*(2-travel):-.031;
+    mount.updateMatrix();local.copy(mount.matrix);
+    guides.forEach((g,i)=>{g.updateMatrix();matrices[i].copy(local.multiply(g.matrix));});
+    for(let i=2;i>=0;i--){
+      d+=feedLengths[i];
+      while(d>=0){
+        place(feedPoint(i,d,sample).applyMatrix4(matrices[i]));
+        d-=.048;
+      }
+    }
+    for(let y=H01_YAW+d;y>=tray.position.y+.045;y-=.048)place(sample.set(tray.position.x,y,tray.position.z));
+    beads.instanceMatrix.needsUpdate=true;
+  }
   const status=(qc.children.find(n=>n instanceof THREE.Mesh&&n.material.name==='HCStatus') as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>).material;
   const cargo=BAY.map((p,i)=>{const item=unit.clone(true);item.position.copy(p);item.quaternion.copy(BAY_AXES[i]);root.add(item);return item;});
   // Parent the bore to the same rigid carriage as the two contact pads.
@@ -248,42 +371,80 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
   get('HCSideGrip').add(held);
   const connectorPosition=new THREE.Vector3(),connectorRotation=new THREE.Quaternion();
   const qcMatrix=new THREE.Matrix4(),scale=new THREE.Vector3();
+  const saddles=[.071,.03].map((x,i)=>{
+    const saddle=new THREE.Group(),h=i?.081:.073;
+    const foot=new THREE.Mesh(new THREE.BoxGeometry(.084,.009,.143),new THREE.MeshStandardMaterial({color:0x485162}));
+    foot.position.set(x,-.1355,0);saddle.add(foot);
+    const block=new THREE.Mesh(new THREE.BoxGeometry(i?.021:.011,h-.009,.091),new THREE.MeshStandardMaterial({color:0x997956}));
+    block.position.set(x,-.14+(h+.009)/2,0);saddle.add(block);
+    const toe=foot.clone(),pad=block.clone(),end=i?.143:.31,top=i?.088:.104;
+    toe.position.x=end;pad.position.set(end,-.14+(top+.009)/2,0);
+    pad.scale.set(.011/(i?.021:.011),(top-.009)/(h-.009),1);
+    const base=new THREE.Mesh(new THREE.BoxGeometry(end-x,.006,.04),foot.material);
+    base.position.set((end+x)/2,-.128,0);
+    saddle.add(toe,pad,base);
+    root.add(saddle);return saddle;
+  });
+  const follow=armServo();
+  let lastPose:number[]|undefined,fixtureStart:number[]|undefined,lastPoseTime=-Infinity;
   function pose(state:Pose){
-    const {dock,install,aim,pitch,height,reach,alive}=state;
+    const {dock,install,aim,pitch,reach,alive}=state;
+    root.position.setScalar(0);root.quaternion.identity();
     const phase=exchangePhase(install);
+    // The order changes the underlying work pose on the first fitting
+    // tick. Start alignment at the last rendered joints, not the new order.
+    if(!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15||!dock||install<=0||install>=1)
+      fixtureStart=undefined;
+    // Servo positions accumulate whole revolutions. The fixture interpolates
+    // absolute angles, so discard old revolutions before the first blend.
+    else fixtureStart??=lastPose?.map(x=>turn(x));
     const live=install===1&&alive;
     const fired=live&&state.age>=0&&state.age<.2;
     let angles=state.angles;
     mount.position.set(0,0,0);
     if(install>0){
-      const gun=gunPose(aim,pitch,height,reach);
+      const gun=gunPose(aim,pitch,reach);
       if(dock&&install<1){
-        const left=dockPose(dock.forearm),right=dockPose(dock.launcher);
-        const aboveLeft=dockPose(dock.forearm,.11),aboveRight=dockPose(dock.launcher,.11);
-        angles=mix(angles,aboveLeft,phase.align);
-        angles=mix(angles,left,phase.lower);
-        angles=mix(angles,aboveLeft,phase.retreat);
-        angles=mix(angles,aboveRight,phase.across);
-        angles=mix(angles,right,phase.approach);
-        angles=mix(angles,dockPose(dock.launcher,.018),phase.lift);
-        angles=mix(angles,aboveRight,phase.back);
-        angles=mix(angles,gun.angles,phase.ready);
-      }else if(install>=1)angles=gun.angles;
-      mount.position.copy(gun.offset).multiplyScalar(phase.ready);
-      // Recoil moves the coupled assembly together, without unseating the quick connector.
-      if(fired)mount.position.addScaledVector(X.clone().applyQuaternion(orientation(aim,pitch)),-.015*sin(PI*ease(state.age,0,.2)));
+        const slot=dock.forearm.clone().lerp(dock.launcher,phase.across);
+        const height=.11*(1-phase.lower+phase.lift)+.054*(phase.clear-phase.descend);
+        const seated=dockPose(slot),target=dockPose(slot,height);
+        const extension=BASE+UPPER*cos(seated[1])+QC;
+        const pull=.065*(phase.retreat-phase.approach+phase.back);
+        // Move the rendered chassis in the fixture frame. The parked tools
+        // use its inverse, keeping the bench stationary throughout the swap.
+        const weight=phase.align*(1-phase.ready);
+        root.quaternion.slerp(dock.rotation,weight);
+        root.position.copy(slot).addScaledVector(X.clone().applyQuaternion(dock.rotation),-extension-pull);
+        root.position.y=0;root.position.multiplyScalar(weight);
+        angles=mix(mix(fixtureStart??angles,target,phase.align),gun,phase.ready);
+      }else if(install>=1)angles=gun;
     }
-    lift.position.set(BASE+mount.position.x,.279,mount.position.z);
-    lift.scale.y=Math.max(.001,(.027+mount.position.y)/.027);
+    // In live transfers reserve elbow travel at full extension. Compensate
+    // the shoulder to keep the wrist on the same ray.
+    if(state.continuous&&!install&&angles[2]>-degToRad(4)&&angles[2]<=0){
+      const ray=(e:number)=>atan2(LOWER*sin(e),UPPER+LOWER*cos(e));
+      angles=angles.slice();
+      angles[1]+=ray(angles[2])-ray(-degToRad(4));
+      angles[2]=-degToRad(4);
+    }
+    // The fixture sequence already interpolates joint angles. Servo lag
+    // during release or pickup would separate the tool from its seat.
+    // The engine has already rate-limited the sight. Reset servo history on
+    // these samples so the next arm job starts at the actual lens pose.
+    angles=follow(angles,state.time,!!state.continuous&&!state.sightDriven&&!(dock&&install>0&&install<1),!!state.tracking);
+    lastPose=angles;lastPoseTime=state.time;
+    drive.rotation.y=angles[0];chain(angles[0]);
     yaw.rotation.y=angles[0];shoulder.rotation.z=angles[1];elbow.rotation.z=angles[2];
     pinion.rotation.z=-angles[2]*30/17;
     input.rotation.x=angles[3];wrist.rotation.z=angles[4];tool.rotation.x=angles[5];pulley.rotation.x=-2*angles[5];
+    advanceFeed(live,alive&&state.loaded,state.age);
     const open=lerp(state.opening,.4,phase.align);
     jaws.forEach((jaw,i)=>jaw.position.y=(i?1:-1)*(.002+.058*clamp(open,0,1)));
     const unlocked=phase.release-phase.secure;
     locks.forEach((lock,i)=>{
-      const radius=.06+.008*unlocked;
-      lock.position.set(-.009,sin(i*PI/3)*radius,cos(i*PI/3)*radius);
+      const radius=.046+.010*unlocked,a=i*2*PI/3-PI/2;
+      lock.rotation.x=-a;
+      lock.position.set(0,sin(a)*radius,cos(a)*radius);
     });
     status.emissive.setHex(unlocked<.02?2087369:unlocked>.98?16734766:16754483);
     status.emissiveIntensity=alive?(unlocked<.02?2:2.6):0;
@@ -293,10 +454,16 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
     launcher.visible=!!dock||phase.approach===1;
     forearm.position.copy(connectorPosition);forearm.quaternion.copy(connectorRotation);
     launcher.position.copy(connectorPosition);launcher.quaternion.copy(connectorRotation);
+    for(const saddle of saddles)saddle.visible=!!dock;
     if(dock){
-      // At an off-centre stop the cradle meets the coupler. Only the cradle translates, never the simulated chassis.
-      forearm.position.lerp(dock.forearm,phase.retreat);forearm.quaternion.slerp(dock.rotation,phase.retreat);
-      launcher.position.lerp(dock.launcher,1-phase.approach);launcher.quaternion.slerp(dock.rotation,1-phase.approach);
+      const inverse=root.quaternion.clone().invert();
+      const park=(module:THREE.Object3D,slot:THREE.Vector3)=>{
+        module.position.copy(slot).sub(root.position).applyQuaternion(inverse);
+        module.quaternion.copy(inverse).multiply(dock.rotation);
+      };
+      park(saddles[0],dock.forearm);park(saddles[1],dock.launcher);
+      if(phase.release===1)park(forearm,dock.forearm);
+      if(phase.secure<1)park(launcher,dock.launcher);
     }
     held.visible=state.held&&alive&&install===0;
     held.position.set(TCP,0,state.reverse?FROM_BORE:-FROM_BORE);
@@ -313,7 +480,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
       if(state.measured)item.quaternion.multiply(AT_STATION);
     });
     round.visible=live&&state.loaded&&(!fired||state.age>.12);
-    round.position.x=.092-(fired?.06*(1-ease(state.age,.12,.2)):0);
+    round.position.x=.092-(fired?.048*(1-ease(state.age,.04,.2)):0);
     spin.setFromAxisAngle(Z,live?state.time*482*PI/30:0);
     spinners.forEach((s,i)=>s.quaternion.copy(axes[i]).multiply(spin));
   }
@@ -486,7 +653,11 @@ function coreContact(root:THREE.Object3D,frame:Frame,previous:Frame|null,r:Robot
   const core=frame.assemblies?.[r.team];
   if(!core||!frame.court.assembly_frames||!r.alive||!(r.last_raw_zones??[]).includes(r.team+'_assembly'))return;
   const returning=['complete','failed'].includes(core.stage);
-  if(!returning&&(!['moving','inserting','buffered'].includes(core.stage)||r.arm_mode!=='assembly'))return;
+  // Level 3 AI sends an explicit arm target while turning P and Q.
+  // Interpolate the seated grip, not a free swing between joint branches.
+  const tracking=r.arm_mode==='manual'&&core.difficulty===3&&core.stage==='inserting'&&core.inserted>0&&
+    core.cores?.[0]?.alignment?.position_error_m<=core.requirements?.tip_tolerance_m;
+  if(!returning&&!tracking&&(!['moving','inserting','buffered'].includes(core.stage)||r.arm_mode!=='assembly'))return;
   const pair=core.difficulty===4&&core.second;
   const fraction=pair?pinFraction(core):undefined;
   const second=!!pair&&(core.assembly_core!=null?core.assembly_core===1:(fraction??0)>.5);
@@ -596,6 +767,7 @@ export function returnedSocket(frame:Frame,old:Robot,r:Robot){
 type Handoff={start:number;from:number[];reverse:boolean;instance:string;returning:boolean};
 const handoffs=new WeakMap<HeavyRig,Handoff>();
 export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Robot,old:Robot,alpha:number,aim:number,pitch:number,hidden:boolean,seats?:CoreSeats){
+  rig.root.position.setScalar(0);rig.root.quaternion.identity();
   const model=frame.robot_models?.[String(r.model_slot??r.slot)];
   const t=clamp(alpha,0,1),work=heavyWorking(r,frame);
   const state=workPose(r,frame,rig.root);
@@ -661,11 +833,12 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   const install=(work||state.held||contact)&&fitted(r)?0:fitting(r)>0?lerp(fitting(old),fitting(r),t):0;
   // When the arm is free the actual yaw bearing and end pitch aim the
   // quick-change camera. A held unit, handoff or arm operation owns the joints.
-  if(!install&&!work&&!contact&&!pickup&&!handoffs.has(rig)&&r.alive&&
-    (r.arm_mode==='stow'||r.arm_mode==='pick')){
+  const freeSight=!install&&!work&&!contact&&!pickup&&!handoffs.has(rig)&&r.alive&&
+    (r.arm_mode==='stow'||r.arm_mode==='pick');
+  if(freeSight){
     state.angles=[aim,HOME[1],pitch-HOME[1],HOME[3],HOME[4],HOME[5]];
   }
-  rig.pose({...state,dock:localDock(frame,r,rig.root),install,aim,pitch,
+  rig.pose({...state,sightDriven:freeSight||install===1&&r.alive,continuous:!!previous&&frame.time>previous.time,tracking:!!contact||pickup?.stage==='gripping'||install>0,dock:localDock(frame,r,rig.root),install,aim,pitch,
     height:r.muzzle_height_m??model?.muzzle_z_m??.64,reach:r.muzzle_reach_m??.3,
     loaded:r.ammo>0,age:time-(r.last_shot_time??-Infinity),time,alive:r.alive});
   const inside=hidden&&!work&&!returned&&!handoffs.get(rig)?.returning&&r.launcher!=='installing';
@@ -700,7 +873,7 @@ export function demoCore(){
   // insertion, lift, the full 90° flip and the final Q rotation.
   // Solve both straight-wrist crossings for zero lateral offset. Otherwise
   // a tiny discrepancy at zero pitch makes roll change branches mid-flip.
-  g.head.position.set(.810150427,.79,.147978233);
+  g.head.position.set(.700,.8075005741263246,.15016877679295287);
   g.head.quaternion.setFromAxisAngle(Y,PI-degToRad(37.5));
   g.foot.visible=g.lower.visible=g.upper.visible=false;
   // A fixed saddle supports the lower V of the hangar housing. Match the
@@ -724,7 +897,7 @@ export function demoCore(){
   return g;
 }
 let previewSampler:ReturnType<typeof demoCore>|undefined;
-export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanism?:ReturnType<typeof demoCore>){
+export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanism?:ReturnType<typeof demoCore>,axis?:{yaw:number;pitch:number;spinTime:number},joint=-1,cycle=0){
   const t=active?seconds%24:0,core=mechanism??(previewSampler??=demoCore());
   const {bore,axis:pickupAxis}=demoSeat;
   let angles=HOME,opening=OPEN;
@@ -755,8 +928,18 @@ export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanis
     angles=jointMove(jointMove(CARRY,grip,(t-9.65)/.47),HOME,(t-13.55)/.45);
     opening=lerp(CLOSED,OPEN,ease(t,13.16,13.33));
   }
-  const age=t<20.5?Infinity:(t-20.5)%1.3,pitch=t<20?.1:.1+.13*Math.floor(Math.max(0,t-20.5)/1.3);
+  if(joint>=0){
+    // Use the pickup pose as a common datum. The gears and belt retain
+    // the ratios of the live rig while one input moves at a time.
+    angles=sideGrip(bore,pickupAxis);
+    if(joint===6)opening=lerp(OPEN,CLOSED,cycle);
+    else angles[joint]=lerp(angles[joint],joint===0?degToRad(28):joint===3?bayGrip(0)[3]:HOME[joint],cycle*.5);
+  }
+  const age=axis||t<20.5?Infinity:(t-20.5)%1.3,pitch=axis?axis.pitch:t<20?.1:.1+.13*Math.floor(Math.max(0,t-20.5)/1.3);
   rig.pose({angles,opening,seat:t>=9.65&&t<14?SEAT:undefined,held:(t>=2.5&&t<5.7)||(t>=8.45&&t<10.45),bays:t>=5.7&&t<8.45?1:0,
-    dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),aim:0,pitch,height:.64,reach:.3,loaded:true,age,time:t,alive:true});
+    dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),aim:axis?.yaw??0,pitch,height:.64,reach:.3,loaded:true,age,time:axis?.spinTime??t,alive:true});
+  if(active&&!axis)rig.wheels.forEach((wheel,i)=>{
+    wheel.rotation.z=-(rig.root.position.x+([1,-1,-1,1][i])*rig.root.position.z)/.076903;
+  });
   return {t,age,pitch,stage:t>=20?3:t>=14?2:t>=7?1:0};
 }

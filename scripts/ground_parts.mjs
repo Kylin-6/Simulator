@@ -143,14 +143,14 @@ export function vt03Profiles(omni,error=0){
 // SolidWorks exports, in 0.01 mm units relative to the pitch joint.
 // Separate the left computer enclosure from the two asymmetric cover panels.
 // M2006 triangles include only visible motor bodies, without the hidden gearbox.
-function cadParts(parts,material,added){
+export function cadParts(parts,material,added){
   for(const part of parts){
     if(material!==(part.material===0?graphite:alloy))continue;
     const mesh=new T.BufferGeometry();
     mesh.setAttribute('position',new T.Float32BufferAttribute(part.points.map(x=>x/100),3));
     mesh.setIndex(part.indices);
-    if(part.internal)mesh.computeVertexNormals();
-    const g=part.internal?mesh:mergeVertices(toCreasedNormals(mesh,.67),.0001);
+    // Keep both skins and cut edges of the 1 mm computer bay panels distinct.
+    const g=mergeVertices(toCreasedNormals(mesh,.67),.0001);
     added.push({g,color:part.color});
   }
 }
@@ -177,8 +177,6 @@ export function dress(id,node,material,doc,three=false){
       if(!three)added.push({g:deck,color:0x89909c});
       for(const g of [right,left])added.push({g,color:0x36383f});
     }
-    // ORIN enclosure, inside the perforated left bay.
-    if(material===graphite)box(-63.53,2.1,-58.5,90,73,37,0x404653);
     if(three){
       cadParts(threeHead,material,added);
       if(material===graphite)box(1.37,80.6,0,35,10,64,0x404653);
@@ -204,8 +202,7 @@ export function dress(id,node,material,doc,three=false){
     }
     box(1.37,80.6,0,35,10,64,0x404653);
     box(119.77,3.95,0,50.2,39.3,64.84,0x20232d);
-    box(24.56,0,0,41.12,47.2,16,0x20232d);
-    for(const s of sides)box(24.56,0,s*23.5,22,47.2,9,0x404653);
+    // The CAD connector and paired UV boards leave the feed channel open.
   }
   if(id===305&&node==='Chassis_CAD'&&material===graphite){
     // withSidePlates removes the donor housing, including the main lamp's brackets.
@@ -250,14 +247,6 @@ export function dress(id,node,material,doc,three=false){
       rim(0,12.15,0,42.1,1.7,0x404653);
       rim(0,12.2,0,40.3,.85,0xc9ccd2);
       for(const s of sides)for(const t of sides)socket(s*33,-25.9,t*33,2.7);
-    }
-    if(id===2711&&node==='Chassis')for(const s of sides){
-      for(const x of [-83,-34,106,155])socket(x,279.5,s*130);
-      box(36,280,s*113,218,1.5,10,0x404653);
-      for(const x of [-62,134]){
-        box(x,280,s*71,42,1.5,68,0x404653);
-        for(let j=-3;j<=3;j++)box(x,281,s*71+8*j,34,1,4,0x0c0f16);
-      }
     }
   }
   return added;

@@ -1,5 +1,5 @@
-// Low-poly redraw of 底盘2.4/底盘2.3.SLDASM, drawings/heavy
-// 6b8aa7c56d178e94898e13d721f681eacca8532e. Assembly Z is forward,
+import {frameDetails} from './heavy_cad.mjs';
+// Low-poly redraw of 底盘2.4/底盘2.3.SLDASM. Assembly Z is forward,
 // Y is up. Origin halfway between axles, 126.475 mm below the CAD datum.
 import * as T from 'three';
 
@@ -103,57 +103,64 @@ export function installChassis(p,kit){
     }
   }
 
-  // Closed equipment bays replace the internal fasteners, wiring, motor
-  // internals and overlapping faces of the manufacturing assembly.
-  bevel(frame,black,37,170,0,426,176,292,24);
-  box(frame,carbon,.037,.086,0,.432,.015,.302);
-  box(frame,black,.037,.269,0,.432,.014,.308);
-  box(frame,carbon,.036,.277,0,.266,.005,.286);
-  for(const [x,width] of [[-.139,.078],[.212,.078]]){
-    box(frame,edge,x,.278,0,width,.008,.286,.003);
-    for(const s of [-1,1]){
-      box(frame,carbon,x,.282,s*.079,width-.009,.004,.109,.0015);
-      for(let i=-2;i<=2;i++)box(frame,black,x+.011*i,.284,s*.079,.004,.001,.072);
-    }
+  frameDetails(frame,groups,kit);
+  // Magazine liner and folded returns directly beneath the slotted hatch.
+  box(frame,black,.168,.231,0,.161,.004,.244);
+  for(const sign of [-1,1]){
+    box(frame,edge,.168,.254,sign*.12,.161,.042,.004);
+    box(frame,edge,.168,.272,sign*.114,.161,.006,.008);
+    box(frame,carbon,.168,.267,sign*.057,.161,.004,.114);
+    for(const x of [.1,.157,.218])box(frame,edge,x,.25,sign*.116,.009,.034,.004);
+    for(const z of [.031,.058,.085])box(frame,edge,.17,.270,sign*z,.122,.002,.003);
+    box(frame,carbon,.129,.075,sign*.061,.238,.004,.122);
+    box(frame,edge,.236,.1005,sign*.119,.026,.047,.006);
+    box(frame,edge,.242,.128,sign*.119,.014,.008,.006);
   }
+  // Recessed closure below the yaw bridge. Leave both shaft bores open.
+  const lid=group(frame,0,.254,0);lid.rotation.x=-Math.PI/2;
+  plate(lid,carbon,[[-.174,-.123],[.067,-.123],[.067,.123],[-.174,.123],
+    [-.174,.044],[-.089,.044],[-.089,-.044],[-.174,-.044]],.004,0,
+    [[-.006925,0,.0603],...[-.0624,.0486].flatMap(x=>[-.032,.032].map(z=>[x,z,.003]))]);
   for(const s of [-1,1]){
-    bevel(frame,carbon,36,179,154*s,437,194,8,21);
-    bevel(frame,edge,35,181,159*s,384,148,3,21);
-    bevel(frame,black,35,180,161*s,349,127,2,17);
-    // Top side rail, rail guide and upper buffer.
-    box(frame,edge,.035,.278,.15*s,.432,.014,.019);
-    bevel(frame,carbon,180.3,264,168*s,100,84,14,10);
+    box(frame,edge,-.1225,.26947455,s*.101,.055,.010,.014);
+    box(frame,edge,-.004,.26947455,s*.101,.141,.010,.014);
+    for(const x of [-.144,-.05,.046]){
+      box(frame,black,x,.26024,s*.101,.015,.00848,.014);
+      disk(frame,steel,x,.2754,s*.101,.0035,.002,'y',8);
+    }
+    // Front unit seats supported on the front bulkhead and guide cheeks.
+    bevel(frame,carbon,180.3,263,168*s,100,83,14,10);
     bevel(frame,edge,180.3,270,176*s,76,50,3,7);
+    for(const x of [.187,.244]){
+      box(frame,edge,x,.302,s*.148,.014,.043,.023);
+      box(frame,edge,x,.306,s*.166,.014,.003,.014);
+      box(frame,edge,x,.3165,s*.203,.014,.014,.09);
+      bar(frame,steel,[x,.29,s*.159],[x,.313,s*.239],.005);
+      disk(frame,alloy,x,.330,s*.241,.003,.003,'y',8);
+    }
+    box(frame,carbon,.225,.3265,s*.22,.119,.006,.12,.002);
+    disk(frame,black,.225,.334,s*.22,.052,.009,'y',40);
+    disk(frame,steel,.225,.34025,s*.22,.044,.0035,'y',40);
+    for(const x of [.17,.28])for(const z of [.165,.275])
+      disk(frame,steel,x,.3305,s*z,.003,.002,'y',8);
+    for(const x of [.106,.23]){
+      box(frame,edge,x,.2825,s*.091,.018,.004,.026,.001);
+      disk(frame,steel,x,.2855,s*.091,.004,.002,'y',8);
+    }
+    for(const x of [-.165,-.104,-.064,.052,.078,.24])
+      disk(frame,steel,x,x>.06?.2815:.2795,s*.131,.003,.002,'y',8);
     for(const side of [-1,1]){
       const x=.1803+side*.032;
       box(frame,steel,x,.206,s*.165,.009,.094,.008);
       disk(frame,black,x,.222,s*.171,.007,.065,'y',16);
     }
-    // Plate standoffs and rear equipment tray supports.
-    for(const k of [-1,1]){
-      box(frame,carbon,.049775+k*.043,.251,.204*s,.014,.021,.101);
-      box(frame,edge,.049775+k*.043,.226,.237*s,.014,.087,.016).rotation.x=-s*Math.PI/12;
-    }
-    box(frame,carbon,.268,.267,s*.043,.059,.021,.014);
-    box(frame,edge,-.193,.172,s*.043,.046,.024,.014);
-    box(frame,carbon,-.17,.286,.181*s,.032,.019,.108);
-    box(frame,edge,-.174,.304,.203*s,.027,.018,.054);
-    bar(frame,edge,[-.145,.271,.130*s],[-.18,.31,.19*s],.007);
-    bar(frame,edge,[-.164,.26,.147*s],[-.242,.313,.22*s],.008);
-    box(frame,carbon,-.229,.315,.205*s,.12,.006,.114,.002);
-    disk(frame,black,-.245,.323,.22*s,.052,.01,'y',32);
-
+    box(frame,carbon,.276,.267,s*.043,.043,.021,.014);
+    box(frame,edge,-.200,.172,s*.043,.043,.024,.014);
     const {WheelRear,WheelFront,Rail,Thigh,Shank,Tube,Rod,Drive}=groups[s>0?1:0];
     wheel(WheelRear,s,s);wheel(WheelFront,s,-s);
     belt(Rail,s);
-    link(Thigh,edge,132.694,-9.019,168*s,43,12);
-    link(Drive,blue,163.27,-3.106,176*s,23,12);
-    link(Shank,carbon,-251.415,-154.513,189*s,37,12);
-    link(Shank,edge,-251.415,-154.513,196*s,18,3);
     disk(Shank,black,-.251415,-.154513,.185*s,.029,.037);
-    bearing(Thigh,0,0,.179*s,s,.021);
     bearing(Drive,0,0,.188*s,s,.022);
-    bearing(Shank,0,0,.201*s,s,.022);
     bearing(Tube,0,0,.201*s,s,.015);
     bearing(Rod,0,0,.201*s,s,.014);
     const axis=Math.atan2(.27318559-.20507915,-.13298372-.02828673);
@@ -167,8 +174,5 @@ export function installChassis(p,kit){
   link(group(frame,-.001,.136,0),edge,0,-102,166,16,9);
   disk(frame,rubber,-.001,.034,.166,.0225,.016);
   disk(frame,steel,-.001,.034,.175,.008,.003);
-  box(frame,edge,-.180,.191,0,.008,.140,.253);
-  box(frame,carbon,.252,.172,0,.008,.124,.251);
-  for(const s of [-1,1])box(frame,edge,.257,.173,s*.094,.009,.115,.024);
   return joints;
 }

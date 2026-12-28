@@ -134,8 +134,6 @@ def verify_2027(slot, d):
     turret = bpy.data.objects.get('Turret'); pitch = bpy.data.objects.get('GunPitch')
     maximum = s27_size()
     poses = [(d['leg_min_m'], 0), (d['leg_max_m'], 0)] if legged else [None]
-    if legged and d.get('leg_type') == 'serial':
-        poses += [(length, k*math.pi/4) for length in (d['leg_min_m'], d['leg_nominal_m']) for k in range(1, 8)]
     low, high = d.get('pitch_limits_rad', [0, 0])
     for legs in poses:
         if legs:

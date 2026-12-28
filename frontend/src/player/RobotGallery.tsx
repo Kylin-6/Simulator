@@ -6,7 +6,7 @@ import {Backdrop} from './Identity';
 import {Hangar} from './Hangar';
 import {roleTitle,THREE_GIMBAL,type Catalog,type Squad} from './formation';
 import {robotNotes} from './robotNotes';
-import {clipsFor,type ShowClock} from './showMotion';
+import {advance,clipsFor,type ShowClock} from './showMotion';
 import './robotGallery.css';
 
 export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
@@ -25,10 +25,13 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   const positions=rules.slots.filter(s=>rules.roles[s]===model.role);
   const slot=positions.find(s=>squad.lineup[s]===id)??positions[0];
   const reduced=useReducedMotion(),scrub=useRef<HTMLInputElement>(null),status=useRef<HTMLSpanElement>(null);
+  const zoomReadout=useRef<HTMLButtonElement>(null);
   const selected=useRef<HTMLButtonElement>(null);
   const clock=useMemo<ShowClock>(()=>({
     zoom:1,clips:clipsFor(model),selected:-1,playing:!reduced,speed:1,elapsed:0,current:0,phase:0,duration:0,action:'',
     report(c){
+      const zoom=Math.round(c.zoom*100)+'%';
+      if(zoomReadout.current&&zoomReadout.current.textContent!==zoom)zoomReadout.current.textContent=zoom;
       if(scrub.current)scrub.current.value=String(c.elapsed/c.duration*1000);
       const text=c.action+'　'+c.elapsed.toFixed(1)+' / '+c.duration.toFixed(1)+' s';
       if(status.current&&status.current.textContent!==text)status.current.textContent=text;
@@ -37,6 +40,7 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   const [,refresh]=useState(0);
   function change(patch:Partial<ShowClock>){
     Object.assign(clock,patch);
+    advance(clock,0);
     refresh(n=>n+1);
     clock.invalidate?.();
   }
@@ -77,10 +81,10 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
         <button aria-label="下一台机体" onClick={()=>move(1)}><ChevronRight/></button>
         <div className="atlas-zoom">
           <button aria-label="缩小" onClick={()=>change({zoom:Math.max(.7,clock.zoom-.2)})}>−</button>
-          <button aria-label="还原大小" onClick={()=>change({zoom:1})}>{Math.round(clock.zoom*100)}%</button>
-          <button aria-label="放大" onClick={()=>change({zoom:Math.min(2,clock.zoom+.2)})}>＋</button>
+          <button ref={zoomReadout} aria-label="还原大小" onClick={()=>change({zoom:1,focusY:0,detail:undefined})}>{Math.round(clock.zoom*100)+'%'}</button>
+          <button aria-label="放大" onClick={()=>change({zoom:Math.min(3,clock.zoom+.2)})}>＋</button>
         </div>
-        <small>拖动旋转　·　← → 切换机体</small>
+        <small>双击零件看特写　·　左右旋转　·　上下移镜</small>
       </section>
       <section className="atlas-play">
         <div><h3>动作演示</h3><span ref={status}/></div>

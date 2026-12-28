@@ -43,18 +43,59 @@ const BILLBOARDS=new Map<THREE.Object3D,PlateFit|null>();
 function useBillboard(ref:MutableRefObject<THREE.Object3D|null>,fit?:PlateFit){
   useLayoutEffect(()=>{const node=ref.current;if(!node)return;BILLBOARDS.set(node,fit??null);return()=>{BILLBOARDS.delete(node);};},[ref,fit]);
 }
-export function alignBillboards(camera:THREE.Camera,viewport:Viewport){
-  // A hidden plate is skipped: the three structural plates are always in the field, so the saving is
-  // the forty-eight combat-text floaters, of which a handful are alive at any moment.
-  for(const [node,fit] of BILLBOARDS){if(!node.visible)continue;node.quaternion.copy(camera.quaternion);fit?.(node,camera,viewport);}
+// Lay out the small event labels after the physical plates. Screen-space
+// rectangles are reused. At a crowded crossing keep the HP bars in front.
+const boxes:THREE.Box2[]=[],readouts:THREE.Object3D[]=[];
+let occupied=0;
+function placeLabel(node:THREE.Object3D,camera:THREE.Camera,fit:PlateFit){
+  const box=boxes[occupied]??=new THREE.Box2(),p=camera.projectionMatrix.elements;
+  const eye=anchor.copy(node.position).applyMatrix4(camera.matrixWorldInverse);
+  if(eye.z>=-.01)return;
+  const sx=p[0]/-eye.z,sy=p[5]/-eye.z;
+  const label=fit===fitReadout,structure=fit===fitStructure;
+  const halfWidth=node.scale.x*(label ? .5 : structure ? .76 : PLATE_W/2);
+  const top=node.scale.y*(label ? .5 : structure ? .36 : .31);
+  const bottom=node.scale.y*(label ? .5 : structure ? 0 : .15);
+  box.min.set((eye.x-halfWidth)*sx,(eye.y-bottom)*sy);
+  box.max.set((eye.x+halfWidth)*sx,(eye.y+top)*sy);
+  if(label){
+    // Avoid displacing a readout so far that it appears to label another
+    // vehicle. If the whole lane is full the plate wins the draw order.
+    const start=box.min.y;
+    for(let pass=0;pass<3;pass++){
+      let y=box.min.y;
+      for(let i=0;i<occupied;i++)if(box.intersectsBox(boxes[i]))y=Math.max(y,boxes[i].max.y+.006);
+      if(y===box.min.y||y-start>.16||box.max.y+y-box.min.y>.99)break;
+      box.max.y+=y-box.min.y;box.min.y=y;
+    }
+    node.translateY((box.min.y-start)/sy);
+  }
+  occupied++;
 }
-const fitPlate:PlateFit=(node,camera,viewport)=>node.scale.setScalar(screenFit(node.position,camera,viewport,PLATE_W,.075,.15));
-const fitStructure:PlateFit=(node,camera,viewport)=>node.scale.setScalar(screenFit(node.position,camera,viewport,1.5,.13,.24));
-// Combat text is sized per floater and pops as it spawns, so the caller parks the numbers on the mesh.
-const fitFloater:PlateFit=(node,camera,viewport)=>{
-  const unit=(node.userData.unit as number)??.3,mul=(node.userData.mul as number)??1;
-  const s=screenFit(node.position,camera,viewport,unit,.018,.05)*unit*mul;
-  node.scale.set(s*((node.userData.aspect as number)??2),s,1);
+export function alignBillboards(camera:THREE.Camera,viewport:Viewport){
+  occupied=0;readouts.length=0;
+  for(const [node,fit] of BILLBOARDS){
+    if(!node.visible)continue;
+    node.quaternion.copy(camera.quaternion);fit?.(node,camera,viewport);
+    if(fit===fitPlate||fit===fitStructure)placeLabel(node,camera,fit);
+    else if(fit===fitReadout)readouts.push(node);
+  }
+  for(const node of readouts)placeLabel(node,camera,fitReadout);
+  readouts.length=0;
+}
+function plateScale(position:THREE.Vector3,camera:THREE.Camera,viewport:Viewport,structure:boolean){
+  return structure?screenFit(position,camera,viewport,1.5,.12,.2):screenFit(position,camera,viewport,PLATE_W,.075,.14);
+}
+const fitPlate:PlateFit=(node,camera,viewport)=>node.scale.setScalar(plateScale(node.position,camera,viewport,false));
+const fitStructure:PlateFit=(node,camera,viewport)=>node.scale.setScalar(plateScale(node.position,camera,viewport,true));
+// Offset in the camera's vertical axis after the director settles. Leave
+// room for the buff icons and for the name above structure health bars.
+const fitReadout:PlateFit=(node,camera,viewport)=>{
+  const {structure,aspect}=node.userData;
+  const scale=plateScale(node.position,camera,viewport,structure);
+  const height=screenFit(node.position,camera,viewport,.14,.022,.032)*.14;
+  node.scale.set(height*aspect,height,1);
+  node.translateY(scale*(structure ? .37 : .32)+height*.58);
 };
 
 const barVertex='varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}';
@@ -72,7 +113,7 @@ void main(){
     if(y<0.||y>1.)c=vec3(.03,.04,.05);
     else{c=vec3(.1,.12,.14);
       if(uDead>.5){if(x<uRespawn)c=mix(vec3(.4,.34,.22),vec3(.8,.66,.42),y);}
-      else{if(x<uTrail)c=vec3(1.,.93,.8);if(x<uHp){c=uColor*(.72+.45*y);if(uHp<.3)c*=.8+.3*sin(uTime*10.);c=mix(c,vec3(1.),uFlash*.75);}}
+      else{if(x<uTrail)c=vec3(1.,.93,.8);if(x<uHp){c=uColor*(.72+.45*y);if(uHp<.3)c*=.8+.3*sin(uTime*10.);c=mix(c,vec3(1.),uFlash*.45);}}
       float s=x*uSegments,d=abs(fract(s+.5)-.5)/uSegments*(A-2.);if(s>.5&&s<uSegments-.5)c*=mix(.18,1.,smoothstep(.03,.03+fwidth(p.x)*1.5,d));}}
   if(edge)c=mix(vec3(.2,.25,.29),vec3(1.,.83,.48),uFocus);
   gl_FragColor=vec4(c,a);
@@ -81,10 +122,10 @@ const structureFragment=`uniform vec3 uColor;uniform float uHp,uTrail,uFlash,uTi
 void main(){vec2 p=vUv*vec2(uAspect,1.);float e=.12;
   if(p.x<e||p.y<e||p.x>uAspect-e||p.y>1.-e){gl_FragColor=vec4(.02,.03,.04,.9);return;}
   float x=(p.x-e)/(uAspect-2.*e),y=(p.y-e)/(1.-2.*e);vec3 c=vec3(.13,.03,.035);if(uColor.b>uColor.r)c=vec3(.02,.06,.12);
-  if(x<uTrail)c=vec3(1.,.92,.78);if(x<uHp){c=uColor*(.7+.5*y);c=mix(c,vec3(1.),uFlash*.7);}
+  if(x<uTrail)c=vec3(1.,.92,.78);if(x<uHp){c=uColor*(.7+.5*y);c=mix(c,vec3(1.),uFlash*.48);}
   c*=.9+.1*step(.5,fract(p.x*7.));gl_FragColor=vec4(c,.94);}`;
 
-type BarState={hp:number;trail:number;hold:number;flash:number};
+type BarState={hp:number;trail:number;hold:number;flash:number;generation?:string};
 // Gold buff glyphs over a robot plate, as on the broadcast: attack, defence, cooling, invulnerable, weakened.
 type Buff='attack'|'defense'|'cooling'|'invulnerable'|'weak';
 function drawBuffs(ctx:CanvasRenderingContext2D,buffs:Buff[]){
@@ -95,7 +136,17 @@ function drawBuffs(ctx:CanvasRenderingContext2D,buffs:Buff[]){
     else{ctx.moveTo(-16,-6);ctx.lineTo(16,-6);ctx.lineTo(0,18);ctx.closePath();ctx.rect(-6,-22,12,16);}
     ctx.stroke();ctx.fill();ctx.restore();});
 }
-function damp(s:BarState,hp:number,dt:number){if(s.hp<0)s.hp=s.trail=hp;if(hp<s.hp-.001){s.hold=.45;s.flash=1;}s.hp=hp;if(s.trail<=hp)s.trail=hp;else if((s.hold-=dt)<=0)s.trail=THREE.MathUtils.damp(s.trail,hp,7,dt);s.flash=Math.max(0,s.flash-dt*6);}
+function damp(s:BarState,hp:number,delta:number,feed:RenderFeed){
+  const dt=feed.paused?0:Math.min(.05,delta)*feed.speed;
+  if(s.generation!==feed.generation){
+    s.generation=feed.generation;s.hp=s.trail=hp;s.hold=s.flash=0;
+  }
+  if(hp<s.hp-.001){s.hold=.45;s.flash=1;}
+  s.hp=hp;
+  if(s.trail<=hp)s.trail=hp;
+  else if((s.hold-=dt)<=0)s.trail=THREE.MathUtils.damp(s.trail,hp,7,dt);
+  s.flash=Math.max(0,s.flash-dt*6);
+}
 
 export function RobotHud({id,team,feed,focus,onSelect}:{id:string;team:TeamId;feed:MutableRefObject<RenderFeed>;focus:boolean;onSelect:(id:string)=>void}){
   const root=useRef<THREE.Group>(null),state=useRef<BarState>({hp:-1,trail:1,hold:0,flash:0}),ammoRef=useRef<THREE.Mesh>(null),buffRef=useRef<THREE.Mesh>(null),shown=useRef({text:'',at:0,buffs:''});
@@ -108,11 +159,11 @@ export function RobotHud({id,team,feed,focus,onSelect}:{id:string;team:TeamId;fe
     uniforms:{uColor:{value:new THREE.Color(LED_COLORS[team]).convertLinearToSRGB()},uHp:{value:1},uTrail:{value:1},uSegments:{value:3},uFlash:{value:0},uRespawn:{value:0},uDead:{value:0},uFocus:{value:0},uTime:{value:0},uLevel:{value:1}}}),[team]);
   useEffect(()=>()=>{digit.texture.dispose();digitMaterial.dispose();ammo.texture.dispose();ammo.material.dispose();buffs.texture.dispose();buffs.material.dispose();plate.dispose();},[digit,digitMaterial,ammo,buffs,plate]);
   useFrame(({clock},dt)=>{
-    const f=feed.current.frame,r=f?.robots.find(r=>r.id===id),g=root.current;if(!g)return;g.visible=!!r;if(!r)return;
+    const f=feed.current.frame,r=f?.robots.find(r=>r.id===id),g=root.current;if(!g)return;g.visible=!!r;if(!r||!f)return;
     robotWorld(feed.current,r,liveAlpha(feed.current),g.position).y+=r.role==='aerial'?.62:1.0;
-    const s=state.current,hasHp=r.max_hp>0,hp=hasHp?THREE.MathUtils.clamp(r.hp/r.max_hp,0,1):r.support_active?1:0;damp(s,hp,dt);
+    const s=state.current,hasHp=r.max_hp>0,hp=hasHp?THREE.MathUtils.clamp(r.hp/r.max_hp,0,1):r.support_active?1:0;damp(s,hp,dt,feed.current);
     const u=plate.uniforms;u.uHp.value=s.hp;u.uTrail.value=s.trail;u.uFlash.value=s.flash;u.uSegments.value=hasHp?Math.max(1,Math.round(r.max_hp/50)):1;
-    u.uDead.value=r.alive||!hasHp?0:1;u.uRespawn.value=r.respawn_required>0?Math.min(1,r.respawn_progress/r.respawn_required):0;u.uFocus.value=focus?1:0;u.uTime.value=clock.elapsedTime;u.uLevel.value=r.level||1;
+    u.uDead.value=r.alive||!hasHp?0:1;u.uRespawn.value=r.respawn_required>0?Math.min(1,r.respawn_progress/r.respawn_required):0;u.uFocus.value=focus?1:0;u.uTime.value=f.time;u.uLevel.value=r.level||1;
     digitMaterial.color.copy(r.alive||!hasHp?WHITE:DEAD);
     const units=unitsOnBoard(r);
     const text=r.role==='engineer'?(units?`◆ ${units}`:''):r.role==='heavy'&&r.launcher!=='fitted'&&r.launcher!=='installed'?(units?`◆ ${units}`:r.launcher==='installing'?`装配 ${Math.round((r.launcher_progress||0)*100)}%`:''):r.drones?`✈ ${r.drones.filter(d=>d.state==='flying').length}/${r.drones.filter(d=>d.state!=='disabled').length}`:`≡ ${r.ammo}`,now=clock.elapsedTime;
@@ -148,7 +199,7 @@ export function StructureHud({team,kind,feed}:{team:TeamId;kind:'base'|'outpost'
   useFrame(({clock},dt)=>{
     const f=feed.current.frame,g=root.current,s=(kind==='base'?f?.bases:f?.outposts)?.[team];if(!f||!g||!s)return;
     toWorld(f.court,s.x,s.y,(s.z||0)+(kind==='base'?1.75:1.85),g.position);
-    damp(state.current,THREE.MathUtils.clamp(s.hp/s.max_hp,0,1),dt);const u=materials.bar.uniforms;u.uHp.value=state.current.hp;u.uTrail.value=state.current.trail;u.uFlash.value=state.current.flash;u.uTime.value=clock.elapsedTime;
+    damp(state.current,THREE.MathUtils.clamp(s.hp/s.max_hp,0,1),dt,feed.current);const u=materials.bar.uniforms;u.uHp.value=state.current.hp;u.uTrail.value=state.current.trail;u.uFlash.value=state.current.flash;u.uTime.value=clock.elapsedTime;
     const held=kind==='outpost'?outpostHolder(f,team):team;
     if(held!==holder.current){
       holder.current=held;const label=held===team?labels.own:labels[held];
@@ -165,34 +216,108 @@ export function StructureHud({team,kind,feed}:{team:TeamId;kind:'base'|'outpost'
   </group>;
 }
 
-// Pooled "-20" damage numbers and "LEVEL UP" call-outs that rise from whatever was hit.
-type Floater={mesh:THREE.Mesh;material:THREE.MeshBasicMaterial;age:number;life:number;origin:THREE.Vector3;drift:number;size:number;rise:number;active:boolean};
-const FLOATERS=48;
+// One readout per robot or structure. A burst shows total damage together
+// with the number of hits. Derive the grouping from match time so receiving
+// several ticks in one snapshot or changing playback speed gives the same sum.
+type Readout={damage:number;hits:number;hitAt:number;levelAt:number};
+function emptyReadout():Readout{return {damage:0,hits:0,hitAt:-Infinity,levelAt:-Infinity};}
+function recordStrike(s:Readout,event:MatchEvent,dt:number){
+  const time=event.time??event.tick*dt;
+  if(event.type==='level_up'){s.levelAt=time;return;}
+  if(event.type==='respawn'){s.hits=s.damage=0;s.hitAt=-Infinity;return;}
+  if(time-s.hitAt>.25+1e-8){s.damage=0;s.hits=0;}
+  s.damage+=event.damage??0;s.hits++;s.hitAt=time;
+}
+
+function makeReadout(structure:boolean){
+  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=64;
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
+  const mesh=new THREE.Mesh(quad,overlayMaterial(texture));
+  mesh.visible=false;mesh.renderOrder=27;mesh.userData.structure=structure;
+  return {mesh,texture,ctx:canvas.getContext('2d')!,state:emptyReadout(),shownDamage:0,shownHits:0,shownLevel:0};
+}
+type Panel=ReturnType<typeof makeReadout>;
+function drawReadout(panel:Panel,hit:boolean,level:number){
+  const {ctx,texture,mesh,state}=panel;
+  const value=hit?Math.round(state.damage):0,hits=hit?state.hits:0;
+  if(panel.shownDamage===value&&panel.shownHits===hits&&panel.shownLevel===level)return;
+  panel.shownDamage=value;panel.shownHits=hits;panel.shownLevel=level;
+  const damage=hit?'−'+value:'',count=hits>1?hits+' HIT':'',rank=level?'↑ LV '+level:'';
+  ctx.clearRect(0,0,384,64);
+  ctx.textBaseline='middle';
+  let width=10;
+  const parts=[[rank,36,'#ffdc74'],[damage,43,'#ffb29a'],[count,28,'#e1ebf2']] as const;
+  for(const [text,size] of parts)if(text){
+    ctx.font=`800 ${size}px ${FONT}`;width+=ctx.measureText(text).width+12;
+  }
+  const used=Math.min(384,Math.ceil(width));
+  ctx.save();ctx.scale(used/width,1);
+  ctx.fillStyle='rgba(5,13,22,.92)';ctx.fillRect(0,0,width,64);
+  ctx.fillStyle=hit?'#ff997b':'#ffdc74';ctx.fillRect(0,0,5,64);
+  let x=12;
+  for(const [text,size,color] of parts)if(text){
+    ctx.font=`800 ${size}px ${FONT}`;ctx.fillStyle=color;ctx.fillText(text,x,34);
+    x+=ctx.measureText(text).width+12;
+  }
+  ctx.restore();
+  texture.repeat.x=used/384;texture.needsUpdate=true;mesh.userData.aspect=used/64;
+}
+
 export function CombatText({feed}:{feed:MutableRefObject<RenderFeed>}){
-  const group=useRef<THREE.Group>(null),seen=useRef(new Set<string>()),generation=useRef(''),stack=useRef(new Map<string,{at:number;n:number}>());
-  const textures=useMemo(()=>new Map<string,{texture:THREE.Texture;aspect:number}>(),[]);
-  const pool=useMemo<Floater[]>(()=>Array.from({length:FLOATERS},()=>{const material=overlayMaterial();const mesh=new THREE.Mesh(quad,material);mesh.visible=false;mesh.renderOrder=40;return {mesh,material,age:0,life:1,origin:new THREE.Vector3(),drift:0,size:.3,rise:.6,active:false};}),[]);
-  useEffect(()=>{const g=group.current;pool.forEach(p=>{g?.add(p.mesh);BILLBOARDS.set(p.mesh,fitFloater);});return()=>{pool.forEach(p=>{p.material.dispose();g?.remove(p.mesh);BILLBOARDS.delete(p.mesh);});textures.forEach(t=>t.texture.dispose());};},[pool,textures]);
-  const texture=(text:string,style:'damage'|'level')=>{const key=style+text;let t=textures.get(key);if(!t){t=style==='damage'?textTexture(text,{weight:900,size:88,italic:true,fill:'#ff4b42',stroke:'rgba(255,240,235,.92)',width:9,pad:24}):textTexture(text,{weight:900,size:80,italic:true,fill:'#ffd56a',stroke:'rgba(40,24,6,.9)',width:12});textures.set(key,t);if(textures.size>96){const first=textures.keys().next().value!;textures.get(first)!.texture.dispose();textures.delete(first);}}return t;};
-  const spawn=(text:string,style:'damage'|'level',at:THREE.Vector3,key:string)=>{
-    const slot=pool.find(p=>!p.active)||pool.reduce((a,b)=>a.age/a.life>b.age/b.life?a:b),t=texture(text,style),now=performance.now(),s=stack.current.get(key);
-    const n=s&&now-s.at<450?(s.n+1)%3:0;stack.current.set(key,{at:now,n});
-    slot.material.map=t.texture;slot.material.needsUpdate=true;slot.mesh.userData.aspect=t.aspect;
-    Object.assign(slot,{age:0,life:style==='level'?1.5:.95,drift:(Math.random()-.5)*.24,size:style==='level'?.34:.28,rise:style==='level'?.5:.55,active:true});slot.origin.copy(at).y+=n*.16;
-  };
-  useFrame((_state,delta)=>{
-    const current=feed.current,f=current.frame;if(!f)return;const dt=Math.min(delta,.05);
-    if(generation.current!==current.generation){generation.current=current.generation;seen.current.clear();pool.forEach(p=>{p.active=false;p.mesh.visible=false;});}
-    const alpha=liveAlpha(current),p=new THREE.Vector3();
-    for(const e of current.events){
-      const key=e.id||`${e.tick}:${e.type}:${e.robot}:${e.x}`;if(seen.current.has(key))continue;seen.current.add(key);
-      if((e.type==='hit'||e.type==='level_up')&&e.robot){const r=f.robots.find(r=>r.id===e.robot);if(!r)continue;robotWorld(current,r,alpha,p).y+=r.role==='aerial'?.95:1.36;spawn(e.type==='hit'?`-${Math.round(e.damage||0)}`:'LEVEL UP',e.type==='hit'?'damage':'level',p,e.robot);}
-      else if((e.type==='base_hit'||e.type==='outpost_hit')&&e.target_team){const s=(e.type==='base_hit'?f.bases:f.outposts)?.[e.target_team];if(!s)continue;toWorld(f.court,s.x,s.y,(s.z||0)+(e.type==='base_hit'?2.35:2.45),p);spawn(`-${Math.round(e.damage||0)}`,'damage',p,e.type+e.target_team);}
+  const group=useRef<THREE.Group>(null),seen=useRef(new Set<string>()),generation=useRef('');
+  const last=useRef<MatchEvent[]|null>(null);
+  const panels=useMemo(()=>new Map<string,{panel:Panel;team?:TeamId;kind?:'base_hit'|'outpost_hit'}>(),[]);
+  useEffect(()=>()=>{for(const {panel:{mesh,texture}} of panels.values()){
+    BILLBOARDS.delete(mesh);mesh.removeFromParent();mesh.material.dispose();texture.dispose();
+  }panels.clear();},[panels]);
+  useFrame(()=>{
+    const current=feed.current,f=current.frame;if(!f||!group.current)return;
+    if(generation.current!==current.generation){
+      generation.current=current.generation;seen.current.clear();last.current=null;
+      for(const {panel} of panels.values()){panel.state=emptyReadout();panel.mesh.visible=false;}
     }
-    if(seen.current.size>6000)seen.current.clear();
-    for(const item of pool){if(!item.active)continue;item.age+=dt;const t=item.age/item.life;if(t>=1){item.active=false;item.mesh.visible=false;continue;}
-      const rise=1-Math.pow(1-t,3),pop=t<.12?1.35-t/.12*.35:1;item.mesh.visible=true;item.mesh.position.copy(item.origin).add(p.set(item.drift*t,item.rise*rise,0));
-      item.mesh.userData.unit=item.size;item.mesh.userData.mul=pop;item.material.opacity=t<.6?1:1-(t-.6)/.4;}
+    if(current.events!==last.current){
+      last.current=current.events;
+      for(const e of current.events){
+        const kind=e.type==='base_hit'||e.type==='outpost_hit'?e.type:undefined;
+        const target=kind&&e.target_team?kind+e.target_team:
+          e.type==='hit'||e.type==='level_up'||e.type==='respawn'?e.robot:undefined;
+        if(!target)continue;
+        const key=e.id||`${e.tick}:${e.type}:${target}:${e.x}:${e.y}`;
+        if(seen.current.has(key))continue;
+        seen.current.add(key);
+        let record=panels.get(target);
+        if(!record){
+          if(e.type==='respawn')continue;
+          const panel=makeReadout(!!kind);
+          group.current.add(panel.mesh);BILLBOARDS.set(panel.mesh,fitReadout);
+          record={panel,kind,team:e.target_team};panels.set(target,record);
+        }
+        recordStrike(record.panel.state,e,f.dt);
+      }
+      if(seen.current.size>6000){
+        let n=0;for(const key of seen.current){seen.current.delete(key);if(++n>=3000)break;}
+      }
+    }
+    const alpha=liveAlpha(current);
+    for(const [target,{panel,kind,team}] of panels){
+      const {mesh,state}=panel;
+      const hitLeft=state.hitAt+.72-f.time,levelLeft=state.levelAt+1-f.time,left=Math.max(hitLeft,levelLeft);
+      mesh.visible=false;
+      if(left<=0)continue;
+      let level=0;
+      if(kind&&team){
+        const b=(kind==='base_hit'?f.bases:f.outposts)?.[team];if(!b)continue;
+        toWorld(f.court,b.x,b.y,(b.z??0)+(kind==='base_hit'?1.75:1.85),mesh.position);
+      }else{
+        const r=f.robots.find(r=>r.id===target);if(!r)continue;
+        robotWorld(current,r,alpha,mesh.position).y+=r.role==='aerial'?.62:1;
+        if(levelLeft>0)level=r.level;
+      }
+      if(hitLeft<=0&&!level)continue;
+      drawReadout(panel,hitLeft>0,level);
+      mesh.material.opacity=Math.min(1,left/.15);mesh.visible=true;
+    }
   });
   return <group ref={group}/>;
 }

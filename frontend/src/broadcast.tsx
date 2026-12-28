@@ -1,3 +1,4 @@
+import {markBlades} from './player/Identity';
 import {readRadar,type RadarFeed} from './radarIntel';
 import {ArmorNotice} from './player/AdaptiveArmor';
 import './player/adaptiveArmor.css';
@@ -13,8 +14,8 @@ import {KillAnnouncer,type KillAnnouncement,type KillHighlight} from './killAnno
 import {fortressCapture,type FortressCapture} from './fortressAlert';
 import {robotBuffs,type BuffChip} from './buffs';
 import {BuffChips} from './BuffChips';
-import {AgentBadge,AgentLogo} from './agentLogos';
-import {PROVIDERS,agentLabel,providerOf,robotAgent,teamAgents,teamEmblem} from './agents';
+import {AgentLogo} from './agentLogos';
+import {agentLabel,providerOf,robotAgent,teamAgents,teamEmblem} from './agents';
 import './broadcast.css';
 import {MiniMap,useEnemyGhosts} from './MiniMap';
 export {MiniMap} from './MiniMap';
@@ -112,16 +113,14 @@ function FortressRing({capture,team}:{capture:FortressCapture;team:TeamId}){
   </span>;
 }
 export const teamName=(m:Metadata|null,team:TeamId)=>m?.driver?PLAYER_TEAM_NAMES[team]:strategyDisplayName(m?.teams[team])||(team==='red'?'红方':'蓝方');
-export function Emblem({team,name,size=64}:{team:TeamId;name:string;size?:number}){
-  const letter=(strategyName(name).match(/[A-Za-z一-龥]/)?.[0]||'R').toUpperCase();
-  return <svg className={`bc-emblem ${team}`} width={size} height={size} viewBox="-50 -50 100 100" aria-hidden><defs><linearGradient id={`em-${team}`} x1="0" y1="-1" x2="0" y2="1"><stop offset="0" stopColor={team==='red'?'#ff6b5f':'#5fb2ff'}/><stop offset="1" stopColor={team==='red'?'#8c0d14':'#0b3f8c'}/></linearGradient></defs>
-    <circle r="47" fill="#f4f6f8"/><circle r="41" fill={`url(#em-${team})`}/><polygon points="0,-30 26,-15 26,15 0,30 -26,15 -26,-15" fill="none" stroke="#fff" strokeWidth="3" opacity=".55"/><text y="13" textAnchor="middle" fontSize="38" fontWeight="900" fontStyle="italic" fill="#fff">{letter}</text></svg>;
-}
-// The team emblem: the one LLM maker behind the team, the mixed emblem for several, or the classic letter crest.
-export function TeamCrest({metadata,team,size}:{metadata:Metadata|null;team:TeamId;size:number}){
-  if(metadata?.driver)return <Emblem team={team} name={PLAYER_TEAM_NAMES[team]} size={size}/>;
-  const emblem=teamEmblem(metadata,team);
-  return emblem?<AgentBadge provider={emblem} size={size} ring={team==='red'?'#ff4b4b':'#3aa0ff'} title={emblem==='mixed'?`混合 · ${teamAgents(metadata,team).map(agentLabel).join(' / ')}`:teamAgents(metadata,team).map(agentLabel).join(' / ')||PROVIDERS[emblem].name}/>:<Emblem team={team} name={teamName(metadata,team)} size={size}/>;
+export function TeamCrest({team,size}:{team:TeamId;size:number}){
+  return <svg className={`bc-emblem ${team}`} width={size} height={size} viewBox="132 48 536 536" role="img" aria-label={`ARTINX ${team==='red'?'A':'B'}`}>
+    <path fill={team==='red'?'#b51f32':'#125cbe'} d="M400 50 631 183 631 450 400 583 170 450 170 183Z"/>
+    <path fill="white" d={markBlades}/>
+    <path fill="white" fillRule="evenodd" d={team==='red'
+      ?'M317 393 377 237H423L483 393H440L429 360H371L360 393ZM382 328H418L400 275Z'
+      :'M337 238H407Q463 238 463 278Q463 303 441 312Q470 320 470 349Q470 394 411 394H337ZM377 269V300H404Q423 300 423 284Q423 269 404 269ZM377 330V363H409Q429 363 429 346Q429 330 409 330Z'}/>
+  </svg>;
 }
 function Chevrons({level}:{level:number}){const n=level>=10?3:Math.ceil(level/3);return <span className={`bc-chev ${level>=10?'max':''}`} title={`Lv.${level}`}>{Array.from({length:n},(_,i)=><i key={i}/>)}</span>;}
 
@@ -196,7 +195,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
           <div className="bc-basebar"><i className="fill" style={{width:`${pct(base.hp,base.max_hp)}%`}}/><span className="bc-basebar-hex"/><b>{Math.ceil(Math.max(0,base.hp))}</b><i className="bc-base-icon"/></div>
           <div className="bc-team-sub">{(()=>{const capture=fortressCapture(frame,team);return capture?<FortressRing capture={capture} team={team}/>:null;})()}<span title="基地护盾">⛨ {Math.ceil(base.shield_hp||0)}</span>{invulnerable(team)&&base.hp>0&&<span className="bc-invuln">基地无敌</span>}{base.armor_open&&<span className="bc-armor">护甲展开</span>}</div>
         </div>
-        {pilot?<Emblem team={team} name={PLAYER_TEAM_NAMES[team]} size={74}/>:<TeamCrest metadata={metadata} team={team} size={70}/>}
+        <TeamCrest team={team} size={pilot?74:70}/>
       </div>;})}
       <div className="bc-clock">
         <small>{round}</small>

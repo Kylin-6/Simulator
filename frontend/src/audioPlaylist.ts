@@ -13,8 +13,8 @@ export const MUSIC:Record<BgmCue,{url:string;loop:boolean;gain:number;override?:
   setup:{url:'/assets/audio/home.mp3',loop:true,gain:LEVEL},
   lobby:{url:'/assets/audio/soul-theme.mp3',loop:true,gain:LEVEL},
   hangar:{url:'/assets/audio/hangar.m4a',loop:true,gain:LEVEL},
-  // The pre-match screen is one screen: the walk-on intro with the side/chassis pick drawn over it,
-  // scored by the three-minute prep music from the moment the lineup appears until the countdown.
+  // The three-minute prep cue runs from single-player selection through loading,
+  // walk-on and self-check. The referee's first countdown signal takes over.
   pick:{url:'/assets/audio/pick-bgm.mp3',loop:true,gain:LEVEL,override:custom('pick'),
     fallback:[themeMp3('pick')]},
   self_check_free:{url:'/assets/audio/intro-free.m4a',loop:true,gain:LEVEL},
@@ -44,9 +44,7 @@ export function broadcastMusicCue(stage:AudioStage):BgmCue|null{
   if(stage.page!=='court')return 'lobby';
   if(stage.modal)return 'setup';
   if(stage.prematch==='countdown')return 'match';
-  // The RM pre-match — walk-on intro plus the side/chassis pick drawn on top — is one cue, so the
-  // pick track starts the moment the lineup appears, not when the overlay happens to be up. Free
-  // battles keep their own walk-on track, but the pick overlay still switches to the prep music.
+  // RM walk-on and self-check continue the selection music. Free battles keep their own theme.
   if(stage.picking)return 'pick';
   if(stage.prematch)return stage.free?'self_check_free':'pick';
   // The victory card is scored by the recorded match-end cue (`game-finish.mp3`), which lands on the

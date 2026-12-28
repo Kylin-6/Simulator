@@ -21,13 +21,13 @@ macOS 已安装 Blender 时也可以使用 `/Applications/Blender.app/Contents/M
 
 第四章的独立机构由 `blender/chapter4.py` 生成。历史回放保留记录中的规则和动作，显示时仍加载当前场地。
 
-当前游戏的 12 个型号在 `config/rules.json` 的 `robot_designs` 中各自定义尺寸、质量、底盘、装甲和运动参数。型号编号与 `config/player_models_2027.json`、`player/catalog.json` 一致。玩家外观的 `base_model` 仅关联现役机体。305 保留 `robot-305-spec2026v4.glb`。旧型号及其工程和尺寸报告已移除，引用这些型号的回放不再支持原阵容。
+当前游戏的各型号在 `config/rules.json` 的 `robot_designs` 中各自定义尺寸、质量、底盘、装甲和运动参数。型号编号与 `config/player_models_2027.json`、`player/catalog.json` 一致。玩家外观的 `base_model` 仅关联现役机体。305 统一使用 `rm27/balance.glb`，由前端 CAD 骨架驱动，不通过 Blender 重新生成。旧型号及其工程和尺寸报告已移除，引用这些型号的回放不再支持原阵容。
 
-增量构建可指定 `RMUC_ASSETS=robots,structures`，机器人可用 `RMUC_ROBOTS=305,2711` 筛选。省略变量时执行完整构建。
+增量构建可指定 `RMUC_ASSETS=robots,structures`，机器人可用 `RMUC_ROBOTS=2711,2712` 筛选。省略变量时执行完整构建。
 
 - 工程动画节点：`ArmSlew`、`ArmMastStage`、`ArmLift`、`ArmReach`、`ArmWristYaw/Pitch/Roll`、`GripperJaw_0/1`；关节目标与仿真的 `arm_joints` 一致。
 - 双轮足：`LegRF/RB/LF/LB_Upper/Lower` 和 `Wheel_0/1`；五连杆几何保存在 GLB 的 `leg_geometry` extras 中，前端按腿长解算。
-- 串联腿（305）：`LegR/L_Thigh`（髋关节处）、`LegR/L_Shank`（膝关节处）和 `Wheel_0/1`；`leg_geometry` 带 `type: serial`，前端按腿长和引擎的 `hip_angle` 解算，髋角可整周旋转。
+- 305 的轮腿、云台和车轮按 `frontend/src/rmCad.ts` 中的 CAD 节点绑定。
 - 能量机关：每队一个 `RuneFace`，共同轴线两侧各 0.35 m；`RuneRotor`、`RuneArm_0..4`、箭头/靶区/激活环材质分别驱动灯效。 有效命中后灯臂显示金色，普通撞击短暂白闪；激活后整面灯效保持阵营色常亮，至 `active_until` 结束。反馈使用比赛时间，暂停、倍速与回放定位保持一致。
 - 科技核心：`CoreCarriage/Lift/Yaw/Pitch/Roll` 对应装配坐标系的位姿，`CoreUnit` 显示插入的能量单元。
 
@@ -45,7 +45,7 @@ macOS 已安装 Blender 时也可以使用 `/Applications/Blender.app/Contents/M
 
 ### 赛季资产
 
-Blender 生成 305、2711、2712、2761、2762、2763、2771 的标准模型，跳过独立制作的 CAD 模型。用 `RMUC_ASSETS=season2027` 或 `RMUC_ASSETS=robots2027` 单独构建，可用 `RMUC_ROBOTS=2711,2761` 筛选。
+Blender 生成 2711、2712、2761、2762、2763、2771 的标准模型，跳过独立制作的 CAD 模型。用 `RMUC_ASSETS=season2027` 或 `RMUC_ASSETS=robots2027` 单独构建，可用 `RMUC_ROBOTS=2711,2761` 筛选。
 
 ```bash
 RMUC_ASSETS=season2027 blender --background --factory-startup --disable-autoexec --python assets/blender/build_assets.py

@@ -661,8 +661,12 @@ impl Nav {
         // On a step edge a heavy chassis can lose the traction needed to
         // turn in place. Keep steering while rolling off the edge.
         let rolling_drop = k == Drop && r["role"] == "heavy" && along >= 0.25;
+        // A loaded 2712 pitches against the riser and cannot scrub its
+        // front tyres sideways. Keep the heading loop active while rolling.
+        let rolling_step = matches!(k, Steps | Road) && r["model_slot"] == 2712
+            && (self.reverse || error < PI / 8.) && along >= 0.25;
         if k == Tunnel && n(&r["transform_progress"]) < 0.999
-            || !rolling_drop && (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
+            || !rolling_drop && !rolling_step && (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
         {
             return Some(out);
         }

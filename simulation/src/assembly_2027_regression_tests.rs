@@ -76,6 +76,33 @@ fn insert_requires_actual_tool_contact() {
 }
 
 #[test]
+fn both_player_sockets_move_toward_their_card_without_lifting_the_pin() {
+    let original = Engine::new(42, 420., "rmuc2027").unwrap();
+    let mut live = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    live.player_field = true;
+    let stroke = 0.085;
+    for team in ["red", "blue"] {
+        let frame = &original.court.assembly_frames[team];
+        let zone = live.court.zones.iter().find(|z| z.id == format!("{team}_assembly")).unwrap();
+        let (before, normal, _) = original.core_entry_2027(team, 0).unwrap();
+        let (after, shifted, _) = live.core_entry_2027(team, 0).unwrap();
+        let (old_tip, _, _) = original.core_goal_2027(team, 0).unwrap();
+        let (new_tip, _, _) = live.core_goal_2027(team, 0).unwrap();
+        let mut approach = 0.;
+        for k in 0..2 {
+            let axis = frame["x_axis"][k].as_f64().unwrap();
+            approach += ([zone.x, zone.y][k] - frame["origin"][k].as_f64().unwrap()) * axis;
+            assert!((after[k] - before[k] - stroke * axis).abs() < 1e-9);
+            assert!((new_tip[k] - old_tip[k] - stroke * axis).abs() < 1e-9);
+        }
+        assert!(approach > stroke && stroke > 0.);
+        assert!((after[2] - before[2]).abs() < 1e-9);
+        assert!((new_tip[2] - old_tip[2]).abs() < 1e-9);
+        assert_eq!(normal, shifted);
+    }
+}
+
+#[test]
 fn player_level_two_from_both_recorded_stops() {
     // Stationary player poses at 92 s (red) and 183 s (blue). The original
     // wrist hit its yaw stop, leaving 133.42 mm and 108.02 mm respectively.
@@ -539,7 +566,10 @@ fn all_assembly_grades_accept_aligned_sequential_operations() {
 
 #[test]
 fn four_real_units_reject_overflow_return_reload_and_recover_once() {
-    for model in [2711, 2712, 2713] {
+    let heavies: Vec<_> = config().robot_designs.values().filter(|d| d["role"] == "heavy")
+        .map(|d| d["slot"].as_u64().unwrap() as u32).collect();
+    assert!(heavies.contains(&2711) && heavies.contains(&2712));
+    for model in heavies {
         let list = vec![Deployment { slot: 1, model }];
         let lineups = Some([("red".into(), list.clone()), ("blue".into(), list)].into());
         let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineups).unwrap();
@@ -772,8 +802,12 @@ fn player_pose_bias_preserves_both_seeded_q_targets_and_legal_positions() {
             assert_eq!((result.1,result.2), (original.1,original.2));
             assert_eq!(result.2.is_some(), grade==4);
             if grade==1 { assert_eq!(&original.0[3..], &result.0[3..]); }
-            assert!(result.0[3].abs() <= original.0[3].abs());
-            assert!((original.0[4]..=90.).contains(&result.0[4]));
+            if grade==4 {
+                assert_eq!(&result.0[3..5], &[45.,60.]);
+            } else {
+                assert!(result.0[3].abs() <= original.0[3].abs());
+                assert!((original.0[4]..=90.).contains(&result.0[4]));
+            }
             assert!(result.0[5].abs() <= original.0[5].abs());
             if seed==42 {
                 println!("seed42 grade={grade} before={original:?} after={result:?}");
@@ -787,7 +821,8 @@ fn player_pose_bias_preserves_both_seeded_q_targets_and_legal_positions() {
         println!("pose grade={grade} count=512 mean/p95/max {:?} -> {:?}", summary(&before),summary(&after));
         if grade>1 {
             assert!(after[511]<before[511]);
-            assert!(after[0]<after[511]);
+            if grade==4 { assert_eq!(after[0],after[511]); }
+            else { assert!(after[0]<after[511]); }
         }
     }
 }
@@ -865,10 +900,9 @@ fn player_dual_arm_can_turn_positive_q_at_lift_stop() {
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     m.player_field = true;
     m.tick = 3200;
-    // Preserve the recorded start and all panel steps. With the waist
-    // parked, the final grip at this heading lies beyond the left shoulder.
-    // Close the remaining gap by driving on the arm workspace diagonal.
-    // Keep the original stationary, reach and roll checks before turning Q.
+    // The old socket required a chassis correction at the top of P.
+    // At the same recorded stop the new one must leave room to turn Q
+    // without driving forward or relaxing the reach and roll tests.
     let mut repositioned = false;
     for tick in 0..500 {
         let s = &m.assemblies["red"];
@@ -895,7 +929,7 @@ fn player_dual_arm_can_turn_positive_q_at_lift_stop() {
         m.advance(&json!({"red":{"1":action}}));
         if m.assemblies["red"].rotation > 6.0 { break; }
     }
-    assert!(repositioned);
+    assert!(!repositioned);
     assert_eq!(m.assemblies["red"].target_rotation, 55.0);
     assert!(m.assemblies["red"].rotation > 6.0, "{}", m.assembly_snapshots()["red"]);
     assert_eq!(m.robots[h].units_on_board(), 1);

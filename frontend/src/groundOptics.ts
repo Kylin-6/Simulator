@@ -48,7 +48,8 @@ export function bindGroundOptics(asset:T.Object3D){
   }
   const position=new T.Vector3(),rotation=new T.Quaternion(),forward=new T.Vector3();
   const muzzle=new T.Vector3(),direction=new T.Vector3(),reference=new T.Vector3();
-  const pose={position,rotation,forward,muzzle,direction,reference};
+  const base=new T.Vector3();
+  const pose={base,position,rotation,forward,muzzle,direction,reference};
   // VT03 is level relative to the large yaw stage. Only GunPitch elevates.
   const sightPitch=(elevation:number)=>kind==='TDT'?0:elevation;
   function steer(yaw:number,elevation:number){
@@ -73,6 +74,9 @@ export function bindGroundOptics(asset:T.Object3D){
       position.set(0,r.muzzle_height_m??0,0);
     }
     node.updateWorldMatrix(true,false);
+    // RobotModel's parent group follows the wheel contact plane, independently
+    // of articulated parts, the camera offset and the balance recovery pose.
+    base.setFromMatrixPosition((asset.parent??asset).matrixWorld);
     position.applyMatrix4(node.matrixWorld);
     rotation.setFromRotationMatrix(localMatrix.extractRotation(node.matrixWorld)).normalize();
     if(legacyTdt||!optical&&(!mount&&!arm||kind==='TDT')){
@@ -94,12 +98,18 @@ export function bindGroundOptics(asset:T.Object3D){
     return pose;
   }
   const localMatrix=new T.Matrix4();
-  return {steer,sample};
+  // A wall can bring the near plane inside the glass around the optical center.
+  const cover=mount===pitch&&!optical&&glass&&pitch?glass:undefined;
+  const visible=cover?.visible;
+  function cockpit(active:boolean){
+    if(cover)cover.visible=!active&&!!visible;
+  }
+  return {steer,sample,cockpit};
 }
 
 export type GroundPose=ReturnType<ReturnType<typeof bindGroundOptics>['sample']>;
 const scopeDir=new T.Vector3(),scopeTurn=new T.Quaternion();
-export function rideLens(camera:T.Camera,pose:GroundPose,scope?:{yaw:number;pitch:number}){
+export function rideLens(camera:T.Camera,pose:GroundPose,scope?:{yaw:number;pitch:number},levelHorizon=false){
   camera.position.copy(pose.position);
   camera.quaternion.copy(pose.rotation).multiply(cameraBasis);
   if(scope){
@@ -110,4 +120,12 @@ export function rideLens(camera:T.Camera,pose:GroundPose,scope?:{yaw:number;pitc
     camera.quaternion.premultiply(scopeTurn.setFromUnitVectors(pose.forward,scopeDir));
   }
   camera.up.copy(Y).applyQuaternion(camera.quaternion);
+  // Roll only around the optical axis. Fade out near vertical or overturned
+  // poses where the horizon is ambiguous. Keep the lens and reticle ray fixed.
+  if(levelHorizon&&camera.up.y>0){
+    const rightY=scopeDir.copy(X).applyQuaternion(camera.quaternion).y;
+    const weight=T.MathUtils.smoothstep(camera.up.y,0,.5);
+    camera.rotateZ(-Math.atan2(rightY,camera.up.y)*weight);
+    camera.up.copy(Y).applyQuaternion(camera.quaternion);
+  }
 }

@@ -119,12 +119,54 @@ export function lightBar(p,m,x,y,z,yaw=-PI/2,tilt=0){
  }
  return g
 }
-export function camera(p,x,y,z,size=14){
- box(p,black,x,y,z,37,size*2.4,size*2.6,3)
- disc(p,steel,x+19,y,z,size,4,'x')
- disc(p,black,x+23,y,z,size*.88,9,'x')
- disc(p,glass,x+28,y,z,size*.67,2,'x')
- disc(p,ice,x+29,y+size*.3,z+size*.19,1.2,1,'x',7)
+// 海康相机+8MM镜头1222三摩擦.SLDPRT, 默认. CAD -Z becomes +X.
+// Datum is the front rim. Turned profile from the visible tessellation in mm.
+// The straight plug is replaced by a low-profile elbow inside the game guard.
+export function camera(p,x,y,z,lowBack=false){
+ const c=group(p,'',x,y,z)
+ box(c,black,-63.15,0,0,29,29,29,1)
+ for(const [a,b,r,m] of [
+  [48.65,40.35,14,steel],[40.35,35.15,16,black],[35.15,33.15,16,edge],
+  [33.15,21.65,17,black],[21.65,11.15,16,edge],[11.15,8.15,15.1,black],
+  [8.15,7,15.1,steel],[7,1,16.25,black]
+ ])disc(c,m,-(a+b)/2,0,0,r,a-b,'x',32)
+ ring(c,edge,-.5,0,0,16.25,4,1,'x',32)
+ ring(c,rubber,-.55,0,0,12.25,3,.85,'x',32)
+ disc(c,glass,-.32,0,0,9.25,1,'x',32)
+ // Coated front element, recessed pupil and two off-axis reflections.
+ disc(c,black,.24,0,0,6.9,.15,'x',32)
+ disc(c,glass,.36,0,0,4.8,.12,'x',24)
+ disc(c,rubber,.47,0,0,3.9,.12,'x',12)
+ disc(c,steel,.57,4.2,3.5,1.35,.12,'x',12)
+ disc(c,glass,.58,-4.5,-3,.68,.13,'x',10)
+ // Split housing, a recessed front aperture and a rear cable port.
+ // ORIGIN folds rear-high. Follow the 29 mm body at the back,
+ // then rise to clear the larger focus ring, without tilting the lens.
+ if(lowBack){
+  box(c,edge,-40.5,-18.25,0,85,1.5,38,.55)
+  const roof=[[-83,17],[-48,17],[-36,19],[2,19]]
+  plate(c,edge,0,0,0,[...roof,...roof.slice().reverse().map(([u,v])=>[u,v-1.5])],38)
+  for(const s of sides){
+   plate(c,carbon,0,0,s*18.25,[[-83,-17.5],[2,-17.5],[2,17.5],[-36,17.5],[-48,15.5],[-83,15.5]],1.5)
+   box(c,black,-63.15,0,16*s,28,29,3)
+  }
+  box(c,black,-63.15,15,0,28,1,28)
+  box(c,black,-63.15,-16,0,28,3,28)
+ }else for(const s of sides){
+  box(c,edge,-40.5,18.25*s,0,85,1.5,38,.55)
+  box(c,carbon,-40.5,0,18.25*s,85,35,1.5,.5)
+  box(c,black,-63.15,16*s,0,28,3,28)
+  box(c,black,-63.15,0,16*s,28,29,3)
+ }
+ plate(c,edge,3,0,0,oct(19,19,3),2,[[0,0,15]]).rotation.y=PI/2
+ plate(c,black,-84,0,0,lowBack?oct(19,18,2).map(([u,v])=>[u,v-1]):oct(19,19,2),2,[[0,6,4]]).rotation.y=PI/2
+ box(c,rubber,-80.3,6,0,5.3,12,19,1)
+ disc(c,rubber,-85,6,0,3.8,4,'x',12)
+ for(const s of sides)for(const k of sides){
+  disc(c,silver,4.5,s*14,k*14,1.65,1,'x',12)
+  disc(c,black,5.05,s*14,k*14,.85,.2,'x',6)
+ }
+ return c
 }
 // 三摩擦/枪管测速模块.SLDPRT, Default. Exit at X=0, bore on +X.
 // SolidWorks visible solids without the two trailing cables. 0.01 mm units.

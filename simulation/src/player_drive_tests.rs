@@ -705,3 +705,253 @@ fn balance_half_throttle_stays_proportional_with_manual_assist() {
         );
     }
 }
+
+// Keep terrain, payload and referee state identical while changing the
+// available supply. The low limits are local to this engine instance.
+fn heavy_pad(model: u32, watts: f64) -> Engine {
+    let squad = vec![Deployment { slot: 1, model }];
+    let teams = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+    let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+    m.court.terrain.clear();
+    m.court.obstacles.clear();
+    m.court.floor_slope_deg = 0.;
+    let r = &mut m.robots[0];
+    assert_eq!(r.id, "red-1");
+    (r.x, r.y, r.z, r.heading, r.aim) = (6., 6., 0., 0., 0.);
+    r.quaternion = [0., 0., 0., 1.];
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+    m.rules["heavy"]["stages"][0]["power_w"] = json!(watts);
+    m.advance(&json!({"player_drive":true, "player_field":true}));
+    for _ in 0..20 {
+        drive_heavy(&mut m, 0., 0., 0.);
+    }
+    assert_eq!(m.robots[0].power_limit, watts);
+    m
+}
+
+fn drive_heavy(m: &mut Engine, yaw: f64, forward: f64, strafe: f64) -> &Robot {
+    let yaw = yaw.rem_euclid(std::f64::consts::TAU);
+    let (s, c) = yaw.sin_cos();
+    let mut action = json!({"heading":yaw, "aim":yaw, "heavy_follow":true,
+        "move":[c*forward-s*strafe,s*forward+c*strafe],"pitch":0.,"fire":false});
+    if forward != 0. || strafe != 0. {
+        action["power"] = json!(m.robots[0].power_limit);
+    }
+    m.advance(&json!({"red":{"1":action}}));
+    let r = &m.robots[0];
+    assert!(r.powered && r.power_cutoff_until == 0.);
+    assert!(r.motor_power_w <= r.power_limit + 1e-7 && r.power_w <= r.power_limit + 1e-7,
+        "{:?} at tick {}: motor {}, supply {}", r.model_slot, m.tick, r.motor_power_w, r.power_w);
+    r
+}
+
+#[test]
+fn heavy_follow_brakes_old_course_then_strafes_reverses_and_stops() {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    for model in [2711, 2712] {
+        for watts in [50., 8.] {
+            let mut m = heavy_pad(model, watts);
+            for _ in 0..30 { drive_heavy(&mut m, 0., 1., 0.); }
+            let start = m.robots[0].x;
+            assert!(m.robots[0].vx > if watts == 50. { 1.4 } else { 0.2 });
+            for tick in 1..=44 {
+                let r = drive_heavy(&mut m, quarter, 1., 0.);
+                // Neither momentum nor orientation may snap to the new input.
+                if tick == 1 { assert!(r.vx > 0. && r.heading.abs() < 0.04); }
+                assert!(r.x - start < 0.45, "{model} {watts} W drift {}", r.x - start);
+            }
+            let r = &m.robots[0];
+            assert!(r.vy > 0.2 && r.vx.abs() < 0.05 && (r.heading - quarter).abs() < 0.04);
+            for _ in 0..24 { drive_heavy(&mut m, quarter, -1., 0.); }
+            assert!(m.robots[0].vy < -0.2);
+            for _ in 0..24 { drive_heavy(&mut m, quarter, 0., 1.); }
+            assert!(m.robots[0].vx < -0.2 && m.robots[0].vy.abs() < 0.05);
+            for _ in 0..20 { drive_heavy(&mut m, quarter, 0., 0.); }
+            let r = &m.robots[0];
+            assert!(r.vx.hypot(r.vy) < 0.01 && (r.heading - quarter).abs() < 0.02);
+        }
+    }
+}
+
+#[test]
+fn heavy_follow_tracks_an_arc_and_does_not_reverse_when_the_sight_laps_it() {
+    for model in [2711, 2712] {
+        for watts in [50., 8.] {
+            let mut m = heavy_pad(model, watts);
+            let mut yaw = 0.;
+            for tick in 1..=80 {
+                yaw += DT * if watts == 50. { 1.5 } else { 0.8 };
+                let r = drive_heavy(&mut m, yaw, 1., 0.);
+                if tick > 35 {
+                    let along = r.vx * yaw.cos() + r.vy * yaw.sin();
+                    assert!((yaw - r.heading).cos() > 5_f64.to_radians().cos());
+                    assert!(along > 0.1 && along > r.vx.hypot(r.vy) * 12_f64.to_radians().cos());
+                }
+            }
+            // Keyboard ramp, fast mouse in the opposite direction, then a
+            // turn whose command only changes on alternate game ticks.
+            for (sign, period) in [(1., 1), (-1., 1), (1., 2)] {
+                for tick in 1..=80 {
+                    if tick % period == 0 {
+                        yaw += if period == 2 { 0.27 } else if sign < 0. { -0.65 }
+                            else { DT * 4.1 * (1. + (tick as f64 * DT / 0.7).min(1.)) };
+                    }
+                    let r = drive_heavy(&mut m, yaw, 0., 0.);
+                    if tick > 26 {
+                        assert!(sign * r.angular_velocity[2] > 0.1,
+                            "{model} {watts} W at {tick}, rate {}", r.angular_velocity[2]);
+                    }
+                }
+            }
+            for _ in 0..80 { drive_heavy(&mut m, yaw, 0., 0.); }
+            let r = &m.robots[0];
+            assert!((yaw - r.heading).cos() > 1_f64.to_radians().cos());
+            assert!(r.angular_velocity[2].abs() < 0.02);
+        }
+    }
+}
+
+#[test]
+fn heavy_follow_leaves_free_spin_parking_and_dual_fire_unchanged() {
+    let mut marked = heavy_pad(2712, 50.);
+    let mut original = heavy_pad(2712, 50.);
+    for m in [&mut original, &mut marked] {
+        m.robots[0].launcher = "fitted".into();
+        m.robots[0].ammo = 4;
+    }
+    for mut a in [
+        json!({"aim":1., "move":[0.,0.]}),
+        json!({"heading":1., "aim":0., "brake":false}),
+        json!({"heading":1., "aim":0., "yaw_rate":-3.}),
+        json!({"heading":0., "brake":true}),
+        json!({"heading":0.5, "aim":1., "fire":true}),
+    ] {
+        let plain = json!({"red":{"1":a}});
+        a["heavy_follow"] = json!(true);
+        for _ in 0..32 {
+            original.advance(&plain);
+            marked.advance(&json!({"red":{"1":a}}));
+        }
+        assert_eq!(json!(original.robots[0]), json!(marked.robots[0]), "{a}");
+    }
+}
+
+#[test]
+fn heavy_follow_obeys_depleted_boost_and_power_cutoff() {
+    for model in [2711, 2712] {
+        let mut m = heavy_pad(model, 8.);
+        m.robots[0].supercap_energy_j = 0.;
+        let request = json!({"red":{"1":{"heavy_follow":true, "power":200.,
+            "move":[0.,1.], "heading":1.5, "aim":1.5}}});
+        for _ in 0..20 {
+            m.advance(&request);
+            let r = &m.robots[0];
+            assert!(r.power_w <= 8. + 1e-7 && r.supercap_energy_j >= 0.);
+        }
+        let r = &m.robots[0];
+        assert!(r.heading > 0.5 && r.heading < 1.5 && r.vy > 0.);
+        m.robots[0].power_cutoff_until = m.time() + 0.5;
+        for _ in 0..9 {
+            m.advance(&request);
+            assert!(!m.robots[0].powered && m.robots[0].motor_power_w == 0.);
+        }
+        for _ in 0..60 { m.advance(&request); }
+        let r = &m.robots[0];
+        assert!(r.powered && (r.heading - 1.5).abs() < 0.02);
+    }
+}
+
+#[test]
+fn balance_gas_springs_and_jump() {
+    for model in [305, 2735] {
+        for strength in [0.25,0.5] {
+            let mut m = balance_bench(model);
+            let base = m.robots[0].z;
+            let mut peak = 0.0_f64;
+            for tick in 0..32 {
+                m.advance(&json!({"red":{"4":{"jump":if tick==0 {strength} else {0.}}}}));
+                peak = peak.max(m.robots[0].z - base);
+            }
+            println!("{model} strength {strength} rise {peak}");
+            assert!(m.robots[0].grounded && m.robots[0].upright > 0.98);
+            if strength == 0.5 {
+                assert!((0.40..=0.42).contains(&peak), "{model} rise {peak}");
+            } else {
+                assert!((0.20..0.27).contains(&peak));
+            }
+            if model == 2735 && strength == 0.25 {
+                for _ in 0..25 { m.advance(&json!({"red":{"4":{"transform":true}}})); }
+                assert_eq!(m.robots[0].transform_progress, 1.);
+            }
+            m.ground_death_2027(0);
+            for _ in 0..30 { m.advance(&json!({})); }
+            let r = &m.robots[0];
+            let max = config().robot_designs[&model.to_string()]["leg_max_m"].as_f64().unwrap();
+            assert!(!r.alive);
+            assert_eq!(r.legs, [max; 2]);
+        }
+    }
+}
+
+#[test]
+fn dual_pneumatic_stair(){
+    let squad=vec![Deployment{slot:1,model:2712}];
+    let teams=[("red".into(),squad.clone()),("blue".into(),squad)].into();
+    let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",Some(teams),None,true).unwrap();
+    let i=m.robots.iter().position(|r|r.id=="red-1").unwrap();
+    let r=&mut m.robots[i];
+    let heading=-std::f64::consts::FRAC_PI_2;
+    (r.x,r.y,r.heading,r.aim)=(1.42,5.35,heading,heading);
+    r.z=height_at(&m.court,r.x,r.y);
+    r.quaternion=[0.,0.,(heading/2.).sin(),(heading/2.).cos()];
+    m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    let mut rises=0;
+    let mut peak=0f64;
+    for tick in 0..200 {
+        let walk=m.robots[i].y>3.55;
+        m.advance(&json!({"red":{"1":{"move":[0.,if walk {-1.}else{0.}],"heading":heading,"aim":heading}}}));
+        let r=&m.robots[i];
+        let slide=r.rear_slide_m.unwrap();
+        peak=peak.max(slide);
+        let fired=m.events.iter().any(|e|e["type"]=="step_climb"&&e["robot"]=="red-1");
+        if fired{rises+=1;}
+        if tick%4==0||fired {eprintln!("{tick} y {:.3} z {:.3} slide {:.3} up {:.3} grounded {} rises {rises}",r.y,r.z,slide,r.upright,r.grounded);}
+    }
+    let r=&m.robots[i];
+    assert_eq!(rises,4);
+    assert!(peak>0.17 && r.rear_slide_m==Some(0.));
+    assert!(r.z>0.8 && r.grounded && r.upright>0.98);
+}
+
+#[test]
+fn player_dogleg_active_pitch() {
+    let squad=vec![Deployment {slot:7,model:2771}];
+    let lineups=[("red".into(),squad.clone()),("blue".into(),squad)].into();
+    let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",Some(lineups),None,true).unwrap();
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    for (drive,ticks) in [(0,36),(1,8),(0,35)] {
+        let mut peak=0_f64;
+        for _ in 0..ticks {
+            m.advance(&json!({"red":{"7":{"heading":0.,"aim":0.,"move":[drive,0]}}}));
+            let r=&m.robots[0];
+            let [x,y,z,w]=r.quaternion;
+            peak=peak.max((2.*(x*z-y*w)).asin().to_degrees().abs());
+        }
+        let r=&m.robots[0];
+        let [x,y,z,w]=r.quaternion;
+        let pitch=(2.*(x*z-y*w)).asin().to_degrees();
+        eprintln!("{} drive={drive} peak={peak} pitch={pitch} v={} loads={:?} lengths={:?}",r.id,r.vx,r.wheel_loads_n,r.suspension);
+        assert!(r.grounded && r.wheel_loads_n.iter().all(|&load|load>0.));
+        if drive==0 {
+            assert!(pitch.abs()<0.05 && r.vx.abs()<0.01);
+            let [a,b,c,d]=r.wheel_loads_n;
+            assert!(((a+b)*0.219143-(c+d)*0.155).abs()<0.1);
+            assert!(r.suspension.iter().all(|s|(s-0.09).abs()<0.002));
+        } else {
+            assert!(r.vx>1. && peak<0.1);
+            assert!(r.wheel_loads_n[0]+r.wheel_loads_n[1]>r.mass_kg*9.81/2.);
+        }
+        assert!(peak<0.2);
+    }
+}

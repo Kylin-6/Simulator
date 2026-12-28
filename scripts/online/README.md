@@ -1,6 +1,6 @@
 # ARTINX-Soul 线上版试用
 
-线上版只负责云房间。Windows 和 Mac 使用同一个 HTTPS 玩家入口。此轻量版可以加入和观战。云房服务器运行 Rust 仿真和 AI。轻量版包含 Electron 和公共证书指纹，不携带 Python、团队私钥、模型和音频。开发机打包脚本仍使用 Python。
+线上版只负责云房间。Windows 和 Mac 使用同一个 HTTPS 玩家入口。输入房间密码即可创建、加入和观战。云房服务器运行 Rust 仿真和 AI。轻量版包含 Electron 和公共证书指纹，不携带 Python、团队私钥、模型和音频。开发机打包脚本仍使用 Python。
 
 ## 已有桌面完整版
 
@@ -12,9 +12,9 @@
 
 ## 桌面版本提示
 
-当前桌面线上版为 0.8.3。联网打开云房间时，每次启动自动检查一次。也可以在「云房间」菜单点击「检查桌面更新」。版本检查不需要输入密码。客户端校验服务器证书指纹和版本签名，按主版本、次版本、修订号逐项比较。服务器版本更高才询问是否更新。「否」关闭提示，「是」提示下载页面尚未开放。两者均不下载或安装程序。
+当前桌面线上版为 0.8.4。每次启动打开云房间时，主进程会自动检查一次版本。也可以在「云房间」菜单点击「检查桌面更新」。检查无需登录。发现签名有效的更高版本后，选择「是」会用系统浏览器打开 [GitHub 最新发布页](https://github.com/SnowStain/Simulator/releases/latest)，选择「否」可继续游戏。下载、安装由玩家手动完成。
 
-已发出的旧程序没有版本检测功能，需先换用新版线上程序，或给原桌面完整版加一次入口补丁。Windows 补丁也支持此前已安装第一版入口的完整版，升级时旧入口保存在同级的 cloud-开头、.previous 结尾的目录中。
+已有旧版用户请先从发布页下载一次新版线上程序。原 0.8.0 桌面完整版也可按上文安装入口补丁。Windows 补丁支持此前已安装第一版入口的完整版，升级时旧入口保存在同级的 cloud-开头、.previous 结尾的目录中。
 
 ## 进入游戏
 
@@ -26,7 +26,9 @@
 
 云房部署使用主分支的 Rust 可执行文件及配套页面和资源清单，详见[云房部署](../../docs/CLOUD_SERVER.md)。
 
-服务器只公开签名版本清单 `/api/room/desktop/release.json`。发布新桌面版本时同步更新 update.cjs、pack.py 和 Launcher.cs 的版本号，用原发布密钥签名后再发布清单。私钥只保存在部署机用户目录，不能随包发布。测试入口补丁中的 package.json 仍保留原完整版版本号。
+发布新桌面线上版时，同步更新 update.cjs、pack.py 和 Launcher.cs 的版本号，递增 macOS 构建号，用原发布密钥给 `scripts/desktop-release.json` 签名。把清单以 `desktop-release.json` 原名和两个程序一起上传到同一个 GitHub Release，标签使用 `v主版本.次版本.修订号`，发布后设为最新版本。私钥不能随包发布。入口补丁中的 package.json 仍保留原完整版版本号。
+
+客户端通过 Node HTTPS 请求 [最新桌面清单](https://github.com/SnowStain/Simulator/releases/latest/download/desktop-release.json)，最多跟随两次 302 跳转。目标仅限该项目同名发行文件和仓库 1215006312 在 `release-assets.githubusercontent.com` 上的发行资产。请求总时限 10 秒，清单上限 4096 字节。用随包公钥校验 Ed25519 签名后，按数字比较三个版本分量。登录窗口仍只允许原有云房地址并校验证书指纹。
 
 打包配置 room.json 仅包含 origin 和 pin。origin 为不带尾斜杠的 HTTPS 玩家源，pin 为该站点叶证书的 SHA-256 指纹，使用 Node X509Certificate.fingerprint256 格式。打包前核对站点和证书。electron 目录使用桌面打包流程已校验的 v42.11.14 三份压缩包和 checksums.json。构建主机为 Windows，需安装 PyMuPDF 和 Pillow。
 

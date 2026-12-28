@@ -2,7 +2,15 @@
 // frame. Top, deck y (Three), deck pitch, trunnion height, rear and front
 // axle x, half track, then the four moving armour centres in face order.
 use super::*;
-static POSES: [[[f64;19];151];2] = include!("infantry_envelope.in");
+const INFANTRY_SAMPLES: usize = 151;
+static POSES: [[[f64;19];INFANTRY_SAMPLES];2] = include!("infantry_envelope.in");
+// VT03 positions relative to GunPitch, sampled with the same fold tracks.
+static NJUST_EYE: [[f64;3];INFANTRY_SAMPLES] = include!("njust_eye.in");
+fn infantry_sample(progress:f64)->(usize,f64) {
+    let u=progress.clamp(0.,1.)*(INFANTRY_SAMPLES-1) as f64;
+    let i=(u as usize).min(INFANTRY_SAMPLES-2);
+    (i,u-i as f64)
+}
 // RM26 also samples the longitudinal position of the folding pitch axis.
 include!("rm26_envelope.in");
 pub(crate) fn sampled(slot:u32)->bool {
@@ -16,9 +24,8 @@ pub(crate) fn pose(slot:u32,p:f64)->[f64;20] {
         return std::array::from_fn(|j|rows[i][j]+(rows[i+1][j]-rows[i][j])*(u-i as f64));
     }
     let rows=&POSES[match slot {2734=>0,2735=>1,_=>unreachable!()}];
-    let u=p.clamp(0.,1.)*150.;
-    let i=(u as usize).min(149);
-    std::array::from_fn(|j|if j==19 {0.} else {rows[i][j]+(rows[i+1][j]-rows[i][j])*(u-i as f64)})
+    let (i,t)=infantry_sample(p);
+    std::array::from_fn(|j|if j==19 {0.} else {rows[i][j]+(rows[i+1][j]-rows[i][j])*t})
 }
 pub(crate) fn plates(slot:u32,p:f64)->[[f64;3];4] {
     let sample=pose(slot,p);
@@ -38,8 +45,7 @@ pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder
     let origin=slot==2735;
     let (hx,hy,hz,rad)=if let Some(model)=index(slot) {
         let [x,y,z,r]=HULLS[model];
-        let slide=if slot==2776 {a[5]-ROWS[model][0][5]} else {0.};
-        (x+slide,y,z,r)
+        (x,y,z,r)
     } else if origin {ORIGIN_HULL} else {(0.1565,0.1465,0.045,0.065)};
     let mut parts=vec![
         (Isometry::new(vector![0.,0.,a[1]],Vector::y()*-a[2]),SharedShape::cuboid(hx,hy,hz)),
@@ -83,6 +89,18 @@ fn head_frame(r:&Robot)->(Vector<f64>, UnitQuaternion<f64>) {
     (pivot,mount*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-r.pitch*travel))
 }
 pub(crate) fn eye(r:&Robot)->Option<[f64;3]> {
+    if r.design_slot()==2735 {
+        // ORIGIN VT03 glass, body centred 10.9 mm ahead of the roller axes.
+        let (pivot,head,_)=infantry_frame(r);
+        return Some((pivot+head*vector![0.0452495,0.,0.0344504]).into());
+    }
+    if r.design_slot()==2734 {
+        let (pivot,head,_)=infantry_frame(r);
+        let (i,t)=infantry_sample(r.transform_progress);
+        let a=Vector::from(NJUST_EYE[i]);
+        let offset=a+(Vector::from(NJUST_EYE[i+1])-a)*t;
+        return Some((pivot+head*offset).into());
+    }
     let [x,y,z,_]=OPTICS[index(r.design_slot())?];
     let (pivot,head)=head_frame(r);
     // Three world (x, y, z) maps to field (x, z, y), as in world.ts.
@@ -93,6 +111,10 @@ pub(super) fn muzzle(r:&Robot)->([f64;3],[f64;3]){
         let (pivot,head)=head_frame(r);
         return ((pivot+head*vector![r.muzzle_reach_m,0.,OPTICS[i][3]]).into(),(head*Vector::x()).into());
     }
+    let (pivot,head,h)=infantry_frame(r);
+    ((pivot+head*vector![r.muzzle_reach_m,0.,h]).into(),(head*Vector::x()).into())
+}
+fn infantry_frame(r:&Robot)->(Vector<f64>,UnitQuaternion<f64>,f64) {
     let a=pose(r.design_slot(),r.transform_progress);
     let (x,y,z,h)=if r.design_slot()==2735 {(0.031,0.,0.100,0.)} else {(0.043,-0.006,0.127,0.011)};
     let yaw=r.aim-r.heading;
@@ -101,5 +123,26 @@ pub(super) fn muzzle(r:&Robot)->([f64;3],[f64;3]){
         *UnitQuaternion::from_axis_angle(&Vector::z_axis(),yaw.sin().atan2(yaw.cos())*travel);
     let head=mount*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-r.pitch*travel);
     let pivot=vector![r.x,r.y,r.z]+q(r)*vector![0.,0.,a[1]]+mount*vector![x,y,z];
-    ((pivot+head*vector![r.muzzle_reach_m,0.,h]).into(),(head*Vector::x()).into())
+    (pivot,head,h)
+}
+
+#[test]
+fn njust_vt03_follows_the_parallel_link_both_ways() {
+    let teams=["red","blue"].map(|team|(team.to_owned(),vec![Deployment{slot:3,model:2734}]));
+    let m=Engine::new_with_terrain(42,420.,"rmuc2027",Some(teams.into()),None,true).unwrap();
+    let mut r=m.robots[0].clone();
+    r.pitch=0.;
+    r.aim=r.heading;
+    let base=vector![r.x,r.y,r.z];
+    // VT03 OpticalCenter from the exported neutral poses in chassis coordinates.
+    let samples=[
+        (0.,vector![0.1815,-0.014,0.336597688]),
+        (0.5,vector![0.1815,-0.054915170,0.298557804]),
+        (1.,vector![0.1815,-0.070470101,0.225592871]),
+    ];
+    for &(fold,offset) in samples.iter().chain(samples.iter().rev()) {
+        r.transform_progress=fold;
+        assert!((Vector::from(Engine::eye(&r))-base-q(&r)*offset).norm()<1e-8);
+        assert!((Vector::from(sight_direction(&r))-q(&r)*Vector::x()).norm()<1e-8);
+    }
 }

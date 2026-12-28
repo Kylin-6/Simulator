@@ -10,9 +10,51 @@ export const name=(s:number)=>s>0?'Right':'Left';
 // A single folding spine raises both shoulders. The yoke stays level.
 export const pivot=V(.117,.373,0),spine=.286,half=.128,upper=.212,fore=.201,tool=.121;
 export const dock=.087,handle=.104,span=.142,bay=.108,seat=.19;
+// Two identical sprockets. The straight span contains exactly ten pitches.
+export const yawCentres=.11,yawTeeth=24,yawPitch=yawCentres/10;
+export const yawRadius=yawPitch*yawTeeth/(2*PI),yawLinks=20+yawTeeth;
+export function yawPin(index:number,angle:number,out:T.Vector3){
+  const half=yawTeeth/2,r=yawRadius;
+  let n=((index+angle*yawTeeth/(2*PI))%yawLinks+yawLinks)%yawLinks;
+  if(n<10)return out.set(n*yawPitch,0,r);
+  n-=10;
+  if(n<half)return out.set(yawCentres+r*sin(n*PI/half),0,r*cos(n*PI/half));
+  n-=half;
+  if(n<10)return out.set(yawCentres-n*yawPitch,0,-r);
+  n-=10;
+  return out.set(-r*sin(n*PI/half),0,-r*cos(n*PI/half));
+}
+// Both guide halves meet on the folding axis, with a straight axial land
+// on either side. Coordinates are relative to the waist and spine respectively.
+export const deckFeed=new T.CatmullRomCurve3([
+  V(0,-.12,0),V(0,-.065,0),V(0,-.042,0),V(0,-.013,.013),V(0,0,.044),V(0,0,.06),V(0,0,.067)
+]);
+export const dualFeedPath=new T.CatmullRomCurve3([
+  V(0,0,.067),V(0,0,.074),V(0,.012,.103),V(0,.041,.114),V(0,.095,.114),
+  V(0,.121,.103),V(0,.143,.057),V(0,.162,.015),V(0,.192,0),
+  V(0,.22,0),V(.017,.264,0),V(.057,spine,0),V(dock,spine,0)
+]);
+export const feedStep=.048,feedCapacity=Math.floor((dualFeedPath.getLength()+deckFeed.getLength())/feedStep);
+export function feedPointAt(index:number,shift:number,fold:number,out:T.Vector3){
+  const d=(index+.5+shift)*feedStep-dualFeedPath.getLength();
+  if(d>0)return deckFeed.getPointAt(Math.max(0,1-d/deckFeed.getLength()),out);
+  return dualFeedPath.getPointAt(-d/dualFeedPath.getLength(),out).applyAxisAngle(axis[1],fold);
+}
 export const hub=(fold=0)=>pivot.clone().add(V(-spine*sin(fold),spine*cos(fold),0));
 export const ease=(t:number,a:number,b:number)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u)};
 export const mix=(p:number[],q:number[],u:number)=>p.map((a,i)=>a+atan2(sin(q[i]-a),cos(q[i]-a))*u);
+
+// A shoulder or wrist can have several equivalent Euler triples. Interpolate
+// the actual rotations, then factor them back onto the rig's joint axes.
+export function blendArm(p:number[],q:number[],u:number){
+  if(u<=0)return p;
+  if(u>=1)return q;
+  const joint=(a:number[],i:number)=>Q().setFromAxisAngle(axis[i],a[i]);
+  const group=(a:number[],i:number)=>joint(a,i).multiply(joint(a,i+1)).multiply(joint(a,i+2));
+  const blend=(i:number)=>group(p,i).slerp(group(q,i),u);
+  const e=new T.Euler().setFromQuaternion(blend(0),'YZX');
+  return [e.y,e.z,e.x,lerp(p[3],q[3],u),...wristAngles(blend(4))];
+}
 
 const pose=(s:number,yaw:number,elev:number,roll:number,bend:number,twist:number,pitch:number,last:number)=>[-s*yaw,elev,s*roll,bend,s*twist,pitch,s*last].map(rad);
 export const openPose=(s:number)=>pose(s,50,-69,32,77,-22,s>0?44:-4,-19);
@@ -38,16 +80,20 @@ export function deploy(t:number,s:number){
 export type GripGoal={s:number,point:T.Vector3,orientation:T.Quaternion};
 const maxLean=PI/6;
 const reach=upper+fore-.0001;
+// Use the rig's relaxed elbow as the preferred assembly pose. The grip
+// solver may open it farther wherever contact requires the full span.
+const workingReach=sqrt(upper**2+fore**2+2*upper*fore*cos(relaxed(1)[3]));
 // Both shoulders follow the same circular arc. Intersect the two wrist reach
 // intervals on that arc, keeping the spine upright whenever it already fits.
-export function forwardPitch(goals:GripGoal[]){
+export function forwardPitch(goals:GripGoal[],assembly=false){
+  const span=assembly?workingReach:reach;
   let lean=0;
   for(const {s,point,orientation} of goals){
     const w=point.clone().sub(V(tool,0,0).applyQuaternion(orientation)).sub(pivot);
     w.z-=s*half;
     const radius=hypot(w.x,w.y);
     if(radius<1e-9||w.x<=0)continue;
-    const c=(w.lengthSq()+spine*spine-reach*reach)/(2*spine*radius);
+    const c=(w.lengthSq()+spine*spine-span*span)/(2*spine*radius);
     const start=atan2(w.x,w.y)-Math.acos(clamp(c,-1,1));
     lean=Math.max(lean,start);
   }
@@ -72,14 +118,32 @@ export function tucked(s:number){
 
 // A cylindrical unit permits approach around its long axis. Change wrist
 // azimuth only as far as required, preserving the bore and the pad centre.
-export function gripOrientation({s,point,orientation}:GripGoal,fold:number){
+export function gripOrientation({s,point,orientation}:GripGoal,fold:number,assembly=false,prior?:T.Quaternion,singlePin=false){
   const d=point.clone().sub(hub(fold));d.z-=s*half;
   const local=d.applyQuaternion(orientation.clone().invert());
-  const needed=(local.lengthSq()+tool**2-reach**2)/(2*tool);
-  if(local.x>=needed)return orientation;
+  const span=assembly?clamp(local.length()-tool,workingReach,reach):reach;
+  const needed=(local.lengthSq()+tool**2-span**2)/(2*tool);
+  if(singlePin){
+    // A single inclined pin can pass through either projected axis.
+    // Use the closest feed on the full wrist cone without switching planes.
+    const cone=Math.acos(clamp(needed/Math.max(local.length(),1e-9),-1,1));
+    // Fade the last part of the cone before it closes. acos alone has
+    // unbounded slope at full extension.
+    const angle=cone*ease(cone,0,relaxed(s)[3]);
+    const direction=local.normalize();
+    const arc=Q().setFromUnitVectors(X,direction);
+    const total=arc.angleTo(Q());
+    return orientation.clone().multiply(Q().slerp(arc,clamp(1-angle/Math.max(1e-9,total),0,1)));
+  }
+  if(!prior&&local.x>=needed)return orientation;
   const angle=atan2(-local.z,local.x);
   const bound=Math.acos(clamp(needed/Math.max(1e-9,hypot(local.x,local.z)),-1,1));
-  const azimuth=orientation.clone().multiply(Q().setFromAxisAngle(Y,angle-Math.sign(angle)*bound));
+  // Project the last grip into the reachable arc. Choosing the endpoint
+  // closest to zero on every frame flips the wrist when atan2 crosses pi.
+  const previous=prior&&X.clone().applyQuaternion(prior).applyQuaternion(orientation.clone().invert());
+  const delta=(previous?atan2(-previous.z,previous.x):0)-angle;
+  const yaw=angle+clamp(atan2(sin(delta),cos(delta)),-bound,bound);
+  const azimuth=orientation.clone().multiply(Q().setFromAxisAngle(Y,yaw));
   const radial=hypot(local.x,local.z);
   if(needed<=radial)return azimuth;
   // Pivot around the line joining the two pads. The bore keeps its original
@@ -101,10 +165,9 @@ export function solve(s:number,point:T.Vector3,orientation:T.Quaternion,fold=0,l
   if(r>upper+fore+1e-8||r<=Math.abs(upper-fore))throw Error('Wrist outside reach '+r);
   dir.normalize();
   const a=(upper**2-fore**2+r*r)/(2*r);
-  const pole=V(0,-1,s*.84);
-  pole.addScaledVector(dir,-pole.dot(dir));
-  if(pole.lengthSq()<1e-14)pole.copy(X);
-  pole.normalize();
+  // Transport the outward, low elbow from the forward pose. Projecting a
+  // fixed pole onto the wrist plane reverses it as the wrist passes the pole.
+  const pole=V(0,-1,s*.84).normalize().applyQuaternion(Q().setFromUnitVectors(X,dir));
   const elbow=dir.clone().multiplyScalar(a).addScaledVector(pole,sqrt(Math.max(0,upper**2-a*a)));
   const x=elbow.clone().normalize(),f=dir.multiplyScalar(r).sub(elbow).normalize();
   const z=x.clone().cross(f).normalize(),y=z.clone().cross(x);
@@ -112,13 +175,16 @@ export function solve(s:number,point:T.Vector3,orientation:T.Quaternion,fold=0,l
   const e=new T.Euler().setFromQuaternion(shoulder,'YZX');
   const bend=Math.acos(clamp(x.dot(f),-1,1));
   const relative=shoulder.multiply(Q().setFromAxisAngle(Z,bend)).invert().multiply(orientation);
+  return [e.y,e.z,e.x,bend,...wristAngles(relative)];
+}
+function wristAngles(relative:T.Quaternion){
   const d=X.clone().applyQuaternion(relative);
   const twist=atan2(d.z,d.y),pitch=atan2(hypot(d.y,d.z),d.x);
   const end=Q().setFromAxisAngle(X,twist).multiply(Q().setFromAxisAngle(Z,pitch)).invert().multiply(relative);
-  return [e.y,e.z,e.x,bend,twist,pitch,2*atan2(end.x,end.w)];
+  return [twist,pitch,2*atan2(end.x,end.w)];
 }
 const inward=(s:number)=>Q().setFromAxisAngle(Y,s*PI/2);
-export const relaxed=(s:number)=>pose(s,58,-63,-19,53,14,-22,-18);
+export function relaxed(s:number){return pose(s,58,-63,-19,53,14,-22,-18);}
 export function mount(t:number,fold=0){
   const rise=ease(t,1.65,2.55),pull=ease(t,2.55,3.85);
   const origin=hub().add(V(lerp(.236,dock,pull),-.094*(1-rise),0));

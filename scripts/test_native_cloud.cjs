@@ -12,12 +12,7 @@ fs.copyFileSync('ca.crt','players.crt');fs.copyFileSync('server.crt','scripts/se
 const code='X+& '+require('node:crypto').randomBytes(12).toString('hex');
 fs.writeFileSync("host","test\n"+code);
 fs.symlinkSync(path.join(root,'frontend/phone'),'frontend/phone','junction');
-fs.mkdirSync("frontend/website");
-fs.writeFileSync("frontend/website/files.json",'{}');
-fs.writeFileSync("frontend/website/index.html",'ok');
-fs.writeFileSync("frontend/website/license.txt",'stale');
-fs.copyFileSync(path.join(root,'THIRD_PARTY_NOTICES.md'),'frontend/website/notices.txt');
-for(const file of ['desktop-release.json','android-release.json','cloud-cache.js','cloud-start.js'])
+for(const file of ['cloud-cache.js','cloud-start.js'])
  fs.copyFileSync(path.join(root,'scripts',file),'scripts/'+file);
 function web(route,{cookie,form,body,headers={}}={}){
  return new Promise((resolve,reject)=>{
@@ -26,7 +21,7 @@ function web(route,{cookie,form,body,headers={}}={}){
  const req=require('node:https').request(origin+route,{ca:fs.readFileSync('server.crt'),method:data?'POST':'GET',headers:{
   ...headers,...(cookie?{cookie}:{}),...(data?{origin,'content-type':form?'application/x-www-form-urlencoded':'application/json'}:{})}},r=>{
  const parts=[];r.on('data',d=>parts.push(d));r.on('end',()=>resolve({status:r.statusCode,
- cookie:r.headers['set-cookie']?.[0].split(';')[0],value:Buffer.concat(parts).toString()}));
+ location:r.headers.location,cookie:r.headers['set-cookie']?.[0].split(';')[0],value:Buffer.concat(parts).toString()}));
  });req.on('error',reject);req.end(data);
  })
 }
@@ -44,10 +39,18 @@ const post=(url,data)=>fetch(url,{method:'POST',headers:{'content-type':'applica
 const denied=await post(url+'api/local/cloud/connect',{code:'00000000'});assert.equal(denied.status,409);
 const status=await(await fetch(url+'api/local/cloud')).json();console.log(status);assert(status.online);
 const entry=await(await post(url+'api/local/cloud/connect',{code})).json();assert(entry.port);
-assert.equal((await web('/soul/')).value,'ok');
-assert.equal((await web('/soul/license.txt')).status,404);
-assert.equal((await web('/soul/notices.txt')).value,fs.readFileSync(path.join(root,'THIRD_PARTY_NOTICES.md'),'utf8'));
-assert.equal((await web('/soul/download/room.artinx')).status,404);
+for (const link of ['/soul','/soul/','/soul/index.html']) {
+ const redirect=await web(link);
+ assert.equal(redirect.status,307);
+ assert.equal(redirect.location,'https://snowstain.github.io/Simulator/');
+}
+for(const path of ['site.js','files.json','notices.txt','license.txt','download/room.artinx','download/other','2734.webp'])
+ assert.equal((await web('/soul/'+path)).status,404);
+for(const file of ['ARTINX-Soul.zip','ARTINX-Soul-Online.exe','ARTINX-Soul-Online.app.zip'])
+ assert.equal((await web('/soul/download/'+file)).location,'https://github.com/SnowStain/Simulator/releases/latest/download/'+file);
+for(const platform of ['android','desktop'])
+ assert.equal((await web('/api/room/'+platform+'/release.json')).location,'https://github.com/SnowStain/Simulator/releases/latest/download/'+platform+'-release.json');
+assert.equal((await web('/api/lan/client')).status,401);
 assert.equal((await web('/api/health')).status,401);
 assert.equal((await web('/api/room/access',{form:{code:'bad'}})).status,403);
 const {cookie,status:login}=await web('/api/room/access',{form:{code}});
@@ -55,6 +58,9 @@ assert.equal(login,303);
 assert((await web('/',{cookie})).value.includes('game-resources'));
 assert((await web('/',{cookie,headers:{'sec-ch-ua-mobile':'?1'}})).value.includes('/phone/assets/'));
 assert.equal(JSON.parse((await web('/api/health',{cookie})).value).cloud,true);
+const config=JSON.parse((await web('/api/lan/client',{cookie})).value);
+assert.equal(config.health.cloud_client,true);
+assert.equal(config.build,fs.readFileSync('frontend/dist/build.txt','utf8').trim());
 assert.equal((await web('/api/local/hosting',{cookie})).status,403);
 assert.equal((await web('/api/host/state',{cookie})).status,401);
 const manager=await web('/api/host/login',{form:{username:'test',password:code}});

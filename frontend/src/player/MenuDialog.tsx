@@ -17,6 +17,7 @@ export function MenuDialog({kind,model,close,...settings}:SettingsProps&{
   const ref=useRef<HTMLDialogElement>(null);
   const [full,setFull]=useState(!!document.fullscreenElement),[error,setError]=useState('');
   const help=kind==='help';
+  const ammo=model.initial_stats_by_season?.['2027']?.ammo;
   useEffect(()=>{
     const element=ref.current!;
     const previous=document.activeElement;
@@ -54,7 +55,7 @@ export function MenuDialog({kind,model,close,...settings}:SettingsProps&{
         <div className="bay-bindings">
           <span><kbd>{movement()}</kbd>{tr('移动底盘','移動底盤','Move','移動')}</span><span><kbd>{tr('鼠标','滑鼠','Mouse','マウス')}</kbd>{tr('转动云台','轉動雲台','Aim','照準')}</span>
           <span><kbd>Shift</kbd>{tr('底盘自旋','底盤自旋','Spin','旋回')}</span>
-          {((model.step_climb_m??0)>0||model.slot===2771||model.slot===2711)&&<span><kbd>按住 {keyLabel('KeyX')}</kbd>抵住台阶登阶</span>}
+          {((model.step_climb_m??0)>0||model.slot===2771||model.slot===2711||model.slot===2712)&&<span><kbd>按住 {keyLabel('KeyX')}</kbd>抵住台阶登阶</span>}
           {runeOperator(model)&&<><span><kbd>长按 {keyLabel('KeyF')} 2 秒</kbd>启动能量机关</span>
             <span><kbd>{keyLabel('KeyQ')}</kbd>{tr('装甲板 / 能量机关自瞄','裝甲板 / 能量機關自瞄','Armor / rune aim','装甲・ルーン照準')}</span></>}
           {model.role!=='engineer'&&<>
@@ -74,6 +75,11 @@ export function MenuDialog({kind,model,close,...settings}:SettingsProps&{
           </>}
           <span><kbd>P / Esc</kbd>{tr('暂停与菜单','暫停與選單','Pause / Menu','一時停止・メニュー')}</span>
         </div>
+        {model.role!=='engineer'&&ammo!==undefined&&<p>
+          {ammo===0?tr('初始无弹，开局先购弹','初始無彈，開局先購彈','Buy ammo at the start','開始時に弾薬を購入'):
+            tr('初始 '+ammo+' 发','初始 '+ammo+' 發','Start with '+ammo+' rounds','初期弾数 '+ammo+' 発')}
+          {' · '}{tr('雷达自动加固装甲','雷達自動加固裝甲','Automatic radar armor upgrade','レーダーで装甲自動強化')}
+        </p>}
         <p>进入比赛后点击场地锁定鼠标。松开 {movement()} 减速。换机后可在暂停菜单查看该机型的操作。</p>
         </>}
       </>:<>

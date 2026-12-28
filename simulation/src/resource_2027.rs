@@ -58,9 +58,25 @@ impl Engine {
             let at=u.centre();
             (0..3).map(|j|(at[j]-hand[j]).powi(2)).sum::<f64>()
         };
-        seats(&r.team).iter().filter(|u| !taken.is_some_and(|list|list.contains(&u.instance)))
+        let (sin, cos) = r.heading.sin_cos();
+        let outward = |u: &Unit| {
+            let [x,y,_] = u.centre();
+            let side = (y-r.y)*cos - (x-r.x)*sin;
+            if arm == 0 { -side } else { side }
+        };
+        seats(&r.team).iter()
+            .filter(|u| r.dual_cargo.is_none() || outward(u) >= 0.)
+            .filter(|u| !taken.is_some_and(|list|list.contains(&u.instance)))
             .filter(|u|physics::reachable_grip(r,model,u.centre(),feed)&&physics::reachable_grip(r,model,u.exit(),feed))
-            .min_by(|a,b|error(a).total_cmp(&error(b)))
+            .min_by(|a,b| {
+                // Take the side columns before the two units on the centreline.
+                if r.dual_cargo.is_some() {
+                    let lane = model["base_m"][1].as_f64().unwrap().abs() / 2.;
+                    let rank = (outward(a) < lane).cmp(&(outward(b) < lane));
+                    if !rank.is_eq() { return rank; }
+                }
+                error(a).total_cmp(&error(b))
+            })
     }
     // The HUD, docking assist and grab RPC must agree on a reachable, empty hand.
     pub(super) fn free_pickup_arm(&self, r: &Robot) -> u32 {

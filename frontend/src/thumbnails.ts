@@ -1,3 +1,4 @@
+import {installFeedLight} from './feedLight';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type {TeamId} from './types';
@@ -19,7 +20,7 @@ async function render(url:string,team:TeamId,size:ImageSize,slot?:number){
   const [w,h]=SIZES[size],source=await model(url);
   if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.outputColorSpace=THREE.SRGBColorSpace;}
   renderer.setPixelRatio(1);renderer.setSize(w,h,false);renderer.setClearColor(0x000000,0);
-  const scene=new THREE.Scene(),robot=cloneForTeam(source,team);scene.add(robot);
+  const scene=new THREE.Scene(),robot=cloneForTeam(source,team);installFeedLight(robot);scene.add(robot);
   if(url===HEAVY_CONCEPT)robot.getObjectByName('HCLauncher')!.visible=false;
   scene.add(new THREE.HemisphereLight('#eff1ff','#aba29b',1.35));
   const key=new THREE.DirectionalLight('#ffffff',3.2);key.position.set(3,5,4);scene.add(key);

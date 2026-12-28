@@ -47,6 +47,70 @@ fn balance_follow_torque(error: f64, rate: f64, inertia: f64, limit: f64) -> f64
     (inertia * (target - rate) / (3.0 * PHYSICS_DT)).clamp(-limit, limit)
 }
 
+// A heading is sampled once per game tick and held through the six physics
+// substeps. Estimate motion from successive commands, never from gun feedback.
+#[derive(Clone, Copy, Default)]
+struct HeavyFollow {
+    heading: Option<f64>,
+    age: f64,
+    rate: f64,
+    error: f64,
+}
+
+impl HeavyFollow {
+    fn sample(&mut self, heading: f64, hull: f64) -> (f64, f64) {
+        use std::f64::consts::{PI, TAU};
+        if self.heading != Some(heading) {
+            self.rate = self.heading.filter(|_| self.age <= 2. * DT + 1e-9).map_or(0., |last| {
+                let delta = heading - last;
+                delta.sin().atan2(delta.cos()) / self.age.max(DT)
+            });
+            self.age = 0.;
+            self.heading = Some(heading);
+        }
+        // Tolerate one repeated sample during a sweep. On release the final
+        // bearing stays absolute, with no backlog of revolutions to unwind.
+        if self.age >= 2. * DT - 1e-9 { self.rate = 0.; }
+        self.age += PHYSICS_DT;
+        let delta = heading + self.rate * (self.age - DT) - hull;
+        let mut error = (delta + PI).rem_euclid(TAU) - PI;
+        // Preserve the direction when the moving reference laps a heavy
+        // chassis. A stationary target always takes the shortest path.
+        if error * self.rate < 0. && self.error * self.rate > 0. && (error - self.error).abs() > PI {
+            error += TAU.copysign(self.rate);
+        }
+        self.error = error;
+        (error, self.rate)
+    }
+}
+
+// Resolve throttle and braking in the requested world direction. Negative
+// work on the previous course cannot pay for new acceleration, and a turn
+// must not weaken the brakes used to shed lateral or reverse velocity.
+fn heavy_traction(
+    d: &Value, mass: f64, desired: Vector<f64>, planar: Vector<f64>,
+    grip: f64, authority: f64, watts: f64,
+) -> (Vector<f64>, f64) {
+    let axis = desired.normalize();
+    let along = planar.dot(&axis);
+    let excess = planar - axis * along.clamp(0., desired.norm());
+    let brake = (-excess * (9. * mass)).cap_magnitude(n(d, "brake_force_max_n").min(grip));
+    let efficiency = n(d, "drive_efficiency");
+    let force = n(d, "motor_force_max_n");
+    // Bound work even at launch using the end speed of one substep. A
+    // fixed 0.55 m/s floor can leave less force than rolling resistance.
+    // F * (v + F * dt / m) <= P, including when the wheels start from rest.
+    let power = watts * efficiency;
+    let v = along.max(0.);
+    let end_speed = 0.5 * (v + (v * v + 4. * power * PHYSICS_DT / mass).sqrt());
+    let available = (power / end_speed.max(1e-9)).min(force);
+    let request = (desired.norm() - along) * mass * n(d, "velocity_gain_per_s");
+    let thrust = request.clamp(0., available) * authority;
+    let drive = (brake + axis * thrust).cap_magnitude(grip.min(force.max(brake.norm())));
+    let load = drive.dot(&axis).max(0.) * along.max(0.) / efficiency;
+    (drive, load)
+}
+
 #[path="folding_infantry.rs"]
 pub(crate) mod folding_infantry;
 fn n(v: &Value, key: &str) -> f64 {
@@ -203,6 +267,7 @@ struct BalanceStep {
 enum StepPhase { Approach, Brace, Lift, Cross }
 
 pub struct PhysicsWorld {
+    heavy_follow: Vec<HeavyFollow>,
     balance_steps: Vec<Option<BalanceStep>>,
     balance_meters: Vec<BalanceMeter>,
     dog_steps: Vec<Option<dogleg::Step>>,
@@ -410,6 +475,7 @@ pub fn arm_ik(arm: &Value, tip: Point<f64>, dir: Vector<f64>, roll: f64, grip: f
 impl PhysicsWorld {
     pub fn new(court: &Court, robots: &[Robot], designs: &BTreeMap<String, Value>) -> Self {
         let mut world = Self {
+            heavy_follow: vec![HeavyFollow::default(); robots.len()],
             balance_steps: vec![None; robots.len()],
             pipeline: PhysicsPipeline::new(),
             balance_meters: vec![BalanceMeter::default(); robots.len()],
@@ -844,6 +910,7 @@ impl PhysicsWorld {
                 self.h01_hulls.push(self.hulls[i]);
                 r.armor_hit_centers_m = Some(H01_PLATES);
             } else if self.season == 2027 && r.model_slot == Some(2712) {
+                r.rear_slide_m=Some(0.);
                 // DualArmorTilt in scripts/dual_heavy/geometry.mjs: the 14 mm
                 // carbon panel is centred 3 mm ahead of the tilted mount.
                 let (s, c) = 15_f64.to_radians().sin_cos();
@@ -1119,6 +1186,7 @@ impl PhysicsWorld {
                 self.bodies[h].set_angvel(Vector::zeros(), true);
                 if !legacy_drive {
                     self.drive_last[i] = Vector::zeros();
+                    self.heavy_follow[i] = HeavyFollow::default();
                 }
                 self.balance_steps[i] = None;
                 self.hip_angle[i] = 0.0;
@@ -1438,7 +1506,9 @@ impl PhysicsWorld {
             // Serial legs have full-turn hip joints. A robot that comes to rest on its side,
             // nose or roof swings its legs round to the floor and turns itself back upright.
             let serial = legged && d["leg_type"] == "serial";
-            let pilot = serial && matches!(r.model_slot, Some(305 | 2735)) && self.jump_pilots.contains(&r.id);
+            let balance = serial && matches!(r.model_slot, Some(305 | 2735));
+            let gas_spring = balance && !r.alive;
+            let pilot = balance && self.jump_pilots.contains(&r.id);
             let balance_stance = r.design_slot()!=2735 || (r.transform_progress==0. && !a.transform.unwrap_or(a.crouch));
             if pilot && (!powered || self.righting[i] || self.landing_at[i].is_some_and(|end| now > end + 1e-9)) {
                 self.landing_at[i] = None;
@@ -1592,14 +1662,15 @@ impl PhysicsWorld {
                     // with the tread — that split is what stops the face from levering the hull
                     // over its nose.
                     let climbing = now < self.climb_push_until[i];
+                    let high = pilot && self.jump_strength[i] == 0.5 && !climbing;
+                    let strength = if high { 0.451 } else { self.jump_strength[i] };
                     leg_thrust = r.mass_kg
                         * 9.81
                         * 0.5
-                        * (1.0 + n(d, "jump_thrust_gain") * self.jump_strength[i])
+                        * (1.0 + n(d, "jump_thrust_gain") * strength)
                         * if climbing { 0.55 } else { 1.0 };
-                    // Preserve the 305's 105 mm push stroke from its standing setpoint.
-                    // Full extension is still available for climbing and landing.
-                    self.leg_cmd[i] = if r.model_slot == Some(305) && !climbing {
+                    // Both balance chassis use full travel for Z. Keep the existing quick jump.
+                    self.leg_cmd[i] = if r.model_slot == Some(305) && !climbing && !high {
                         (n(d, "leg_nominal_m") + 0.105).min(leg_max)
                     } else { leg_max };
                     // A step climb keeps the legs long through the carry: tucking them at the end
@@ -1617,7 +1688,9 @@ impl PhysicsWorld {
                         }
                     }
                 } else {
-                    let wanted = if !powered {
+                    let wanted = if gas_spring {
+                        leg_max
+                    } else if !powered {
                         leg_min
                     } else if righting {
                         // Tucked while swinging, then pushing the body off the floor.
@@ -1699,7 +1772,8 @@ impl PhysicsWorld {
             }
             if let Some(geometry)=tracked {
                 if disabled || now>=self.climb_push_until[i] { self.dog_steps[i]=None; }
-                if !disabled && a.climb>0. && r.grounded && now>=self.climb_ready[i] && self.dog_steps[i].is_none() {
+                let pushing=r.model_slot==Some(2712) && a.mv[0]*r.heading.cos()+a.mv[1]*r.heading.sin()>0.1;
+                if !disabled && (a.climb>0. || pushing) && r.grounded && now>=self.climb_ready[i] && self.dog_steps[i].is_none() {
                     if let Some(step)=dogleg::Step::probe(court,&self.bodies[h],geometry,self.parameters.prediction_distance()) {
                         self.climb_push_until[i]=now+CLIMB_CARRY_S;
                         self.climb_ready[i]=self.climb_push_until[i]+CLIMB_COOLDOWN_S;
@@ -1723,6 +1797,9 @@ impl PhysicsWorld {
                 && tracked.is_some_and(|g|dogleg::braced(court,&self.bodies[h],g));
             if braced {dogleg::level(&mut self.bodies[h],r.mass_kg);}
             let dog_step=self.dog_steps[i];
+            if r.model_slot==Some(2712) && tracked.is_some(){
+                r.rear_slide_m=Some(dog_step.map_or(0.,|step|step.extension.min(dogleg::RISER)));
+            }
             let stance=folding_infantry::sampled(r.design_slot())
                 .then(||folding_infantry::pose(r.design_slot(),r.transform_progress));
             // Once on the rollers, derive the front load share from the two
@@ -1750,6 +1827,9 @@ impl PhysicsWorld {
             } else {
                 wheel_r + n(d, "suspension_rest_m") + n(d, "suspension_travel_m")
             };
+            let active_dogleg = r.model_slot==Some(2771) && tracked.is_some()
+                && !disabled && dog_step.is_none() && !braced;
+            let mut dog_anchors=[Point::origin();4];
             let mut normal_total = 0.0;
             // At most one patch per wheel fits in this fixed stack buffer.
             let mut patches = [(Point::origin(), Vector::zeros(), 0.0); 4];
@@ -1763,6 +1843,7 @@ impl PhysicsWorld {
                     hip
                 ];
                 let anchor = pose * local;
+                if active_dogleg { dog_anchors[wheel]=anchor; }
                 // The tyre turns with its axle: steered on a swerve module, 45 degrees on omni.
                 let yaw = if d["chassis_type"] == "swerve" {
                     r.steering_angles[wheel]
@@ -1788,7 +1869,7 @@ impl PhysicsWorld {
                     let support = if legged {
                         // Virtual leg spring toward the commanded length; limp legs only
                         // keep a weak passive stiffness down to their mechanical stop.
-                        let ratio = if powered {
+                        let ratio = if powered || gas_spring {
                             1.0
                         } else {
                             n(d, "leg_passive_ratio")
@@ -1800,7 +1881,10 @@ impl PhysicsWorld {
                         // Under load the spring alone loses 70 mm of stroke.
                         // Compensate the weight gradually while X is held,
                         // through the actual tyre contacts, until the lip.
-                        let spring = if prepare_step && self.balance_steps[i].is_none_or(|s| s.phase == StepPhase::Approach) {
+                        let spring = if gas_spring {
+                            // Passive preload supports the chassis at full extension.
+                            spring + r.mass_kg * 9.81 * 0.5
+                        } else if prepare_step && self.balance_steps[i].is_none_or(|s| s.phase == StepPhase::Approach) {
                             let nominal = n(d, "leg_nominal_m");
                             let fraction = ((self.leg_cmd[i] - nominal) / (leg_max - nominal)).clamp(0., 1.);
                             spring + fraction * r.mass_kg * 9.81 * 0.5
@@ -1842,11 +1926,13 @@ impl PhysicsWorld {
                     } else {
                         // The spring's free length may exceed the hub's rest position (a soft
                         // spring that still rides at the design height).
-                        let free = n(d, "suspension_free_length_m").max(n(d, "suspension_rest_m"));
+                        let free = if active_dogleg {
+                            n(d,"suspension_rest_m")+r.mass_kg*9.81/(4.*n(d,"suspension_stiffness_npm"))
+                        } else { n(d, "suspension_free_length_m").max(n(d, "suspension_rest_m")) };
                         let compression = (free + extension - length).max(0.0);
                         // When the rear pair is between treads, the two belts
                         // carry both axles' springs and dampers through the frame.
-                        let load_share=if braced && wheel>=2 && r.model_slot==Some(2711) {2.0} else {1.0};
+                        let load_share=if braced && wheel>=2 && matches!(r.model_slot,Some(2711|2712)) {2.0} else {1.0};
                         (load_share*(compression * n(d, "suspension_stiffness_npm")
                             - point_velocity.dot(&normal) * n(d, "suspension_damping_nspm")))
                         .clamp(0.0, r.mass_kg * 9.81 * 2.0)
@@ -1863,7 +1949,8 @@ impl PhysicsWorld {
                     r.wheel_loads_n[wheel] = support;
                     if legged && !roller {
                         // A leg reaches at most its commanded length; the ground may be farther.
-                        r.legs[wheel] = length.min(self.leg_cmd[i]).max(leg_min - 0.01);
+                        r.legs[wheel] = if gas_spring { self.leg_cmd[i] }
+                            else { length.min(self.leg_cmd[i]).max(leg_min - 0.01) };
                     }
                 } else {
                     r.suspension[wheel] = if dog_step.is_some()||braced{n(d,"suspension_rest_m")+extension}else{reach - wheel_r};
@@ -2088,10 +2175,24 @@ impl PhysicsWorld {
             if legged {
                 desired = forward * desired.dot(&forward);
             }
+            let heavy = a.heading.filter(|_| {
+                self.season == 2027 && matches!(r.model_slot, Some(2711 | 2712))
+                    && a.rpc["heavy_follow"] == true && a.yaw_rate.is_none()
+                    && a.rpc.get("brake").is_none() && !(r.dual_launcher.is_some() && a.fire)
+                    && !disabled && !climbing && dog_step.is_none() && a.climb == 0.
+                    && normal_total >= 1. && upright
+            }).map(|goal| self.heavy_follow[i].sample(goal, r.heading));
+            if heavy.is_none() {
+                self.heavy_follow[i] = HeavyFollow::default();
+            }
             let mut swerve_yaw_factor=1.0;
             if d["chassis_type"]=="swerve" {
                 let vx=desired.dot(&forward);let vy=desired.dot(&side);
-                let yaw=a.yaw_rate.unwrap_or_else(||yaw_goal.map(|goal|(wrap(goal-r.heading)*3.0).clamp(-3.0,3.0)).unwrap_or(0.0));
+                let yaw = if let Some((error, slew)) = heavy {
+                    (slew + 3. * error).clamp(-3., 3.)
+                } else {
+                    a.yaw_rate.unwrap_or_else(||yaw_goal.map(|goal|(wrap(goal-r.heading)*3.0).clamp(-3.0,3.0)).unwrap_or(0.0))
+                };
                 let mut projected=Vector::zeros();let mut align=0.0;
                 for (k,(sx,sy)) in [(-1.0,-1.0),(-1.0,1.0),(1.0,-1.0),(1.0,1.0)].iter().enumerate() {
                     let wheel=vector![vx-yaw*sy*n(d,"track_m")/2.0,vy+yaw*sx*n(d,"wheelbase_m")/2.0,0.0];
@@ -2101,7 +2202,11 @@ impl PhysicsWorld {
                     let axis=vector![r.steering_angles[k].cos(),r.steering_angles[k].sin(),0.0];projected+=axis*wheel.dot(&axis);
                     align+=if wheel.norm()>0.01 {wheel.normalize().dot(&axis).abs()} else {1.0};
                 }
-                projected/=4.0;desired=forward*projected.x+side*projected.y;swerve_yaw_factor=align/4.0;
+                projected/=4.0;
+                // Misaligned modules limit available effort. Projecting the
+                // entire twist into translation also steers the driver sideways.
+                if heavy.is_none() { desired=forward*projected.x+side*projected.y; }
+                swerve_yaw_factor=align/4.0;
             }
             let mut drive = if legged {
                 forward
@@ -2330,6 +2435,7 @@ impl PhysicsWorld {
                 n(d, "yaw_torque_max_nm")
             } * budget_boost
                 * (1.0 + 1.6 * a.yaw_boost);
+            let mut load = 0.;
             let torque = if disabled || righting || normal_total < 1.0 {
                 0.0
             } else if let Some(rate) = a.yaw_rate {
@@ -2337,6 +2443,36 @@ impl PhysicsWorld {
                 (inertia_z * (8.0 * (rate - angular.z) + feedforward)).clamp(-max_yaw, max_yaw)
             } else if let Some(error) = follow_error {
                 balance_follow_torque(error, angular.z, inertia_z, max_yaw)
+            } else if let Some((error, slew)) = heavy {
+                // Share the actual bus and keep 10% available to roll
+                // during a hard turn. The converter cannot spend a full step
+                // of boost if the store only has a fraction of that energy.
+                let budget = motor_budget.min(limit + r.supercap_energy_j * discharge_eff / PHYSICS_DT);
+                let watts = (budget - 3.).max(0.);
+                let yaw_w = watts * if commanded { 0.9 } else { 1. };
+                let mechanical = yaw_w * 0.75;
+                let rated = max_yaw * swerve_yaw_factor;
+                let cap = rated.min(mechanical / angular.z.abs().max(max_yaw * PHYSICS_DT / inertia_z));
+                let damping = self.bodies[h].angular_damping();
+                // Track the sight rate and leave enough torque to brake at the
+                // requested angle. Damping alone can consume the whole budget.
+                let stop = (2. * 0.925 * cap / inertia_z * error.abs()).sqrt();
+                let correction = (n(d, "yaw_gain_per_s") * error).clamp(-stop, stop);
+                let drag = inertia_z * damping * slew.abs();
+                let target = if drag >= rated || drag * slew.abs() >= mechanical {
+                    slew
+                } else { slew + correction };
+                let yaw = (inertia_z * ((target - angular.z) / DT + damping * angular.z))
+                    .clamp(-cap, cap);
+                load = 3. + (yaw * angular.z).abs() / 0.75;
+                if commanded {
+                    let cost = 1. + turn_cost * angular.z.abs().min(12.);
+                    let (traction, draw) = heavy_traction(d, r.mass_kg, desired, planar,
+                        grip, swerve_yaw_factor / cost, (budget - load).max(0.));
+                    drive = traction;
+                    load += draw;
+                }
+                yaw
             } else if let Some(goal) = yaw_goal {
                 (wrap(goal - r.heading) * 18.0 - angular.z * 6.0).clamp(-max_yaw, max_yaw)
             } else if commanded || a.coast {
@@ -2344,7 +2480,7 @@ impl PhysicsWorld {
             } else {
                 (-angular.z * 6.0).clamp(-max_yaw, max_yaw)
             };
-            let mut yaw_torque = torque*swerve_yaw_factor + yaw_brake;
+            let mut yaw_torque = if heavy.is_some() { torque } else { torque*swerve_yaw_factor + yaw_brake };
             let mut attitude_torque = Vector::zeros();
             let mut balance = 0.0;
             if legged && r.alive {
@@ -2458,7 +2594,6 @@ impl PhysicsWorld {
             // Reserve stabilising torque first. Even when disturbed, drive and
             // balance cannot independently spend the entire available power.
             // Limit commanded forces before applying them, never the meter.
-            let mut load = 0.;
             if balance_drive && !disabled {
                 let eff = n(d, "drive_efficiency");
                 let drag = |v: f64| r.mass_kg * 9.81 * n(d, "rolling_resistance")
@@ -2502,6 +2637,20 @@ impl PhysicsWorld {
                 let remaining = r.mass_kg * v / PHYSICS_DT + (drive - hold).dot(&motion);
                 -motion * resistance.min(remaining.max(0.0))
             };
+            if active_dogleg && patch_count==4 {
+                let transfer=dogleg::pitch_transfer(&self.bodies[h],r,n(d,"suspension_stiffness_npm"),n(d,"suspension_travel_m"),drive+roll_drag);
+                for side in 0..2 {
+                    // Never pull a tyre into the ground or borrow more than its load.
+                    let shift=transfer.clamp(-patches[side+2].2,patches[side].2);
+                    for (wheel,delta) in [(side,-shift),(side+2,shift)] {
+                        let (_,normal,load)=&mut patches[wheel];
+                        *load+=delta;
+                        r.wheel_loads_n[wheel]=*load;
+                        self.bodies[h].add_force_at_point(*normal*delta,dog_anchors[wheel],true);
+                    }
+                }
+            }
+            let contacts = &patches[..patch_count];
             for (point, normal, support) in contacts {
                 let share = if normal_total > 0.0 {
                     support / normal_total
@@ -2525,7 +2674,7 @@ impl PhysicsWorld {
             if legged && r.alive { self.bodies[h].add_torque(attitude_torque, true); }
             r.motor_power_w = if disabled {
                 0.0
-            } else if balance_drive {
+            } else if balance_drive || heavy.is_some() {
                 load
             } else {
                 3.0 + drive.dot(&planar).max(0.0) / n(d, "drive_efficiency")
@@ -3323,7 +3472,13 @@ pub fn muzzle(r: &Robot) -> ([f64; 3], [f64; 3]) {
     let yaw = r.aim - r.heading;
     let direction = Vector::from(sight_direction(r));
     let pivot = q(r) * vector![0.0, 0.0, r.muzzle_height_m];
-    let origin = if r.design_slot() == 2733 {
+    let origin = if r.design_slot() == 2711 {
+        // Fixed bearing and 300 mm upper link, identical to heavyConcept::gunPose.
+        let back = (r.muzzle_reach_m - 0.422) * r.pitch.cos();
+        let height = 0.39647455 + (0.300_f64.powi(2) - back*back).max(0.).sqrt()
+            + (0.422 - r.muzzle_reach_m)*r.pitch.sin();
+        vector![r.x,r.y,r.z] + q(r)*vector![-0.006925217205,0.,height] + direction*r.muzzle_reach_m
+    } else if r.design_slot() == 2733 {
         // The SM01 outlet centre is 190.788 mm forward of the pitch axis, 1 mm off-axis.
         let reach = 0.0002 + 0.125 * (r.transform_progress * 94_f64.to_radians()).sin();
         let offset = vector![reach*yaw.cos()+0.001*yaw.sin(), reach*yaw.sin()-0.001*yaw.cos(), r.muzzle_height_m];

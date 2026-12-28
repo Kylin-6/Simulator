@@ -97,7 +97,12 @@ dialog::backdrop{background:#080411dd}
 .help [open] summary:after{content:'−'}.help p{padding-bottom:22px;line-height:1.9}
 .help a{color:#e3dbfc;text-decoration:underline;text-underline-offset:4px}
 footer{border-top:1px solid var(--line);font-size:14px}
-footer .wrap{padding-block:34px;gap:28px}footer span{margin-right:auto;color:var(--mute)}
+footer .wrap{flex-wrap:wrap;padding-block:34px;gap:28px}footer span{margin-right:auto;color:var(--mute)}
+footer .credits{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 28px;color:var(--mute);line-height:1.9;text-wrap:balance}
+footer .contact{white-space:nowrap}
+footer .contact strong{margin-left:6px;color:white;font-size:16px;user-select:all}
+footer .credits a{display:inline-flex;gap:2px;color:white;text-decoration:underline;text-underline-offset:4px}
+footer .credits a:hover{color:var(--signal)}
 @media(max-width:1240px){.downloads{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:1020px){
   .wrap{width:91%}.switch{inset-inline:8%}.section{grid-template-columns:39% 57%;gap:4%}
@@ -121,7 +126,8 @@ footer .wrap{padding-block:34px;gap:28px}footer span{margin-right:auto;color:var
   .section,#download,.help{padding-block:49px}.section,.help,#online{display:block}.shots{margin-top:20px}
   .modes span,.help details,#download p,#online p{font-size:14px}.modes b{font-size:17px}.modes button{padding-block:13px}
   .title-row a{font-size:14px}h2{font-size:29px}.get{padding-inline:14px}#online .secondary{margin-top:16px}
-  footer .wrap{flex-wrap:wrap;gap:18px;padding:28px 0}footer span{font-size:12px}footer a:last-child{margin-left:auto}
+  footer .wrap{gap:18px;padding:28px 0}footer span{font-size:12px}footer .wrap>a:last-child{margin-left:auto}
+  footer .credits p:first-child strong{display:block}
 }
 @media(max-width:620px){.downloads{grid-template-columns:1fr}article{padding:21px}.primary,.secondary{padding-inline:16px;gap:7px}}
 @media(max-width:360px){.actions{gap:7px}.actions a{font-size:14px;padding-inline:10px}.pitch p{font-size:13px}.support{font-size:11px}.soul-sign{width:76px}footer .wrap{gap:12px}}

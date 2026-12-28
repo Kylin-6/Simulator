@@ -1,3 +1,4 @@
+import {fitWheels} from './drive_wheels.mjs'
 // bun scripts/build_infantry.mjs. Use the trial's joints for the renderer and collider.
 import {writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -8,7 +9,7 @@ import {buildOrigin} from './tunnel_trio/origin.mjs'
 import {gamePlates} from './tunnel_trio/parts.mjs'
 const write=(path,data)=>writeFileSync(new URL('../'+path,import.meta.url),data)
 globalThis.FileReader=class{async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}}
-const tables=[],round=x=>+x.toFixed(9),field=v=>[v.x,v.z,v.y],position=o=>o.getWorldPosition(new T.Vector3())
+const tables=[],njustEye=[],round=x=>+x.toFixed(9),field=v=>[v.x,v.z,v.y],position=o=>o.getWorldPosition(new T.Vector3())
 for(const origin of [false,true]){
   gamePlates()
   const {root,pose,body,info}=origin?buildOrigin():build(2)
@@ -50,6 +51,13 @@ for(const origin of [false,true]){
     const center=plates.flatMap(o=>field(o.localToWorld(new T.Vector3(0,0,9))))
     const rear=position(wheel),front=origin?position(get('FrontLeftCaster')):position(get('Wheel_3'))
     const pivot=position(pitch)
+    if(!origin){
+      // VT03 rides the parallel links, separate from the fixed optical box.
+      // Save its location in the pitch frame in field axes and metres.
+      const lens=get('Sight').getObjectByName('OpticalCenter')
+      const offset=pitch.worldToLocal(position(lens)).multiplyScalar(scale.get(pitch))
+      njustEye.push(field(offset).map(round))
+    }
     const size=bounds.getSize(new T.Vector3())
     samples.push([bounds.max.y,body.position.y*.001,body.rotation.z,pivot.y,rear.x,front.x,Math.abs(rear.z),...center].map(round))
     if(i===0||i===150)console.log(model,i,'LWH',size.x,size.z,size.y,'height',bounds.max.y,'wheels',rear.toArray(),front.toArray(),'pivot',pivot.toArray(),'plates',center)
@@ -87,8 +95,9 @@ for(const origin of [false,true]){
   })
   root.updateMatrixWorld(true)
   const bytes=await new GLTFExporter().parseAsync(root,{binary:true,trs:true})
-  write('frontend/public/assets/rm27/'+model+'.glb',new Uint8Array(bytes))
+  write('frontend/public/assets/rm27/'+model+'.glb',origin?new Uint8Array(bytes):fitWheels(bytes,2734))
   console.log(model,info.duration,bytes.byteLength,frames.map(([name])=>name))
 }
 const number=n=>Number.isInteger(n)?n+'.0':String(n)
+write('simulation/src/njust_eye.in','[\n'+njustEye.map(row=>'['+row.map(number).join(',')+'],').join('\n')+'\n]\n')
 write('simulation/src/infantry_envelope.in','[\n'+tables.map(rows=>'[\n'+rows.map(row=>'['+row.map(number).join(',')+'],').join('\n')+'\n]').join(',\n')+'\n]\n')

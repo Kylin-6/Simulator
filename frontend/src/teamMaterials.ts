@@ -5,6 +5,7 @@ import type {Robot,TeamId} from './types';
 // measurements of the supplied SM01 photograph, in millimetres.
 const pitchX=4.2,pitchY=3,diameter=2.1;
 const heatDisplays=new WeakMap<THREE.Object3D,{value:number}>();
+const detectorGrids=new WeakMap<THREE.Mesh,{grid:THREE.Vector4,pitch:number}>();
 function detectorDisplay(mesh:THREE.Mesh,material:THREE.MeshStandardMaterial,level:{value:number}){
   const g=mesh.geometry;
   if(!g.boundingBox)g.computeBoundingBox();
@@ -15,6 +16,8 @@ function detectorDisplay(mesh:THREE.Mesh,material:THREE.MeshStandardMaterial,lev
   const columns=1+Math.floor((right-left-diameter+.001)/pitchX);
   const rows=Math.floor(((max.y-min.y)*1000-(heavy?8:2)+.001)/pitchY);
   const grid=new THREE.Vector4((left+right)/2,(min.y+max.y)*500,columns,rows);
+  detectorGrids.set(mesh,{grid,pitch:pitchX});
+  const nominal=material.emissiveIntensity;
   material.toneMapped=false;
   material.customProgramCacheKey=()=> 'referee-detector-dots';
   material.onBeforeCompile=shader=>{
@@ -39,7 +42,7 @@ function detectorDisplay(mesh:THREE.Mesh,material:THREE.MeshStandardMaterial,lev
         vec3 hue=detectorLevel>1.0?vec3(1.0,0.045,0.38):emissive/max(0.001,max(emissive.r,emissive.b));
         vec3 diffuser=vec3(0.038,0.042,0.046)+vec3(inside*mix(0.115*dotLED,0.03,farMix));
         float intensity=mix(0.075+1.22*dotLED+0.55*haze,0.86,farMix);
-        outgoingLight=diffuser*(1.0-activeLED*0.8)+activeLED*hue*intensity;
+        outgoingLight=diffuser*(1.0-activeLED*0.8)+activeLED*hue*intensity*(max(emissive.r,emissive.b)/${nominal.toFixed(4)});
         #include <opaque_fragment>`);
   };
 }
@@ -120,10 +123,16 @@ function healthBar(asset:THREE.Object3D){
 // Transparency changes the GPU program for each PBR material. Keep the original
 // shader, depth and alpha modes throughout a kill/revive cycle, and restore the
 // exact colours of the current skin (including shared materials) on revival.
+const white=new THREE.Color(0xffffff);
 export function chassisLighting(asset:THREE.Object3D){
+  const windows:THREE.Mesh[]=[];
   const materials=new Set<THREE.MeshStandardMaterial>(),lenses=new Set<THREE.MeshStandardMaterial>();
   asset.traverse(o=>{
     if(!(o instanceof THREE.Mesh))return;
+    if(o.userData.li01Lens===true||detectorGrids.has(o)){
+      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+      windows.push(o);
+    }
     for(const m of Array.isArray(o.material)?o.material:[o.material])
       if(m instanceof THREE.MeshStandardMaterial){
         materials.add(m);
@@ -143,6 +152,7 @@ export function chassisLighting(asset:THREE.Object3D){
     if(main&&protectedBar!==green){
       protectedBar=green;
       if(green){
+        main.m.emissiveIntensity=main.intensity;
         main.m.color.set('#056735');
         main.m.emissive.set('#32ff76');
       }else{
@@ -170,7 +180,21 @@ export function chassisLighting(asset:THREE.Object3D){
   function heat(r:Pick<Robot,'heat'|'max_heat'|'overheated'>){
     if(display)display.value=r.overheated?2:r.max_heat>0?THREE.MathUtils.clamp(r.heat/r.max_heat,0,1):0;
   }
-  return {lamps,power,heat};
+  const signals=main?[...lamps,main]:lamps;
+  function flash(time:number,hit:number){
+    if(disabled)return;
+    // Two smooth peaks per match second. Lift the core at the crest even
+    // when the dominant red or blue channel is already saturated.
+    const peak=(.5+.5*Math.cos(time*4*Math.PI))**2;
+    const gain=(.38+1.32*peak)*(1+hit*3);
+    const highlight=.13*peak+(1-.13*peak)*hit*.7;
+    for(const g of signals){
+      if(g===main&&protectedBar)continue;
+      g.m.emissive.copy(g.emissive).lerp(white,highlight);
+      g.m.emissiveIntensity=g.intensity*gain;
+    }
+  }
+  return {lamps,power,heat,flash,windows,display,detectorGrid:(mesh:THREE.Mesh)=>detectorGrids.get(mesh)};
 }
 
 export function cloneForTeam(scene:THREE.Object3D,team?:TeamId){
@@ -210,7 +234,7 @@ export function cloneForTeam(scene:THREE.Object3D,team?:TeamId){
     }
     // The GLB can share TeamGlow with armour and LI01. Give only the
     // detector a separate program and one level uniform per vehicle.
-    if((o.name==='SM01Windows'||o.parent?.name==='MuzzleSpeedModule')&&
+    if(o.parent?.name==='MuzzleSpeedModule'&&
        o.material instanceof THREE.MeshStandardMaterial&&o.material.name==='TeamGlow'){
       const lamp=teamMaterial(o.material,team);
       finish?.(lamp,o.geometry,team);

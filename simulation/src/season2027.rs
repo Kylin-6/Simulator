@@ -19,7 +19,7 @@ mod combat_2027_regression_tests;
 const PIN_X: f64 = 0.169;
 const PIN_Y: f64 = -0.208;
 const Q_Y: f64 = 0.015;
-const GRIP_X: f64 = 0.075;
+pub(super) const GRIP_X: f64 = 0.075;
 
 fn n(v: &Value, k: &str) -> f64 {
     v[k].as_f64().unwrap_or(0.0)
@@ -604,6 +604,15 @@ impl Engine {
             self.rules_rpc_2027(i, &actions[i].rpc);
             if self.tick % 2 == 0 {
                 self.settle_heat_power_2027(i);
+            }
+            // Track the final world bearing, including any pilot assist. Leave
+            // translation and intentional manual spin under the driver's control.
+            let r = &self.robots[i];
+            let a = &mut actions[i];
+            if r.dual_launcher.is_some() && a.yaw_rate.is_none()
+                && self.loaded_2027(i, a, now).is_some() && dual_launcher::DualLauncher::available(r, a)
+            {
+                a.heading = Some(a.aim.unwrap_or(r.aim));
             }
             if !self.robots[i].alive {
                 let fast = self.contacted_zone_2027(i, "supply", Some(&team))
@@ -1511,37 +1520,46 @@ impl Engine {
                 && (h.alive || now - h.death_time < n(&self.rules["damage"], "heavy_dead_42_mask_s") - 1e-9)
         })
     }
+    // A loaded round uses zero reserve for onboard ammunition, otherwise
+    // the applicable fortress allowance. Tracking alone cannot spend it.
+    fn loaded_2027(&self, i: usize, a: &Action, now: f64) -> Option<u32> {
+        let r = &self.robots[i];
+        let tracking = r.dual_launcher.is_some() && a.rpc["track_launcher"] == true;
+        if !(a.fire || tracking) || (r.cooldown > 1e-8 && r.dual_launcher.is_none()) { return None; }
+        // Fitting the module early does not bypass the difficulty 3 or timer unlock.
+        let launcher_ready = r.role != "heavy"
+            || (["fitted", "installed"].contains(&r.launcher.as_str()) && self.launcher_unlocked(&r.team));
+        if !r.alive || r.red_card || r.role == "aerial" || r.weak || !launcher_ready
+            || r.overspeed_permanent_lock || active_until(r.overspeed_lock_until, now) || r.overheated || r.heat_permanent_lock
+            || (r.transform_allowed && r.transform_progress > 1e-8 && r.transform_progress < 1.0 - 1e-8)
+            || self.assembling_on_card_2027(i) { return None; }
+        let per_shot = if is_42(&r.role) { n(&self.rules["buffs"]["fortress"], "heavy_reserve_per_42mm") as u32 } else { 1 };
+        if self.fortress_active(&r.team)
+            && self.zones.get(&format!("{}_fortress", r.team)).is_some_and(|z| z.occupants.contains(&r.id))
+            && self.teams[&r.team].fortress_ammo >= per_shot {
+            Some(per_shot)
+        } else {
+            (r.ammo > 0).then_some(0)
+        }
+    }
     pub(super) fn fire_2027(&mut self, actions: &[Action]) {
         let now = self.time();
         for i in 0..self.robots.len() {
             let r = &self.robots[i];
             let a = &actions[i];
-            // Hard rule: the 42 mm may be bolted on early, but it only shoots once the team has
-            // unlocked it (difficulty 3 or the 300 - M/50 - 2N/3 s timer).
-            let launcher_ready = r.role != "heavy"
-                || (["fitted", "installed"].contains(&r.launcher.as_str()) && self.launcher_unlocked(&r.team));
-            let enabled = a.fire && r.alive && !r.red_card && r.role != "aerial" && !r.weak && launcher_ready
-                && !r.overspeed_permanent_lock && !active_until(r.overspeed_lock_until, now) && !r.overheated && !r.heat_permanent_lock
-                && !(r.transform_allowed && r.transform_progress > 1e-8 && r.transform_progress < 1.0 - 1e-8)
-                && !self.assembling_on_card_2027(i);
-            if (!enabled || r.cooldown > 1e-8) && r.dual_launcher.is_none() { continue; }
-            let heavy = is_42(&r.role);
-            let fortress = format!("{}_fortress", r.team);
-            let per_shot = if heavy { n(&self.rules["buffs"]["fortress"], "heavy_reserve_per_42mm") as u32 } else { 1 };
-            let reserve = enabled && self.fortress_active(&r.team)
-                && self.zones.get(&fortress).map(|z| z.occupants.contains(&r.id)).unwrap_or(false)
-                && self.teams[&r.team].fortress_ammo >= per_shot;
-            let loaded = r.ammo > 0 || reserve;
+            let loaded = self.loaded_2027(i, a, now);
             if let Some(mut mount) = r.dual_launcher {
                 let design = &self.robot_models[&r.design_slot().to_string()];
-                mount.step(r, a, design, enabled && loaded);
+                mount.step(r, a, design, loaded.is_some());
                 self.robots[i].dual_launcher = Some(mount);
                 // Emit at a published pose. That same frame drives the GLB,
                 // the projectile, the muzzle flash and the audio event.
                 if !mount.ready || (self.micro_time > 0. && self.micro_time + 1e-9 < DT) { continue; }
             }
             let r = &self.robots[i];
-            if !enabled || !loaded || r.cooldown > 1e-8 { continue; }
+            let Some(reserve) = loaded else { continue };
+            if !a.fire || r.cooldown > 1e-8 { continue; }
+            let heavy = is_42(&r.role);
             if let Some(target) = a.rpc.get("rune_target") {
                 // Check the physical muzzle after slew. Even a held input or
                 // multiple physics substeps can spend a click only once.
@@ -1565,8 +1583,8 @@ impl Engine {
             let limit = n(&self.rules["projectiles"][caliber], "muzzle_limit_mps");
             let install_shot = r.launcher == "fitted";
             let penalty = if install_shot { None } else { self.overspeed_penalty_2027(heavy, speed, limit) };
-            if reserve {
-                self.teams.get_mut(&r.team).unwrap().fortress_ammo -= per_shot;
+            if reserve > 0 {
+                self.teams.get_mut(&r.team).unwrap().fortress_ammo -= reserve;
             } else {
                 self.robots[i].ammo -= 1;
             }
@@ -2068,6 +2086,12 @@ impl Engine {
                     let cap = tolerance.atan2(stroke).to_degrees();
                     let neutral = &rules["initial_core_pose"];
                     for (k, key) in [(3, "theta"), (4, "phi"), (5, "alpha")] {
+                        // Mirror the 45 degree yaw at the two pins. Phi is measured
+                        // from vertical, so 60 degrees gives a 30 degree upward tilt.
+                        if d == 4 && (k == 3 || k == 4) {
+                            pose[k] = if k == 3 { 45.0 } else { 60.0 };
+                            continue;
+                        }
                         let zero = neutral[k].as_f64().unwrap();
                         let span = (ranges[key][0].as_f64().unwrap() - zero).abs()
                             .max((ranges[key][1].as_f64().unwrap() - zero).abs());
@@ -2091,7 +2115,7 @@ impl Engine {
                 }
                 let state = self.assemblies.get_mut(&team).unwrap();
                 state.difficulty = d;
-                state.assembly_core = 0;
+                state.assembly_core = if d == 4 && r.arm_count == 2 { 2 } else { 0 };
                 // The ore comes out of the robot before the core moves: unless the gripper already
                 // holds one (a third unit carried in from the resource hub), the attempt opens with
                 // the unload pre-stage. Everything below the stage name is already reset here.
@@ -2427,7 +2451,14 @@ impl Engine {
             .filter(|(idx,_)| s.assembly_core==2 || *idx==s.assembly_core as usize)
             .find_map(|(_,core)|core["blocked_reason"].as_str());
         out["assembly_core"] = json!(s.assembly_core);
-        if s.difficulty == 4 { out["core_spacing_m"] = json!(self.core_spacing_2027()); }
+        if s.difficulty == 4 {
+            out["core_spacing_m"] = json!(self.core_spacing_2027());
+            let carriage = self.paired_carriage_2027(team);
+            if carriage > 0. {
+                out["pose"][0] = json!(s.pose[0]+carriage);
+                out["current_pose"][0] = json!(s.current_pose[0]+carriage*(s.current_pose[3]/s.pose[3]).abs().min(1.));
+            }
+        }
         out["cores"] = json!(cores);
         out["operation"] = json!(operation);
         out["operation_progress"] = json!(progress);
@@ -2558,6 +2589,20 @@ impl Engine {
     // The measured STEP plinth and the legacy court have different stops.
     pub(super) fn player_plinth_2027(&self) -> bool {
         self.player_field && self.court.field_geometry["player_terrain"] == true
+    }
+    // Offset the paired carriage by the forward projection of the grip
+    // travel at P=90. E remains in the same local fixture coordinates.
+    pub(super) fn paired_carriage_2027(&self, team: &str) -> f64 {
+        let s = &self.assemblies[team];
+        if !self.player_plinth_2027() || s.difficulty != 4 ||
+            !self.robots.iter().any(|r| r.team == team && r.dual_cargo.is_some()) {
+            return 0.;
+        }
+        let rules = &self.rules["assembly"];
+        let rise = PIN_X - n(rules,"insert_depth_m") + GRIP_X - PIN_Y;
+        let back = PIN_X + PIN_Y + n(rules,"lift_m");
+        let (sin,cos) = (90.-s.pose[4]).to_radians().sin_cos();
+        (rise*sin + back*cos) * s.pose[3].to_radians().cos()
     }
     fn core_spacing_2027(&self) -> f64 {
         if self.player_plinth_2027() { n(&self.rules["assembly"], "difficulty_4_borrowed_core_max_offset_m") }

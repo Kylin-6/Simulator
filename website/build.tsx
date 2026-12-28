@@ -3,17 +3,36 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {Mark,Signature,Wordmark,Orbit} from '../frontend/src/player/Identity';
 import {ArrowDownToLine, ChevronRight, ChevronLeft, ArrowUpRight, ArrowUp, Monitor, Smartphone, Check, Copy, TvMinimalPlay, Gamepad2} from 'lucide-react';
 import fs from 'node:fs';
+import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import game from '../package.json';
 import desktop from '../scripts/desktop-release.json';
 import mobile from '../scripts/android-release.json';
 
 const out='build/site/';
 const official='https://space.bilibili.com/zh-Hans/645940972';
+const [first,online,full,apk]=process.argv.slice(2);
+if(!full || path.basename(full)!=='ARTINX-Soul.zip') throw new Error('请指定 package_full.py 生成的 ARTINX-Soul.zip');
+const published=first==='--published' ? JSON.parse(fs.readFileSync(online,'utf8')) : null;
+const android=published?apk:first;
+if(!android) throw new Error('请提供本轮重新签名的 Android 安装包');
+execFileSync('python',['-B','android/build_apk.py','--verify-release',android],{stdio:'inherit'});
 const files=[
- ['Windows','Windows x64','云房间专用 · 需要房间密码','ARTINX-Soul-Online.exe',desktop.version],
- ['macOS','Apple 芯片 / Intel','云房间专用 · 未签名及公证','ARTINX-Soul-Online.app.zip',desktop.version],
- ['Android','Android 8.0 及以上','离线训练 · 局域网 · 云房间',`ARTINX-Soul-mobile.${mobile.versionCode}.apk`,mobile.versionName],
+ {name:'Windows 完整版',os:'Windows x64',note:'单人游戏 · 局域网联机',file:'ARTINX-Soul.zip',version:game.version,source:full},
+ {name:'Windows 线上版',os:'Windows x64',note:'云房间专用 · 需要房间密码',file:'ARTINX-Soul-Online.exe',version:desktop.version},
+ {name:'macOS 线上版',os:'Apple 芯片 / Intel',note:'云房间专用 · 未签名及公证',file:'ARTINX-Soul-Online.app.zip',version:desktop.version},
+ {name:'Android',os:'Android 8.0 及以上',note:'离线训练 · 局域网 · 云房间',file:`ARTINX-Soul-mobile.${mobile.versionCode}.apk`,version:mobile.versionName,source:android},
 ];
+function downloadInfo(file:string,source?:string) {
+ if(published && !source){
+  const entry=published[file];
+  if(!entry || !/^[a-f0-9]{64}$/.test(entry.hash) || !Number.isSafeInteger(entry.size) || entry.size<=0) throw new Error(file);
+  return entry;
+ }
+ const content=fs.readFileSync(source??path.join(online,file));
+ return {hash:createHash('sha256').update(content).digest('hex'),size:content.length};
+}
 const models=[
  ['2734','主动悬挂步兵','南京理工大学','轮组外展、瞄具侧收，降低车身穿过低矮通道。'],
  ['2735','串联腿平衡步兵','华东理工大学 · ORIGIN','双轮平衡行驶，调整起跳时机越过台阶。'],
@@ -45,21 +64,21 @@ function Page(){return <html lang="zh-CN"><head>
 <div><Heading n="01" en="GAMEPLAY">进入驾驶舱</Heading>
 <div className="modes">{[
  ['第一视角操控','左手控制底盘，右手拖动瞄准。开启自瞄后，按住开火才追踪目标，松开就能自由瞄准。'],
- ['单人训练','在安卓版离线选择阵容，和 AI 练习登阶、过洞和机动。换一台机体，再试同一条路线。'],
+ ['单人训练','在 Windows 完整版或安卓版里选择双方阵容，和 AI 练习登阶、过洞和机动。换一台机体，再试同一条路线。'],
  ['多人联机','用房间密码加入云房间，红蓝双方选择机位、准备开赛。也可以坐上观众席，切换到队友的第一视角。']
 ].map(([h,t],i)=><button key={h} aria-pressed={!i} data-mode={i}><b>{h}</b><ChevronRight size={18}/><span>{t}</span></button>)}</div></div>
 <div className="shots">{['驾驶视角','离线训练','云房间'].map((caption,i)=><figure key={caption} hidden={!!i}><img src={'game'+i+'.png'} alt={'安卓实机画面 · '+caption} loading="lazy"/><figcaption><Gamepad2 size={18}/> 游戏实录　/　{caption}</figcaption></figure>)}</div>
 </section>
 <section id="download"><div className="wrap"><Heading n="02" en="DOWNLOAD">下载游戏</Heading>
+<p>Windows 完整版已包含游戏资源。解压整个 ZIP，双击 <strong>Play-ARTINX-Soul.cmd</strong> 即可开始单人游戏或局域网联机。</p>
 <p>桌面线上版首次登录会准备约 {Math.round(Object.values(JSON.parse(fs.readFileSync("frontend/dist/release.json","utf8")).files).reduce<number>((total:number,item:any)=>total+item[1],0)/1e6)} MB 游戏资源。已有完整版可复用本地资源。</p>
-<div className="downloads">{files.map(([name,os,note,file,version],i)=>{
- const source=i===2?process.argv[2]:process.argv[3]+'/'+file;
- const content=fs.readFileSync(source),hash=createHash('sha256').update(content).digest('hex');
+<div className="downloads">{files.map(({name,os,note,file,version,source})=>{
+ const {hash,size}=downloadInfo(file,source);
  digests[file]=hash;
  return <article key={file}>
- <div className="platform">{i===2?<Smartphone/>:<Monitor/>}<h3>{name}</h3></div>
+ <div className="platform">{file.endsWith('.apk')?<Smartphone/>:<Monitor/>}<h3>{name}</h3></div>
  <div className="version">v{version}</div><p>{os}<br/>{note}</p>
- <a className="get" href={'download/'+file} download={file}><ArrowDownToLine size={18}/>下载 {['EXE','ZIP','APK'][i]}<small>{(content.length/1e6).toFixed(1)} MB</small></a>
+ <a className="get" href={'download/'+file} download={file} aria-label={'下载 '+name+' '+file}><ArrowDownToLine size={18}/>下载 {path.extname(file).slice(1).toUpperCase()}<small>{(size/1e6).toFixed(1)} MB</small></a>
  <details><summary>SHA-256 校验值</summary><code>{hash}</code></details></article>})}</div>
  <div className="notes"><a href="notices.txt">第三方声明</a></div>
 </div></section>

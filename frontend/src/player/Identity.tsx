@@ -1,11 +1,11 @@
 import {memo,useId,type ReactNode} from 'react';
 import {gameUrl} from '../mobile/device';
 
+export const markBlades="M400 53 520 122 518 229 306 107Z M173 184 292 116 386 170 173 293Z M533 130 628 184 628 327 530 381Z M173 310 268 254 268 502 173 448Z M283 404 401 471 628 340 628 449 400 580 281 511Z";
+
 export function Mark(){
   return <svg className="bay-mark" viewBox="173 53 455 527" aria-hidden>
-    <path fill="currentColor" d="M400 53 520 122 518 229 306 107Z M173 184 292 116 386 170 173 293Z
-      M533 130 628 184 628 327 530 381Z M173 310 268 254 268 502 173 448Z
-      M283 404 401 471 628 340 628 449 400 580 281 511Z M399 242 465 279 465 354 399 392 334 354 334 279Z"/>
+    <path fill="currentColor" d={markBlades}/><path fill="currentColor" d="M399 242 465 279 465 354 399 392 334 354 334 279Z"/>
   </svg>;
 }
 

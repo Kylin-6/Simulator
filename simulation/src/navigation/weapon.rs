@@ -171,6 +171,7 @@ pub(super) fn track(
     out: &mut V,
     speed: f64,
     other: &str,
+    cap: f64,
 ) -> bool {
     let team = r["team"].as_str().unwrap();
     let base = &o["bases"][other];
@@ -188,7 +189,9 @@ pub(super) fn track(
             .find(|e| e["state"] == "flying" && len(vel(e)) < 2.5 && d(e) < 5.)
             .map(|e| target_point(r, e, xy(e), true, false));
     }
-    if target.is_none() && n(&r["ammo"]) > 18. {
+    let structure = target.is_none();
+    if target.is_none() && n(&r["ammo"]) > 18.
+        && (r["role"] != "infantry" || n(&r["ammo"]) >= 30. || n(&o["remaining"]) < 30.) {
         let p = &o["positions"][format!("{other}_outpost")];
         if (p["controller"] != other || p["control"] != "full") && d(base) <= 9. {
             target = Some(target_point(r, base, xy(base), false, false));
@@ -227,7 +230,19 @@ pub(super) fn track(
     ]
     .iter()
     .any(|&k| yes(&r[k]));
-    let fire = !(progress > 0. && progress < 1.)
+    let paced = if r["role"] == "infantry" {
+        let remaining = n(&o["remaining"]);
+        let seats = list(&o["robots"]).iter().filter(|m| m["role"] == "infantry" && !yes(&m["red_card"])).count().max(1);
+        let rounds = n(&r["ammo"]) + (cap - n(&o["teams"][team]["purchased_17"])) / seats as f64;
+        let interval = if remaining < 30. { 0. } else {
+            (remaining / rounds.max(1.)).min(3.) * if structure { 1.25 } else { 0.65 }
+        };
+        let interval = if remaining >= 30. && n(&r["ammo"]) <= 15. { interval.max(1.2) } else { interval };
+        n(&o["time"]) - n(&r["last_shot_time"]) >= interval
+            && wrap(aim - n(&r["aim"])).abs() < 0.04
+            && (pitch - n(&r["pitch"])).abs() < 0.035
+    } else { true };
+    let fire = paced && !(progress > 0. && progress < 1.)
         && !locked
         && n(&r["ammo"]) > 0.
         && n(&r["heat"]) + 20. <= n(&r["max_heat"])
@@ -299,10 +314,15 @@ pub(super) fn heavy(o: &V, r: &V, speed: f64, other: &str, vulnerable: bool, out
         .any(|&k| yes(&r[k]));
         out["aim"] = json!(aim);
         out["pitch"] = json!(pitch);
+        let tracking = !locked
+            && matches!(r["launcher"].as_str(), Some("installed" | "fitted"))
+            && n(&r["ammo"]) > 0.;
+        if tracking && !r["dual_launcher"].is_null() {
+            // Hold the deployed pose while cooling or acquiring a new target.
+            out["track_launcher"] = json!(true);
+        }
         out["fire"] = json!(
-            !locked
-                && matches!(r["launcher"].as_str(), Some("installed" | "fitted"))
-                && n(&r["ammo"]) > 0.
+            tracking
                 && n(&r["heat"]) + 100. <= n(&r["max_heat"]) + 1e-8
                 && wrap(aim - n(&r["aim"])).abs() < 0.08
                 && (pitch - n(&r["pitch"])).abs() < 0.075

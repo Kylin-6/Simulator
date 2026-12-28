@@ -103,7 +103,7 @@ pub(crate) fn wrist_feed(
     let (s, c) = (bearing + delta.clamp(-turn, turn)).sin_cos();
     let adjusted = Vector3::new(horizontal * c, horizontal * s, pitch);
     let adjusted_error = miss(adjusted);
-    if r.design_slot() == 2711 && adjusted_error > 1e-12 {
+    if matches!(r.design_slot(), 2711 | 2712) && adjusted_error > 1e-12 {
         // At the near stop the wrist must bend farther to leave the
         // minimum boom length. Solve the inner radius of the same annulus.
         let (short, _) = arm_limit(arm, 2);
@@ -115,11 +115,15 @@ pub(crate) fn wrist_feed(
                 let near = Vector3::new(horizontal * cs, horizontal * sn, pitch);
                 if miss(near) < adjusted_error.min(error) { return (chassis * near).into(); }
             }
-            // A vertical feed can also leave the boom above its short stop.
-            if reach >= short {
-                let vertical = Vector3::new(0., 0., if height >= length { 1. } else { -1. });
-                if miss(vertical) < adjusted_error.min(error) { return (chassis * vertical).into(); }
-            }
+            // At the inner stop the closest grip is tangent to the boom.
+            // Use the allowed wrist swivel and pitch the tool upwards so
+            // its horizontal projection just reaches that tangent.
+            let projected = (-short * stop.cos()).clamp(0., length);
+            let pitch = (1. - (projected / length).powi(2)).sqrt();
+            let turn = stop - (projected * stop.sin()).atan2(short + projected * stop.cos());
+            let (sn, cs) = (bearing + delta.signum() * turn).sin_cos();
+            let near = Vector3::new(cs * projected / length, sn * projected / length, if height >= length { pitch } else { -pitch });
+            if miss(near) < adjusted_error.min(error) { return (chassis * near).into(); }
         }
     }
     if adjusted_error < error { (chassis * adjusted).into() } else { nominal }

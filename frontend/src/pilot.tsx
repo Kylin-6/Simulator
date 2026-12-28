@@ -90,7 +90,7 @@ function serialJumpKey(model:number|undefined,e:Pick<KeyboardEvent,'code'|'repea
 const EXIT_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']);
 const HELD_KEYS=['Space','KeyF','KeyI','KeyJ','KeyW','KeyA','KeyS','KeyD','KeyX','KeyC','ShiftLeft','ShiftRight','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
 
-export type PilotAction={move:[number,number];aim:number;pitch:number;fire:boolean;brake?:boolean;power?:number;yaw_rate?:number;yaw_boost?:number;heading?:number;leg_height?:number;jump?:number;climb?:number;rune_start?:boolean;rune_target?:RuneLock&{last_shot_time?:number};buy_ammo?:{remote:boolean;amount?:number};remote_heal?:boolean;revive?:boolean;install_launcher?:boolean;pick_unit?:boolean;return_unit?:number;assembly?:number;assembly_insert?:boolean;assembly_lift?:boolean;assembly_flip?:boolean;assembly_rotate?:number;assembly_confirm?:boolean;assembly_extract?:boolean;assembly_cancel?:boolean;aim_point?:[number,number,number];posture?:Posture;posture_enhanced?:boolean;confirm_revive?:boolean};
+export type PilotAction={move:[number,number];aim:number;pitch:number;fire:boolean;track_launcher?:boolean;brake?:boolean;power?:number;yaw_rate?:number;yaw_boost?:number;heading?:number;heavy_follow?:true;leg_height?:number;jump?:number;climb?:number;rune_start?:boolean;rune_target?:RuneLock&{last_shot_time?:number};buy_ammo?:{remote:boolean;amount?:number};remote_heal?:boolean;revive?:boolean;install_launcher?:boolean;pick_unit?:boolean;return_unit?:number;assembly?:number;assembly_insert?:boolean;assembly_lift?:boolean;assembly_flip?:boolean;assembly_rotate?:number;assembly_confirm?:boolean;assembly_extract?:boolean;assembly_cancel?:boolean;aim_point?:[number,number,number];posture?:Posture;posture_enhanced?:boolean;confirm_revive?:boolean};
 // The 2027 sentry fights from one of three stances; the engine switches them through the same
 // per-robot action channel the rest of the pilot's commands use.
 export type Posture='attack'|'defense'|'move';
@@ -131,7 +131,7 @@ const pct=(value:number,max:number)=>`${Math.max(0,Math.min(1,max>0?value/max:0)
 
 // Only identical steering levels may be coalesced. Explicit orders, assist,
 // transformations and every change of trigger state stay in the ordered lane.
-const LEVEL_FIELDS=new Set(['move','aim','pitch','fire','yaw_rate','power','brake','heading','yaw_boost','leg_height']);
+const LEVEL_FIELDS=new Set(['move','aim','pitch','fire','track_launcher','yaw_rate','power','brake','heading','heavy_follow','yaw_boost','leg_height']);
 function steeringCadence(){
   let previous='',last=0,refreshing=false,revision=0;
   return (action:PilotAction,assist:string|undefined,edge:boolean,now:number)=>{
@@ -152,7 +152,7 @@ function steeringCadence(){
   };
 }
 
-function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?:[number,number];fire:boolean;boost:boolean;limit:number;legHeight?:number|null;jump?:number|null;climb?:boolean;twoWheels?:boolean}):PilotAction{
+function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?:[number,number];fire:boolean;boost:boolean;limit:number;legHeight?:number|null;jump?:number|null;climb?:boolean;twoWheels?:boolean;heavyFollow?:boolean}):PilotAction{
   const forward=options.stick?.[1]??((keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0));
   // While spinning, A/D choose the rotation direction instead of strafing.
   const strafe=spin?0:options.stick?.[0]??((keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0));
@@ -175,6 +175,9 @@ function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?
   if(spin)action.yaw_rate=spin;
   else{
     action.heading=action.aim;
+    // AI and a parked arm can also command an absolute heading. Record the
+    // pilot's choice explicitly so replay and offline physics agree.
+    if(options.heavyFollow)action.heavy_follow=true;
     // Two-wheel robots cannot strafe. Turn only for the lateral component
     // and drive S in reverse; never pick the opposite nose from a stale pose.
     if(options.twoWheels&&strafe){
@@ -1104,6 +1107,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         ? false
         : (robot.max_heat||0)<=0||robot.heat+reserve<=robot.max_heat;
       let action=command(aim,pitch,keys.current,spin,{stick:stick.current,fire:wantsFire&&heatFits,boost,limit:robot.power_limit||100,
+        heavyFollow:robot.role==='heavy'&&!openRef.current&&!assemblyOpen.current&&!(robot.dual_launcher&&wantsFire),
         legHeight,jump:leap,climb:stepClimbFor(live,pose)>0&&inBalanceStance(pose,foldWanted.current),twoWheels:!!legs});
       if(target){
         if(runeShot.current&&!heatFits){runeShot.current=null;setNotice('热量保护 · 本次未发射');}
@@ -1214,6 +1218,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         // point is past the flat arc's reach: a round fired anyway would just fly off and fall
         // short, so the trigger is refused until the crosshair sits on a reachable point.
         else{lobShot.current=null;action.fire=false;}
+      }
+      // Keep the chest mount deployed during the heat guard. Releasing the
+      // trigger cancels tracking immediately, even during a cooling interval.
+      if(robot.dual_launcher&&heldFire&&!heatFits&&!assemblyOpen.current&&(!lobRef.current||action.aim_point)){
+        action.track_launcher=true;
       }
       if(offline){
         const point=action.aim_point??assisted?.plate?.point;

@@ -183,14 +183,34 @@ impl Traffic {
         } else if action.get("pick_unit").is_none() {
             return;
         }
-        let reach: f64 = if r.arm_count == 2 { 0.48 } else { 0.60 };
+        // At the side columns the exit lies directly ahead of a shoulder.
+        // Leave enough distance for the fully retracted boom and tool.
+        let reach: f64 = if r.dual_cargo.is_some() {
+            let arm = &model["arm"];
+            n(&arm["base_m"][0]) + n(&arm["limits"][2][0]) + n(&arm["tool_length_m"])
+                + n(&arm["grasp_tolerance_m"]) / 2.
+        } else if r.arm_count == 2 { 0.48 } else { 0.60 };
         let feed = point(&units[0]["feed"]);
         let h = feed[1].atan2(feed[0]);
         let center = units
             .iter()
             .fold([0.; 2], |p, u| plus(p, 1., point(&u["bore"])))
             .map(|v| v / units.len() as f64);
-        let delta = sub(plus(center, -reach, feed), [r.x, r.y]);
+        let tolerance = n(&model["arm"]["grasp_tolerance_m"]);
+        let mut stop = plus(center, -reach, feed);
+        // Once the side columns are empty, put the centre pair on the
+        // side of the empty bay. A straight return avoids crossing the deck.
+        if let Some(cargo) = &r.dual_cargo {
+            let right = [-feed[1], feed[0]];
+            if cargo.bays[0].is_some() != cargo.bays[1].is_some()
+                && units.iter().filter(|u| yes(&u["available"])).all(|u|
+                    dot(sub(point(&u["bore"]), center), right).abs() < tolerance)
+            {
+                let direction = if cargo.bays[0].is_none() { 1. } else { -1. };
+                stop = plus(stop, direction * tolerance * 1.5, right);
+            }
+        }
+        let delta = sub(stop, [r.x, r.y]);
         if r.unit_pickup.is_none() && !units.iter().any(|u| yes(&u["available"])) {
             return;
         }
@@ -201,7 +221,6 @@ impl Traffic {
         if r.unit_pickup.is_some() {
             return;
         }
-        let tolerance = n(&model["arm"]["grasp_tolerance_m"]);
         let margin = tolerance / 2.;
         let gap = len(delta);
         let response = DT + 1. / n(&model["velocity_gain_per_s"]);

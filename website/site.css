@@ -59,7 +59,13 @@ h2{font-size:clamp(32px,3.2vw,54px);letter-spacing:.035em;margin:9px 0 25px}
 .shots img{display:block;width:100%;aspect-ratio:2.16;object-fit:contain;background:#090619;border:1px solid var(--line)}
 .shots figcaption{font:14px monospace;color:var(--mute);gap:10px;margin-top:16px}
 #download{background:linear-gradient(120deg,#211445,#100b24);border-block:1px solid var(--line)}
-#download h2{margin-bottom:8px}.downloads{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:35px 0 24px;align-items:start}
+#download h2{margin-bottom:8px}
+#download strong{color:white;overflow-wrap:anywhere}
+.downloads{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin:35px 0 24px;align-items:start}
+.downloads article:first-child{border-color:var(--signal);background:linear-gradient(145deg,#33205b,#150e28)}
+.downloads article:first-child svg:not(.get svg){color:var(--signal)}
+.platform h3{font-size:clamp(19px,1.5vw,24px)}
+@media(max-width:1279px){.downloads{grid-template-columns:repeat(2,1fr)}}
 article{padding:clamp(18px,2.15vw,38px);background:#150e28;border-top:3px solid #935cff;min-width:0}
 .platform{gap:14px;font-size:24px}.platform svg{color:#b89cff;width:28px;height:28px}
 .version{font:14px monospace;color:#c4acff;margin:5px 0 18px}

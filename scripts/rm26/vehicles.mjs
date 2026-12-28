@@ -5,10 +5,11 @@ import {speed17,armor,gamePlates,lightBar,group,geo,disc,box,ring,plate,oct,pane
   carbon,black,edge,silver,steel,rubber,white,blue,glass,copper,sides,PI,turn} from '../tunnel_trio/parts.mjs'
 import {honeycomb,truss,profile,conduit,optics} from './fabrication.mjs'
 import {bitLift} from './dreamChaser.mjs'
-import {taurusYaw,taurusLink,taurusHarness,taurusPitch} from './taurus.mjs'
+import {taurusYaw,taurusFork,taurusLink,taurusHarness,taurusPitch} from './taurus.mjs'
 import {legMounts} from './legMounts.mjs'
 import {dressChassis,bitWheelWell,rearOmniLight,legSuspension} from './chassisDetails.mjs'
 import parts from './tcr.json' with {type:'json'}
+import {computerBay} from './tcrBay.mjs'
 
 export const alignment=.12
 const tcrGeometry={arm:98.842084,offset:-15.173744,reach:200.28}
@@ -21,7 +22,7 @@ export const vehicles=[
   {slot:2737,key:'TCR4',name:'嘉庚 TCR 折叠全向步兵',focus:'开源版，滑轨悬挂、八角防撞框与直驱折叠云台',family:'tcr',r:76.5,axle:173.25465,track:173.22774,deck:96,hinge:159,...tcrGeometry,low:204,seconds:.8,limits:[-12,24]},
   {slot:2738,key:'TCR4Leg',name:'嘉庚 TCR 四腿压缩步兵',focus:'四个单关节摆臂外展，麦轮贴地，云台同时收低',family:'legs',r:64,deck:170,hinge:218,...tcrGeometry,low:198,forward:44,seconds:.75,limits:[-12,24]},
   {slot:2775,key:'Taurus7',name:'华农 Taurus 过洞哨兵',focus:'大 Yaw 左置灯条，前侧单雷达，前置小 Yaw 带动云台向后收拢',family:'taurus',r:77.5,axle:182.71,track:178.71,deck:111,hinge:182,arm:123,offset:0,low:219,reach:164,forward:106,seconds:.8,limits:[-20,60]},
-  {slot:2776,key:'DreamChaser7',name:'北理工追梦变形哨兵',focus:'前后车架展开，鹅颈云台下沉 90 mm。偏航和俯仰均由 4310 电机通过同步带驱动',family:'bit',r:75,axle:171,track:182,deck:106,hinge:236,arm:49,offset:0,low:195,reach:181,seconds:1.05,limits:[-12,24]},
+  {slot:2776,key:'DreamChaser7',name:'北理工追梦变形哨兵',focus:'前架前移 32 mm，后架后移 16 mm，云台联动下沉 119 mm。升台时轮组同步向中间收拢',family:'bit',r:75,axle:171,track:182,deck:106,hinge:236,arm:49,offset:0,low:166,reach:192,seconds:1.05,limits:[-12,24]},
 ]
 const ivory=white.clone(),loom=black.clone()
 ivory.color.setHex(0xe3e1cf);loom.color.setHex(0x253d82)
@@ -100,11 +101,11 @@ function fourLegs(root,deck,m,poses){
 }
 
 
-function omni(root,deck,m,slides){
+function omni(root,deck,m,frames){
   const c=m.family==='tcr',b=m.family==='bit',t=m.family==='taurus'
   for(let i=0;i<4;i++){
     const sx=i<2?-1:1,sz=i%2?-1:1
-    const host=b?slides[i<2?0:1]:root
+    const host=b?frames[i<2?0:1]:root
     const frame=group(host,'Axle'+i,m.axle*sx,m.r-(b?m.deck:0),m.track*sz)
     frame.rotation.y=Math.atan2(sx,sz)
     const wheel=group(frame,'Wheel_'+i)
@@ -193,23 +194,25 @@ function forwardRadar(yaw,m){
   }
   wire(mount,black,[[-70,-28,-10],[-50,-9,-32],[-12,-10,-18],[0,-6,0]],3)
 }
-function frameSlides(deck,m,poses){
-  // The four guides and side armour stay at the same height. Both
-  // fore and aft carriages translate before the yaw platform settles.
+function bitChassis(deck){
+  // The base is open under the yaw motor throughout the lift stroke.
   const sockets=[]
   for(const s of sides)for(const k of sides){
     sockets.push(oct(9,8,2).map(([x,z])=>[x+48*s,z+72*k]))
   }
-  profile(deck,black,0,-40,0,oct(90,83,12),8,sockets,1).rotation.x=PI/2
+  // Extend the yaw opening locally for both retracting rigid screens.
+  const opening=[[-78,-31],[-69,-40],[58,-40],[58,-62],[68,-62],[68,-40],[69,-40],[78,-31],
+    [78,31],[69,40],[68,40],[68,62],[58,62],[58,40],[-69,40],[-78,31]]
+  profile(deck,black,0,-40,0,oct(90,83,12),8,[...sockets,opening],.4).rotation.x=PI/2
   const halves=sides.map((s,i)=>{
-    const frame=group(deck,i?'FrontSlide':'RearSlide')
+    const frame=group(deck,i?'FrontFrame':'RearFrame')
     for(const side of sides){
-      const tray=group(frame,'',s*169,53,side*83)
+      const tray=group(frame,'',s*169,s>0?30:37,side*83)
       if(s<0)tray.rotation.y=PI
-      honeycomb(tray,0,0,0,138,146,12)
-      bitWheelWell(tray,side*s)
-      rod(tray,edge,[-68,-56,0],[-104,-56,0],7)
-      wire(tray,rubber,[[14,-12,54],[-12,-9,58],[-45,-10,55],[-65,-24,45]],4)
+      if(s>0)honeycomb(tray,0,0,side*29,138,88,12)
+      bitWheelWell(tray,side*s,s>0)
+      rod(tray,edge,[-68,-56,0],[-87,-56,0],7)
+      wire(tray,rubber,[[14,-12,54],[-12,-9,58],[-45,-10,55],[-65,-24,45]].map(([x,y,z])=>[x,y,s>0?side*z:z]),4)
       // The two side tongues telescope past one another. Their vertical
       // separation keeps the surfaces distinct in the full-length overlap.
       const cheek=group(frame,(side>0?'Right':'Left')+(s>0?'FrontTongue':'RearTongue'),s*42,s>0?54:45,side*134)
@@ -225,20 +228,14 @@ function frameSlides(deck,m,poses){
         box(cheek,black,0,-13,side*37,187,23,8,2)
       }else box(cheek,black,0,-15,side*14,187,19,8,2)
       for(let j=0;j<2;j++)box(cheek,steel,-s*36,-14,side*(s>0?43:8),98,4,4,1).translateY(j*7-3.5)
-      // Fill the shoulders right up to the moving runners.
-      honeycomb(frame,s*95,52,side*53,43,100,10)
-      box(frame,edge,s*94,44,side*74,37,11,12)
-      box(frame,black,s*96,10,side*56,30,58,74,4)
+      honeycomb(frame,s*99,50,side*95,34,32,10)
+      box(frame,edge,s*99,44,side*92,34,11,12)
+      box(frame,black,s*96,10,side*95,30,58,30,4)
     }
-    honeycomb(frame,s*203,45,0,62,129,11)
     const base=group(frame,'',s*160,-36,0)
     if(s<0)base.rotation.y=PI
     profile(base,carbon,0,0,0,[[-58,-151],[0,-151],[58,-93],[58,93],[0,151],[-58,151]],9).rotation.x=PI/2
     for(const z of sides)box(frame,steel,s*136,-35,z*91,181,13,13)
-    poses.push(t=>{
-      const extension=Math.min(1,Math.max(0,(t-.04)/.26))
-      frame.position.x=24*s*extension*extension*(3-2*extension)
-    })
     return frame
   })
   for(const side of sides){
@@ -246,26 +243,32 @@ function frameSlides(deck,m,poses){
     box(rail,carbon,0,-3,0,166,84,8,5)
     box(rail,black,0,-38,side*2,196,13,26,3)
     box(rail,edge,0,33,0,173,10,24)
-    const bridge=truss(rail,steel,0,62,-side*11,142,23,5,5)
-    bridge.rotation.x=PI/2
+    const beam=group(rail,'UpperBeam'+rail.name,0,110,-side*16)
+    plate(beam,silver,0,0,0,oct(83,11,4),6,[-44,-22,0,22,44].map(x=>[x,0,7.5])).rotation.x=PI/2
+    for(const s of sides){
+      box(beam,edge,s*77,-32,9*side,10,59,8,2)
+      disc(beam,steel,s*77,4,8*side,4,2,'y',12)
+    }
     for(const s of sides){
       // The tee flange (74..78 from centre) is captured inside the web.
       // Its stem slides in the 10.6 mm gap between the two retaining lips.
       const post=group(rail,s>0?'ForwardGuide'+rail.name:'AftGuide'+rail.name,s*48,0,0)
       const slot=[[-11,-8],[-5.3,-8],[-5.3,-5.8],[-7.8,-5.8],[-7.8,-.2],[7.8,-.2],[7.8,-5.8],[5.3,-5.8],[5.3,-8],[11,-8],[11,5],[-11,5]]
       profile(post,edge,0,22,-33*side,slot,152,[],.4).rotation.x=side*PI/2
-      box(post,black,0,4,-15*side,17,60,26,2)
-      box(post,black,0,72,-23*side,23,43,10,2)
+      // Keep the cam lane clear between the guide and the outboard web.
+      box(post,black,0,4,-26*side,17,60,4,1)
+      box(post,black,0,4,-10*side,17,60,16,2)
+      box(post,black,0,72,-26*side,23,43,4,2)
       for(const k of sides)box(post,black,k*12,72,-32*side,2,43,15,1)
-      for(const y of [58,86])disc(post,silver,0,y,-17*side,2.3,2,'z',8)
-      disc(rail,steel,s*61,64,-side*11,5,5,'y')
-      disc(rail,black,s*61,67,-side*11,2.5,2,'y',8)
+      for(const y of [58,86])disc(post,silver,0,y,-25*side,2.3,2,'z',8)
+      box(post,edge,0,100,-side*26,17,14,4,1)
+      box(post,edge,0,106,-side*18,17,2,20,1)
       box(rail,black,s*65,-11,side*28,21,55,73,3)
       box(rail,steel,s*65,16,side*32,11,5,70)
     }
     honeycomb(rail,0,-36,side*86,126,130,12)
     for(const s of sides)box(rail,steel,s*59,-29,side*84,7,8,128)
-    // The long run stays under the sliding tongues in a single black sleeve.
+    // A single sleeve protects the cable below the fixed side cover.
     wire(rail,rubber,[[-94,0,side*54],[-64,12,side*53],[50,12,side*54],[94,0,side*51]],5)
     for(const x of [-53,53])box(rail,black,x,12,side*54,9,13,14,2)
     if(side===1)panel(rail,white,39,11,90,60,93,4,5)
@@ -275,6 +278,7 @@ function frameSlides(deck,m,poses){
 function rear(p,m,sentry){
   if(m.family==='taurus')return taurusYaw(p,m,sentry)
   if(m.family==='tcr')return rearOmniLight(p)
+  if(m.family==='bit')return lightBar(p,blue,-203,84,0,-PI/2,0)
   const l=m.family==='legs',x=l?-240:-189,y=l?92:66
   const bar=lightBar(p,blue,x,y,0,-PI/2,-.23)
   for(const s of sides){
@@ -302,11 +306,20 @@ function driveHead(head,m){
     disc(head,black,f,17,z,18,4,'y')
     disc(head,steel,f,20,z,8,2,'y',12)
     flat(head,black,x*.53,-19,s*18,x*.84,31,3)
-    for(let j=0;j<3;j++)disc(head,edge,x-60,(-1+j)*10,s*51,4.8,62,'x',10)
+    // The cantilever runs outside the wheel rim, then steps in to the
+    // underside of the camera deck. Keep the two sight apertures open.
+    profile(head,carbon,0,0,s*62,[[43,20],[52,5],[82,-15],[113,-15],
+      [125,-6],[125,18],[110,21]],4,
+      [[[54,14],[83,-8],[93,-8],[78,14]],[[86,14],[102,-8],[115,-6],[115,14]]],2)
+    for(const j of [52,84,119]){
+      disc(head,steel,j,16,s*64,2.2,1.6,'z',6)
+      box(head,edge,j,18,s*58,8,5,6,1)
+    }
+    box(head,edge,98,-14,s*47,32,5,29,1)
   }
   speed17(head,x,0,0)
   group(head,'Bore',x,0,0)
-  optics(head,[x-9,2,74],[x-3,2,-72],true)
+  optics(head,[x-9,2,74],[x-3,1,-75],true)
   const cap=group(head,'',0,22,0)
   cap.rotation.x=PI/2
   const w=96
@@ -397,10 +410,11 @@ function tcrArm(yaw,hinge,level,head,m,poses){
   const retainer=group(upper)
   retainer.rotation.z=Math.atan2(8.485281,-8.485281)-Math.atan2(3.145190,-11.580491)
   add(retainer,[1185],steel,...offset)
-  add(head,[1213,1270,1271,1194],carbon,...offset)
+  add(head,[1213,1270,1271],carbon,...offset)
   add(head,[1202,1214,1215,1216,1217,1258,1259,1260,1266,1268],steel,...offset)
   add(head,[1193,1198,1199,1203,1272],black,...offset)
   add(head,[1187,1196],rubber,...offset)
+  computerBay(head,...offset)
   const shaft=group(yaw,'UwbCoupler',-42.286168,153.609094-m.deck,0)
   const tray=group(hinge,'UwbTray',-45.658417,132.345415,0)
   add(shaft,[1278],edge,-42.286168,153.609094)
@@ -435,19 +449,15 @@ function turret(deck,m,sentry,poses){
       ring(az,steel,0,mount-3,0,38,4,3,'y',36)
       for(let j=0;j<9;j++)disc(az,black,31*Math.cos(j*turn/9),mount,31*Math.sin(j*turn/9),2.3,3,'y',8)
     }
+    taurusFork(az,level,hx,mount)
     for(const s of sides){
       const z=s*46
       taurusLink(hinge,s,m.arm)
       hub(hinge,0,0,z,13,17)
       hub(hinge,0,m.arm,z,15,14)
-      box(az,black,hx,mount-6,z,46,26,17,4)
-      brace(az,hx-23,mount-10,z,23,10,12,9,edge)
-      brace(level,-14,1,z,35,0,14,10,black)
       if(t&&s===1){
         const tie=group(az,'PitchTie',hx-25,mount,65)
         taurusHarness(tie,az,level,hx,mount,m.arm)
-        brace(level,-25,0,65,25,0,10,6)
-        brace(az,hx-25,mount,65,25,0,10,6)
         poses.push(()=>{tie.rotation.z=hinge.rotation.z})
       }
     }
@@ -476,7 +486,7 @@ export function build(m){
   const sentry=m.slot===2775||m.slot===2776,legs=m.family==='legs',t=m.family==='taurus',c=m.family==='tcr'
   deck.userData.foldAlignment=alignment;deck.userData.rm27=m.key;deck.userData.sentryBadge=sentry
   const poses=[]
-  const bit=m.family==='bit',slides=bit?frameSlides(deck,m,poses):null
+  const bit=m.family==='bit',frames=bit?bitChassis(deck):null
   const dx=t?267:legs?238:c?255:248,dz=t?263:legs?158:c?255:260
   if(!bit){
     if(c||legs)tcrDeck(deck,m,legs)
@@ -499,11 +509,14 @@ export function build(m){
   }
   const plates=[]
   for(const [i,[x,z,a]] of [[dx,0,PI/2],[0,-dz,PI],[-dx,0,-PI/2],[0,dz,0]].entries()){
-    const host=bit&&(i===0||i===2)?slides[i===0?1:0]:deck
-    const stand=group(host,'Support'+i,x,0,z);stand.rotation.y=a
+    const host=bit&&(i===0||i===2)?frames[i===0?1:0]:deck
+    // Lower the front mount as a unit to clear the recessed bore and lens.
+    const dy=bit&&i===0?-22:0
+    const stand=group(host,'Support'+i,x,dy,z);stand.rotation.y=a
     const flank=legs&&z!==0
     if(flank)box(stand,black,0,-21,-42,133,48,67,5)
     else if(legs&&x>0)box(stand,black,0,0,-32,133,90,47,5)
+    else if(bit&&i===0)box(stand,black,0,0,-34.5,133,90,52,5)
     else box(stand,black,0,0,-42,133,90,67,5)
     for(const s of sides){
       if(flank)panel(stand,edge,s*68,0,-20,7,91,12)
@@ -514,16 +527,16 @@ export function build(m){
         else box(stand,steel,s*67,h,-44,6,7,70)
       }
     }
-    const p=armor(host,blue,legs?'4':'',x,0,z,a)
+    const p=armor(host,blue,legs?'4':'',x,dy,z,a)
     plates.push(p.children[0])
   }
   if(legs){
     fourLegs(root,deck,m,poses)
     legMounts(deck)
   }
-  else omni(root,deck,m,slides)
-  const {bar,yaw,head}=bit?bitLift(deck,m,poses,rear(slides[0],m,true)):turret(deck,m,sentry,poses)
-  dressChassis({root,deck,m,slides,legs,bit,t,c})
+  else omni(root,deck,m,frames)
+  const {bar,yaw,head}=bit?bitLift(deck,m,poses,frames,rear(frames[0],m,true)):turret(deck,m,sentry,poses)
+  dressChassis({root,deck,m,legs,bit,t,c})
   // Bring the lower roller tangent to the driving plane at the neutral wheel phase.
   root.updateMatrixWorld(true)
   const wheel=root.getObjectByName('Wheel_0')

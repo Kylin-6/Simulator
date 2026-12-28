@@ -10,6 +10,9 @@ const PIVOT: [f64; 3] = [0.117, 0.0, 0.373];
 const SPINE: f64 = 0.286;
 const DOCK: f64 = 0.087;
 const EXIT: f64 = 0.304;
+// Use the heavy controller's existing acquisition window for fine yaw.
+// The swerve chassis handles changes of bearing outside this window.
+pub(super) const YAW_TRIM: f64 = 0.08;
 
 #[derive(Default, Clone, Copy, Serialize, Deserialize)]
 pub struct DualLauncher {
@@ -25,6 +28,15 @@ fn signed(a: f64) -> f64 {
 }
 
 impl DualLauncher {
+    pub(super) fn available(r: &Robot, a: &Action) -> bool {
+        r.powered && !r.launcher_fault
+            && a.rpc["pick_unit"] != true
+            && !a.rpc["assembly"].is_number()
+            && r.unit_pickup.is_none()
+            && r.arm_mode == "stow" && r.arm2_mode == "stow"
+            && !r.dual_cargo.as_ref().is_some_and(|c| c.extension > 0.)
+    }
+
     pub(super) fn muzzle(&self, r: &Robot) -> ([f64; 3], [f64; 3]) {
         let (sy, cy) = self.yaw.sin_cos();
         let u = self.rise;
@@ -49,13 +61,7 @@ impl DualLauncher {
         let step = dt / DEPLOY_SECONDS;
         let yaw_step = design["turret_yaw_rate_rad_s"].as_f64().unwrap() * dt;
         let pitch_step = design["turret_pitch_rate_rad_s"].as_f64().unwrap() * dt;
-        let busy = a.rpc["pick_unit"] == true
-            || a.rpc["assembly"].is_number()
-            || r.unit_pickup.is_some()
-            || r.arm_mode != "stow"
-            || r.arm2_mode != "stow"
-            || r.dual_cargo.as_ref().is_some_and(|c| c.extension > 0.);
-        self.trigger = enabled && r.powered && !r.launcher_fault && !busy;
+        self.trigger = enabled && Self::available(r, a);
         self.ready = false;
         if !self.trigger {
             // Re-centre independently of the live sight. Fold only after the
@@ -75,7 +81,11 @@ impl DualLauncher {
             return;
         }
         self.rise = 1.;
-        let (sy, cy) = a.aim.unwrap_or(r.aim).sin_cos();
+        let target = a.aim.unwrap_or(r.aim);
+        let error = signed(target - r.heading);
+        // Limit the horizontal correction before converting to body space so
+        // a banked chassis can still compensate for the slope.
+        let (sy, cy) = (r.heading + error.clamp(-YAW_TRIM, YAW_TRIM)).sin_cos();
         let (sp, cp) = a.pitch.sin_cos();
         let desired = Vector3::new(cy * cp, sy * cp, sp);
         let local = Engine::camera_rotation(r).inverse() * desired;
@@ -89,6 +99,7 @@ impl DualLauncher {
         );
         // Same muzzle-axis error as the existing 2027 physical slew check.
         let actual = Vector3::from(self.muzzle(r).1);
-        self.ready = (actual - desired).norm_squared() <= 0.002_f64.powi(2);
+        self.ready = error.abs() <= YAW_TRIM
+            && (actual - desired).norm_squared() <= 0.002_f64.powi(2);
     }
 }

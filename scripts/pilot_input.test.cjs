@@ -127,6 +127,33 @@ test('305 turns onto a lateral course only while strafing and restores the same 
   assert.equal(action().heading,action('KeyW').heading);
 });
 
+test('heavy follow survives throttle release and refresh, but never overrides spin',()=>{
+  const heavy=(keys,spin=0)=>command(Math.PI/2,0,new Set(keys),spin,{fire:false,boost:false,limit:50,heavyFollow:true});
+  const drive=heavy(['KeyW']),release=heavy([]);
+  assert.equal(drive.heavy_follow,true);
+  assert.equal(drive.power,50);
+  assert.ok(Math.abs(drive.move[0])<1e-9&&drive.move[1]===1);
+  assert.equal(release.heavy_follow,true);
+  assert.equal(release.heading,drive.heading);
+  assert.equal(Math.hypot(...release.move),0);
+  assert.equal(heavy([],4).heavy_follow,undefined);
+  assert.equal(input().heavy_follow,undefined);
+  const send=steeringCadence();
+  assert.equal(send(drive,undefined,false,0).canPipeline,true);
+  assert.equal(send(drive,undefined,false,1),null);
+  assert.equal(send(release,undefined,false,2).canPipeline,true);
+});
+
+test('a held dual launcher cooling between rounds sends a distinct release even while fire stays off',()=>{
+  const send=steeringCadence();
+  const cooling={...input(),track_launcher:true};
+  send(cooling,undefined,false,0).done();
+  assert.equal(send(cooling,undefined,false,SEND_MS),null);
+  const release=send(input(),undefined,false,SEND_MS+1);
+  assert.equal(release.refresh,false);
+  release.done();
+});
+
 test('an outstanding refresh cannot stall a change or reject a newer press',()=>{
   const send=steeringCadence();
   send(input(),undefined,false,0).done();

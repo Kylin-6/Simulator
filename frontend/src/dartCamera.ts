@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type {Frame,Robot,TeamId} from './types';
+import type {Frame,MatchEvent,Robot,TeamId} from './types';
 
 type TargetMark={x:number;y:number;width:number;height:number};
 type InstrumentPanel=(pitch:number,heading:number,target:TargetMark|null)=>void;
 type Screen={
-  ctx:CanvasRenderingContext2D;eye:THREE.PerspectiveCamera;descending:boolean;
+  ctx:CanvasRenderingContext2D;eye:THREE.PerspectiveCamera;ready:boolean;
+  filter:string;green:boolean;contact?:{event:MatchEvent;body?:THREE.Object3D};frozen:boolean;
   instruments?:InstrumentPanel;pitch:number;heading:number;
 };
 
@@ -56,16 +57,24 @@ export class DartCamera {
     canvas.hidden=true;
     const ctx=canvas.getContext('2d',{alpha:false});
     if(!ctx)return;
-    // Apply the filter at sensor resolution. Reducing the raw RGB image
-    // first can blend the small green emitter into its dark housing.
-    if('filter' in ctx)ctx.filter=filter;
-    else canvas.style.filter=filter;
+    if('filter' in ctx)ctx.filter='none';
+    else canvas.style.filter='none';
     const eye=new THREE.PerspectiveCamera(64,canvas.width/canvas.height,.01,80);
-    this.screens.set(fired,{ctx,eye,descending:false,instruments,pitch:0,heading:0});
+    this.screens.set(fired,{ctx,eye,filter,green:false,ready:false,frozen:false,instruments,pitch:0,heading:0});
     return ()=>{
+      canvas.hidden=true;
       this.screens.delete(fired);
       if(!this.screens.size)this.face=undefined;
     };
+  }
+
+  // The render loop may skip the impact tick. The HUD also supplies the
+  // same decision from the match log. Render it once, in either order.
+  finish(event:MatchEvent,body?:THREE.Object3D){
+    if(event.team!==this.team||event.fired==null||(event.type!=='dart_hit'&&event.type!=='dart_miss'))return;
+    const screen=this.screens.get(event.fired);
+    if(!screen||screen.frozen||screen.contact&&!body)return;
+    screen.contact={event,body};
   }
 
   // The mesh origin is the nose. Its interpolated world-space axis is
@@ -73,8 +82,24 @@ export class DartCamera {
   track(fired:number,tip:THREE.Vector3,axis:THREE.Vector3){
     const screen=this.screens.get(fired);
     if(!screen)return;
-    screen.descending=axis.y<=0&&axis.lengthSq()>0;
-    if(!screen.descending)return;
+    screen.ready=axis.lengthSq()>0;
+    screen.contact=undefined;
+    screen.frozen=false;
+    if(screen.ready)this.orient(screen,tip,axis);
+  }
+
+  private orient(screen:Screen,tip:THREE.Vector3,axis:THREE.Vector3){
+    // Fixed darts and the climb use the full-colour image. Only a guided
+    // descent uses the 520 nm filter and the two-sensor recognition overlay.
+    const green=!!screen.filter&&axis.y<=0;
+    if(green!==screen.green){
+      screen.green=green;
+      const filter=green?screen.filter:'none';
+      // Filter at sensor resolution before shrinking simultaneous views.
+      const {ctx}=screen,{canvas}=ctx;
+      if('filter' in ctx)ctx.filter=filter;
+      else canvas.style.filter=filter;
+    }
     screen.eye.position.copy(tip);
     screen.eye.lookAt(this.look.addVectors(tip,axis));
     // World X/Z are field X/Y. Positive heading turns clockwise on the
@@ -134,8 +159,22 @@ export class DartCamera {
       Math.max(darts.blind_until,hangar.fpv_blocked_until??0)>frame.time;
     for(const [fired,screen] of this.screens){
       const {ctx,eye}=screen,{canvas}=ctx;
-      if(blocked||!screen.descending||!darts.flights.some(f=>f.fired===fired)){
+      if(blocked||!screen.ready){
         if(!canvas.hidden)canvas.hidden=true;
+        continue;
+      }
+      if(screen.frozen)continue;
+      if(screen.contact){
+        // The referee records a point inside the detector or airframe.
+        // Stop up to 18 cm short along the last visible segment to keep
+        // the impact in view, including after a dropped snapshot.
+        const {x,y,z}=screen.contact.event;
+        if(x==null||y==null||z==null){screen.frozen=true;continue;}
+        const tip=this.world.set(x-frame.court.width/2,z,y-frame.court.height/2);
+        const axis=this.projection.subVectors(tip,eye.position),distance=axis.length();
+        if(distance>0)this.orient(screen,tip.addScaledVector(axis,-Math.min(.18,distance)/distance),axis);
+      }else if(!darts.flights.some(f=>f.fired===fired)){
+        canvas.hidden=true;
         continue;
       }
       const source=gl.domElement,ratio=gl.getPixelRatio();
@@ -145,15 +184,19 @@ export class DartCamera {
       gl.getViewport(this.viewport);
       gl.getScissor(this.scissor);
       const test=gl.getScissorTest();
+      const body=screen.contact?.body,visible=body?.visible;
       try{
+        if(body)body.visible=false;
         gl.setScissorTest(true);
         gl.setViewport(0,0,w/ratio,h/ratio);
         gl.setScissor(0,0,w/ratio,h/ratio);
         gl.render(scene,eye);
         ctx.drawImage(source,0,source.height-h,w,h,0,0,canvas.width,canvas.height);
-        screen.instruments?.(screen.pitch,screen.heading,this.targetMark(scene,screen));
+        screen.instruments?.(screen.pitch,screen.heading,screen.green?this.targetMark(scene,screen):null);
+        if(screen.contact)screen.frozen=true;
         if(canvas.hidden)canvas.hidden=false;
       }finally{
+        if(body)body.visible=visible!;
         gl.setScissorTest(test);
         gl.setViewport(this.viewport);
         gl.setScissor(this.scissor);

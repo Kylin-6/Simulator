@@ -83,30 +83,58 @@ impl View<'_> {
             return state.heal
                 || due && (ammo == 0. || ammo < 45. && (held(home, team) || covered(o, r, home)));
         }
-        if ammo >= 25. || !list(&r["pending_ammo"]).is_empty() {
+        if ammo >= 30. || !list(&r["pending_ammo"]).is_empty() {
+            state.refill_since = None;
             return state.heal;
         }
         let p = &self.rules["economy"]["ammo"]["17mm"];
-        let left = n(&p["team_purchase_cap"]) - n(&economy["purchased_17"]);
+        let cap = n(&p["team_purchase_cap"]);
+        let left = cap - n(&economy["purchased_17"]);
         let batch = n(&p["local_batch"]);
+        let remote = n(&p["remote_batch"]);
         let coins = n(&economy["resources"]);
-        if left < batch {
+        let remaining = n(&o["remaining"]);
+        // Two opening loads, then release the balance gradually until the last minute.
+        let reserve = (cap - 2. * remote) * ((remaining - 60.) / (t + remaining - 60.).max(1.)).clamp(0., 1.);
+        // Never strand an empty seat behind the pacing reserve. Keep a local
+        // refill for the other low infantry, even if it is still on the way.
+        let partner = list(&o["robots"]).iter().find(|m|
+            m["role"] == "infantry" && m["slot"] != r["slot"] && !yes(&m["red_card"])
+            && n(&m["ammo"]) < 30. && list(&m["pending_ammo"]).is_empty());
+        let share = if partner.is_some() { (left / (2. * batch)).floor() * batch } else { left };
+        let available = (left - reserve).max(((30. - ammo) / batch).ceil() * batch).min(left)
+            .min(if partner.is_some() { (left - 30.).max(share).max(batch) } else { left });
+        if left < batch || coins < n(&p["local_cost"]) {
+            state.refill_since = None;
             return state.heal;
         }
         if shop {
-            let batches = (left.min(150.) / batch)
+            state.refill_since = None;
+            if available < batch { return state.heal; }
+            if let Some(m) = partner {
+                if (available.min(coins) < 2. * remote)
+                    && (n(&m["slot"]) < n(&r["slot"])) == (o["tick"].as_u64().unwrap_or(0) % 4 == 0) {
+                    return true;
+                }
+            }
+            let load = if remaining < 30. { 40. } else { remote };
+            let batches = (available.min(load - ammo) / batch)
                 .floor()
                 .min((coins / n(&p["local_cost"])).floor());
             if batches > 0. {
                 out["buy_ammo"] = json!({"amount":(batches*batch) as u64,"remote":false});
             }
-        } else if t - n(&r["last_damage_time"]).max(n(&r["last_shot_time"])) >= 6.1
-            && coins >= n(&p["remote_cost"]) + 150.
-            && left >= n(&p["remote_batch"])
-        {
-            out["buy_ammo"] = json!({"amount":p["remote_batch"],"remote":true});
-        } else if ammo == 0. {
-            return true;
+        } else if remaining > 10. && (remaining > 30. || ammo <= 8.) {
+            let elapsed = t - *state.refill_since.get_or_insert(t);
+            // Prefer the home shop. Remote delivery takes six seconds and costs 50% more.
+            if elapsed >= 18. && ammo <= 8. && available >= remote
+                && t - n(&r["last_damage_time"]).max(n(&r["last_shot_time"])) >= 6.
+                && coins >= n(&p["remote_cost"]) + 150.
+            {
+                out["buy_ammo"] = json!({"amount":p["remote_batch"],"remote":true});
+            } else {
+                return true;
+            }
         }
         state.heal
     }
@@ -132,7 +160,7 @@ impl View<'_> {
         let point = infantry.is_empty() || infantry[0]["slot"] == r["slot"];
         let alone = infantry.len() < 2;
         let fortress = &self.rules["buffs"]["fortress"];
-        if !sentry
+        if !supply && !sentry
             && n(&r["fortress_hold"]) > 0.
             && !open
             && t - n(&r["fortress_last_contact"]) <= n(&fortress["enemy_timer_retention_s"])
@@ -220,6 +248,7 @@ impl View<'_> {
 pub(super) struct Ground {
     nav: Nav,
     heal: bool,
+    refill_since: Option<f64>,
     goal: Option<P>,
     job: &'static str,
     sent: f64,
@@ -327,10 +356,24 @@ impl Ground {
         if !yes(&r["alive"]) || yes(&r["red_card"]) {
             *self = Self::default();
             let cost = (t / 60.).ceil() * 80. + n(&r["level"]) * 20.;
+            let economy = &o["teams"][team];
+            let p = &rules["economy"]["ammo"]["17mm"];
+            let fast = n(&o["bases"][team]["hp"]) < n(&rules["respawn"]["fast_when_base_hp_below"])
+                || list(&r["last_raw_zones"]).contains(&json!(format!("{team}_supply")));
+            let rate = if fast { n(&rules["respawn"]["fast_progress_per_s"]) } else { 1. };
+            let wait = (n(&r["respawn_required"]) - n(&r["respawn_progress"])) / rate;
+            let infantry = r["role"] == "infantry";
+            let useful = n(&r["ammo"]) >= 10. || !list(&r["pending_ammo"]).is_empty()
+                || n(&economy["purchased_17"]) + n(&p["remote_batch"]) <= n(&p["team_purchase_cap"]);
             out["revive"] = json!(
                 !yes(&r["red_card"])
-                    && t < 330.
-                    && n(&o["teams"][team]["resources"]) >= cost + 200.
+                    && if infantry {
+                        useful && wait > 15. && n(&o["remaining"]) > 12.
+                            && (r["instant_revives"] == 0 || n(&o["remaining"]) < 60.)
+                            && n(&economy["resources"]) >= cost + 2. * n(&p["remote_cost"])
+                    } else {
+                        t < 330. && n(&economy["resources"]) >= cost + 200.
+                    }
             );
             return out;
         }
@@ -387,7 +430,8 @@ impl Ground {
         if transit_controls(r, t, &mut out) {
             return out;
         }
-        let firing = weapon::track(o, r, &v.enemies, goal, &mut out, speed, other);
+        let firing = weapon::track(o, r, &v.enemies, goal, &mut out, speed, other,
+            n(&rules["economy"]["ammo"]["17mm"]["team_purchase_cap"]));
         if r["role"] == "sentry" && t >= n(&r["posture_ready_at"]) {
             let hp = n(&r["hp"]);
             let max = n(&r["max_hp"]);

@@ -1,4 +1,5 @@
 import {Mission} from './missions';
+import {ammoPrices,disengageWait,inSupply,respawnClock,reviveCostFor} from '../pilotHud';
 import {rm26} from './routes';
 import {robotPlate,sightBlocked,rotateVector} from '../aiming';
 import {SEASON_MAPS,type Frame,type Robot,type TeamId,type Metadata} from '../types';
@@ -62,16 +63,59 @@ export function trainingAim(frame:Frame,r:Robot,point:number[]){
   return {aim,pitch:(lo+hi)/2};
 }
 
+const {local,remote}=ammoPrices(null,'2027','17mm');
+function infantrySupply(f:Frame,r:Robot,mission:Mission){
+  if(r.weak||r.pending_ammo?.length||r.ammo>=30){
+    mission.refillSince=undefined;
+    return {};
+  }
+  const team=f.teams[r.team],left=local.cap-(team.purchased_17??0);
+  if(left<local.batch||team.resources<local.cost){
+    mission.refillSince=undefined;
+    return {};
+  }
+  const reserve=(local.cap-2*remote.batch)*Math.max(0,f.remaining-60)/Math.max(1,f.duration-60);
+  const partner=f.robots.find(m=>m.team===r.team&&m.role==='infantry'&&m.slot!==r.slot&&!m.red_card
+    &&m.ammo<30&&!m.pending_ammo?.length);
+  const share=Math.floor(left/(2*local.batch))*local.batch;
+  const emergency=Math.ceil((30-r.ammo)/local.batch)*local.batch;
+  const available=Math.min(Math.max(left-reserve,emergency),partner?Math.max(left-30,share,local.batch):left);
+  if(inSupply(r,f)){
+    mission.refillSince=undefined;
+    if(partner&&Math.min(available,team.resources)<2*remote.batch
+      &&(partner.slot<r.slot)===(f.tick%4===0))return {recover:true};
+    const load=f.remaining<30?40:remote.batch;
+    const amount=local.batch*Math.min(Math.floor(Math.min(available,load-r.ammo)/local.batch),Math.floor(team.resources/local.cost));
+    return {buy_ammo:{amount,remote:false}};
+  }
+  if(f.remaining<=10||(f.remaining<=30&&r.ammo>8))return {};
+  mission.refillSince??=f.time;
+  if(f.time-mission.refillSince>=18&&r.ammo<=8&&!disengageWait(f,r)&&available>=remote.batch&&team.resources>=remote.cost+150)
+    return {buy_ammo:{amount:remote.batch,remote:true}};
+  return {recover:true};
+}
+
 // Local training runs in the Android client, with one mission per AI seat.
 export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   if(!r.alive||r.red_card){
     if(r.role==='sentry'&&!r.red_card)memory.get(r.id)?.patrol.interrupt();
     else memory.delete(r.id);
+    if(r.role==='infantry'&&!r.red_card&&frame.remaining>12&&respawnClock(frame,r).seconds>15){
+      const team=frame.teams[r.team];
+      if((r.ammo>=10||r.pending_ammo?.length||(team.purchased_17??0)+remote.batch<=local.cap)
+        &&(!r.instant_revives||frame.remaining<60)&&team.resources>=reviveCostFor(frame,r)+2*remote.cost)
+        return {revive:true};
+    }
     return {};
   }
   if(r.role==='aerial')return {drone_mode:'attack'};
   if(!memory.has(r.id))memory.set(r.id,new Mission());
-  const motion=memory.get(r.id)!.decide(frame,r);
+  const infantry=r.role==='infantry';
+  const supply=infantry?infantrySupply(frame,r,memory.get(r.id)!):{};
+  const collect=r.role==='sentry'&&r.ammo<45&&Math.floor(frame.time/60)>(r.supply_grants_taken??0);
+  const motion=memory.get(r.id)!.decide(frame,r,collect||supply.recover);
+  const order=supply.buy_ammo?{buy_ammo:supply.buy_ammo}:
+    r.role==='heavy'&&r.ammo===0&&frame.tick%40===0?{buy_ammo:{remote:frame.tick>0}}:{};
   if(r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')return motion;
   // A command is held for two physics frames. Explicitly clear the trigger
   // even without a target, including the first fold and final unfolding tick.
@@ -81,14 +125,20 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
     return {transform:false,...motion,aim,pitch:0,fire:false,...(moving?{posture:'move',posture_enhanced:false}:{})};
   }
   const eye:[number,number,number]=[r.x,r.y,r.z+(r.muzzle_height_m??.55)];
-  const enemies=frame.robots.filter(t=>t.team!==r.team&&t.alive&&t.role!=='aerial');
+  const enemies=frame.robots.filter(t=>t.team!==r.team&&t.alive&&!t.invulnerable&&t.role!=='aerial');
   const distance=(t:Robot)=>Math.hypot(t.x-r.x,t.y-r.y);
   enemies.sort((a,b)=>distance(a)-distance(b));
   const visible=enemies.find(t=>distance(t)<12&&!sightBlocked(frame.court,eye,robotPlate(t,eye).point));
   const target=visible??enemies[0];
-  if(!target)return motion;
+  if(!target)return {...motion,...order};
   const {aim,pitch}=trainingAim(frame,r,robotPlate(target,eye).point);
-  return {...motion,aim,pitch,
-    fire:!!visible&&r.heat<r.max_heat*.85&&!r.overheated&&!('transform' in motion)&&!('jump' in motion),
-    ...(r.ammo===0&&frame.tick%40===0?{buy_ammo:{remote:frame.tick>0}}:{})};
+  let paced=true;
+  if(infantry&&frame.remaining>=30){
+    const seats=frame.robots.filter(m=>m.team===r.team&&m.role==='infantry'&&!m.red_card).length;
+    const rounds=r.ammo+(local.cap-(frame.teams[r.team].purchased_17??0))/seats;
+    paced=frame.time-(r.last_shot_time??-1e9)>=Math.max(r.ammo<=15?1.2:0,.65*Math.min(3,frame.remaining/Math.max(1,rounds)));
+  }
+  return {...motion,...order,aim,pitch,
+    ...(r.dual_launcher&&visible&&r.ammo>0?{track_launcher:true}:{}),
+    fire:!!visible&&paced&&!r.weak&&r.ammo>0&&r.heat<r.max_heat*.85&&!r.overheated&&!('transform' in motion)&&!('jump' in motion)};
 }

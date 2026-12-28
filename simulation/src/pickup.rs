@@ -12,7 +12,7 @@ pub struct DualCargo {
 
 impl DualCargo {
     pub fn next_arm(&self) -> Option<usize> {
-        let first = self.bays.iter().flatten().count() % 2;
+        let first = self.bays.iter().position(Option::is_none).unwrap_or(0);
         [first, 1 - first].into_iter().find(|&i| self.hands[i].is_none())
     }
 

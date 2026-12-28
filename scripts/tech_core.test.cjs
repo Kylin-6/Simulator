@@ -11,6 +11,10 @@ for(const name of ['teamMaterials','terrain','techCoreGeometry','techCore']){
   modules['./'+name]=context.exports;
 }
 const {createTechCore}=modules['./techCore'];
+function checkTeam(attr,index,owner){
+  const color=new THREE.Color(modules['./teamMaterials'].LED_COLORS[owner]);
+  near(attr.getX(index),color.r);near(attr.getY(index),color.g);near(attr.getZ(index),color.b);
+}
 const v=(x,y,z)=>new THREE.Vector3(x,y,z);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
 const pose=[-.04,.19,.63,25,45,-44],home=court.assembly_frames.red.initial_pose;
@@ -102,6 +106,28 @@ test('Level four moves the two physical heads to E and E minus 350 mm, with inde
   assert.equal(b.unit.visible,false);near(b.p.rotation.z,0);
   for(const r of rigs)r.dispose();
 });
+test('Player level four points both pins 30 degrees up and 45 degrees inward from either team',()=>{
+  const target=[-.042,.2,.5,45,60,0];
+  for(const team of ['red','blue']){
+    const active={...rest,...ready,difficulty:4,pose:target,current_pose:target,core_spacing_m:.4,second:rest};
+    const frame=state(team==='red'?active:rest,30.1,team==='blue'?active:rest);
+    const {x_axis:[xx,xz],y_axis:[yx,yz]}=court.assembly_frames[team];
+    for(const owner of ['red','blue']){
+      const r=createTechCore(owner),side=owner===team?1:-1;
+      r.update(frame,null,1);
+      const axis=v(1,0,0).applyQuaternion(r.head.quaternion);
+      const pin=r.head.localToWorld(v(.169,-.208,0));
+      const lateral=v(yx,0,yz);
+      const [ox,oz]=court.assembly_frames[team].origin;
+      near(pin.sub(v(ox-court.width/2,0,oz-court.height/2)).dot(lateral),side*.2);
+      near(axis.y,.5);
+      near(Math.atan2(axis.dot(lateral),axis.dot(v(xx,0,xz))),-side*45*Math.PI/180);
+      checkTeam(r.lamps.windows.geometry.getAttribute('color'),0,owner);
+      checkTeam(r.mark.geometry.getAttribute('color'),0,owner);
+      r.dispose();
+    }
+  }
+});
 test('The green target requires the step 5 timestamp. Steady and flashing lamps follow table 5-13',()=>{
   const rig=createTechCore('red'),led=rig.lamps.strip.geometry.getAttribute('color');
   const index=rig.lamps.ends[3]; // -70° is the fifth segment from the right.
@@ -124,10 +150,10 @@ test('Step 5 shows each target and white Q=0 immediately after the flip, includi
     const at=degrees=>r.lamps.ends[17+degrees/5];
     assert.ok(strip.getX(at(0))>.9&&strip.getY(at(0))>.9);
     const target=at(k?35:-70);
-    assert.ok(strip.getX(target)>.9&&strip.getY(target)<.2);
+    checkTeam(strip,target,k?'blue':'red');
     assert.ok(strip.getX(at(10))<.1);
     r.update(state({...head,target_rotation:0,second:{...second,target_rotation:0}},time),null,1);
-    assert.ok(strip.getX(at(0))>.9&&strip.getY(at(0))<.2);
+    checkTeam(strip,at(0),k?'blue':'red');
   }
   rigs.forEach(r=>r.dispose());
 });
@@ -143,7 +169,7 @@ test('Either first confirmation stays green until joint recovery, then both head
       for(const t of [30.1,30.2,30.6,30.9]){
         r.update(state(red,t),null,1);
         assert.ok(strip.getX(target)<.2&&strip.getY(target)>.9&&strip.getX(0)<.1);
-        assert.ok(side.getX(0)>.9&&r.mark.geometry.getAttribute('color').getX(0)>.9);
+        checkTeam(side,0,k?'blue':'red');checkTeam(r.mark.geometry.getAttribute('color'),0,k?'blue':'red');
       }
       for(let j=0;j<6;j++){
         const dt=(j+.5)/6;
@@ -151,7 +177,7 @@ test('Either first confirmation stays green until joint recovery, then both head
           repeat_cooldown_s:5-dt},30+dt),null,1);
         assert.equal(strip.getY(target)>.9,j%2===0);
         assert.equal(strip.getX(0)>.9,j%2===0);
-        assert.equal(side.getX(0)>.9,j%2===0);
+        if(j%2===0)checkTeam(side,0,k?'blue':'red');else assert.ok(side.getX(0)<.1&&side.getZ(0)<.1);
       }
     }
   }

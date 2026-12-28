@@ -22,8 +22,8 @@ const cad=new Map<string,Installation>([
     remove:[[1767,7662]],face:[-206.9286,116.4642,0],rear45:true,
   }],
   ['/assets/rm27/balance.glb',{
-    mount:'ArmorMount_2',emitter:'LightBarMain',body:'Chassis_CAD_1',key:2164292687,
-    remove:[[14256,14364],[14400,14436]],face:[3.5,80,0],
+    mount:'ArmorMount_2',emitter:'LightBarMain',body:'Chassis_CAD_1',key:3299473470,
+    remove:[[8136,8244],[8280,8316]],face:[3.5,80,0],
   }],
   ['/assets/rm27/robot-2771-spec2027.glb',{
     mount:'Chassis',emitter:'LightBarMain',body:'Chassis_CAD_1',key:2493781729,

@@ -357,7 +357,8 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
           </div>;
         })}
       </div>}
-    {d&&!hangar.red_card&&blind<=0&&<DartMonitor gimbal={gimbal} team={team} flights={d.flights} time={frame.time}/>}
+    {d&&d.phase!=='disabled'&&!hangar.red_card&&blind<=0&&
+      <DartMonitor key={matchId} gimbal={gimbal} team={team} darts={d} events={events} time={frame.time}/>}
     {panel&&<div className="command-dismiss" onClick={close}/>}
     {touch&&!panel&&<div className="touch-top"><Hold label="战况" code="Tab"/><Hold label="换侧" code="KeyE"/><Hold label="暂停" code="KeyP"/></div>}
     {!panel&&<button className="command-toggle" onClick={menu} aria-label="指挥菜单" aria-haspopup="dialog">
