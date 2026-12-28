@@ -12,8 +12,8 @@ import fs from 'node:fs';
 const repo=pkg.homepage;
 const groups=['认识比赛','上场与复盘','查阅与开发'];
 export function Video(){
-  return <figure className="film"><video controls playsInline preload="none" poster="./drive.png" src="./gameplay.mp4" aria-label="从选择机体到红方 7 号开局，无声游戏实录"/>
-    <figcaption>网页单人训练 · 机库、选车与 7 号驾驶视角　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
+  return <figure className="film"><video controls playsInline preload="none" poster="./drive.png" src="./gameplay.mp4" aria-label="红方 7 号 TDT 哨兵选车、五秒倒计时与第一视角实录"/>
+    <figcaption>v0.8.5 单人游戏 · TDT 哨兵选车、开赛倒计时与第一视角　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
 }
 
 function Demo(){

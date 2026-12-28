@@ -102,6 +102,7 @@ export function ModelStrip({team,slot,catalog,squad,variants,choose,stepSeat,pre
   });
   function hover(e:PointerEvent,id:number){
     if(pending||e.pointerType!=='mouse'||e.buttons!==0||swipe.current)return;
+    moved.current=false;
     clearTimeout(hoverTimer.current);
     if(id===current){clear();return;}
     hoverTimer.current=window.setTimeout(()=>setPreview(id),110);
@@ -144,7 +145,7 @@ export function ModelStrip({team,slot,catalog,squad,variants,choose,stepSeat,pre
           if(moved.current)select(next(drag.step),e.isTrusted);
         }}
         onPointerCancel={()=>{swipe.current=undefined;clear();}}
-        onPointerLeave={()=>{if(!moved.current){swipe.current=undefined;clear();}}}
+        onPointerLeave={()=>{if(!swipe.current||!moved.current){swipe.current=undefined;clear();}}}
         onClickCapture={e=>{if(moved.current&&e.detail){e.preventDefault();e.stopPropagation();}}}>
         {variants.map(item=><button key={item.slot} data-model={item.slot} data-sound-model={item.slot}
           aria-label={caption(item)} aria-pressed={current===item.slot} data-preview={preview===item.slot}

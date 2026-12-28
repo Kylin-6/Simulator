@@ -79,17 +79,16 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
             </div>;
           })}
         </div>
-        <p>{own?tr('点机位驾驶，点状态调整上场方式','點機位駕駛，點右側圖示調整隊友','Pick a seat or use sliders to edit allies','機体で操縦、右端で味方を設定'):
+        <p>{own?tr('点机位驾驶，点状态调整上场方式','點機位駕駛，點狀態調整上場方式','Select a seat or edit its status','機体で操縦、右端で味方を設定'):
           tr('点机位调整对手车型和上场方式','點機位調整對手陣容','Pick a slot to edit your opponent','機体を選んで相手を設定')}</p>
       </section>;
     })}
     <div className="bay-unit-title" aria-live="polite">
-      <div>{teamTitle(team)} {focus} 号 · {title}　{status}</div>
+      <div>{teamTitle(team)} {focus} 号 · {title}　{status}{preview!==undefined&&<em>{tr('预览','預覽','Preview','プレビュー')}</em>}</div>
       <h2 key={shown.slot}>{shown.name}</h2>
-      <p>{preview!==undefined?tr('预览中 · 点击选用','預覽中 · 點擊選用','Preview · Click to select','プレビュー · クリックで選択'):shown.focus}</p>
+      <p>{shown.focus}</p>
     </div>
     <section className="bay-console" aria-label={teamTitle(team)+' '+focus+' 号'+title}>
-      <div className="bay-readout"><RotateCw size={14}/>{tr('拖动旋转','拖曳旋轉','Drag to rotate','ドラッグで回転')}</div>
       {!driving&&<div className="bay-control" role="group" aria-label={teamTitle(team)+' '+focus+' 号 · '+status}>
         {modes.map(mode=><button key={mode} data-mode={mode} aria-pressed={squad.modes[focus]===mode}
           disabled={mode==='off'&&last} onClick={()=>update(team,{modes:{...squad.modes,[focus]:mode}})}>{mode!=='off'&&<small>{tr('上场','上場','In','出場')}</small>}{labels[mode]}</button>)}

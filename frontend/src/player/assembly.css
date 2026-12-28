@@ -70,8 +70,7 @@
   bottom:calc(var(--foot) + var(--tray) + var(--space));display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(5px,1vh,14px);
   font-size:clamp(13px,1vw,19px);max-height:32vh;
 }
-.bay-prepare .bay-readout{display:none;justify-content:center;gap:6px;color:var(--glow);font-size:.93em;pointer-events:none;margin-bottom:.55vh}
-.bay-console:has(.bay-control) .bay-readout{display:none}
+.bay-unit-title em{color:var(--signal);font-style:normal}
 .bay-console :is(button,select){padding:0;min-width:0;background:#211639;border:1px solid #9581c5;color:white}
 .bay-console :is(button,select):enabled:hover{background:#41277f;border-color:var(--glow)}
 .bay-control{gap:5px;justify-content:center}
@@ -128,7 +127,6 @@
 @media(max-height:500px){
   .bay-unit-title h2{display:none}
   .bay-prepare .bay-console{background:linear-gradient(transparent,#100923)}
-  .bay-console:has(.bay-control) .bay-skin select{max-width:74%}
   .bay-skin select{font-size:12px}
 }
 @media(max-width:810px) and (max-aspect-ratio:1.15){
@@ -147,7 +145,6 @@
   .bay-member small{font-size:10px}
   .bay-rail header div{font-size:14px}
   .bay-skin{gap:5px}
-  .bay-console:has(.bay-control) .bay-skin select{max-width:85%}
   .bay-console .bay-control button,.bay-console .bay-skin select{height:29px}
 }
 @media(max-width:580px){
@@ -199,7 +196,14 @@
 .bay-models .bay-art{display:grid;width:100%;height:auto;min-height:0;flex:1;overflow:visible;container-type:size;pointer-events:none}
 .bay-models .bay-art i,.bay-models .bay-art img{width:min(100cqw,160cqh);transition:scale .2s}
 .bay-models :is([aria-pressed=true],[data-preview=true],button:hover) .bay-art i{scale:1.13}
-.bay-models span{width:94%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:clamp(12px,.93vw,18px);padding:.4vh 0 1.1vh;zoom:var(--menu-scale,1)}
+.bay-models span{width:96%;display:grid;place-content:center;overflow:hidden;line-height:1.18;height:2.5em;text-wrap:balance;font-size:clamp(11px,.84vw,18px);margin:.35vh 0 .8vh;zoom:var(--menu-scale,1)}
+.bay-prepare .soul-sky:after{
+  content:"";position:absolute;left:50%;top:41%;translate:-50% -50%;width:min(55vw,77vh);aspect-ratio:1;
+  border-radius:50%;background:repeating-conic-gradient(#f3ebff72 0 .25deg,transparent .25deg 2deg);
+  mask-image:radial-gradient(closest-side,transparent 74%,#000 74.2% 77%,transparent 77.2%);
+}
+.bay-prepare .soul-horizon:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 39% 7% at 50% 25%,#ba95ff66,transparent)}
+.bay-models button:active{translate:0 3px}
 .bay-prepare .soul-globe{--cy:40%}
 .bay-prepare .soul-horizon{top:44%}
 .bay-prepare .bay-veil{background:linear-gradient(90deg,#090613df,transparent 37% 63%,#090613df),linear-gradient(#090613bd,transparent 34% 52%,#090613ef 81%)}
