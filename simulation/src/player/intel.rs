@@ -1,5 +1,6 @@
 //! Only publish measurements available to the receiving team.
-use super::*;
+use serde_json::{json, Value as V};
+use std::sync::LazyLock;
 static RULEBOOK: LazyLock<V> = LazyLock::new(|| rmuc_sim::config().rulebook_2027);
 fn n(v: &V) -> f64 {
     v.as_f64().unwrap_or_default()
@@ -161,6 +162,13 @@ fn sample(f: &V, court: &V, t: &str, raw: &V) -> V {
 pub fn project(state: &mut V, side: Option<&str>, cache: &mut V, court: &V) {
     state["radar_side"] = json!(side);
     let f = &mut state["frame"];
+    project_frame(f, side, cache, court);
+    state["events"] = f["events"].clone();
+}
+pub fn project_frame(f: &mut V, side: Option<&str>, cache: &mut V, court: &V) {
+    if side.is_none_or(|team| !f["radar"][team].is_object()) {
+        *cache = V::Null;
+    }
     let mut radar = json!({});
     if let Some(t) = side {
         let station = &f["radar"][t];
@@ -234,5 +242,4 @@ pub fn project(state: &mut V, side: Option<&str>, cache: &mut V, court: &V) {
             true
         })
     }
-    state["events"] = f["events"].clone();
 }

@@ -63,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1
 
 ## 离线训练和联机的区别
 
-[安卓壳](../android/src/MainActivity.java)从 APK 内加载页面、模型、规则数据和 [WASM 模块](../android/engine/src/lib.rs)，不需要常驻电脑服务或网络。离线模式沿用工程中的 Rust 比赛引擎，使用独立 [Worker](../frontend/src/mobile/engine.worker.ts) 推进比赛，配套[本地训练逻辑](../frontend/src/mobile/training.ts)控制 AI 和辅助瞄准。训练模式使用固定种子。每个 AI 机位在本局保留独立的[任务进度](../frontend/src/mobile/missions.ts)和[路线](../frontend/src/mobile/routes.ts)。默认阵容的重装先取矿再去装配区，平衡步兵走台阶上高地，折叠步兵在洞前对齐后折叠、通过、展开并争夺对方中央卡。洞口长期有车占用时重新选路。受损弱化后回补给区。占卡、取矿、等待装配解锁、阵亡等待复活都会短暂停留。选择 6 号指挥手便于同时观察两边的地面 AI。桌面端策略、完整情报处理、回放存档及导出未移植。多人房间使用服务器裁判、策略和回放。主机需保持在线。
+[安卓壳](../android/src/MainActivity.java)从 APK 内加载页面、模型、规则数据和 [WASM 模块](../android/engine/src/lib.rs)，不需要常驻电脑服务或网络。离线模式沿用工程中的 Rust 比赛引擎，使用独立 [Worker](../frontend/src/mobile/engine.worker.ts) 推进比赛，配套[本地训练逻辑](../frontend/src/mobile/training.ts)控制 AI 和辅助瞄准。训练模式使用固定种子。每个 AI 机位在本局保留独立的[任务进度](../frontend/src/mobile/missions.ts)和[路线](../frontend/src/mobile/routes.ts)。默认阵容的重装先取矿再去装配区，平衡步兵走台阶上高地，折叠步兵在洞前对齐后折叠、通过、展开并争夺对方中央卡。洞口长期有车占用时重新选路。受损弱化后回补给区。占卡、取矿、等待装配解锁、阵亡等待复活都会短暂停留。选择 6 号指挥手便于同时观察两边的地面 AI。雷达信息波与桌面端共用 Rust 采样和阵营过滤，长按「战况」可查看。玩家和 AI 在发射前按当前热量检查单发预算。装配等级按规则时间解锁，重装提前到达时先让出工位。离线 AI 独立控制，回放存档及导出未移植。多人房间使用服务器裁判、策略和回放。主机需保持在线。
 
 ## 在 Windows 构建
 

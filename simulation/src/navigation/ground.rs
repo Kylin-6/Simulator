@@ -436,7 +436,7 @@ impl Ground {
         }
         let firing = weapon::track(o, r, &v.enemies, goal, &mut out, speed, other,
             n(&rules["economy"]["ammo"]["17mm"]["team_purchase_cap"]));
-        let free = self.nav.crossing.is_none() && !yes(&out["transform"])
+        let free = self.nav.crossing.is_none() && !self.nav.committed(t) && !yes(&out["transform"])
             && n(&r["transform_progress"]) <= 1e-8 && !yes(&r["self_righting"])
             && !yes(&r["tipped"]) && !yes(&r["weak"]);
         if free && !firing && r["role"] == "sentry" {

@@ -535,6 +535,9 @@ impl Field {
                 let q = self.input.nodes[j];
                 let mut step = d;
                 if k == Tunnel {
+                    if avoid.is_some_and(|exit| dist(exit, q) < 0.65) {
+                        step += 135.;
+                    }
                     if let Some((r, near, stalled)) = traffic {
                         if occupied(r, p, q, near, true) {
                             step += if stalled { 25. } else { 6. };
@@ -597,11 +600,15 @@ pub(super) struct Nav {
     back: P,
     until: f64,
     left: bool,
+    approaching: bool,
 }
 fn stop() -> V {
     json!({"move":[0.,0.]})
 }
 impl Nav {
+    pub fn committed(&self, t: f64) -> bool {
+        self.approaching || t < self.until
+    }
     pub fn avoid(&self, t: f64) -> Option<P> {
         self.avoid.filter(|x| t < x.1).map(|x| x.0)
     }
@@ -632,11 +639,11 @@ impl Nav {
             self.best = Some(along);
             self.since = t;
         }
-        if t - self.since > 3.2 || drift.abs() > 0.55 {
+        if !self.reverse && (t - self.since > 3.2 || drift.abs() > 0.55) {
             self.reverse = true;
             self.avoid = Some((b, t + 8.));
         }
-        let folding = k == Tunnel && rm26(r);
+        let folding = k == Tunnel && fit.is_some();
         // Do not give up the low posture while an obstruction still traps the
         // robot between portals. Back out along the same line before rerouting.
         if self.reverse && (along <= 0.05 || !folding && t - self.since > 7.) {
@@ -666,7 +673,7 @@ impl Nav {
         let rolling_step = matches!(k, Steps | Road) && r["model_slot"] == 2712
             && (self.reverse || error < PI / 8.) && along >= 0.25;
         if k == Tunnel && n(&r["transform_progress"]) < 0.999
-            || !rolling_drop && !rolling_step && (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
+            || !(self.reverse && k == Tunnel) && !rolling_drop && !rolling_step && (along < 0.25 || k != Tunnel) && error > 0.12 && grounded
         {
             return Some(out);
         }
@@ -675,7 +682,7 @@ impl Nav {
             // the portal. Include the increased footprint at a residual yaw.
             if let Some(d) = fit {
                 let width = d.width * error.cos().abs() + d.length * error.sin().abs();
-                if !self.reverse && along < 0.25 && 2. * drift.abs() + width > d.passage {
+                if !balance && !self.reverse && along < 0.25 && 2. * drift.abs() + width > d.passage {
                     let c = (-drift * 1.5).clamp(-0.22, 0.22);
                     out["move"] = json!([-u[1] * c, u[0] * c]);
                     return Some(out);
@@ -750,6 +757,7 @@ impl Nav {
         false
     }
     pub fn drive(&mut self, f: &mut Field, r: &V, goal: P, t: f64, near: &[&V]) -> V {
+        self.approaching = false;
         if let Some(out) = self.traverse(r, t, f.tunnel, near) {
             return out;
         }
@@ -764,7 +772,7 @@ impl Nav {
         let new = self.path.is_empty() || self.goal != goal;
         if new {
             self.blocked = None;
-            if let Some(link) = f.resume(start, goal) {
+            if let Some(link) = f.resume(start, goal).filter(|link| self.avoid(t) != Some(link.2)) {
                 self.enter(link, t);
                 self.path.clear();
                 return self.traverse(r, t, f.tunnel, near).unwrap_or_else(stop);
@@ -777,10 +785,12 @@ impl Nav {
             if path.is_empty() {
                 return stop();
             }
+            if new || self.path.first() != path.first() {
+                self.since = t;
+                self.best = None;
+            }
             self.goal = goal;
             self.path = path;
-            self.since = t;
-            self.best = None;
         }
         let speed = len(vel(r));
         while self.path.len() > 1 {
@@ -788,8 +798,19 @@ impl Nav {
             let (next, k) = self.path[1];
             let gap = dist(start, target);
             if k != Drive {
+                self.approaching = k == Tunnel && gap < 1.1;
                 if gap < 0.85 && occupied(r, target, next, near, k == Tunnel) {
-                    if k != Tunnel {
+                    if k == Tunnel && t - *self.blocked.get_or_insert(t) >= 2.4 {
+                        self.avoid = Some((next, t + 18.));
+                        self.path.clear();
+                        let back = unit(next, target);
+                        let end = plus(start, 0.6, back);
+                        if f.clear(start, end, 1, true) && !occupied(r, start, end, near, false) {
+                            self.back = back.map(|v| v * 0.45);
+                            self.until = t + 0.55;
+                            return json!({"move":self.back});
+                        }
+                    } else if k != Tunnel {
                         self.avoid = Some((next, t + 6.));
                         self.path.clear();
                     }

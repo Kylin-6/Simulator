@@ -47,6 +47,7 @@ export class Mission{
   private progress='';
   private lastProgress=0;
   private retreat=0;
+  private centering=false;
 
   decide(f:Frame,r:Robot,resupply=false){
     const a=f.court,team=r.team,enemy=other(team),now=f.time;
@@ -144,14 +145,28 @@ export class Mission{
       // The six dispenser bores have different heights and lateral offsets.
       // After the first load, use the remaining seats (same centres as pilot.tsx).
       // Freeze the stop until the grip has cleared the rack.
-      const seats=economy.resource_units?.filter(s=>s.available)??[];
+      const units=economy.resource_units??[],seats=units.filter(s=>s.available);
+      const arm=f.robot_models?.[r.model_slot??r.slot]?.arm;
+      const margin=arm?.grasp_tolerance_m;
       if(!this.grabbing){
         const centre=(i:number)=>seats.reduce((sum,s)=>sum+s.bore[i]+.075*s.axis[i],0)/seats.length;
         this.parking=r.arm_count===1&&seats.length>0&&seats.length<rack.units-1
           ?[centre(0)-u*reach,centre(1)-v*reach]:[x-u*reach,y-v*reach];
+        if(r.dual_cargo&&arm&&margin&&units.length){
+          // Match the host's docking assist. The centre column has to lie
+          // on the side of the free bay for the return trip.
+          const mean=(i:number)=>units.reduce((sum,s)=>sum+s.bore[i],0)/units.length;
+          const cx=mean(0),cy=mean(1),[dx,dy]=units[0].feed;
+          const forward=arm.base_m[0]+arm.limits[2][0]+arm.tool_length_m+margin/2;
+          const [left,right]=r.dual_cargo.bays;
+          const offset=(left==null)!==(right==null)&&seats.every(s=>Math.abs((s.bore[1]-cy)*dx-(s.bore[0]-cx)*dy)<margin)
+            ?(left==null?1:-1)*margin*1.5:0;
+          this.parking=[cx-dx*forward-dy*offset,cy-dy*forward+dx*offset];
+        }
       }
       const pickup=this.parking!,gap=dist(xy(r),pickup);
-      if(!cargo||cargo<2&&level!==3&&stock>0&&gap<1&&now>=this.rackRetry||r.unit_pickup&&r.unit_pickup.stage!=='carrying'){
+      const load=r.dual_cargo&&level===1?4:level===3&&!r.dual_cargo?1:2;
+      if(!cargo||cargo<load&&stock>0&&gap<1&&now>=this.rackRetry||r.unit_pickup&&r.unit_pickup.stage!=='carrying'){
         if(this.job!=='pickup'||gap>1||cargo>this.load)this.rackSince=now;
         if(now-this.rackSince>22&&!r.unit_pickup){
           this.rackRetry=now+15;this.grabbing=false;
@@ -162,6 +177,15 @@ export class Mission{
           if(this.grabbing&&!r.unit_pickup&&cargo<=this.load)this.retry=now+.8;
           this.grabbing=!!r.unit_pickup;this.load=cargo;
           if(now<this.retry)return {...travel([pickup[0]-.4*u,pickup[1]-.4*v],.1),heading};
+          if(r.dual_cargo&&margin&&gap<.35&&!this.nav.crossing){
+            if(r.unit_pickup)return {...stop,heading,pick_unit:true};
+            const dx=pickup[0]-r.x,dy=pickup[1]-r.y;
+            if(gap>margin||Math.abs(dx*u+dy*v)>margin/2||!economy.resource_target&&gap>margin/4){
+              const scale=Math.min(.6/gap,5)/r.speed_reference_mps!;
+              return {move:[dx*scale,dy*scale] as Point,heading};
+            }
+            return {...stop,heading,pick_unit:!!economy.resource_target};
+          }
           const onLane=Math.abs((r.x-pickup[0])*v-(r.y-pickup[1])*u)<=.05;
           const motion=gap<=.12&&onLane?stop:travel(pickup,.03);
           if(this.nav.crossing)return motion;
@@ -204,21 +228,30 @@ export class Mission{
       heading=Math.atan2(-fy,-fx)-Math.atan2(by,bx);
     }
     if(core.stage==='inserting'){
-      const progress=[core.attempt,core.operation,core.operation_progress.toFixed(2),core.rotation.toFixed(1),core.confirm_progress_s.toFixed(2)].join('/');
+      const progress=[core.difficulty,core.attempt,core.operation,core.operation_progress.toFixed(2),core.rotation.toFixed(1),core.confirm_progress_s.toFixed(2)].join('/');
       if(progress!==this.progress){this.lastProgress=now;this.progress=progress;}
-      if(now-this.lastProgress>5){this.retreat=now+.55;this.lastProgress=now;}
+      if(now-this.lastProgress>5){this.retreat=now+.55;this.lastProgress=now;this.centering=true;}
       if(now<this.retreat)work=[work[0]+.16*fx,work[1]+.16*fy];
-    }else this.progress='';
+    }else{this.progress='';this.retreat=0;this.centering=false;}
+    const unlock=f.rulebook_rules.assembly.unlock_times_s[level-1];
+    if(!active&&Math.max(unlock-now,core.repeat_cooldown_s)>3){
+      this.job='staging';
+      this.goal=[work[0]+.85*fx,work[1]+.85*fy];
+      if(dist(xy(r),this.goal)>.18)return travel(this.goal,.16);
+      return {...stop,heading};
+    }
     const gap=dist(xy(r),work);
     this.goal=work;
     if(gap>.4||this.nav.crossing)return travel(work,.1);
-    if(gap>(active&&now>this.retreat+1&&!(r.model_slot===2712&&level===3)?.1:.04)){
+    const tolerance=this.centering&&r.model_slot===2711?.018:active&&now>this.retreat+1&&!(r.model_slot===2712&&level===3)?.1:.04;
+    if(gap>tolerance){
       const scale=Math.min(.6/gap,4)/r.speed_reference_mps!;
       return {move:[(work[0]-r.x)*scale,(work[1]-r.y)*scale] as Point,heading};
     }
+    if(now>=this.retreat)this.centering=false;
     if(active)return core.stage==='unloading'||now<this.retreat?{...stop,heading}:{...stop,heading,assembly_insert:true,assembly_lift:true,
       assembly_flip:true,assembly_confirm:true,assembly_rotate:core.cores[0].target_rotation};
-    if(now>=(level-1)*60&&core.repeat_cooldown_s<=0)return {...stop,heading,assembly:level};
+    if(now>=unlock&&core.repeat_cooldown_s<=0)return {...stop,heading,assembly:level};
     return {...stop,heading};
   }
 }

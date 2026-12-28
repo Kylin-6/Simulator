@@ -644,9 +644,9 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             cmd["player_field"] = json!(true);
             cmd["player_pickup_lift"] = json!(true);
             cmd["step_base_armor"] = json!(true);
-            if !room.lan {
-                cmd["player_armor"] = json!(meta["driver"]["team"])
-            }
+            // Initializes both radar stations. Each recipient still gets only
+            // their own team's projected station, independently of the host.
+            cmd["player_armor"] = meta["driver"]["team"].clone();
             if !countdown.is_empty() {
                 cmd["countdown_actions"] = json!(std::mem::take(&mut countdown))
             }

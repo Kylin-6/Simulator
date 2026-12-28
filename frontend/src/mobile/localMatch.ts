@@ -16,7 +16,7 @@ export let lastTraining:TrainingRecord|undefined;
 
 export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverConnection>{
   const {metadata,init}=trainingSetup(plan,catalog);
-  const record:TrainingRecord={start:{...init,modes:plan.modes},metadata,steps:[],duration:0};
+  const record:TrainingRecord={start:{...init,modes:plan.modes,driver:{team:plan.team,slot:plan.slot}},metadata,steps:[],duration:0};
   let pendingStep:Step|undefined;
   const profiles:Prematch['profiles']=await fetch(gameUrl('/profiles.json')).then(r=>r.json());
   const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
