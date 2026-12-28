@@ -124,6 +124,11 @@ async function guides(page,fit,width,snap){
       const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' overflow: '+page.url());
       await fit();
       await snap('home');
+      const credits=page.locator('footer #contact');
+      assert.match(await credits.innerText(),/特别鸣谢/);
+      assert.equal(await credits.getByRole('link',{name:'ARENA-1'}).getAttribute('href'),'https://github.com/RM-Arena/Arena-1');
+      assert.equal(await credits.locator('.contact strong').innerText(),'KirinLintl');
+      assert.ok(await credits.locator('.contact strong').isVisible());
       assert.equal(await page.locator('.primary').getAttribute('href'),'./play/');
       assert.equal(await page.locator('.get').count(),4);
       for(const hash of await page.locator('code').allTextContents())assert.match(hash,/^[0-9a-f]{64}$/);

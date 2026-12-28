@@ -159,7 +159,12 @@ function Page(){return <html lang="zh-CN"><head>
       <details><summary>画面卡顿或加载失败怎么办？</summary><p>请检查浏览器是否开启图形加速，关闭其他占用显卡的应用后刷新。仍然无法进入时，请在<a href={repo+'/issues'}> GitHub Issues </a>附上设备型号、浏览器版本和出错画面。</p></details>
     </div></section>
   </main>
-  <footer><div className="wrap"><Signature/><span>南方科技大学 ARTINX 战队</span>
+  <footer><div className="wrap">
+    <div className="credits" id="contact">
+      <p><strong>特别鸣谢 <a href="https://github.com/RM-Arena/Arena-1">ARENA-1<ArrowUpRight size={15}/></a> 的开发者和贡献者。</strong>开发 ARTINX-Soul 时，我们借鉴了你们的仿真设计思路和软件架构。</p>
+      <p className="contact">个人微信 <strong>KirinLintl</strong></p>
+    </div>
+    <Signature/><span>南方科技大学 ARTINX 战队</span>
     <a href={official}>战队 B 站<ArrowUpRight size={15}/></a><a href="notices.txt">第三方声明</a><a href="#top" aria-label="返回顶部"><ArrowUp size={19}/></a></div>
   </footer>
 </body></html>}
