@@ -1183,6 +1183,11 @@ fn snapshot_window_recovers_on_mobile_links() {
         }
         assert_eq!(window, expected);
     }
+}
+
+#[test]
+fn binary_snapshot_window_recovers_on_mobile_links() {
+    let (mut window, mut quick) = (3, 0);
     for (ms, count, expected) in [(200, 1, 2), (245, 1, 1), (200, 6, 2), (65, 20, 3)] {
         for _ in 0..count {
             snapshot_window(&mut window, &mut quick, Duration::from_millis(ms), true);
