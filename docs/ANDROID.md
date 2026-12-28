@@ -4,7 +4,7 @@
 
 1. 只需把 [ARTINX-Soul.apk](../build/android/ARTINX-Soul.apk) 传到安卓手机。在文件管理器中点 APK，按系统提示允许该来源安装应用，然后点「安装」。安装完成后可关闭这个来源的安装权限。
 2. 从桌面打开 ARTINX-Soul，横持手机。包名为 `org.artinx.soul`，最低系统版本为 Android 8.0（API 26），需要支持 WebGL 2 和 WebAssembly 的新版 Android System WebView 以及 OpenGL ES 3.0。最低版本是安装条件，未逐一验证各系统与硬件组合。
-3. 本地测试包 `0.8.8-mobile.33`（版本号 33）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
+3. 本地测试包 `0.8.9-mobile.34`（版本号 34）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
 
 ## 画质和联机
 
@@ -28,7 +28,7 @@
 
 ```powershell
 Start-Process emulator.exe -WindowStyle Hidden -ArgumentList '-avd SoulCapture -port 5576 -no-window -no-audio -no-snapshot -no-boot-anim -read-only -gpu host -feature Vulkan -feature VulkanBatchedDescriptorSetUpdate -feature AsyncComposeSupport -cores 8 -memory 4096'
-adb -s emulator-5576 install -r build/android/ARTINX-Soul-mobile.33.apk
+adb -s emulator-5576 install -r build/android/ARTINX-Soul-mobile.34.apk
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1 -Serial emulator-5576
 ```
 
