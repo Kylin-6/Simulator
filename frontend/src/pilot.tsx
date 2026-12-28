@@ -1,5 +1,5 @@
 import {driveCode,keyLabel,movement,tr} from './player/options';
-import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
+import {memo,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Coins,Layers,Sword,ShieldCheck,Swords,Shield,Move} from 'lucide-react';
 import {unitsOnBoard,frameSeason,ROLE_NAMES,is42,type RenderFeed,type Court,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
 import {CoreConsole,DriveMenu,DriveStart,FoldStatus,RuneProgress} from './DriveHud';
@@ -529,6 +529,23 @@ export function PlayerCockpit(props:CockpitProps){
   return <DriveSession key={props.matchId} {...props}/>;
 }
 
+// Hits arrive on the steering clock. Animating a hit and clearing it should
+// never invalidate the whole cockpit or change the input lease.
+type HitPulse={tick:number;angle:number|null};
+const ImpactFlash=memo(function ImpactFlash({pulse}:{pulse:MutableRefObject<((hit:HitPulse)=>void)|null>}){
+  const [hit,setHit]=useState<HitPulse|null>(null);
+  useLayoutEffect(()=>{
+    pulse.current=setHit;
+    return()=>{pulse.current=null;};
+  },[pulse]);
+  if(!hit)return null;
+  return <div key={hit.tick} className="pilot-hit" aria-hidden="true" onAnimationEnd={()=>setHit(null)}>
+    {hit.angle!==null&&<svg viewBox="0 0 160 160" style={{transform:`translate(-50%,-50%) rotate(${hit.angle}deg)`}}>
+      <path d="M48 24Q80 1 112 24Q80 13 48 24" fill="#ff5145" stroke="#5c0906"/>
+    </svg>}
+  </div>;
+});
+
 // Adapt only known cockpit hints. Unit labels, map markings and referee data stay intact.
 function pilotPrompt(text:string){
   if(!touch)return text.replace(/按 O 购买弹药|按 O 买弹|H 是远程补给|H 远程补给|按 E 恢复双轮平衡/g,hint=>{
@@ -756,8 +773,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const heatLocked=!!piloted&&(piloted.overheated||!!piloted.heat_permanent_lock);
   const supercapNominal=supercapNominalFor(frame,piloted);
   const headingRef=useRef<SVGGElement|null>(null);
-  const [hit,setHit]=useState<{tick:number;angle:number|null}|null>(null);
-  useEffect(()=>{setHit(null);},[piloted?.id,dead,card]);
+  const impactPulse=useRef<((hit:HitPulse)=>void)|null>(null);
   // Step-climb feedback: the key state drives the mode badge immediately, and the engine's own
   // step_climb event holds the "climbing" state so a brief input gap cannot make it blink.
   const [climbHeld,setClimbHeld]=useState(false),[climbPulse,setClimbPulse]=useState(0);
@@ -910,6 +926,19 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       return !disposed&&runningRef.current&&!live.paused&&!live.replay&&
         (live.frame?.status==='running'||countdownClock.current!==undefined)&&live.generation==='live:'+matchId;
     };
+    // Touch HUD paints are batched. Sample a coherent world at each input
+    // edge instead of steering, targeting or ordering with the last painted
+    // pose. A new seat or life must still pass through React's lease checks.
+    function sampleTouchInput(){
+      if(!touch)return;
+      const live=feed.current.frame,seat=robotRef.current;
+      if(!live||!seat||frameRef.current===live)return;
+      const pose=live.robots.find(r=>r.id===activeId);
+      if(!pose||pose.team!==team||pose.slot!==slot||pose.alive!==seat.alive||pose.red_card!==seat.red_card)return;
+      robotRef.current=pose;
+      robotsRef.current=live.robots;
+      frameRef.current=live;
+    }
     let flushTimer=0,edge=false,lastSample=0;
     const cadence=steeringCadence();
     const flush=()=>{
@@ -977,6 +1006,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     if(!view.current)view.current={...input.current};
     const send=async():Promise<void>=>{
       if(!isLive())return;
+      sampleTouchInput();
       const robot=robotRef.current,current=input.current;
       const now=performance.now();
       // Sample time drives the assist; only an actual transmission consumes the mouse
@@ -1038,7 +1068,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       }
       const next=assisted?{id:assisted.id,distance:assisted.distance,side:assisted.side}:null;
       lockId.current=next?.id??null;
-      setLockInfo(prev=>prev?.id===next?.id&&prev?.distance===next?.distance?prev:next);
+      setLockInfo(prev=>prev?.id===next?.id&&prev?.side===next?.side&&
+        (prev?.distance===next?.distance||touch&&prev?.distance.toFixed(1)===next?.distance.toFixed(1))?prev:next);
       // While assisted the engine owns the angles; the input eases onto the gun instead of
       // snapping, so releasing the button never jumps the camera.
       if(assisted||target){
@@ -1294,7 +1325,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         const continuous=generation===live?.generation&&snapshot&&current.tick>snapshot.tick;
         if(continuous&&snapshot&&pose?.alive&&robot?.alive&&robot.hp<pose.hp&&!robot.red_card){
           const angle=impactSector(live?.events??current.events,robot,view.current?.yaw??robot.aim,snapshot.tick);
-          setHit({tick:current.tick,angle});
+          impactPulse.current?.({tick:current.tick,angle});
         }
         pose=robot;
         baseHeading=live?.previous?.robots.find(r=>r.id===activeId)?.heading??pose?.heading??0;
@@ -1372,6 +1403,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     const onKeyDown=(event:KeyboardEvent)=>{
       const code=driveCode(event);
       if(!isLive()||event.altKey||event.metaKey||event.ctrlKey||event.repeat||event.isComposing)return;
+      sampleTouchInput();
       const serialJump=serialJumpKey(robotRef.current?.model_slot,{code,repeat:event.repeat,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey,isComposing:event.isComposing});
       if((event.target as HTMLElement|null)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
       if(openRef.current)return;
@@ -1674,8 +1706,10 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           nudgeNow(performance.now());
           return;
         }
+        if(!isLive()||openRef.current||cardRef.current)return;
+        sampleTouchInput();
         const robot=robotRef.current;
-        if(!isLive()||openRef.current||cardRef.current||!robot?.alive||robot.role!=='heavy')return;
+        if(!robot?.alive||robot.role!=='heavy')return;
         if(order==='assembly'){showAssembly(robot);return;}
         if(assemblyActive(frameRef.current.assemblies?.[robot.team])){
           setNotice('装配进行中 · 点「装配」继续操作');return;
@@ -2031,11 +2065,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       {mask==='heat'&&<VideoInterruption title="热量超限"/>}
       {mask==='yellow'&&<VideoInterruption title="黄牌 · 图传中断" seconds={(piloted.fpv_blocked_until??0)-frame.time}/>}
       <Vitals robot={piloted} reserve={reserve>0} time={frame.time} clearing={clearing} thresholds={thresholds} portrait={portrait} launcherUnlocked={teamLauncherUnlocked} disengage={disengage} chips={robotBuffs(piloted,frame)}/>
-      {hit&&!dead&&<div key={hit.tick} className="pilot-hit" aria-hidden="true" onAnimationEnd={()=>setHit(null)}>
-        {hit.angle!==null&&<svg viewBox="0 0 160 160" style={{transform:`translate(-50%,-50%) rotate(${hit.angle}deg)`}}>
-          <path d="M48 24Q80 1 112 24Q80 13 48 24" fill="#ff5145" stroke="#5c0906"/>
-        </svg>}
-      </div>}
+      {!dead&&<ImpactFlash key={piloted.id} pulse={impactPulse}/>}
       <div className="pilot-status">
         {piloted.transform_allowed&&!dead&&!modal&&<FoldStatus robot={piloted} wanted={foldWanted.current}/>}
         {lockInfo&&!dead&&!mask&&<div className="pilot-lock">

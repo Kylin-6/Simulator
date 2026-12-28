@@ -6,6 +6,7 @@ import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
 import {opposingDarts,trainingSetup} from './training';
 import {gameUrl} from './device';
+import {TrainingClock} from './trainingClock';
 
 type Order={team:TeamId;slot:number;request_id:string;action:unknown};
 type Reply=Frame&{countdown_distance?:number;error?:string};
@@ -50,25 +51,36 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     publish(error);
   }
   const interval=1000*frame.dt;
-  let due=0;
+  const clock=new TrainingClock(interval);
+  let sent=1;
   function schedule(){
     if(!ready||closed||pending||paused)return;
     window.clearTimeout(timer);
-    due=Math.max(performance.now(),due+interval);
-    timer=window.setTimeout(tick,Math.max(0,due-performance.now()));
+    timer=window.setTimeout(tick,clock.delay(performance.now()));
   }
   function tick(){
     if(closed||paused)return;
+    // A backgrounded WebView can wake a suspended timer several seconds late.
+    if(document.hidden){clock.reset(performance.now());schedule();return;}
+    // Purchases are accepted on even ticks. An odd-length wait must not be
+    // followed by a succession of two-step batches skipping every purchase.
+    const pendingPurchase=!stage&&order&&frame.tick%2!==0;
+    const budget=stage?.stage==='self_check'?Math.ceil(1000/interval):pendingPurchase?1:3;
+    const count=clock.take(performance.now(),stage?Math.min(budget,Math.max(1,Math.round(stage.remaining/frame.dt))):budget);
+    if(!count){schedule();return;}
     if(stage?.stage==='self_check'){
-      stage.remaining=Math.max(0,stage.remaining-frame.dt);
+      stage.remaining=Math.max(0,stage.remaining-count*frame.dt);
       if(stage.remaining<.001){if(stage.lineup)check();else countdown();}
       publish();schedule();return;
     }
     const robot=me(),driving=robot.role!=='aerial';
     const commands:Record<TeamId,Record<string,unknown>>={red:{},blue:{}};
+    const held:Record<TeamId,Record<string,unknown>>={red:{},blue:{}};
     if(driving){
       const active=input&&performance.now()-stamp<=350;
       const action=active?{...input}:{aim:robot.aim,pitch:robot.pitch,move:[0,0],brake:true,fire:false};
+      // A tap, jump, purchase or referee order belongs only to its original tick.
+      if(count>1)held[team][slot]={...action};
       if(active&&tap)action.fire=true;
       if(active&&jump)Object.assign(action,{jump});
       if(order&&frame.tick%2===0){Object.assign(action,{buy_ammo:order});order=undefined;}
@@ -87,8 +99,10 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       ...(balanceInfantry(robot.model_slot)?{jump_pilot:robot.id}:{}),
       ...(outside?{referee:[{kind:'red',robot:robot.id,reason:'倒计时距己方基地超过 5 米'}]}:{})}:{};
     pending=true;
+    sent=count;
     worker.postMessage({op:stage?'countdown_drive':'step',commands:{...commands,...setup,player_drive:true,
-      ...(orders.length?{commander:orders.splice(0)}:{})}});
+      ...(orders.length?{commander:orders.splice(0)}:{})},
+      ...(count>1?{extraSteps:count-1,held:{...held,player_drive:true}}:{})});
   }
   worker.onerror=e=>close(e.message||'本地仿真中断');
   worker.onmessage=({data}:MessageEvent<Reply>)=>{
@@ -99,7 +113,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     if(stage?.stage==='countdown'){
       outside||=(data.countdown_distance??0)>5;
       stage.outside=outside;
-      stage.sample=(stage.sample??0)+1;
+      stage.sample=(stage.sample??0)+sent;
       stage.remaining=5-stage.sample*frame.dt;
       if(stage.remaining<=0)stage=undefined;
     }
@@ -129,12 +143,12 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       if(closed)return;
       switch(command){
         case 'stop':close();return;
-        case 'ready':ready=true;break;
-        case 'skip_prematch':if(stage?.lineup)check();break;
+        case 'ready':ready=true;clock.reset(performance.now());break;
+        case 'skip_prematch':if(stage?.lineup){check();clock.reset(performance.now());}break;
         case 'profile':if(stage?.stage==='self_check'){profile=value;stage.selection=value;}break;
-        case 'confirm_profile':if(stage?.stage==='self_check'&&!stage.lineup)countdown();break;
+        case 'confirm_profile':if(stage?.stage==='self_check'&&!stage.lineup){countdown();clock.reset(performance.now());}break;
         case 'pause':paused=true;clear();window.clearTimeout(timer);break;
-        case 'resume':paused=false;break;
+        case 'resume':paused=false;clock.reset(performance.now());break;
       }
       publish();schedule();
     },

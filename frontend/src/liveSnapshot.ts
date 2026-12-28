@@ -5,6 +5,45 @@ import type {Frame,MatchEvent,RenderFeed,ServerState} from './types';
 const PACE_WINDOW=24;
 export type PaceMark={t:number;tick:number};
 
+// Split the paint clocks. The scene and pilot read live data on every draw,
+// while a passive ground HUD needs just the latest sample about every 100 ms.
+// Accumulate effects for ONE display interval only, never for the HUD interval.
+export function mobileSnapshotView(commit:(state:ServerState)=>void){
+  let ticket:number|undefined,latest:ServerState|undefined,last=-Infinity;
+  let effects:MatchEvent[]|undefined;
+  function cancel(){
+    if(ticket!==undefined)window.cancelAnimationFrame(ticket);
+    ticket=latest=effects=undefined;
+    last=-Infinity;
+  }
+  function paint(now:number){
+    ticket=undefined;
+    effects=undefined;
+    if(!latest)return;
+    // The margin lets three 30 Hz (or six 60 Hz) refreshes cover one update.
+    if(now-last<90){ticket=window.requestAnimationFrame(paint);return;}
+    last=now;
+    const next=latest;
+    latest=undefined;
+    commit(next);
+  }
+  function push(state:ServerState,events:MatchEvent[],urgent=false){
+    if(document.hidden||state.paused||state.loading||state.prematch||!state.busy||state.frame.status!=='running'){
+      cancel();
+      commit(state);
+      return events;
+    }
+    if(events.length)effects=effects?effects.concat(events):events;
+    if(urgent){
+      latest=undefined;
+      commit(state);
+    }else latest=state;
+    ticket??=window.requestAnimationFrame(paint);
+    return effects??events;
+  }
+  return {push,cancel};
+}
+
 // A control change or a reconnect can deliver another snapshot of the same
 // physics tick. Keep the two distinct poses and their original arrival clock.
 export function liveSnapshotFeed(current:RenderFeed,state:ServerState,events:MatchEvent[],marks:PaceMark[],now:number):RenderFeed{
@@ -79,14 +118,21 @@ export function unpackPose(previous:Frame,changes:Record<string,unknown[]>):Part
 // One subscription per mounted mode. A new connection must receive its own
 // static frame, even when both rooms happen to be idle with a null match id.
 export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,onConnection:(online:boolean)=>void,
-  subscription?:{hello:object;expired:()=>void}):()=>void{
+  subscription?:{hello:object;expired:()=>void;mobileDelta?:boolean}):()=>void{
   let socket:WebSocket|undefined,retry:number|undefined,disposed=false;
+  let mobileDelta=subscription?.mobileDelta===true;
   const connect=()=>{
     const stream=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}${path}`);
     socket=stream;
     let cached:{match_id:string|null;frame:Partial<Frame>}|undefined;
     let online=false,base:ServerState|undefined,offered=false,packed=false;
-    if(subscription)stream.onopen=()=>{if(!disposed)stream.send(JSON.stringify(subscription.hello));};
+    let fullPacket:string|undefined,deltaStream=false;
+    // A legacy host ignores the capability. After a broken delta chain ask
+    // for ordinary snapshots on reconnect instead of repeating the failure.
+    function invalidDelta(){mobileDelta=false;stream.close();}
+    if(subscription)stream.onopen=()=>{
+      if(!disposed)stream.send(JSON.stringify(mobileDelta?{...subscription.hello,mobile_delta:1}:subscription.hello));
+    };
     stream.onmessage=event=>{
       if(disposed||stream!==socket)return;
       const message=JSON.parse(event.data);
@@ -97,26 +143,45 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
         state.wireChars=event.data.length;
         if(message.input_ack)state.input_ack=message.input_ack;
         if(state.base_revision!==undefined){
-          if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id){stream.close();return;}
+          // Older hosts may start sending deltas without advertising pose v1.
+          // Restore the first baseline from the original, unmodified message.
+          if(fullPacket!==undefined){base=JSON.parse(fullPacket).state;fullPacket=undefined;}
+          deltaStream=true;
+          if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id)return invalidDelta();
           state.metadata=base.metadata;
           if(message.state.pose){
             try{
               state.frame={...base.frame,...state.frame,...unpackPose(base.frame,message.state.pose)};
               state.events??=state.frame.events;
               delete message.state.pose;
-            }catch{stream.close();return;}
+            }catch{return invalidDelta();}
           }else{
-            if(base.frame.robots.length!==state.frame.robots.length){stream.close();return;}
-            const robots=base.frame.robots.map((robot,i)=>{
-              const change=message.state.frame.robots[i];
-              return change.replace??{...robot,...change.patch};
-            });
+            const changes=message.state.frame?.robots,original=base.frame.robots;
+            if(!Array.isArray(changes)||original.length!==changes.length)return invalidDelta();
+            const robots=[];
+            for(let i=0;i<original.length;i++){
+              const change=changes[i];
+              if(change?.replace&&typeof change.replace==='object'&&!Array.isArray(change.replace))
+                robots.push(change.replace);
+              else if(change?.patch&&typeof change.patch==='object'&&!Array.isArray(change.patch))
+                robots.push({...original[i],...change.patch});
+              else return invalidDelta();
+            }
             state.frame={...base.frame,...state.frame,robots};
           }
         }
-        // Keep a pristine wire baseline apart from local presentation overrides.
-        base={...state};
-        state.frame={...state.frame,robots:state.frame.robots.map(robot=>({...robot}))};
+        // Defer the baseline copy until the peer actually sends a delta.
+        if(!offered&&!deltaStream)fullPacket=event.data;
+        else{
+          base={...state};
+          state.frame={...state.frame,robots:state.frame.robots.map(robot=>({...robot}))};
+          // The opening-field preview fills these in locally before tick 1.
+          if(!state.frame.tick&&state.frame.bases&&state.frame.teams){
+            const {bases,teams}=state.frame;
+            state.frame.bases={red:{...bases.red},blue:{...bases.blue}};
+            state.frame.teams={red:{...teams.red},blue:{...teams.blue}};
+          }
+        }
       }
       if(!state.frame.court){
         // A new match can start between the server's static and live reads.

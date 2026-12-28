@@ -19,27 +19,43 @@ const engine=fetch(import.meta.env.MODE==='web'?'../soul_mobile.wasm':'/soul_mob
   return instance.exports as unknown as ModuleAPI;
 });
 const encoder=new TextEncoder(),decoder=new TextDecoder();
+function execute(wasm:ModuleAPI,data:MessageEvent['data']){
+  if(data.op==='init'){
+    modes=data.modes;
+    delete data.modes;
+  }else if(data.op==='step'){
+    for(const r of frame.robots){
+      if(modes[r.team][r.slot]!=='ai')continue;
+      if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory));
+      data.commands[r.team][r.slot]=bots.get(r.id);
+    }
+  }
+  const bytes=encoder.encode(JSON.stringify(data));
+  const start=wasm.prepare(bytes.length);
+  new Uint8Array(wasm.memory.buffer,start,bytes.length).set(bytes);
+  const size=wasm.execute();
+  // Rust may grow linear memory while serializing the answer.
+  const address=wasm.prepare(size);
+  const reply=JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer,address,size)));
+  // Only init includes the court and hardware. Keep sending dynamic fields alone.
+  if(!reply.error)frame=data.op==='init'?reply:Object.assign(frame,reply);
+  return reply;
+}
 self.onmessage=async({data})=>{
   try{
-    if(data.op==='init'){
-      modes=data.modes;
-      delete data.modes;
-    }else if(data.op==='step'){
-      for(const r of frame.robots){
-        if(modes[r.team][r.slot]!=='ai')continue;
-        if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory));
-        data.commands[r.team][r.slot]=bots.get(r.id);
-      }
+    const wasm=await engine;
+    const {extraSteps=0,held,...first}=data;
+    let reply=execute(wasm,first);
+    // Run delayed steps in sequence, including AI and physics. Only the final
+    // copy crosses threads. Keep hits and any countdown boundary violation.
+    for(let i=0;i<Math.min(extraSteps,2)&&!reply.error&&frame.status!=='finished';i++){
+      const previous=reply;
+      reply=execute(wasm,{op:first.op,commands:held});
+      if(reply.error)break;
+      if(previous.events?.length)reply.events=previous.events.concat(reply.events??[]);
+      if(first.op==='countdown_drive')
+        reply.countdown_distance=Math.max(previous.countdown_distance??0,reply.countdown_distance??0);
     }
-    const wasm=await engine,bytes=encoder.encode(JSON.stringify(data));
-    const start=wasm.prepare(bytes.length);
-    new Uint8Array(wasm.memory.buffer,start,bytes.length).set(bytes);
-    const size=wasm.execute();
-    // Rust may grow linear memory while serializing the answer.
-    const address=wasm.prepare(size);
-    const reply=JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer,address,size)));
-    // Only init includes the court and hardware. Keep sending dynamic fields alone.
-    if(!reply.error)frame=data.op==='init'?reply:Object.assign(frame,reply);
     self.postMessage(reply);
   }catch(error){self.postMessage({error:String(error)});}
 };

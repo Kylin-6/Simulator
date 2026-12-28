@@ -6,7 +6,7 @@ function compile(file){
   }).outputText;
 }
 const code=compile('player/EntryControls.tsx');
-const prefs={exports:{}};
+const prefs={exports:{},require:id=>id==='../mobile/device'?{touch:false}:require(id)};
 vm.runInNewContext(compile('player/options.ts'),prefs);
 const performance={exports:{},require:id=>id==='./options'?prefs.exports:require(id)};
 vm.runInNewContext(compile('player/PerformanceSettings.tsx'),performance);

@@ -12,7 +12,7 @@ const context={
   arc(x,y){circles.push([x,y]);},
 };
 const document={createElement:()=>({getContext:()=>context})};
-const deps={three:T,'./customModels':{}};
+const deps={three:T,'./customModels':{},'./mobile/device':{touch:true},'./player/options':{options:{robotDetail:'low'}}};
 function load(name,extra=''){
   const scope={exports:{},require:id=>deps[id]??require(id),document};
   const src=fs.readFileSync(path.join(__dirname,'../frontend/src',name),'utf8');
@@ -22,7 +22,28 @@ function load(name,extra=''){
   return scope.exports;
 }
 for(const name of ['world','commandView','teamMaterials','rigidMeshes'])deps['./'+name]=load(name+'.ts');
-const {buildDeck,droneSeatHeight,droneSeatOffset}=load('HangarDeck.tsx','\nexport {buildDeck};');
+const {buildDeck,belowDeck,droneSeatHeight,droneSeatOffset}=load('HangarDeck.tsx','\nexport {buildDeck};');
+
+test('a driving eye clips only aircraft entirely behind a closed well wall',()=>{
+  const base=rules.maps.rmuc2027.hangars.red.z;
+  assert.equal(belowDeck(base-.4,base,base+.13),true);
+  assert.equal(belowDeck(base+.21,base,base+.13),false);
+  assert.equal(belowDeck(base-.4,base,base+.2),false);
+});
+
+test('distant under-deck mode keeps side strips and restores the configured pad count',()=>{
+  const deck=buildDeck('red',2);
+  const shown=deck.root.children.map(o=>o.visible);
+  deck.setShellOnly(true);
+  let lit=0,draws=0;
+  deck.root.traverseVisible(o=>{
+    if(o.isMesh){draws++;if(o.material.emissive?.getHex())lit++;}
+  });
+  assert.ok(lit>0&&draws<=2);
+  deck.setShellOnly(false);
+  assert.deepEqual(deck.root.children.map(o=>o.visible),shown);
+  deck.dispose();
+});
 
 test('stock drones seat on the painted lift and clear the shaft throughout travel',async()=>{
   for(const slot of [2761,2762,2763]){

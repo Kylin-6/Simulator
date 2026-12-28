@@ -6,6 +6,7 @@ import {baseProtected,outpostHolder} from './types';
 import {terrainHeight} from './terrain';
 import {REBOUND_LIFE,Ricochets} from './ricochets';
 import {liveAlpha,robotWorld,toWorld} from './world';
+import {options} from './player/options';
 
 // Last trigger time per key (robot id, `base-red`, `outpost-blue`, `shot:red-3`) so models can flash armour lights and recoil.
 export const pulses=new Map<string,number>();
@@ -163,6 +164,9 @@ const LIGHTS=3;
 const CONTACT=rgb('#c6d1d7'),CAPTURE=rgb('#7aebce');
 
 class FxWorld{
+  // Limit secondary debris at spawn. Never thin live projectiles, rebounds,
+  // armour hits or referee signals, even when several robots fire together.
+  constructor(readonly density=1,readonly lightCount=LIGHTS){}
   glow=new SpritePool(1100,320);smoke=new SpritePool(800,0);sparks=new SparkPool(1000,320);
   flashes:Flash[]=[];later:{at:number;run:()=>void}[]=[];emitters=new Map<string,number>();
   court:Frame['court']|null=null;time=0;private previous:Frame|null=null;private projectiles=new Map<number,Projectile>();
@@ -173,6 +177,7 @@ class FxWorld{
   clear(){this.rebounds.clear();this.previous=null;this.projectiles.clear();pulses.clear();this.time=0;this.glow.items=[];this.smoke.items=[];this.sparks.items=[];this.flashes=[];this.later=[];this.emitters.clear();}
   ground(x:number,z:number){const a=this.court;return a?terrainHeight(a,x+a.width/2,z+a.height/2):0;}
   light(p:THREE.Vector3,color:RGB|string,i:number,life:number,range=8){
+    if(!this.lightCount)return;
     const c=typeof color==='string'?new THREE.Color(color):new THREE.Color().setRGB(...color,THREE.SRGBColorSpace);
     this.flashes.push({p:p.clone(),c,i,age:0,life,range});if(this.flashes.length>8)this.flashes.shift();
   }
@@ -180,7 +185,8 @@ class FxWorld{
     // The small ball itself provides the light once it leaves the feed.
     if(!heavy)return;
     this.glow.add({p:p.clone(),v:dir.clone().multiplyScalar(.5),life:.04,s0:.10,s1:.025,c0:LUMINOUS,c1:LUMINOUS,a:.5});
-    if(this.flashes.length<LIGHTS)this.light(p,LUMINOUS,.15,.05,1);
+    if(this.flashes.length<this.lightCount)this.light(p,LUMINOUS,.15,.05,1);
+    if(this.density<.5)return;
     this.smoke.add({p:p.clone(),v:dir.clone().multiplyScalar(.25),life:.22,s0:.035,s1:.12,c0:DUST,c1:DUST,a:.06,drag:3,fadeIn:.1});
   }
   ricochet(p:THREE.Vector3,e:MatchEvent){
@@ -188,7 +194,7 @@ class FxWorld{
     // A scored strike also sends an impact at the same point. The spent
     // ball carries the direction. Only the scoring event lights the plate.
     const v=e.rebound;
-    if(!v)return;
+    if(!v||this.density<.5)return;
     const heavy=(e.radius??0)>=CALIBRE_SPLIT;
     const drift=new THREE.Vector3(v.vx,v.vz,v.vy).normalize().multiplyScalar(heavy?.55:.32);
     drift.y+=.12;
@@ -200,7 +206,7 @@ class FxWorld{
     // colour without bleaching the number, the floor or adjacent armour.
     this.glow.add({p:p.clone(),life:heavy?.12:.085,s0:heavy?.29:.16,s1:.06,c0:HOT,c1:GOLD,a:.94});
     this.glow.add({p:p.clone(),life:heavy?.18:.13,s0:heavy?.44:.27,s1:heavy?.52:.34,c0:tint,c1:tint,a:.29});
-    for(let i=0;i<(heavy?9:4);i++){
+    for(let i=0;i<(heavy?9:4)*this.density;i++){
       const v=(normal?cone(normal,1.1):randomDir(undefined,.4)).multiplyScalar(rand(1.6,heavy?5:3.6));
       this.sparks.add({p:p.clone(),v,life:rand(.09,heavy?.26:.18),w:rand(.006,.011),tail:.022,
         c0:HOT,c1:GOLD,a:.86,drag:3,floor});
@@ -214,13 +220,13 @@ class FxWorld{
     this.light(this.w.copy(p).setY(p.y+.18),tint,3.8*k,.32,1.75*k);
     this.glow.add({p:p.clone(),life:.13,s0:.46*k,s1:.7*k,c0:HOT,c1:GOLD,a:.9});
     this.glow.add({p:p.clone(),life:.32,s0:.68*k,s1:1.08*k,c0:tint,c1:tint,a:.48});
-    for(let i=0;i<20*k;i++){
+    for(let i=0;i<20*k*this.density;i++){
       const v=randomDir(undefined,.68).multiplyScalar(rand(1.8,5.6)*Math.sqrt(k));
       v.x+=vx*.38;v.z+=vz*.38;
       this.sparks.add({p:p.clone(),v,life:rand(.22,.52),w:rand(.007,.014),tail:rand(.018,.04),
         c0:i%3?HOT:tint,c1:i%3?FLAME:tint,a:.88,drag:2.1,floor});
     }
-    for(let i=0;i<6*k;i++){
+    for(let i=0;i<6*k*this.density;i++){
       const q=p.clone().add(randomDir().multiplyScalar(.14*k));
       const v=new THREE.Vector3(rand(-.36,.36)+vx*.12,rand(.35,.92),rand(-.36,.36)+vz*.12);
       this.smoke.add({p:q,v,life:rand(.7,1.35),s0:.17*k,s1:rand(.55,.87)*k,c0:SMOKE,c1:ASH,a:.32,drag:1.2,g:-.15,fadeIn:.13});
@@ -252,11 +258,11 @@ class FxWorld{
   }
   supply(p:THREE.Vector3){this.signal(p,GOLD,.42,.62,.36);}
   steam(p:THREE.Vector3,count=8){
-    for(let i=0;i<count;i++)this.smoke.add({p:p.clone(),v:randomDir(undefined,.8).multiplyScalar(rand(.2,.6)).add(this.w.set(0,rand(.6,1.2),0)),life:rand(.8,1.4),s0:.1,s1:.7,c0:STEAM,c1:STEAM,a:.42,drag:1.6,g:-.4,fadeIn:.1});
+    for(let i=0;i<count*this.density;i++)this.smoke.add({p:p.clone(),v:randomDir(undefined,.8).multiplyScalar(rand(.2,.6)).add(this.w.set(0,rand(.6,1.2),0)),life:rand(.8,1.4),s0:.1,s1:.7,c0:STEAM,c1:STEAM,a:.42,drag:1.6,g:-.4,fadeIn:.1});
   }
   burst(p:THREE.Vector3,color:RGB,count:number){
     this.glow.add({p:p.clone(),life:.22,s0:.48,s1:1.1,c0:HOT,c1:color,a:.62});this.light(p,color,4,.4,2.5);
-    for(let i=0;i<count;i++)this.sparks.add({p:p.clone(),v:randomDir().multiplyScalar(rand(2.5,4.5)),life:rand(.58,.95),w:.014,tail:.04,c0:HOT,c1:color,drag:1.2,g:3});
+    for(let i=0;i<count*this.density;i++)this.sparks.add({p:p.clone(),v:randomDir().multiplyScalar(rand(2.5,4.5)),life:rand(.58,.95),w:.014,tail:.04,c0:HOT,c1:color,drag:1.2,g:3});
   }
 
   // Robots render one frame behind the newest state, so event positions are shifted by the robot's rendered offset.
@@ -288,7 +294,7 @@ class FxWorld{
     }else if(e.type==='collision'){
       const k=THREE.MathUtils.clamp((e.impulse_n_s??20)/40,.25,1);
       const floor=this.ground(p.x,p.z)+.05;
-      for(let i=0;i<2+k*4;i++)this.smoke.add({p:p.clone().setY(floor),v:this.w.set(rand(-1,1),rand(.1,.3),rand(-1,1)).multiplyScalar(.4+k*.5).clone(),life:rand(.35,.6),s0:.08,s1:.18+k*.25,c0:DUST,c1:DUST,a:.2,drag:2.5,fadeIn:.1});
+      for(let i=0;i<(2+k*4)*this.density;i++)this.smoke.add({p:p.clone().setY(floor),v:this.w.set(rand(-1,1),rand(.1,.3),rand(-1,1)).multiplyScalar(.4+k*.5).clone(),life:rand(.35,.6),s0:.08,s1:.18+k*.25,c0:DUST,c1:DUST,a:.2,drag:2.5,fadeIn:.1});
       if(k>.6)this.strike(p,null,false);
     }else if(['respawn','level_up','overheat','remote_heal','ammo_purchase'].includes(e.type)){
       const s=this.rendered(feed,e.robot,alpha);if(!s)return;const base=this.robot.clone();
@@ -313,7 +319,7 @@ class FxWorld{
       if(r.max_hp<=0)continue;
       const low=r.alive&&r.hp/r.max_hp<.3,rate=(r.alive?low?2.5:0:4)+(r.alive&&r.overheated?6:0);
       if(!rate){this.emitters.delete(r.id);continue;}
-      let acc=(this.emitters.get(r.id)??Math.random())+dt*rate;
+      let acc=(this.emitters.get(r.id)??Math.random())+dt*rate*this.density;
       if(acc>=1)robotWorld(feed,r,alpha,this.robot);
       for(;acc>=1;acc--){
         const p=this.robot.clone().add(this.w.set(rand(-.15,.15),.35,rand(-.15,.15)));
@@ -374,6 +380,7 @@ class FxWorld{
     this.glow.commit();this.smoke.commit();this.sparks.commit();
   }
   writeLights(lights:(THREE.PointLight|null)[],dt:number){
+    if(!this.lightCount)return;
     let n=0;
     for(const flash of this.flashes)if((flash.age+=dt)<flash.life)this.flashes[n++]=flash;
     this.flashes.length=n;
@@ -430,9 +437,15 @@ function baseShield(team:TeamId){
 }
 type DomeState={mode:'idle'|'break'|'form';age:number;hp:number;baseHp:number;shield:number;holder:TeamId};
 
+function createEffects(level:typeof options.effects){
+  if(level==='low')return new FxWorld(.25,0);
+  if(level==='medium')return new FxWorld(.55,1);
+  return new FxWorld();
+}
+
 export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
   const lastEvents=useRef<MatchEvent[]|null>(null);
-  const fx=useMemo(()=>new FxWorld(),[]),seen=useRef(new Set<string>()),generation=useRef(''),balls=useRef<THREE.InstancedMesh>(null),lights=useRef<(THREE.PointLight|null)[]>([]);
+  const fx=useMemo(()=>createEffects(options.effects),[]),seen=useRef(new Set<string>()),generation=useRef(''),balls=useRef<THREE.InstancedMesh>(null),lights=useRef<(THREE.PointLight|null)[]>([]);
   const domes=useRef<Record<TeamId,THREE.Mesh|null>>({red:null,blue:null}),domeState=useRef<Record<TeamId,DomeState>>({red:{mode:'idle',age:0,hp:-1,baseHp:-1,shield:-1,holder:'red'},blue:{mode:'idle',age:0,hp:-1,baseHp:-1,shield:-1,holder:'blue'}});
   const domeMaterials=useMemo(()=>({red:baseShield('red'),blue:baseShield('blue')}),[]);
   const dome=useMemo(()=>new THREE.SphereGeometry(1.25,48,24,0,Math.PI*2,0,Math.PI/2),[]);
@@ -514,7 +527,7 @@ export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
     <points geometry={fx.glow.geometry} material={assets.glow} frustumCulled={false} renderOrder={6}/>
     <mesh geometry={fx.sparks.geometry} material={assets.spark} frustumCulled={false} renderOrder={7}/>
     <instancedMesh ref={balls} args={[assets.ball,assets.plastic,320]} frustumCulled={false}/>
-    {Array.from({length:LIGHTS},(_,i)=><pointLight key={i} ref={e=>{lights.current[i]=e;}} intensity={0} distance={8} decay={2}/>)}
+    {Array.from({length:fx.lightCount},(_,i)=><pointLight key={i} ref={e=>{lights.current[i]=e;}} intensity={0} distance={8} decay={2}/>)}
     {(['red','blue'] as const).map(team=><mesh key={team} ref={e=>{domes.current[team]=e;}} geometry={dome} material={domeMaterials[team]} visible={false} renderOrder={8} frustumCulled={false}/>)}
   </>;
 }

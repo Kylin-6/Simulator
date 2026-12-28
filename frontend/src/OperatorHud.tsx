@@ -1,5 +1,6 @@
 import {keyLabel,tr} from './player/options';
 import {memo} from 'react';
+import {touch} from './mobile/device';
 import {cargoLabel,is42,type Frame,type MatchEvent,type Robot,type TeamId} from './types';
 import {balanceInfantry,lowersChassis,directFold,inBalanceStance,postureWindow} from './pilotHud';
 import {runeAvailability,runeOperator} from './pilotRune';
@@ -66,7 +67,7 @@ export function OperatorLog({journal}:{journal:OperatorJournal}){
 }
 
 // Unnumbered visual guides. They never alter the sight ray, the scope or the world-space jump lines.
-export function GroundSight({heat,armed,guides}:{heat:number;armed:boolean;guides:boolean}){
+export const GroundSight=memo(function GroundSight({heat,armed,guides}:{heat:number;armed:boolean;guides:boolean}){
   return <div className="pilot-reticle">
     <svg className="pilot-heatring" viewBox="-560 -250 1120 500" fill="none" aria-label="准星和枪管热量">
       {guides&&<path d="M-535 220L-10 -61 M10 -61L558 206" stroke="#fff789" strokeWidth="1.8"/>}
@@ -86,7 +87,7 @@ export function GroundSight({heat,armed,guides}:{heat:number;armed:boolean;guide
       </>}
     </svg>
   </div>;
-}
+});
 
 function TerrainModes({mode}:{mode:number}){
   return <svg className="terrain-modes" viewBox="0 0 840 130" aria-label="行驶、登阶、跳跃、落地缓冲">
@@ -110,7 +111,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
   const rune=runeOperator(r)&&frame.runes?.[r.team],large=frame.time>=180;
   const available=rune&&(large?rune.large_chances:rune.small_chances);
   const runeHint=rune&&runeAvailability(frame,r);
-  const action=(key:string,label:string,on=false)=><div className={on?'on':''}><kbd>{key}</kbd>{label}</div>;
+  const action=(key:string,label:string,on=false)=>touch&&!on?null:<div className={on?'on':''}><kbd>{key}</kbd>{label}</div>;
   const folded=(r.transform_progress??0)>=1-1e-8;
   const low=lowersChassis(r.model_slot);
   const stance=folded?'后撑低姿':(r.transform_progress??0)>1e-8?'姿态切换':'双轮平衡';
@@ -146,6 +147,6 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       {r.dual_launcher&&launcher&&action(keyLabel('KeyE'),standing?'收起':'保持起身',standing)}
       {sentry&&action('Y','姿态强化',!!r.posture_enhanced)}
     </aside>
-    <div className="operator-keys">{canBuy&&<span><kbd>{keyLabel('KeyO')}</kbd>{tr('本地买弹','本地買彈','Ammo','弾薬')}</span>}<span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','補給')}</span><span><kbd>P</kbd>{tr('驾驶菜单','駕駛選單','Menu','メニュー')}</span><span><kbd>Tab</kbd>{tr('战况','戰況','Score','戦況')}</span></div>
+    {!touch&&<div className="operator-keys">{canBuy&&<span><kbd>{keyLabel('KeyO')}</kbd>{tr('本地买弹','本地買彈','Ammo','弾薬')}</span>}<span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','補給')}</span><span><kbd>P</kbd>{tr('驾驶菜单','駕駛選單','Menu','メニュー')}</span><span><kbd>Tab</kbd>{tr('战况','戰況','Score','戦況')}</span></div>}
   </>;
 }

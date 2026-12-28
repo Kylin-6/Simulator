@@ -8,6 +8,60 @@ const scope={exports:{},atob,require:id=>id==='react'?require('react'):{}};
 vm.runInNewContext(code,scope);
 const {liveSnapshotFeed}=scope.exports;
 
+test('mobile HUD coalesces a burst but preserves hits and bypasses the queue for controls',()=>{
+  let seq=0;
+  const frames=new Map(),states=[];
+  scope.document={hidden:false};
+  scope.window={
+    requestAnimationFrame(fn){frames.set(++seq,fn);return seq;},
+    cancelAnimationFrame(id){frames.delete(id);}
+  };
+  const hud=scope.exports.mobileSnapshotView(s=>states.push(s.frame.tick));
+  const push=(tick,events=[],extra={})=>hud.push({busy:true,frame:{tick,status:'running'},...extra},events);
+  push(1,[{type:'hit'}]);push(2);
+  assert.deepEqual(Array.from(push(3,[{type:'destroy'}]),e=>e.type),['hit','destroy']);
+  assert.equal(frames.size,1);
+  for(const fn of frames.values())fn(0);
+  frames.clear();
+  assert.deepEqual(states,[3]);
+  assert.deepEqual(push(4),[]);
+  push(5,[],{paused:true});
+  assert.equal(frames.size,0);
+  push(6,[],{prematch:{sample:1}});
+  push(7);hud.cancel();
+  push(8);push(9,[],{busy:false});
+  assert.deepEqual(states,[3,5,6,9]);
+  assert.equal(frames.size,0);
+});
+
+test('passive mobile panels commit at 10 Hz while controls and display frame effects are independent',()=>{
+  let seq=0;
+  const frames=new Map(),ticks=[];
+  scope.document={hidden:false};
+  scope.window={
+    requestAnimationFrame(fn){frames.set(++seq,fn);return seq;},
+    cancelAnimationFrame(id){frames.delete(id);}
+  };
+  const hud=scope.exports.mobileSnapshotView(s=>ticks.push(s.frame.tick));
+  function paint(now){
+    const batch=[...frames.values()];
+    frames.clear();
+    for(const fn of batch)fn(now);
+  }
+  function send(tick,urgent=false){
+    const e=[{type:'hit',tick}];
+    assert.equal(hud.push({busy:true,frame:{tick,status:'running'}},e,urgent),e);
+  }
+  for(let n=0;n<=20;n++){send(n);paint(50*n);}
+  assert.deepEqual(ticks,[0,2,4,6,8,10,12,14,16,18,20]);
+  send(21);paint(1050);
+  send(22,true);
+  assert.equal(ticks.at(-1),22);
+  paint(1100);
+  assert.equal(ticks.length,12);
+  assert.equal(frames.size,0);
+});
+
 test('server pose fixture restores vectors, exact health and coordinates without mutating baseline',()=>{
   const before={robots:[{id:'red-1',hp:200,x:1,quaternion:[1,0,0,0]}]};
   const packet={robots:['AgELAADEEwADxBMAAA==',190]};

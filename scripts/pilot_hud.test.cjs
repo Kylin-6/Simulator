@@ -603,6 +603,23 @@ test('radar masks old, future, denied and raw frames but a jam only suppresses e
   assert.equal(jam.track('blue-1').marked,true);
 });
 
+test('a layered cockpit map draws terrain once and keeps contact positions on the same grid',()=>{
+  const {MiniMap}=imports['./MiniMap'];
+  const robots=[{id:'red-3',team:'red',slot:3,role:'infantry',x:3,y:4,alive:true},
+    {id:'blue-1',team:'blue',slot:1,role:'infantry',x:24,y:12,alive:true}];
+  const red={online:true,tracks:{'blue-1':{point:[14,4],marked:true}},until:0};
+  const frame={season:'2027',status:'running',time:1,tick:20,robots,radar:{red},
+    court:{width:28,height:15,terrain:[{x:1,y:2,w:1,h:1,elevation:1}],obstacles:[]},
+    bases:{red:{x:2,y:8},blue:{x:26,y:8}}};
+  const html=renderToStaticMarkup(React.createElement(MiniMap,{frame,team:'red',ghosts:[],selected:'red-3',layered:true}));
+  assert.equal(html.match(/viewBox="0 0 420 225"/g).length,2);
+  assert.equal(html.match(/fill="#3a4350"/g).length,1);
+  assert.match(html,/mm-contacts/);
+  assert.match(html,/translate\(45,60\)/);
+  assert.match(html,/translate\(210,60\)/);
+  assert.doesNotMatch(html,/translate\(360,180\)/);
+});
+
 test('both report perspectives read opponents only through the side relay for all seats',()=>{
   for(const name of ['types','pilotHud','media','radarIntel'])imports['../'+name]=imports['./'+name];
   imports['./battleReport.css']={};

@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 
-function client(){
+function client(touch=false){
   let now=0;
   const sockets=[],timers=new Map();
   class Socket{
@@ -22,11 +22,11 @@ function client(){
     vm.runInNewContext(code,context);
     return context.exports;
   }
-  const api=module('player/transport',{'../liveSnapshot':module('liveSnapshot'),'./network':module('player/network')});
+  const api=module('player/transport',{'../mobile/device':{touch},'../liveSnapshot':module('liveSnapshot'),'./network':module('player/network')});
   const seat={team:'red',slot:4},credentials={player_id:'private',match_id:'room'};
   const conn=api.localConnection(credentials,seat,{sequence:1,expired:()=>assert.fail('unexpected release')});
-  const states=[];
-  conn.watch(s=>{states.push(s);s.frame.robots[0].model_asset='skin';},()=>{});
+  const states=[],wireModels=[];
+  conn.watch(s=>{states.push(s);wireModels.push(s.frame.robots[0].model_asset);s.frame.robots[0].model_asset='skin';},()=>{});
   const snapshot=(revision,frame,extra={},input_ack)=>sockets.at(-2)?.url.endsWith('/ws')?
     sockets.at(-2).recv({type:'snapshot',input_ack,state:{match_id:'room',busy:true,revision,frame,...extra}}):
     sockets.at(-1).recv({type:'snapshot',input_ack,state:{match_id:'room',busy:true,revision,frame,...extra}});
@@ -40,7 +40,7 @@ function client(){
   }
   connect();
   const motion=x=>conn.input({...seat,action:{move:[x,0]}},()=>{});
-  return {conn,sockets,states,timers,snapshot,connect,motion,seat,at:t=>{now=t;}};
+  return {conn,sockets,states,wireModels,timers,snapshot,connect,motion,seat,at:t=>{now=t;}};
 }
 
 test('two in flight, latest continuous sample retained, edges bypass stale levels',async()=>{
@@ -86,6 +86,56 @@ test('invalid baseline closes, reconnect restarts with static and full data',()=
   reconnect();connect();
   assert.equal(states.length,2);
   assert.equal(conn.network.read().reconnects,1);
+  conn.dispose();
+});
+
+test('full stream can switch to deltas without leaking pilot model overrides into the baseline',()=>{
+  const {conn,snapshot,states,sockets,wireModels}=client();
+  snapshot(2,{tick:2,status:'running',robots:[{hp:175,model_asset:'unit'}]});
+  snapshot(3,{tick:3,robots:[{patch:{hp:140}}]},{base_revision:2});
+  snapshot(4,{tick:4,robots:[{patch:{hp:110}}]},{base_revision:3});
+  assert.deepEqual(states.map(s=>s.frame.robots[0].hp),[200,175,140,110]);
+  assert.deepEqual(wireModels,['original','unit','unit','unit']);
+  assert.deepEqual(sockets[0].sent.slice(1).map(m=>m.seen),[1,2,3,4]);
+  conn.dispose();
+});
+
+test('only touch seats opt in, missing or invalid deltas fall back to a fresh full stream',()=>{
+  const desktop=client();
+  assert.equal(desktop.sockets[0].sent[0].mobile_delta,undefined);
+  desktop.conn.dispose();
+  for(const [base_revision,robots] of [[99,[{patch:{}}]],[1,[]],[1,[{}]],[1,[{patch:null}]]]){
+    const {conn,sockets,states,timers,snapshot,connect}=client(true);
+    assert.equal(sockets[0].sent[0].mobile_delta,1);
+    snapshot(2,{tick:2,robots},{base_revision});
+    assert.equal(states.length,1);
+    assert.equal(sockets[0].readyState,3);
+    [...timers.keys()][0]();connect();
+    assert.equal(sockets[2].sent[0].mobile_delta,undefined);
+    assert.equal(states.at(-1).frame.robots[0].hp,200);
+    conn.dispose();
+  }
+});
+
+test('mobile patches carry skipped events separately, retain radar changes and steer at the latest tick',async()=>{
+  const {conn,sockets,states,snapshot,motion}=client(true);
+  await conn.control('ready');
+  const hit={type:'hit',tick:2},destroy={type:'destroy',tick:5};
+  snapshot(5,{tick:5,events:[destroy],robots:[{patch:{hp:0,alive:false}}],radar:{red:{online:false}}},
+    {base_revision:1,events:[hit,destroy]});
+  assert.deepEqual(states.at(-1).events,[hit,destroy]);
+  assert.deepEqual(states.at(-1).frame.events,[destroy]);
+  assert.equal(states.at(-1).frame.radar.red.online,false);
+  assert.equal(states.at(-1).metadata.season,'2027');
+  snapshot(6,{tick:6,events:[],robots:[{replace:{id:'red-4',alive:true,hp:200}}],radar:{}},{base_revision:5,events:[]});
+  assert.equal(states.at(-1).frame.robots[0].alive,true);
+  assert.equal(states.at(-1).frame.radar.red,undefined);
+  assert.equal(states[1].frame.robots[0].alive,false);
+  const sent=motion(1),ws=sockets[1];
+  assert.equal(ws.sent.at(-1).tick,6);
+  ws.recv({sequence:ws.sent.at(-1).sequence,status:200});
+  await sent;
+  assert.deepEqual(sockets[0].sent.slice(1).map(m=>m.seen),[1,5,6]);
   conn.dispose();
 });
 

@@ -17,6 +17,29 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('frontend/src/pilotRune.ts
 imports['./pilotRune']=runeScope.exports;
 const scope={exports:{},performance,require:name=>name in imports?imports[name]:require(name)};vm.runInNewContext(code,scope);
 const {BroadcastDirector}=scope.exports;
+test('compact HUD keeps only radio intel for opponents and live ally magazines, stars and buffs',()=>{
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const cardImports={...imports,'./agents':{robotAgent:()=>null},'./matchStats':{...imports['./matchStats'],robotName:r=>r.role},
+   './BuffChips':{BuffChips:({chips})=>React.createElement('span',null,chips.map(c=>c.text).join())}};
+ const hud={exports:{},performance,require:name=>name in cardImports?cardImports[name]:require(name)};
+ vm.runInNewContext(code,hud);
+ const data={id:'blue-3',team:'blue',slot:3,role:'infantry',hp:9567,max_hp:9999,level:7527,ammo:8341,alive:true};
+ const render=(r,extra)=>renderToStaticMarkup(React.createElement(hud.RobotCard,{
+   compact:true,operator:true,selected:false,r,metadata:null,assemblies:[1,0,1,0],buffs:[],...extra}));
+ const radio={contact:()=>({hp:123,ammo:246}),exposure:()=>.4};
+ const marked=render(data,{hidden:true,radar:radio});
+ assert.match(marked,/123/);
+ assert.match(marked,/246/);
+ assert.match(marked,/易伤 40%/);
+ assert.doesNotMatch(marked,/9567|8341|7527|bc-card-art/);
+ assert.doesNotMatch(render(data,{hidden:true}),/123|246|9567|8341|7527/);
+ const ally=render(data,{buffs:[{kind:'defense',text:'25%',title:'防御增益'}]});
+ assert.match(ally,/8341/);
+ assert.match(ally,/25%/);
+ assert.equal(render({...data,role:'heavy'},{}).match(/class="on"/g).length,2);
+ assert.match(render({...data,role:'heavy',launcher:'installed'},{}),/8341/);
+ assert.match(render({...data,role:'sentry',posture:'defense',posture_enhanced:true},{}),/防御·强化/);
+});
 test('driver replay names follow the team even when the player takes a blue seat',()=>{
  for(const team of ['red','blue']){
   const metadata={driver:{team},teams:{red:{display_name:'对方队伍'},blue:{display_name:'玩家队伍'}}};

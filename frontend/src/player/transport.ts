@@ -1,6 +1,7 @@
 import type {Frame,ServerState,TeamId,TeamLineup} from '../types';
 import {subscribeSnapshots} from '../liveSnapshot';
 import {networkStats} from './network';
+import {touch} from '../mobile/device';
 
 export type ControlMode='ai'|'idle'|'off';
 export type LanPlayer={friction_wheels?:number;team:TeamId;slot:number;model:number;name:string};
@@ -161,7 +162,7 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
         if(online)steering=steeringStream(network);
         else{network?.disconnected();suspend();steering?.close();steering=undefined;}
         status(connected);
-      },lan?{hello:{...credentials,compact:true,flow:true},expired:()=>{if(!closed)lan.expired();}}:undefined);
+      },lan?{hello:{...credentials,compact:true,flow:true},mobileDelta:touch,expired:()=>{if(!closed)lan.expired();}}:undefined);
       unwatch=()=>{
         unsubscribe();
         online=false;

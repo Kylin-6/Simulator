@@ -1,5 +1,57 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {defaults,assign,saveOptions,decodeOptions,driveCode,keyLabel,tr}=require('../frontend/src/player/options.ts');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+function compile(file){
+  return ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/player',file),'utf8'),{
+    fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}
+  }).outputText;
+}
+const prefCode=compile('options.ts'),settingsCode=compile('Settings.tsx');
+function session(touch,stored=new Map()){
+  const localStorage={
+    getItem:k=>stored.get(k)??null,
+    setItem:(k,v)=>stored.set(k,v)
+  };
+  const prefs={exports:{},localStorage,require:id=>id==='../mobile/device'?{touch}:require(id)};
+  vm.runInNewContext(prefCode,prefs);
+  const ui={exports:{},document:{fullscreenEnabled:true},require:id=>id==='./options'?prefs.exports:prefs.require(id)};
+  vm.runInNewContext(settingsCode,ui);
+  const render=()=>renderToStaticMarkup(React.createElement(ui.exports.Settings,{sound:true,effects:.8,hud:1}));
+  return {...prefs.exports,render};
+}
+test('graphics presets default to minimum on touch, with independent migration of old preferences',()=>{
+  const values=p=>[p.quality,p.robotDetail,p.effects];
+  assert.deepEqual(values(session(true).options),['performance','low','low']);
+  assert.deepEqual(values(session(false).options),['balanced','high','high']);
+  const saved=new Map([['soul.player.options.v1',JSON.stringify({quality:'high',language:'ja',keys:defaults})]]);
+  const phone=session(true,saved);
+  assert.deepEqual(values(phone.options),['high','low','low']);
+  assert.equal(phone.options.language,'ja');
+  assert.deepEqual(values(phone.decodeOptions({quality:'balanced',robotDetail:'medium',effects:'medium'})),['balanced','low','medium']);
+  assert.deepEqual(values(phone.decodeOptions({robotDetail:'high',effects:0.8})),['performance','high','low']);
+  for(const robotDetail of phone.robotDetails)for(const effects of phone.effectLevels){
+    assert.equal(phone.saveOptions({...phone.options,robotDetail,effects}),true);
+    assert.deepEqual(values(session(true,saved).options),['high',robotDetail,effects]);
+  }
+});
+test('graphics menu exposes the two persisted choices and their effect on gameplay cues',()=>{
+  const saved=new Map(),phone=session(true,saved);
+  const html=phone.render();
+  assert.match(html,/aria-label="机器人细节"/);
+  assert.match(html,/aria-label="战斗特效"/);
+  assert.match(html,/装甲灯/);
+  assert.match(html,/弹道与命中提示/);
+  assert.equal(html.match(/精简<\/button>/g).length,2);
+  assert.doesNotMatch(html,/进入全屏/);
+  assert.match(session(false).render(),/进入全屏/);
+  phone.saveOptions({...phone.options,robotDetail:'high',effects:'medium',language:'en'});
+  const en=session(true,saved).render();
+  assert.match(en,/aria-label="Robot detail"/);
+  assert.match(en,/aria-pressed="true">[^]*?<\/svg>Full<\/button>/);
+  assert.match(en,/aria-label="Combat effects"/);
+  assert.match(en,/aria-pressed="true">[^]*?<\/svg>Medium<\/button>/);
+});
 test('invalid preferences and duplicate keys fall back independently',()=>{
   const prefs=decodeOptions({language:'ja',quality:'invalid',keys:{...defaults,KeyW:'KeyA'}});
   assert.equal(prefs.language,'ja');

@@ -6,6 +6,8 @@ mod cloud;
 mod history;
 #[path = "player/intel.rs"]
 mod intel;
+#[path = "player/lan_delta.rs"]
+mod lan_delta;
 mod navigation;
 use sha2::{Digest, Sha256};
 #[path = "player/net.rs"]
@@ -119,7 +121,7 @@ struct Packet {
     revision: u64,
     base: Arc<String>,
     live: String,
-    player_views: [Option<String>; 2],
+    player_views: [Option<Arc<lan_delta::View>>; 2],
     receiving: Vec<(String, usize)>,
     watch: Option<String>,
 }
@@ -398,6 +400,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
     let mut elapsed = 0u64;
     let mut error = None;
     let mut cache = [V::Null, V::Null];
+    let mut recent = [lan_delta::Recent::default(), lan_delta::Recent::default()];
     let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
     loop {
         let now = Instant::now();
@@ -490,7 +493,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             }
             let mut v = state.clone();
             intel::project(&mut v, Some(SIDES[i]), &mut cache[i], &base["court"]);
-            Some(render(v))
+            Some(recent[i].publish(v,room.rev))
         });
         let watch = if app.watchers.available_permits() < 4
             || receiving.len() != room.players.len()
@@ -1092,6 +1095,8 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
         None
     };
     let flow = auth.as_ref().is_some_and(|q| q["flow"] == true);
+    let mobile = mode == 0 && flow && auth.as_ref().is_some_and(|q| q["mobile_delta"] == 1);
+    let mut previous = None;
     const WINDOW: usize = 3;
     let mut pending = std::collections::VecDeque::with_capacity(WINDOW);
     // Three delayed snapshots can consume the entire seven-tick input budget.
@@ -1115,16 +1120,20 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                 }
             }
             let view = match mode {
-                1 => Some(&p.live),
-                2 => p.watch.as_ref(),
+                1 => Some(p.live.clone()),
+                2 => p.watch.clone(),
                 _ => p
                     .receiving
                     .iter()
                     .find(|(token, _)| auth.as_ref().is_none_or(|q| q["player_id"] == *token))
                     .and_then(|(_, i)| p.player_views[*i].as_ref())
-                    .or(p.watch.as_ref()),
+                    .map(|v| if mobile { lan_delta::encode(v, &mut previous) } else { v.full() })
+                    .or_else(|| {
+                        previous = None;
+                        p.watch.clone()
+                    }),
             };
-            let Some(mut live) = view.cloned() else {
+            let Some(mut live) = view else {
                 if rx.changed().await.is_err() {
                     return;
                 }

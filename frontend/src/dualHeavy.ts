@@ -48,8 +48,9 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   const start=V(),end=V(),matrix=new T.Matrix4();
   let phase=Infinity;
   function driveYaw(angle:number){
-    if(phase===angle)return;
-    phase=yawInput.rotation.y=angle;
+    yawInput.rotation.y=angle;
+    if(!chain.visible||phase===angle)return;
+    phase=angle;
     for(let i=0;i<yawLinks;i++){
       yawPin(i,angle,start);yawPin(i+1,angle,end);
       matrix.makeRotationY(-Math.atan2(end.z-start.z,end.x-start.x)).setPosition(start);

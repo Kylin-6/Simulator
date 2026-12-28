@@ -14,7 +14,7 @@ export function useEnemyGhosts(frame:Frame,team:TeamId|null){
   latest.current=frame;
   const [ghosts,setGhosts]=useState<GhostBot[]>([]);
   useEffect(()=>{
-    if(!team||frame.season==='2027'||frame.radar){setGhosts([]);return;}
+    if(!team||frame.season==='2027'||frame.radar){setGhosts(old=>old.length?[]:old);return;}
     const sample=()=>setGhosts(latest.current.robots.filter(r=>r.team!==team)
       .map(({id,slot,team,x,y,alive,role})=>({id,slot,team,x,y,alive,role})));
     sample();

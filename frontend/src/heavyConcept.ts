@@ -255,6 +255,7 @@ function yawChain(mount:THREE.Object3D){
   const m=new THREE.Matrix4(),a=new THREE.Vector3(),b=a.clone();
   let previous=Infinity;
   return (angle:number)=>{
+    if(!links.visible&&!rollers.visible)return;
     if(previous===angle)return;
     previous=angle;
     for(let i=0;i<44;i++){
@@ -320,7 +321,7 @@ function bindHeavySuspension(get:(name:string)=>THREE.Object3D,wheels:THREE.Obje
   };
 }
 
-export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
+export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchSaddle?:(saddle:THREE.Group)=>void){
   const get=(name:string)=>{
     const node=asset.getObjectByName(name);
     if(!node)throw Error('HeavyConcept GLB missing '+name);
@@ -346,7 +347,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
     beads.count=0;
     const travel=engaged?heavyFeedTravel(age):1;
     disk.rotation.y=travel*PI/3;
-    if(!loaded)return;
+    if(!loaded||!beads.visible)return;
     for(let i=0;i<6;i++){
       const a=(i-travel)*PI/3;
       place(sample.set(tray.position.x+.049*(cos(a)-1),tray.position.y,tray.position.z+.049*sin(a)));
@@ -385,6 +386,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D){
     const base=new THREE.Mesh(new THREE.BoxGeometry(end-x,.006,.04),foot.material);
     base.position.set((end+x)/2,-.128,0);
     saddle.add(toe,pad,base);
+    batchSaddle?.(saddle);
     root.add(saddle);return saddle;
   });
   const follow=armServo();

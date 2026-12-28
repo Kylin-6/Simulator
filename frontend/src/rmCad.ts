@@ -209,6 +209,7 @@ function bindOmniHarness(arm:THREE.Object3D,height:number){
   }
   let lastFold=NaN,lastHead=NaN;
   return (fold:number,relative:number)=>{
+    if(!loom.visible)return;
     if(fold===lastFold&&relative===lastHead)return;
     const base=fold!==lastFold,head=relative!==lastHead;
     lastFold=fold;lastHead=relative;

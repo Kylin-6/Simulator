@@ -23,6 +23,7 @@ export function bindTdtLoom(asset:Object3D,unitsPerMm=.001){
   const weights=Array.from({length:pos.count},(_,i)=>smooth((pos.getY(i)/unitsPerMm-32)/42));
   let last=0;
   return (angle:number)=>{
+    if(mesh.parent?.visible===false)return;
     if(angle===last)return;
     last=angle;
     for(let i=0;i<weights.length;i++){

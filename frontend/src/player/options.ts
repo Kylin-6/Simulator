@@ -1,19 +1,26 @@
+import {touch} from '../mobile/device';
+
 export const languages={'zh-CN':'简体中文','zh-TW':'繁體中文',en:'English',ja:'日本語'};
 export type Language=keyof typeof languages;
 export const graphics=['performance','balanced','high'] as const;
 export type Quality=typeof graphics[number];
+export const robotDetails=['low','high'] as const;
+export const effectLevels=['low','medium','high'] as const;
 export const actions=['KeyW','KeyS','KeyA','KeyD','KeyC','KeyX','Space','KeyZ','KeyF','KeyQ','KeyE','KeyU','KeyO','KeyH'] as const;
 export type Action=typeof actions[number];
 export type Keys=Record<Action,string>;
 export const choices:readonly string[]=[...actions,'KeyB','KeyG','KeyK','KeyT'];
 export const defaults=Object.fromEntries(actions.map(code=>[code,code])) as Keys;
-type Options={language:Language;quality:Quality;keys:Keys};
+type Options={language:Language;quality:Quality;robotDetail:typeof robotDetails[number];effects:typeof effectLevels[number];keys:Keys};
 const storage='soul.player.options.v1';
 export function decodeOptions(value:Partial<Options>|null):Options{
   const language=value?.language,quality=value?.quality,keys=value?.keys;
+  const robotDetail=value?.robotDetail,effects=value?.effects;
   return {
     language:typeof language==='string'&&Object.hasOwn(languages,language)?language:'zh-CN',
-    quality:quality&&graphics.includes(quality)?quality:'balanced',
+    quality:quality&&graphics.includes(quality)?quality:touch?'performance':'balanced',
+    robotDetail:robotDetail&&robotDetails.includes(robotDetail)?robotDetail:touch?'low':'high',
+    effects:effects&&effectLevels.includes(effects)?effects:touch?'low':'high',
     keys:keys&&actions.every(a=>choices.includes(keys[a]))&&new Set(actions.map(a=>keys[a])).size===actions.length?keys:defaults
   };
 }

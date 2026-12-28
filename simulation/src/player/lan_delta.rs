@@ -1,0 +1,250 @@
+//! A socket's baseline is the previous *sent* projection, never the last
+//! simulation tick. The watch channel can skip ticks while waiting for ACKs.
+use super::{json, Arc, V};
+use std::{collections::VecDeque, sync::OnceLock};
+
+type Events = VecDeque<(u64, Arc<V>)>;
+
+#[derive(Default)]
+pub struct Recent(Events);
+
+pub struct View {
+    revision: u64,
+    state: V,
+    recent: Events,
+    full: OnceLock<String>,
+}
+
+impl Recent {
+    // Called only after intel::project, with a separate buffer for each side.
+    pub fn publish(&mut self, state: V, revision: u64) -> Arc<View> {
+        while self
+            .0
+            .front()
+            .is_some_and(|(r, _)| revision.saturating_sub(*r) > 40)
+        {
+            self.0.pop_front();
+        }
+        let recent = self.0.clone();
+        if state["events"]
+            .as_array()
+            .is_some_and(|events| !events.is_empty())
+        {
+            self.0
+                .push_back((revision, Arc::new(state["events"].clone())));
+        }
+        Arc::new(View {
+            revision,
+            state,
+            recent,
+            full: OnceLock::new(),
+        })
+    }
+}
+
+fn message(state: &V) -> String {
+    #[derive(serde::Serialize)]
+    struct Snapshot<'a> {
+        r#type: &'static str,
+        state: &'a V,
+    }
+    serde_json::to_string(&Snapshot {
+        r#type: "snapshot",
+        state,
+    })
+    .unwrap()
+}
+
+impl View {
+    pub fn full(&self) -> String {
+        self.full.get_or_init(|| message(&self.state)).clone()
+    }
+}
+
+// Keep numbers, nested objects and arrays exact. A disappearing key cannot
+// be expressed by an object spread, so use a replacement in that case.
+fn changes(old: &V, new: &V, skip: &str) -> Option<V> {
+    let (old, new) = (old.as_object()?, new.as_object()?);
+    let mut retained = 0;
+    let mut diff = serde_json::Map::new();
+    for (key, value) in new {
+        let before = old.get(key);
+        retained += usize::from(before.is_some());
+        if key != skip && before != Some(value) {
+            diff.insert(key.clone(), value.clone());
+        }
+    }
+    (retained == old.len()).then_some(V::Object(diff))
+}
+
+fn delta(before: &View, next: &View) -> Option<V> {
+    let (old, new) = (&before.state, &next.state);
+    if before.revision >= next.revision
+        || old["match_id"] != new["match_id"]
+        || old["radar_side"] != new["radar_side"]
+        || old["metadata"] != new["metadata"]
+        || new["busy"] != true
+    {
+        return None;
+    }
+    let (a, b) = (&old["frame"], &new["frame"]);
+    let (prev, bots) = (a["robots"].as_array()?, b["robots"].as_array()?);
+    if prev.len() != bots.len() {
+        return None;
+    }
+    let mut frame = changes(a, b, "robots")?;
+    frame["robots"] = V::Array(
+        prev.iter()
+            .zip(bots)
+            .map(|(left, right)| {
+                if left["id"] == right["id"] {
+                    if let Some(patch) = changes(left, right, "") {
+                        let mut entry = V::Object(Default::default());
+                        entry["patch"] = patch;
+                        return entry;
+                    }
+                }
+                json!({"replace":right})
+            })
+            .collect(),
+    );
+    let mut state = V::Object(
+        new.as_object()?
+            .iter()
+            .filter(|(k, _)| !matches!(k.as_str(), "frame" | "metadata"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    );
+    state["frame"] = frame;
+    state["base_revision"] = json!(before.revision);
+    Some(state)
+}
+
+pub fn encode(next: &Arc<View>, previous: &mut Option<Arc<View>>) -> String {
+    let Some(before) = previous.replace(next.clone()) else {
+        return next.full();
+    };
+    let mut state = delta(&before, next);
+    // Keep recent combat events across backpressure, even if the frame itself
+    // needs a full reset. Leave frame.events scoped to the current tick.
+    if next.revision > before.revision.saturating_add(1)
+        && before.state["match_id"] == next.state["match_id"]
+        && before.state["radar_side"] == next.state["radar_side"]
+    {
+        let mut skipped: Vec<V> = next
+            .recent
+            .iter()
+            .filter(|(r, _)| *r > before.revision)
+            .flat_map(|(_, events)| events.as_array().unwrap().iter().cloned())
+            .collect();
+        if !skipped.is_empty() {
+            let s = state.get_or_insert_with(|| next.state.clone());
+            if let Some(events) = s["events"].as_array_mut() {
+                skipped.append(events);
+                *events = skipped;
+            }
+        }
+    }
+    state.as_ref().map_or_else(|| next.full(), message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn receive(wire: &str, previous: &V) -> V {
+        let mut raw: V = serde_json::from_str(wire).unwrap();
+        assert_eq!(raw["type"], "snapshot");
+        let mut state = raw["state"].take();
+        if let Some(base) = state.as_object_mut().unwrap().remove("base_revision") {
+            assert_eq!(base, previous["revision"]);
+            state["metadata"] = previous["metadata"].clone();
+            let mut frame = previous["frame"].clone();
+            for (key, value) in state["frame"].as_object().unwrap() {
+                if key != "robots" {
+                    frame[key] = value.clone();
+                    continue;
+                }
+                for (robot, change) in frame["robots"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .zip(value.as_array().unwrap())
+                {
+                    if let Some(patch) = change["patch"].as_object() {
+                        robot.as_object_mut().unwrap().extend(patch.clone());
+                    } else {
+                        *robot = change["replace"].clone();
+                    }
+                }
+            }
+            state["frame"] = frame;
+        }
+        state
+    }
+
+    #[test]
+    fn coalesced_frames_keep_events_and_deleted_keys_reset_cleanly() {
+        let mut history = Recent::default();
+        let mut last = None;
+        let sample = |tick| {
+            json!({"match_id":"a","busy":true,"revision":tick,"metadata":{"season":"2027"},
+            "frame":{"tick":tick,"radar":{"red":{"online":true}},"robots":[{"id":"red-3","hp":120,"temporary":true}]},
+            "events":[{"tick":tick}]})
+        };
+        let first = history.publish(sample(1), 1);
+        assert_eq!(first.full(), encode(&first, &mut last));
+        history.publish(sample(2), 2);
+        let mut third = sample(3);
+        third["frame"]["robots"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("temporary");
+        third["frame"]["radar"] = json!({});
+        let current = history.publish(third.clone(), 3);
+        let wire = encode(&current, &mut last);
+        assert!(wire.contains("replace"));
+        third["events"] = json!([{"tick":2},{"tick":3}]);
+        assert_eq!(receive(&wire, &first.state), third);
+        // A fresh connection never inherits another receiver's backlog.
+        assert_eq!(encode(&current, &mut None), current.full());
+        let mut reset = sample(4);
+        reset["frame"].as_object_mut().unwrap().remove("radar");
+        let current = history.publish(reset, 4);
+        assert_eq!(encode(&current, &mut last), current.full());
+        for (field, value) in [
+            ("metadata", V::Null),
+            ("radar_side", json!("blue")),
+            ("busy", json!(false)),
+        ] {
+            let prev = history.publish(sample(5), 5);
+            let mut next = sample(6);
+            next[field] = value;
+            let current = history.publish(next, 6);
+            assert_eq!(encode(&current, &mut Some(prev)), current.full());
+        }
+    }
+
+    #[test]
+    fn projected_live_frames_round_trip_without_rounding_or_changing_radar() {
+        let mut engine =
+            rmuc_sim::Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+        let court = engine.snapshot()["court"].clone();
+        let mut history = Recent::default();
+        let (mut cache, mut last, mut previous) = (V::Null, None, V::Null);
+        let (mut full_bytes, mut mobile_bytes) = (0, 0);
+        for tick in 1..=24 {
+            engine.advance(&json!({"player_drive":true,"player_field":true,"red":{"3":{"move":[1,0],"fire":true}},"blue":{"4":{"move":[0,1]}}}));
+            let mut state = json!({"revision":tick,"busy":true,"match_id":"game","metadata":{"season":"2027"},"frame":engine.dynamic_snapshot()});
+            crate::intel::project(&mut state, Some("red"), &mut cache, &court);
+            let next = history.publish(state, tick);
+            let wire = encode(&next, &mut last);
+            previous = receive(&wire, &previous);
+            assert_eq!(previous, next.state);
+            full_bytes += next.full().len();
+            mobile_bytes += wire.len();
+        }
+        eprintln!("24 projected snapshots, bytes: full={full_bytes}, mobile={mobile_bytes}");
+        assert!(mobile_bytes * 2 < full_bytes);
+    }
+}

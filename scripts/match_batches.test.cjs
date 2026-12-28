@@ -11,7 +11,7 @@ function load(name,extra=''){
   }}).outputText,scope);
   return scope.exports;
 }
-const {batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
+const {batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
 for(const name of ['teamMaterials','rigidMeshes','rmCad','robotFinish'])deps['./'+name]=load(name+'.ts');
 const {cloneForTeam}=deps['./teamMaterials'];
 const {batchStaticStructure,batchFlyingBody}=deps['./rigidMeshes'];
@@ -159,6 +159,28 @@ test('an identity part follows its parent and accepts independent movement immed
   undo();
 });
 
+test('a single floor pad draw keeps the colour, progress and height of every zone',()=>{
+  const palette={red:new T.Color(1,0,0),blue:new T.Color(0,0,1),neutral:new T.Color(.1,.2,.3)};
+  const pads=[{id:'a',x:2,y:5,radius:.7,elevation:.12},{id:'b',x:15,y:7,radius:1.3,elevation:.33}];
+  const {geometry,update}=floorPadBatch(pads,palette),{color,position}=geometry.attributes;
+  const states={a:{owner:'red',progress:-1},b:{owner:'blue',progress:.5}};
+  update(states);
+  const stride=position.count/2;
+  assert.equal(geometry.index.count,2*48*3);
+  assert.equal(color.getX(0),1);
+  assert.equal(color.getZ(stride),1);
+  assert.ok(Math.abs(color.getW(stride)-.07)<1e-6);
+  assert.ok(Math.abs(color.getW(0)-.105)<1e-6);
+  assert.ok(Math.abs(position.getY(stride)-.346)<1e-6);
+  const version=color.version;
+  update(states);assert.equal(color.version,version);
+  states.a.owner=null;update(states);
+  assert.equal(color.version,version+1);
+  assert.ok(Math.abs(color.getX(0)-.1)<1e-6);
+  assert.equal(color.getZ(stride),1);
+  geometry.dispose();
+});
+
 test('floor batch preserves the measured UV atlas and all triangles',async()=>{
   const root=await model('map-rmuc2027-terrain.glb'),sections=[];
   root.traverse(o=>{if(o.material?.name==='MeasuredField')sections.push(o)});
@@ -229,6 +251,35 @@ test('plate instances follow their own mounts and keep live LED materials and vi
   assert.equal(batch.count,4);
   restore();
   assert.ok(!batch.parent&&lamps.every(lamp=>lamp.layers.mask===root.layers.mask));
+});
+
+test('a mobile plate batch follows the driving lens without hiding referee lamps from lighting',()=>{
+  const root=new T.Group(),shape=new T.BoxGeometry(.01,.04,.12),light=new T.MeshStandardMaterial();
+  const lens=new T.Frustum(),camera=new T.PerspectiveCamera(60,1,.05,50);
+  const lamps=[-1,1].map(z=>{
+    const lamp=new T.Mesh(shape,light);
+    lamp.name='SideArmorLamps';
+    lamp.position.z=z;
+    root.add(lamp);
+    return lamp;
+  });
+  const restore=batchSidePlates(root,lens),batch=root.getObjectByName('PlateBatch');
+  const pose=new T.Matrix4();
+  const coarse=shape.clone();
+  for(const z of [-1,1,-1]){
+    for(const lamp of lamps)lamp.geometry=z>0?coarse:shape;
+    camera.lookAt(0,0,z);
+    camera.updateMatrixWorld();
+    lens.setFromProjectionMatrix(camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse));
+    root.updateMatrixWorld(true);
+    assert.equal(batch.count,1);
+    assert.equal(batch.geometry,z>0?coarse:shape);
+    batch.getMatrixAt(0,pose);
+    assert.equal(pose.elements[14],z);
+    assert.ok(lamps.every(o=>o.visible&&!o.layers.mask));
+  }
+  restore();
+  assert.ok(lamps.every(o=>o.visible&&o.layers.mask===root.layers.mask));
 });
 
 test('balance contacts use the posed CAD vertices before and after batching',async()=>{
@@ -312,6 +363,36 @@ test('packed CAD keeps exactly the caster indices and poses for the directional 
   }
   restore();
   assert.equal(indices(root),before);
+});
+
+test('a mobile lens clips individual joints without removing their shadows',async()=>{
+  const root=await model('robot-2733-spec2027.glb',deps['./robotFinish'].finishCadRobot);
+  const lens=new T.Frustum(),m=new T.Matrix4();
+  const restore=batchMatchJoints(root,false,lens);
+  const batches=root.children.filter(o=>o.name==='JointBatch');
+  assert.ok(batches.length);
+  function view(x){
+    lens.setFromProjectionMatrix(m.makeOrthographic(x-4,x+4,4,-4,-4,4));
+    root.updateMatrixWorld(true);
+    let main=0,shadow=0;
+    for(const b of batches){
+      const range=b.geometry.drawRange;
+      main+=Math.min(range.count,b.geometry.index.count);
+      if(!b.castShadow)continue;
+      const {start,count}=range;
+      b.onBeforeShadow();
+      shadow+=range.count;
+      b.onAfterShadow();
+      assert.equal(range.start,start);
+      assert.equal(range.count,count);
+    }
+    return {main,shadow};
+  }
+  const first=view(0);
+  assert.ok(first.main>0&&first.shadow>0);
+  assert.deepEqual(view(20),{main:0,shadow:first.shadow});
+  assert.deepEqual(view(0),first);
+  restore();
 });
 
 test('posed joint batches retain vertex positions, hide subtrees and switch LOD without replacing buffers',async()=>{
@@ -421,6 +502,7 @@ test('one STEP rotor draw retains independent lamp colours, intensity and rotati
 
 test('a slow frame shows the muzzle flash once and uploads only active particle data',()=>{
   for(const id of ['./types','./terrain','./ricochets','./world'])deps[id]={};
+  deps['./player/options']={options:{effects:'high'}};
   const {SpritePool,SparkPool}=load('effects.tsx','\nexport {SpritePool,SparkPool};');
   const glow=new SpritePool(2,0),sparks=new SparkPool(2,1);
   const p=new T.Vector3(1,2,3),v=new T.Vector3(4,5,6);

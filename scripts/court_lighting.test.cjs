@@ -10,7 +10,8 @@ function load(name,append=''){
   }}).outputText,scope);
   return scope.exports;
 }
-for(const name of ['player/options','fieldOcclusion','terrain','world','mobile/device','robotSignals'])deps['./'+name]=load(name+'.ts');
+deps['../mobile/device']=deps['./mobile/device']=load('mobile/device.ts');
+for(const name of ['player/options','fieldOcclusion','terrain','world','robotSignals'])deps['./'+name]=load(name+'.ts');
 const {fieldRelief}=deps['./fieldOcclusion'];
 const {setFieldSurface}=load('fieldSurfaces.ts');
 const {fieldLighting}=load('courtLighting.tsx');
@@ -116,6 +117,38 @@ test('the measured field shades the floor and paint together and scatters highli
   relief.map.dispose();grain.dispose();
 });
 
+test('low effects retain contact and team spill with no per-lamp uniforms or dynamic PCF',()=>{
+  const lighting=fieldLighting(2,{overloaded:true},true);
+  const m=new THREE.MeshStandardMaterial();
+  const relief=fieldRelief(new THREE.Group(),4,2),grain=new THREE.Texture();
+  lighting.bind(m,{relief,grain},'rubber');
+  const shader={...THREE.ShaderLib.standard,uniforms:{}};
+  m.onBeforeCompile(shader);
+  const {uGroundCount,uGroundCentre,uGroundPower}=shader.uniforms;
+  for(const key of ['uWheelPair','uReaderOffset','uPlate','uReader','uMobileShadow'])assert.ok(!(key in shader.uniforms));
+  assert.ok(!shader.fragmentShader.includes('lightPath('));
+  assert.ok(!shader.fragmentShader.includes('#include <lights_fragment_begin>'));
+  assert.equal(shader.fragmentShader.split('textureLod(uRelief').length-1,1);
+  assert.ok(shader.fragmentShader.includes('outgoingLight=outgoingLight*(1.-.84*shadow)+spill'));
+  const robot={id:'blue-3',team:'blue',role:'infantry',x:2,y:1,z:0,radius:.35,alive:true,grounded:true};
+  const feed={paused:true,frame:{time:0,court:{width:4,height:2,terrain:[]},robots:[robot]}};
+  const lamp=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x0000ff}));
+  lighting.plates.set(robot.id,[lamp]);
+  lighting.rigs.set(robot.id,new THREE.Group());
+  lighting.update(feed);
+  assert.equal(uGroundCount.value,1);
+  assert.equal(uGroundCentre.value[0].w,-.35);
+  assert.equal(uGroundPower.value[0],1);
+  robot.alive=false;
+  lighting.update(feed);
+  assert.equal(uGroundCount.value,1);
+  assert.equal(uGroundPower.value[0],0);
+  robot.grounded=false;
+  lighting.update(feed);
+  assert.equal(uGroundCount.value,0);
+  relief.map.dispose();grain.dispose();lamp.geometry.dispose();lamp.material.dispose();m.dispose();
+});
+
 test('ground light follows posed lamps, cuts out with the plate, and retains unpowered wheel contact',()=>{
   const lighting=fieldLighting(1),m=new THREE.MeshStandardMaterial();
   lighting.bind(m,{relief:fieldRelief(new THREE.Group(),4,2),grain:new THREE.Texture()},'rubber');
@@ -214,13 +247,27 @@ test('the 17 mm tracer emits only the moving projectile with no chassis-space gl
   assert.ok(Math.abs(sample().width-23*.035)<1e-5);
 });
 
-function fieldEffects(){
+function fieldEffects(level='high'){
   for(const name of ['types','ricochets'])deps['./'+name]=load(name+'.ts');
-  const {FxWorld}=load('effects.tsx','\nexport {FxWorld};');
-  const fx=new FxWorld();
+  const {createEffects}=load('effects.tsx','\nexport {createEffects};');
+  const fx=createEffects(level);
   fx.court={width:28,height:15,terrain:[],obstacles:[]};
   return fx;
 }
+
+test('lower effects budgets reduce secondary particles while retaining hit cues',()=>{
+  for(const [level,lights,sparks] of [['low',0,5],['medium',1,11],['high',3,20]]){
+    const fx=fieldEffects(level),point=new THREE.Vector3(0,.25,0);
+    assert.equal(fx.lightCount,lights);
+    fx.explode(point,'red');
+    assert.equal(fx.sparks.items.length,sparks);
+    assert.equal(fx.glow.items.length,2);
+    assert.equal(fx.flashes.length,lights?1:0);
+    fx.strike(point,null,true,'blue');
+    assert.equal(fx.glow.items.length,4);
+    assert.ok(fx.sparks.items.length>sparks);
+  }
+});
 
 test('a scored contact keeps its rebound without lighting the same plate twice',()=>{
   const fx=fieldEffects(),r={id:'blue-4',team:'blue',x:14,y:7.5,z:0};

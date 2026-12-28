@@ -192,6 +192,14 @@
 .prefs-credits h3{margin:0 0 10px;color:var(--glow);font-size:24px;letter-spacing:.06em}
 .prefs-credits p{font-size:15px;text-wrap:balance}
 .prefs-body .bay-setting>div{display:flex;gap:4px;flex-wrap:wrap}
+.prefs-body .prefs-render{row-gap:6px}
+.prefs-body .prefs-render>p{flex-basis:100%;font-size:13px;line-height:1.45}
+.prefs-body .prefs-render button{min-width:5.4em;min-height:42px;justify-content:center;padding:5px 9px;white-space:nowrap}
+.prefs-body .prefs-render button[aria-pressed=true]{border-bottom:2px solid var(--signal)}
+@media(max-width:540px){
+  .prefs-body .prefs-render>div{width:100%}
+  .prefs-body .prefs-render button{flex:1;min-width:0;padding:5px}
+}
 .prefs-languages{gap:12px}
 .bay-dialog .prefs-languages button{min-height:72px;font-size:16px}
 .prefs-keys{column-gap:24px}

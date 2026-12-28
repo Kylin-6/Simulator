@@ -9,6 +9,8 @@ import type {Drone,Robot,RenderFeed,TeamId,RobotHardware} from './types';
 import {cloneForTeam} from './teamMaterials';
 import {useRobotScene} from './customModels';
 import {batchStaticStructure} from './rigidMeshes';
+import {touch} from './mobile/device';
+import {options} from './player/options';
 
 // The deck and its wells use the same 150 mm pitch and fixed world axes as
 // make_drones. All dimensions in the modelling helpers below are millimetres.
@@ -18,8 +20,17 @@ const liftY=deckTop-halfPlate;
 
 // The collision disc and the three exported motor housings have different
 // half-heights. Seat the mesh on the painted surface in both views.
+export function droneEnvelope(body:THREE.Object3D){
+  const box=new THREE.Box3().setFromObject(body,true);
+  return {seat:paintHeight-box.min.y,top:box.max.y};
+}
 export function droneSeatHeight(body:THREE.Object3D){
-  return paintHeight-new THREE.Box3().setFromObject(body,true).min.y;
+  return droneEnvelope(body).seat;
+}
+// All four wells are opaque up to the bottom of the rounded cap. The
+// command view has several eyes, so only a single driving eye can use it.
+export function belowDeck(eye:number,base:number,highest:number){
+  return Math.max(eye,highest)<base+deckTop-.002;
 }
 export function droneSeatOffset(d:Drone,bayZ:number,seat:number){
   const correction=bayZ+deckTop+seat-d.dock[2];
@@ -222,7 +233,16 @@ function buildDeck(team:TeamId,count:number){
   casing.traverse(o=>{
     if(o instanceof THREE.Mesh){geometries.add(o.geometry);materials.add(o.material);}
   });
-  return {root,pads,cameras,upward,dispose(){
+  // Keep the real shell and its four side light strips at any distance.
+  // The upper boards and small camera heads become subpixel from below.
+  const fittings=root.children.filter(o=>o!==casing&&o.visible);
+  let shellOnly=false;
+  function setShellOnly(next:boolean){
+    if(next===shellOnly)return;
+    shellOnly=next;
+    for(const o of fittings)o.visible=!next;
+  }
+  return {root,pads,cameras,upward,setShellOnly,dispose(){
     for(const g of geometries)g.dispose();
     for(const m of materials)m.dispose();
     for(const tex of maps)tex.dispose();
@@ -233,12 +253,18 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
   const count=robot.drones!.length;
   const deck=useMemo(()=>buildDeck(robot.team,count),[robot.team,count]);
   useEffect(()=>()=>deck.dispose(),[deck]);
-  useFrame(({camera})=>{
+  useFrame(({camera,gl})=>{
     const {frame,previous,hangarGimbal}=feed.current;
     const r=frame?.robots.find(r=>r.id===robot.id),bay=frame?.court.hangars?.[robot.team];
     if(!frame||!r||!bay)return;
     deck.root.position.set(bay.x-frame.court.width/2,bay.z,bay.y-frame.court.height/2);
     deck.root.rotation.y=Math.PI/2-bay.yaw;
+    const p=deck.root.position,m=camera.matrixWorldInverse.elements;
+    const depth=-(m[2]*p.x+m[6]*p.y+m[10]*p.z+m[14]);
+    const shellOnly=groundView&&options.robotDetail==='low'&&camera.position.y<bay.z&&
+      depth>.15*gl.domElement.height*Math.abs(camera.projectionMatrix.elements[5])/15;
+    deck.setShellOnly(shellOnly);
+    if(shellOnly)return;
     const prev=previous?.robots.find(o=>o.id===r.id);
     const alpha=liveAlpha(feed.current);
     deck.pads.forEach(({platform,led},k)=>{
@@ -258,6 +284,10 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
     // travel. Leave them available to every lens in the multi-camera view.
     const showTop=!groundView||camera.position.y>=deck.root.position.y;
     for(const decal of deck.upward)decal.visible=showTop;
+    if(touch)for(const {platform} of deck.pads){
+      const base=deck.root.position.y;
+      platform.visible=!groundView||!belowDeck(camera.position.y,base,base+platform.position.y+halfPlate+paintHeight);
+    }
   });
   return <group name={'robot:'+robot.id} onPointerDown={(e:ThreeEvent<PointerEvent>)=>{e.stopPropagation();onSelect(robot.id);}}>
     <primitive object={deck.root}/>

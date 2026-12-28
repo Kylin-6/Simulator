@@ -33,7 +33,7 @@ function hallReflections(gl:THREE.WebGLRenderer){
       strip.lookAt(0,0,0);
       studio.add(strip);
     }
-    return generator.fromScene(studio,0,.1,40,{size:128});
+    return generator.fromScene(studio,0,.1,40,{size:touch?64:128});
   }finally{
     generator.dispose();panel.dispose();overhead.dispose();side.dispose();
   }
@@ -49,7 +49,23 @@ function livePlate(plate:THREE.Mesh){
 // Apply to the actual receiving surfaces. The shadow map and contact occlusion
 // attenuate hall light only. Armour irradiance is added afterwards in linear
 // space, including on painted lines, kerbs and the sides of steps.
-export function fieldLighting(capacity:number){
+export function fieldLighting(capacity:number,budget?:{overloaded:boolean},simple=options.effects==='low'){
+  // A uniform switch avoids a new shader compile during combat. Only the
+  // mobile ground receiver uses the shorter kernel. Wheels, plate lamps,
+  // contact, local occlusion and the directional shadow itself remain live.
+  const economy={value:false};
+  const shadow=budget&&!simple?THREE.ShaderChunk.shadowmap_pars_fragment.replace(
+    '#if defined( SHADOWMAP_TYPE_PCF )',`#if defined( SHADOWMAP_TYPE_PCF )
+      if(uMobileShadow){
+        vec2 d=vec2(.46*shadowRadius)/shadowMapSize;
+        float sum=texture2DCompare(shadowMap,shadowCoord.xy,shadowCoord.z);
+        sum+=texture2DCompare(shadowMap,shadowCoord.xy+vec2(d.x,0.),shadowCoord.z);
+        sum+=texture2DCompare(shadowMap,shadowCoord.xy-vec2(d.x,0.),shadowCoord.z);
+        sum+=texture2DCompare(shadowMap,shadowCoord.xy+vec2(0.,d.y),shadowCoord.z);
+        sum+=texture2DCompare(shadowMap,shadowCoord.xy-vec2(0.,d.y),shadowCoord.z);
+        return mix(1.0,sum*.2,shadowIntensity);
+      }
+    `):'';
   const span=Math.max(1,capacity),centres=Array.from({length:span},()=>new THREE.Vector4());
   const active={value:0},point=new THREE.Vector3(),centre=new THREE.Vector3();
   const windows=new Map<string,ReturnType<typeof import('./teamMaterials').chassisLighting>>();
@@ -60,6 +76,7 @@ export function fieldLighting(capacity:number){
   const rigs=new Map<string,THREE.Object3D>();
   const offsets=Array.from({length:span},()=>new THREE.Vector2());
   const readers=Array.from({length:span},()=>new THREE.Vector4());
+  const power=new Float32Array(span);
   // One bit per square metre. The shader tests a 1.1 m radius, so include
   // every tile touched by its bounding square, with a margin for float rounding.
   // Clamp both sides to the same edge cells for surfaces outside the grid.
@@ -67,6 +84,7 @@ export function fieldLighting(capacity:number){
   const column=(x:number)=>Math.max(0,Math.min(31,Math.floor(x+16)));
   const row=(z:number)=>Math.max(0,Math.min(15,Math.floor(z+8)));
   function update(feed:RenderFeed){
+    economy.value=!!budget?.overloaded;
     rows.fill(0);
     active.value=0;
     const f=feed.frame;
@@ -80,6 +98,16 @@ export function fieldLighting(capacity:number){
       const mask=(-1<<column(point.x-1.11))&(-1>>>(31-column(point.x+1.11)));
       const last=row(point.z+1.11);
       for(let z=row(point.z-1.11);z<=last;z++)rows[z]|=mask;
+      if(simple){
+        // One footprint per grounded chassis. Keep the actual FI02 pulse
+        // and lit plate states, without uploading a matrix for each lamp.
+        const i=active.value++;
+        const lit=r.alive&&plates.get(r.id)?.some(livePlate);
+        const readerLight=rigs.get(r.id)?.visible?readerPower(r,f.time):0;
+        power[i]=.62*readerLight+(lit?.38:0);
+        centres[i].set(point.x,h,point.z,r.radius*(r.team==='red'?1:-1));
+        continue;
+      }
       const wheels=axles.get(r.id);
       for(let pair=0;pair<2;pair++){
         const t=tyres[2*active.value+pair].set(99,99,99,99);
@@ -117,13 +145,38 @@ export function fieldLighting(capacity:number){
     }
   }
   function bind(m:THREE.MeshStandardMaterial,finish:{relief:FieldRelief;grain:THREE.Texture},kind:FieldSurface){
-    m.customProgramCacheKey=()=>'field-light-'+span+'-'+kind;
+    m.customProgramCacheKey=()=>'field-light-'+span+'-'+kind+(simple?'-contact':budget?'-mobile':'');
     m.onBeforeCompile=shader=>{
+      if(budget&&!simple){
+        shader.uniforms.uMobileShadow=economy;
+        shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',
+          'uniform bool uMobileShadow;\n'+shadow);
+      }
       shader.uniforms.uGrain={value:finish.grain};
       shader.uniforms.uRelief={value:finish.relief.map};
       shader.uniforms.uReliefScale={value:finish.relief.scale};
-      shader.fragmentShader=fieldOcclusion+'uniform sampler2D uGrain;\n'+shader.fragmentShader
+      shader.fragmentShader=(simple?fastRelief:fieldOcclusion)+'uniform sampler2D uGrain;\n'+shader.fragmentShader
         .replace('#include <map_fragment>','#include <map_fragment>\n'+(kind==='rubber'?rubber:kind==='aggregate'?kerb:''));
+      shader.uniforms.uGroundTiles={value:rows};
+      shader.uniforms.uGroundCount=active;
+      shader.uniforms.uGroundCentre={value:centres};
+      const varying='varying vec3 vFieldPoint;\n';
+      shader.vertexShader=varying+shader.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\nvFieldPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
+      const common=varying+'uniform int uGroundTiles[16];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n';
+      if(simple){
+        // The matte playing surface needs no specular BRDF. Keep the atlas,
+        // paint and grain, and use the same two world-space lights as the rigs.
+        shader.uniforms.uGroundPower={value:power};
+        shader.fragmentShader=common+'uniform float uGroundPower['+span+'];\n'+shader.fragmentShader
+          .replace('#include <lights_physical_fragment>',matteFloor)
+          .replace('#include <lights_fragment_begin>','')
+          .replace('#include <lights_fragment_maps>','')
+          .replace('#include <lights_fragment_end>','')
+          .replace('#include <aomap_fragment>','')
+          .replace('#include <opaque_fragment>',contact+'\n#include <opaque_fragment>');
+        return;
+      }
       // The upper decks screen reflected light from the stands. Leave the
       // shadow-mapped key, paint and the local lamps at their own intensities.
       shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',`
@@ -138,19 +191,53 @@ export function fieldLighting(capacity:number){
       shader.uniforms.uReaderOffset={value:offsets};
       shader.uniforms.uReader={value:readers};
       shader.uniforms.uPlate={value:sources};
-      shader.uniforms.uGroundTiles={value:rows};
-      shader.uniforms.uGroundCount=active;
-      shader.uniforms.uGroundCentre={value:centres};
-      const varying='varying vec3 vFieldPoint;\n';
       shader.fragmentShader='uniform vec2 uReaderOffset['+span+'];\nuniform vec4 uReader['+span+'];\n'+shader.fragmentShader;
-      shader.vertexShader=varying+shader.vertexShader.replace('#include <project_vertex>',
-        '#include <project_vertex>\nvFieldPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
-      shader.fragmentShader=varying+'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\nuniform int uGroundTiles[16];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n'+
+      shader.fragmentShader=common+'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\n'+
         shader.fragmentShader.replace('#include <opaque_fragment>',bounce+'\n#include <opaque_fragment>');
     };
   }
   return {update,bind,axles,plates,windows,rigs,capacity:span};
 }
+
+const fastRelief=/* glsl */`
+uniform sampler2D uRelief;
+uniform vec3 uReliefScale;
+`;
+const matteFloor=/* glsl */`
+{
+  vec3 n=inverseTransformDirection(normal,viewMatrix);
+  float key=max(0.,dot(n,normalize(vec3(4.5,23.,-12.))));
+  float fill=max(0.,dot(n,normalize(vec3(-3.,5.,9.))));
+  vec2 uv=vFieldPoint.xz*uReliefScale.xz+.5;
+  float rise=textureLod(uRelief,uv+n.xz*.095*uReliefScale.xz,3.).r*uReliefScale.y-vFieldPoint.y;
+  float shade=1.-.52*smoothstep(.012,.10,rise);
+  vec2 edge=smoothstep(vec2(.29,.31),vec2(.51,.52),abs(uv-.5));
+  shade*=(1.-.19*edge.x)*(1.-.24*edge.y);
+  reflectedLight.directDiffuse=diffuseColor.rgb*shade*(
+    vec3(.22,.23,.26)+key*vec3(1.13,1.07,1.03)+fill*vec3(.21,.24,.29));
+}
+`;
+const contact=/* glsl */`
+{
+  ivec2 tile=ivec2(clamp(floor(vFieldPoint.xz+vec2(16.,8.)),vec2(0.),vec2(31.,15.)));
+  if((uGroundTiles[tile.y] & (1 << tile.x))!=0){
+    float shadow=0.;
+    vec3 spill=vec3(0.);
+    for(int i=0;i<uGroundCount;i++){
+      vec4 source=uGroundCentre[i];
+      vec3 d=vFieldPoint-source.xyz;
+      float rr=dot(d.xz,d.xz);
+      if(rr>1.21 || abs(d.y)>.16)continue;
+      float level=1.-smoothstep(.035,.16,abs(d.y));
+      float r2=rr/max(.025,source.w*source.w);
+      shadow=max(shadow,(1.-smoothstep(.16,1.55,r2))*level);
+      float pool=level*(1.-smoothstep(.4,2.4,r2))*smoothstep(.05,.75,r2);
+      spill+=uGroundPower[i]*pool*(source.w>0.?vec3(.13,.001,.0004):vec3(.001,.007,.17));
+    }
+    outgoingLight=outgoingLight*(1.-.84*shadow)+spill;
+  }
+}
+`;
 
 // Rebalance the two neutral albedos in the JPEG without flattening its
 // baked shading or recolouring the lines. Use world metres across UV seams.
@@ -252,7 +339,9 @@ const bounce=/* glsl */`
 
 export function CourtLighting({season}:{season:Season}){
   const {gl,scene}=useThree();
+  const simple=options.effects==='low';
   useLayoutEffect(()=>{
+    if(simple)return;
     const previous=scene.environment,intensity=scene.environmentIntensity;
     let target=hallReflections(gl);
     scene.environment=target.texture;scene.environmentIntensity=.52;
@@ -265,20 +354,20 @@ export function CourtLighting({season}:{season:Season}){
       gl.domElement.removeEventListener('webglcontextrestored',restore);
       scene.environment=previous;scene.environmentIntensity=intensity;target.dispose();
     };
-  },[gl,scene]);
+  },[gl,scene,simple]);
   // A rear key throws the gantry shadow towards the broadcast camera.
   // The slight diagonal needs extra vertical coverage at the far corners.
   // Keep the same shadow texture on camera changes.
   const width=touch||options.quality==='performance'?1024:season==='2027'&&options.quality==='high'?2048:1536;
   return <>
-    <hemisphereLight args={['#e8edff','#af9e97',.35]}/>
+    <hemisphereLight args={['#e8edff','#af9e97',simple?1.35:.35]}/>
     <directionalLight key={width} color="#fff9f5" position={[4.5,23,-12]} intensity={3.55}
-      castShadow shadow-mapSize={[width,width*5/8]} shadow-camera-near={12} shadow-camera-far={39}
+      castShadow={!simple} shadow-mapSize={[width,width*5/8]} shadow-camera-near={12} shadow-camera-far={39}
       shadow-camera-left={-16} shadow-camera-right={16} shadow-camera-top={11} shadow-camera-bottom={-11}
       shadow-bias={-.00034} shadow-normalBias={.016} shadow-radius={1.8}/>
-    <directionalLight position={[-3,5,9]} color="#d9e4ff" intensity={.43}/>
+    <directionalLight position={[-3,5,9]} color="#d9e4ff" intensity={simple?1.1:.43}/>
     {/* Short throw keeps the two side fills off the centre of the raised deck. */}
-    {[-9,9].map(x=><pointLight key={x} position={[x,7,1.6]} color="#edf2ff" intensity={86} distance={13} decay={2}/>)}
+    {!simple&&[-9,9].map(x=><pointLight key={x} position={[x,7,1.6]} color="#edf2ff" intensity={86} distance={13} decay={2}/>)}
   </>;
 }
 

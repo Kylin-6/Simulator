@@ -1,6 +1,36 @@
 import * as THREE from 'three';
 import type {RenderItem} from 'three/src/renderers/webgl/WebGLRenderLists.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type {Frame} from './types';
+
+// STEP court zones are flat, unlit circles. Preserve the colour and capture
+// fraction of each pad independently in RGBA. No per-zone material uploads.
+export function floorPadBatch(pads:{id:string;x:number;y:number;elevation:number;radius:number}[],
+  palette:Record<'red'|'blue'|'neutral',THREE.Color>){
+  const discs=pads.map(p=>new THREE.CircleGeometry(p.radius-.1,48)
+    .rotateX(-Math.PI/2).translate(p.x-14,p.elevation+.016,p.y-7.5));
+  const geometry=mergeGeometries(discs);
+  const stride=discs[0].attributes.position.count;
+  for(const disc of discs)disc.dispose();
+  const rgba=new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count*4),4)
+    .setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('color',rgba);
+  const cache=pads.map(()=>({ink:palette.neutral,opacity:-1}));
+  function update(zones?:Frame['zones']){
+    let dirty=false;
+    for(let i=0;i<pads.length;i++){
+      const zone=zones?.[pads[i].id],last=cache[i];
+      const ink=palette[zone?.owner??'neutral'],opacity=zone?.progress===undefined?.05:.035+Math.abs(zone.progress)*.07;
+      if(last.ink===ink&&last.opacity===opacity)continue;
+      last.ink=ink;last.opacity=opacity;
+      for(let j=i*stride;j<(i+1)*stride;j++)rgba.setXYZW(j,ink.r,ink.g,ink.b,opacity);
+      dirty=true;
+    }
+    if(dirty)rgba.needsUpdate=true;
+  }
+  update();
+  return {geometry,update};
+}
 
 // The gauge rotates as one billboard. The tick marks have fixed relative
 // poses and a common animated colour, so they need only one draw.
@@ -69,7 +99,8 @@ function bindIdentityLeaves(root:THREE.Object3D){
 class MountedInstances extends THREE.InstancedMesh {
   private inverse=new THREE.Matrix4();
   private relative=new THREE.Matrix4();
-  constructor(private mounts:THREE.Mesh[],name:string){
+  private bounds=new THREE.Box3();
+  constructor(private mounts:THREE.Mesh[],name:string,private lens?:THREE.Frustum){
     const first=mounts[0];
     super(first.geometry,first.material,mounts.length);
     this.name=name;
@@ -82,6 +113,9 @@ class MountedInstances extends THREE.InstancedMesh {
 
   override updateMatrixWorld(force?:boolean){
     super.updateMatrixWorld(force);
+    // The baked detail index belongs to the original mount. It can become
+    // ready before React has attached this batch. All mounts share one LOD.
+    if(this.lens)this.geometry=this.mounts[0].geometry;
     this.inverse.copy(this.matrixWorld).invert();
     const previous=this.count,buffer=this.instanceMatrix.array;
     let changed=this.boundingSphere===null;
@@ -90,6 +124,10 @@ class MountedInstances extends THREE.InstancedMesh {
       let node:THREE.Object3D|null=mesh;
       while(node&&node!==this.parent&&node.visible)node=node.parent;
       if(node!==this.parent)continue;
+      if(this.lens){
+        if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
+        if(!this.lens.intersectsBox(this.bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld)))continue;
+      }
       this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld);
       // Both culling and drawing read these Float32 values. Compare at
       // that precision, without a tolerance that could hide small motion.
@@ -115,7 +153,7 @@ class MountedInstances extends THREE.InstancedMesh {
   }
 }
 
-export function batchSidePlates(root:THREE.Object3D){
+export function batchSidePlates(root:THREE.Object3D,lens?:THREE.Frustum){
   const groups:THREE.Mesh[][]=[];
   root.traverse(o=>{
     if(!(o instanceof THREE.Mesh)||o instanceof THREE.InstancedMesh||o instanceof THREE.SkinnedMesh||
@@ -126,7 +164,7 @@ export function batchSidePlates(root:THREE.Object3D){
       a.renderOrder===o.renderOrder&&a.receiveShadow===o.receiveShadow);
     if(group)group.push(o);else groups.push([o]);
   });
-  const batches=groups.filter(g=>g.length>1).map(g=>new MountedInstances(g,'PlateBatch'));
+  const batches=groups.filter(g=>g.length>1).map(g=>new MountedInstances(g,'PlateBatch',lens));
   for(const batch of batches)root.add(batch);
   return ()=>{for(const batch of batches)batch.restore();};
 }
@@ -276,11 +314,13 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
   private bounds=new THREE.Sphere();
   private poses:Float32Array;
   private shadowCount=0;
+  private mainStart=0;
   private mainCount=Infinity;
-  private parts:{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;offset:number;shown:boolean;
+  private clipBox=new THREE.Box3();
+  private parts:{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;offset:number;shown:boolean;clipped:boolean;
     streams:WeakMap<THREE.BufferGeometry,Uint16Array|Uint32Array>}[];
 
-  constructor(source:THREE.MeshStandardMaterial,meshes:THREE.Mesh[]){
+  constructor(source:THREE.MeshStandardMaterial,meshes:THREE.Mesh[],private lens?:THREE.Frustum){
     super(mergeGeometries(meshes.map(m=>m.geometry)),source.clone());
     this.name='JointBatch';
     // Keep a common shader, but upload only matrices addressed by aJoint.
@@ -294,7 +334,7 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       first+=geometry.attributes.position.count;
       ids.fill(i,offset,first);
       mesh.visible=false;
-      return {mesh,geometry,offset,shown:true,streams:new WeakMap()};
+      return {mesh,geometry,offset,shown:true,clipped:false,streams:new WeakMap()};
     });
     this.geometry.setAttribute('aJoint',new THREE.BufferAttribute(ids,1));
     this.geometry.boundingSphere=new THREE.Sphere();
@@ -318,7 +358,7 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       };
       this.customDepthMaterial=depth;
       this.onBeforeShadow=()=>this.geometry.setDrawRange(0,this.shadowCount);
-      this.onAfterShadow=()=>this.geometry.setDrawRange(0,this.mainCount);
+      this.onAfterShadow=()=>this.geometry.setDrawRange(this.mainStart,this.mainCount);
     }
     // Power loss tints the original material. Keep its live colour and
     // surface decoder, which Three does not copy when cloning a material.
@@ -354,6 +394,15 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       part.shown=shown;
       part.geometry=mesh.geometry;
       if(!shown)continue;
+      // A camera inside its own rig can see the barrel while the wheels
+      // and the entire feed mechanism are behind it. Preserve their
+      // shadow indices, but do not run the colour pass on hidden links.
+      if(this.lens){
+        if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
+        const clipped=!this.lens.intersectsBox(this.clipBox.copy(part.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld));
+        if(clipped!==part.clipped)changed=true;
+        part.clipped=clipped;
+      }
       if(!part.geometry.boundingSphere)part.geometry.computeBoundingSphere();
       this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld).toArray(this.poses,i*16);
       sphere.union(this.bounds.copy(part.geometry.boundingSphere!).applyMatrix4(this.relative));
@@ -364,7 +413,11 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       const index=this.geometry.index!;
       let count=0;
       this.shadowCount=0;
-      for(const part of this.parts)if(part.shown){
+      // The existing order is casters then non-casters. Move shadow-only
+      // links to the front, so two ranges can still share one index buffer.
+      this.mainStart=0;
+      for(let pass=this.lens?0:1;pass<2;pass++)for(const part of this.parts)if(part.shown){
+        if(pass===0?(!part.clipped||!part.mesh.castShadow):part.clipped)continue;
         // Each LOD has immutable local indices. Rebase once per part and
         // level, then copy whole spans even when a preceding joint hides.
         let stream=part.streams.get(part.geometry);
@@ -377,10 +430,11 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
         }
         index.array.set(stream,count);
         count+=stream.length;
+        if(pass===0)this.mainStart=count;
         if(part.mesh.castShadow)this.shadowCount=count;
       }
-      this.mainCount=count;
-      this.geometry.setDrawRange(0,count);
+      this.mainCount=count-this.mainStart;
+      this.geometry.setDrawRange(this.mainStart,this.mainCount);
       index.clearUpdateRanges();
       if(count){index.addUpdateRange(0,count);index.needsUpdate=true;}
     }
@@ -411,7 +465,7 @@ export function batchCoreMetal(root:THREE.Object3D){
   return ()=>{batch.removeFromParent();batch.dispose();};
 }
 
-export function batchMatchJoints(root:THREE.Object3D,dual=false){
+export function batchMatchJoints(root:THREE.Object3D,dual=false,lens?:THREE.Frustum){
   const sets=new Map<THREE.MeshStandardMaterial,THREE.Mesh[]>();
   const surfaces=new Map<THREE.Side,THREE.MeshStandardMaterial>();
   const cad=new Map<THREE.Side,THREE.MeshStandardMaterial>();
@@ -447,7 +501,7 @@ export function batchMatchJoints(root:THREE.Object3D,dual=false){
   for(const [material,meshes] of sets){
     meshes.sort((a,b)=>Number(b.castShadow)-Number(a.castShadow));
     for(let i=0;i+2<meshes.length;i+=jointLimit){
-      const batch=new JointBatch(material,meshes.slice(i,i+jointLimit));
+      const batch=new JointBatch(material,meshes.slice(i,i+jointLimit),lens);
       batches.push(batch);
       root.add(batch);
     }

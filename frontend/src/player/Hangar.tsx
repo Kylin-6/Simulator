@@ -103,7 +103,7 @@ function Studio({team}:{team:TeamId}){
   const {gl,scene}=useThree();
   useLayoutEffect(()=>{
     const room=new RoomEnvironment(),generator=new THREE.PMREMGenerator(gl);
-    const lighting=generator.fromScene(room,.035);
+    const lighting=generator.fromScene(room,.035,.1,100,{size:touch?64:256});
     room.dispose();generator.dispose();
     scene.environment=lighting.texture;
     scene.environmentIntensity=.44;

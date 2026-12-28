@@ -1,5 +1,7 @@
 import {useLayoutEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {batchStationUnits} from './matchBatches';
+import {bindRobotLod} from './robotLod';
+import {touch} from './mobile/device';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
 import {HEAVY_CONCEPT,heavyUnit,stationOrientation,returnedSocket} from './heavyConcept';
@@ -34,8 +36,15 @@ export function ResourceStation({frame,feed,team}:{frame:Frame;feed:MutableRefOb
     object.name='ResourceUnit-'+unit.instance;
     return {id:unit.instance,object};
   }),[key,frame.court.width,frame.court.height]);
-  useLayoutEffect(()=>{if(root.current)return batchStationUnits(root.current);},[objects]);
-  useFrame(()=>{
+  const detail=useRef<ReturnType<typeof bindRobotLod>|null>(null);
+  useLayoutEffect(()=>{
+    if(!root.current)return;
+    const restore=batchStationUnits(root.current);
+    if(touch)detail.current=bindRobotLod(root.current,true);
+    return ()=>{detail.current=null;restore?.();};
+  },[objects]);
+  useFrame(({camera,gl})=>{
+    if(objects.length)detail.current?.(camera,objects[0].object.position,gl.domElement.height,false,1);
     const {frame:f,previous}=feed.current,units=f?.teams[team].resource_units;
     // During a cancellation the gripper owns the returning mesh until the
     // displayed sample reaches the restored socket. No change to availability.

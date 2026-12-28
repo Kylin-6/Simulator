@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Check,Maximize2,Minimize2,Volume2,VolumeX} from 'lucide-react';
 import {touch} from '../mobile/device';
-import {actions,assign,choices,defaults,graphics,languages,options,readMusic,saveOptions,tr,type Action,type Language} from './options';
+import {actions,assign,choices,defaults,effectLevels,graphics,languages,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
 
 export type SettingsProps={
   onSound:()=>void;sound:boolean;effects:number;setEffects:(value:number)=>void;
@@ -38,14 +38,32 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
   const tabs=[tr('画质','畫質','Graphics','画質'),tr('声音','聲音','Audio','サウンド'),tr('按键','按鍵','Controls','キー設定'),
     tr('语言','語言','Language','言語'),tr('鸣谢','鳴謝','Credits','謝辞')];
   const quality=[tr('流畅','流暢','Fast','軽量'),tr('均衡','均衡','Balanced','標準'),tr('高画质','高畫質','High','高画質')];
+  const low=tr('精简','精簡','Low','軽量');
+  const details=[low,tr('完整','完整','Full','フル')];
+  const levels=[low,tr('标准','標準','Medium','標準'),tr('丰富','豐富','High','高')];
+  function graphic<T extends string>(name:string,values:readonly T[],labels:string[],chosen:T,apply:(value:T)=>void,hint?:string){
+    return <div className="bay-setting prefs-render" role="group" aria-label={name}>
+      <strong>{name}</strong>
+      <div>{values.map((v,i)=><button key={v} aria-pressed={chosen===v} onClick={()=>apply(v)}>
+        {chosen===v&&<Check size={15} aria-hidden/>}{labels[i]}</button>)}</div>
+      {hint&&<p>{hint}</p>}
+    </div>;
+  }
   const names=actionNames();
   return <>
     <nav className="prefs-tabs">{tabs.map((label,i)=><button key={i} aria-pressed={tab===i} onClick={()=>setTab(i)}>{label}</button>)}</nav>
     <section className="prefs-body" aria-label={tabs[tab]}>
       {tab===0&&<>
-        <div className="bay-setting"><strong>{tr('比赛画质','比賽畫質','Match quality','試合画質')}</strong>
-          <div>{graphics.map((q,i)=><button key={q} aria-pressed={prefs.quality===q} onClick={()=>update({quality:q})}>
-            {prefs.quality===q&&<Check size={15}/>}{quality[i]}</button>)}</div></div>
+        {graphic(tr('比赛画质','比賽畫質','Match quality','試合画質'),graphics,quality,prefs.quality,q=>update({quality:q}))}
+        {graphic(tr('机器人细节','機器人細節','Robot detail','ロボットの精細度'),robotDetails,details,prefs.robotDetail,v=>update({robotDetail:v}),
+          tr('精简会减少内部零件和线束，保留机械动作与装甲灯。','精簡會減少內部零件與線束，保留機械動作及裝甲燈。',
+            'Low hides internal parts and wiring. Moving mechanisms and armor lights stay visible.',
+            '軽量では内部部品と配線を減らします。機構の動きと装甲ランプは維持します。'))}
+        {graphic(tr('战斗特效','戰鬥特效','Combat effects','戦闘エフェクト'),effectLevels,levels,prefs.effects,v=>update({effects:v}),
+          tr('精简会减少烟尘、火花和动态光，保留弹道与命中提示。','精簡會減少煙塵、火花和動態光，保留彈道與命中提示。',
+            'Low reduces smoke, sparks and lighting. Tracers and hit indicators stay visible.',
+            '軽量では煙、火花、動的な光を減らします。弾道と命中表示は維持します。'))}
+        <p>{tr('以上设置在下场比赛生效。','以上設定於下一場比賽生效。','These settings apply from the next match.','上記の設定は次の試合から反映されます。')}</p>
         {!touch&&document.fullscreenEnabled&&<div className="bay-setting"><strong>{tr('显示模式','顯示模式','Display','表示')}</strong>
           <button onClick={toggleFull}>{full?<Minimize2 size={17}/>:<Maximize2 size={17}/>}{full?tr('退出全屏','退出全螢幕','Exit fullscreen','全画面解除'):tr('进入全屏','進入全螢幕','Fullscreen','全画面')}</button></div>}
         <div className="bay-setting"><strong>{tr('界面大小','介面大小','UI size','UI サイズ')}</strong>

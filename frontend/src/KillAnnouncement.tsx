@@ -9,9 +9,11 @@ import './killAnnouncement.css';
 export function KillAnnouncement({director,frame,images,paused}:{director:BroadcastDirector;frame:Frame;images:Record<string,string>;paused:boolean}){
   const [highlight,setHighlight]=useState<KillHighlight|null>(null),pausedRef=useRef(paused);pausedRef.current=paused;
   useEffect(()=>{
-    let id:number,last=performance.now();
+    let id:number,last=performance.now(),key:string|undefined=highlight?.key;
     const animate=(now:number)=>{director.advanceHighlight(Math.min(100,now-last),pausedRef.current);last=now;
-      const current=director.highlight;setHighlight(previous=>previous?.key===current?.key?previous:current);id=requestAnimationFrame(animate);};
+      const current=director.highlight;
+      if(key!==current?.key){key=current?.key;setHighlight(current);}
+      id=requestAnimationFrame(animate);};
     id=requestAnimationFrame(animate);return()=>cancelAnimationFrame(id);
   },[director]);
   if(!highlight)return null;

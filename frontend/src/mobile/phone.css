@@ -244,3 +244,21 @@
 .handset #viewport.operator-ground .pilot-notice{font-size:12px;line-height:1.35;padding:4px 7px}
 .handset #viewport.operator-ground .operator-rune{left:36%;top:28%;max-width:28%;font-size:12px;zoom:1}
 .handset #viewport.operator-ground .pilot-drive .operator-supply{font-size:23px}
+
+/* Keep the arena uncovered between instruments. A translucent full-screen
+   vignette forces the WebView to blend every pixel of the game on every swap. */
+.handset #viewport.pilot-active::after{content:none}
+.handset #viewport.operator-ground :is(.operator-board,.operator-board *,.pilot-vitals,.pilot-vitals *,.pilot-cap,.pilot-drive,.pilot-readout,.pilot-status,.pilot-prompts,.pilot-ammo b,.touch-drive button,.touch-stick,.touch-stick span){
+  text-shadow:none;box-shadow:none;filter:none;backdrop-filter:none;transition:none
+}
+.handset #viewport.operator-ground .operator-board :is(.bc-clock-row,.bc-coins,.bc-basebar,.bc-outpost>b,.bc-wins){clip-path:none;border-radius:3px}
+.handset #viewport.operator-ground .operator-board :is(.bc-card-id,.bc-card-hp){transform:none}
+.handset #viewport.operator-ground .operator-board .bc-card-id{background:#09111cf2}
+.handset #viewport.operator-ground .operator-board :is(.bc-clock-row,.bc-coins){background:#07111b}
+.handset #viewport.operator-ground :is(.bc-card,.bc-mini,.pilot-vitals){contain:layout style}
+.handset #viewport.operator-ground :is(.pilot-reticle,.pilot-aim-mode,.terrain-modes,.operator-modes,.operator-task,.operator-rune){text-shadow:none}
+.handset #viewport.operator-ground .operator-critical{background:none}
+.handset #viewport.operator-ground .operator-critical::before,.handset #viewport.operator-ground .operator-critical::after{content:"";position:absolute;inset:0 auto 0 0;width:8vw;background:linear-gradient(90deg,#ef242494,transparent)}
+.handset #viewport.operator-ground .operator-critical::after{left:auto;right:0;transform:scaleX(-1)}
+.handset #viewport.operator-ground .pilot-hit{inset:auto;left:50%;top:50%;width:190px;height:190px;transform:translate(-50%,-50%);background:radial-gradient(circle,transparent 54%,#f71c1077 63%,transparent 70%)}
+@media(prefers-reduced-motion:reduce){.handset #viewport.operator-ground .pilot-hit{background:none}}

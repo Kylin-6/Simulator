@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
+import {memo,useEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
 import {Crosshair,Focus,Pause,ShoppingCart,MoreHorizontal} from 'lucide-react';
 import type {Robot} from '../types';
 import {balanceInfantry,lowersChassis,directFold,nextFold} from '../pilotHud';
@@ -98,11 +98,11 @@ export type TouchPilot={
   arm:(order:'pick'|'release'|'return'|'assembly')=>void;
 };
 export function Stick({move}:{move:TouchPilot['move']}){
-  const pointer=useRef<Drag|null>(null),nub=useRef<HTMLSpanElement>(null);
+  const pointer=useRef<(Drag&{radius:number})|null>(null),nub=useRef<HTMLSpanElement>(null);
   function change(e:Pointer){
     const p=pointer.current;
     if(!p||p.id!==e.pointerId)return;
-    const x=e.clientX-p.x,y=e.clientY-p.y,r=e.currentTarget.clientWidth*.35;
+    const x=e.clientX-p.x,y=e.clientY-p.y,r=p.radius;
     const length=Math.hypot(x,y),scale=Math.max(length,r);
     if(nub.current)nub.current.style.transform='translate('+x*r/scale+'px,'+y*r/scale+'px)';
     if(length<r*.13)move(0,0);else move(x/scale,-y/scale);
@@ -121,7 +121,9 @@ export function Stick({move}:{move:TouchPilot['move']}){
     if(pointer.current)return;
     if(!capture(e))return;
     const box=e.currentTarget.getBoundingClientRect();
-    pointer.current={id:e.pointerId,x:box.left+box.width/2,y:box.top+box.height/2};change(e);
+    // The centre and radius belong to this gesture. Reading layout after a HUD
+    // mutation on every pointermove would synchronously flush style and layout.
+    pointer.current={id:e.pointerId,x:box.left+box.width/2,y:box.top+box.height/2,radius:e.currentTarget.clientWidth*.35};change(e);
   }} onPointerMove={change} onPointerUp={reset} onPointerCancel={reset} onLostPointerCapture={reset}><span ref={nub}/></div>;
 }
 
@@ -135,10 +137,21 @@ function foldLabel(robot:Robot){
   return '折展';
 }
 
-export function TouchControls({boostOn,assistOn,standing,pilot,robot,legs,climb,dead,preparing}:{boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean}){
+type ControlProps={boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean};
+export function TouchControls({robot,...props}:ControlProps){
+  // The driver callbacks are read through the live pilot ref. Changing pose,
+  // heat and HP must not rebuild the stick, icons and pointer handlers.
+  return <TouchPad {...props} balance={balanceInfantry(robot.model_slot)} role={robot.role}
+    dualLauncher={!!robot.dual_launcher} dualCargo={!!robot.dual_cargo} launcher={robot.launcher}
+    fold={directFold(robot)?foldLabel(robot):null} rune={runeOperator(robot)}/>;
+}
+const TouchPad=memo(function TouchPad({boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,
+  balance,role,dualLauncher,dualCargo,launcher,fold,rune}:Omit<ControlProps,'robot'>&{
+    balance:boolean;role:Robot['role'];dualLauncher:boolean;dualCargo:boolean;
+    launcher:Robot['launcher'];fold:string|null;rune:boolean
+  }){
   const [extra,setExtra]=useState(false);
-  const balance=balanceInfantry(robot.model_slot);
-  const heavy=robot.role==='heavy',infantry=robot.role==='infantry',sentry=robot.role==='sentry';
+  const heavy=role==='heavy',infantry=role==='infantry',sentry=role==='sentry';
   return <div className="touch-controls touch-drive" onContextMenu={e=>e.preventDefault()}>
     {!dead&&<LookPad look={(x,y)=>pilot.current?.look(x,y)}/>}
     <div className="touch-top">
@@ -152,7 +165,7 @@ export function TouchControls({boostOn,assistOn,standing,pilot,robot,legs,climb,
           加速<b>{boostOn?'开':'关'}</b>
         </Hold>
         {climb&&<Hold label="登阶" code="KeyX"/>}
-        {!preparing&&robot.dual_launcher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE"/>}
+        {!preparing&&dualLauncher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE"/>}
         {legs&&<Hold label="跳跃" code="Space"/>}
         {balance&&<Hold label="大跳" code="KeyZ"/>}
       </div>
@@ -169,10 +182,10 @@ export function TouchControls({boostOn,assistOn,standing,pilot,robot,legs,climb,
           {heavy&&<>
             <Hold label="取矿" action={down=>pilot.current?.arm(down?'pick':'release')}/>
             <Hold label="装配" tap={()=>pilot.current?.arm('assembly')}/>
-            {robot.launcher==='installed'||robot.launcher==='fitted'
+            {launcher==='installed'||launcher==='fitted'
               ?<Hold label="吊射" code="KeyR"/>:<Hold label="安装" code="KeyJ"/>}
           </>}
-          {directFold(robot)&&<Hold label={foldLabel(robot)} code="KeyE"/>}
+          {fold&&<Hold label={fold} code="KeyE"/>}
         </div>
         <div className="touch-supply">
           <Hold label="购弹" code="KeyO"><ShoppingCart size={15}/>购弹</Hold>
@@ -181,14 +194,14 @@ export function TouchControls({boostOn,assistOn,standing,pilot,robot,legs,climb,
         {extra&&<div className="touch-extra">
           <Hold label="远程补给" code="KeyH"/>
           {(sentry||infantry)&&<Hold label="启动机关" code="KeyF"/>}
-          {runeOperator(robot)&&<Hold label="切换自瞄" code="KeyQ">切换目标类型</Hold>}
+          {rune&&<Hold label="切换自瞄" code="KeyQ">切换目标类型</Hold>}
           {balance&&<Hold label="起跳线" code="KeyU"/>}
-          {heavy&&robot.dual_cargo&&<Hold label="归还" tap={()=>pilot.current?.arm('return')}/>}
+          {heavy&&dualCargo&&<Hold label="归还" tap={()=>pilot.current?.arm('return')}/>}
         </div>}
       </>}
     </>}
   </div>;
-}
+});
 
 export function TouchHelp({air,heavy}:{air:boolean;heavy:boolean}){
   return <div className="touch-help">
