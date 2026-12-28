@@ -207,6 +207,7 @@ def deliver(story=False):
         intro='翻完 RMUC 2027 的比赛规则，想和队友先打一场。我们把赛场搬进了 ARTINX-Soul。\n\n'+intro[intro.index('02:01'):]
         intro=intro.replace('03:47 换到联机。','03:47 换到联机。安卓端仍在优化中。')
         intro=intro.replace('04:28 切到另一局，步兵等待复活，哨兵继续接战。','04:14 看两端配合，步兵锁定前哨，哨兵开火。')
+        intro=intro.replace('网页试玩　','【机器人建模说明】除 ARTINX 战队自研机型外，片中其余机器人的三维模型均由我们参考 RoboMaster BBS 论坛上的公开资料和公开视频画面，借助 GPT6.3 Astra 绘制。\n\n网页试玩　',1)
         notes=notes.replace('两场局域网演示','0.8.8 局域网演示').replace('安卓模拟器中的 APK','安卓模拟器中的 mobile.33 APK')
         notes+=' 片头的桌面和游戏加载进度按剪辑节奏演示。'
         notes+=' 片头取自 RoboMaster 官方资料中心《RMUC 2027 比赛规则手册》V1.0.0。'
