@@ -1,5 +1,22 @@
 use super::*;
 
+#[test]
+fn player_held_trigger_stops_before_overheat_and_resumes() {
+    let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    let i = m.robots.iter().position(|r| r.team == "red" && r.role == "infantry").unwrap();
+    let fire = json!({"red":{(m.robots[i].slot.to_string()):{"fire":true}}});
+    m.robots[i].ammo = 50;
+    m.robots[i].heat = m.robots[i].max_heat;
+    m.advance(&fire);
+    assert_eq!(m.robots[i].ammo, 50);
+    for _ in 0..100 {
+        m.advance(&fire);
+        assert!(!m.robots[i].overheated);
+    }
+    assert!(m.robots[i].ammo < 50);
+}
+
 fn rolling_balance(power: f64) -> Engine {
     let squad = vec![Deployment { slot: 4, model: 305 }];
     let lineups = [("red".into(), squad.clone()), ("blue".into(), squad)].into();

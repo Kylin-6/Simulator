@@ -1567,6 +1567,14 @@ impl Engine {
             let r = &self.robots[i];
             let Some(reserve) = loaded else { continue };
             if !a.fire || r.cooldown > 1e-8 { continue; }
+            // A held input or a cached AI order can span multiple physics steps.
+            // Recheck the live barrel at emission, before consuming any ammo.
+            // Keep ordinary rulebook matches and their overheat penalties intact.
+            let no_heat = self.posture_effect(r).is_some_and(|p| p["no_heat"] == true);
+            if self.player_field && r.launcher != "fitted" && !no_heat
+                && r.heat + self.specs[&r.role].heat_per_shot > r.max_heat {
+                continue;
+            }
             let heavy = is_42(&r.role);
             if let Some(target) = a.rpc.get("rune_target") {
                 // Check the physical muzzle after slew. Even a held input or
@@ -1598,7 +1606,6 @@ impl Engine {
             }
             self.robots[i].cooldown = design["trigger_interval_s"].as_f64().filter(|v| *v > 0.0).unwrap_or(spec.cooldown);
             self.robots[i].last_shot_time = now;
-            let no_heat = self.posture_effect(&r).map(|p| p["no_heat"] == true).unwrap_or(false);
             if !install_shot && !no_heat {
                 self.robots[i].heat += spec.heat_per_shot;
                 let q2 = r.max_heat + if heavy { 200.0 } else { 100.0 };
@@ -2900,6 +2907,7 @@ impl Engine {
         json!({"season":"2027","source":self.rules["source"],"construction_source":self.rules["construction"]["source"],
             "physical_design_revision":"construction-2027-v1","physics_hz":120,"adaptations":self.rules["adaptations"],
             "match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],
+            "assembly":{"unlock_times_s":self.rules["assembly"]["unlock_times_s"]},
             "terrain_geometry":{
                 "tunnel_passage_m":self.rules["terrain_geometry"]["tunnel_passage_m"],
                 "tunnel_clearance_m":self.rules["terrain_geometry"]["tunnel_clearance_m"]

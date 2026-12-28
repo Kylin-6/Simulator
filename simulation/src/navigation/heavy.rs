@@ -57,6 +57,7 @@ struct View<'a> {
     a: &'a V,
     model: &'a V,
     price: &'a V,
+    unlocks: &'a V,
     t: f64,
     p: P,
     team: &'a str,
@@ -114,6 +115,7 @@ impl Heavy {
             eco,
             model: design,
             price: &rules["economy"]["ammo"]["42mm"],
+            unlocks: &rules["assembly"]["unlock_times_s"],
             core: &o["assemblies"][team],
             dual: r["arm_count"] == 2,
             frame,
@@ -364,11 +366,21 @@ impl View<'_> {
             }
             level
         };
+        let unlock = n(&self.unlocks[level as usize - 1]);
+        // Don't park on the socket for the rest of the minute. Stay clear
+        // of the moving core until the final approach, with the next unit.
+        if (unlock - t).max(n(&c["repeat_cooldown_s"])) > 3. {
+            let wait = plus(work, 0.85, self.x);
+            if dist(p, wait) > 0.18 {
+                return self.approach_core(wait, h);
+            }
+            return brake(h);
+        }
         if dist(p, work) > self.tolerance() {
             return self.approach_core(work, h);
         }
         let mut out = brake(h);
-        if t + 1e-6 >= 60. * (level - 1) as f64 && n(&c["repeat_cooldown_s"]) <= 0. {
+        if t + 1e-6 >= unlock && n(&c["repeat_cooldown_s"]) <= 0. {
             out["assembly"] = json!(level);
         }
         out

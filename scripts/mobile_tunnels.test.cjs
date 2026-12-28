@@ -170,6 +170,24 @@ test('mobile crossing locks fire, waits for alignment, yields and unfolds past t
   }
 });
 
+test('a blocked entrance stops overriding a detour with combat movement',()=>{
+  const r=robot(2736),other=robot(2737,'red',4),f=frame(r,other),m=new Mission();
+  const goal=[17.2,5.65],path=course(f,r).plan(r,goal,[]);
+  const i=path.findIndex(p=>p.link==='tunnel');
+  assert.ok(i>0);
+  const a=path[i-1].to,b=path[i].to;
+  [r.x,r.y]=a;
+  other.x=(a[0]+b[0])/2;other.y=(a[1]+b[1])/2;
+  m.nav.path=path.slice(i-1);
+  m.nav.goal=goal;
+  assert.deepEqual(m.nav.drive(f,r,goal).move,[0,0]);
+  assert.ok(m.nav.committed(f.time));
+  f.time+=3;
+  const motion=m.nav.drive(f,r,goal);
+  assert.ok(!m.nav.path.some(leg=>leg.to===b&&leg.link==='tunnel'));
+  assert.ok(!m.nav.crossing&&motion.move.every(Number.isFinite));
+});
+
 test('a blocked RM26 chassis backs out folded even past the normal retry timeout',()=>{
   for(const model of models){
     const r=robot(model),f=frame(r),m=new Mission(),memory=new Map([[r.id,m]]);

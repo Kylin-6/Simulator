@@ -3,8 +3,19 @@ use rmuc_sim::Engine;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
+#[path = "../../../simulation/src/player/intel.rs"]
+#[allow(dead_code)]
+mod intel;
+
+struct Training {
+    engine: Engine,
+    court: Value,
+    wave: Value,
+    seat: Option<(String, u32)>,
+}
+
 thread_local! {
-    static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
+    static ENGINE: RefCell<Option<Training>> = const { RefCell::new(None) };
     static BYTES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -17,7 +28,7 @@ pub extern "C" fn prepare(len: usize) -> *mut u8 {
     })
 }
 
-fn run(state: &mut Option<Engine>, request: Value) -> Result<Value, String> {
+fn run(state: &mut Option<Training>, request: Value) -> Result<Value, String> {
     if request["op"] == "init" {
         let lineups = serde_json::from_value(request["lineups"].clone()).map_err(|e| e.to_string())?;
         let mut engine = Engine::new_with_terrain(
@@ -28,10 +39,13 @@ fn run(state: &mut Option<Engine>, request: Value) -> Result<Value, String> {
         )?;
         engine.configure_dogleg_gimbals(&request["skins"]);
         engine.configure_sentries_2027(request.get("sentry_modes"), None)?;
-        *state = Some(engine);
-        return Ok(state.as_ref().unwrap().snapshot());
+        let frame = engine.snapshot();
+        let seat = request["driver"]["team"].as_str().zip(request["driver"]["slot"].as_u64())
+            .map(|(team, slot)| (team.to_owned(), slot as u32));
+        *state = Some(Training { engine, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null, seat });
+        return Ok(frame);
     }
-    let engine = state.as_mut().ok_or("engine not initialized")?;
+    let Training { engine, court, wave, seat } = state.as_mut().ok_or("engine not initialized")?;
     match request["op"].as_str() {
         Some("step") => engine.advance(&request["commands"]),
         Some("countdown_drive") => {
@@ -43,7 +57,13 @@ fn run(state: &mut Option<Engine>, request: Value) -> Result<Value, String> {
         Some("finish") => engine.finish(None, "stopped"),
         _ => return Err("unknown op".into()),
     }
-    Ok(engine.dynamic_snapshot())
+    let mut frame = engine.dynamic_snapshot();
+    let side = seat.as_ref().and_then(|(team, slot)| {
+        engine.robots.iter().any(|r| r.team == *team && r.slot == *slot && !r.red_card)
+            .then_some(team.as_str())
+    });
+    intel::project_frame(&mut frame, side, wave, court);
+    Ok(frame)
 }
 
 #[no_mangle]

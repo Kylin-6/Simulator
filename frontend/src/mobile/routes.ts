@@ -271,6 +271,8 @@ export class Navigator{
   private anchor?:Point;
   private anchored=0;
   private lastDrive=0;
+  private approaching=false;
+  committed(now:number){return this.approaching||now<this.backUntil;}
   private enter(c:Crossing,now:number){
     this.crossing=c;this.since=now;this.best=0;
   }
@@ -278,14 +280,14 @@ export class Navigator{
     const {time:now,robots:near}=f;
     const c=this.crossing!,{a,b,kind}=c,d=dist(a,b),ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
     const x=r.x-a[0],y=r.y-a[1],along=x*ux+y*uy,drift=y*ux-x*uy;
-    const tunnel=kind==='tunnel',folding=tunnel&&rm26(r);
+    const tunnel=kind==='tunnel',folding=tunnel&&!!tunnelFit(f,r);
     if(along>=d-.08&&r.grounded){
       this.crossing=undefined;this.since=now;this.best=Infinity;
       if(folding)return {move:[0,0],transform:false};
       return;
     }
     if(along>this.best+.08){this.since=now;this.best=along;}
-    if(now-this.since>3.2||Math.abs(drift)>.55){
+    if(!c.reverse&&(now-this.since>3.2||Math.abs(drift)>.55)){
       c.reverse=true;this.avoid=b;this.retry=now+8;
     }
     if(c.reverse&&(along<=.05||!folding&&now-this.since>7)){
@@ -305,7 +307,7 @@ export class Navigator{
     if(folding){
       // A small yaw error still moves the front corner out toward the wall.
       const fit=tunnelFit(f,r);
-      if(fit&&!c.reverse&&along<.25){
+      if(fit&&!balance&&!c.reverse&&along<.25){
         const width=fit.width*Math.abs(Math.cos(error))+fit.length*Math.abs(Math.sin(error));
         if(width+2*Math.abs(drift)>fit.passage)return {...motion,move:[-uy*correction,ux*correction]};
       }
@@ -337,6 +339,7 @@ export class Navigator{
   }
   drive(f:Frame,r:Robot,goal:Point,tolerance=.23):Motion{
     const {time:now,robots:near}=f;
+    this.approaching=false;
     if(this.crossing){
       const result=this.cross(f,r);
       if(result)return result;
@@ -377,8 +380,10 @@ export class Navigator{
           if(result)return result;
         }
       }else this.recheck=now+2;
+      const before=this.path[0]?.to;
       this.path=graph.plan(r,goal,near,now<this.retry?this.avoid:undefined,delay>=2.4);
-      this.goal=goal;this.since=now;this.best=Infinity;
+      this.goal=goal;
+      if(change||before!==this.path[0]?.to){this.since=now;this.best=Infinity;}
       if(!this.path.length){
         // A collision can leave a wheel over a kerb. Return towards a
         // reachable surface instead of holding the last command against it.
@@ -391,11 +396,21 @@ export class Navigator{
     while(this.path.length>1){
       const a=this.path[0].to,{to:b,link}=this.path[1],gap=dist(start,a);
       if(link){
+        this.approaching=link==='tunnel'&&gap<1.1;
         if(gap<.85&&occupied(r,a,b,near,link==='tunnel')){
           // Wait briefly for moving traffic, then exclude that crossing for
           // a full detour. Never trade two blocked entrances back and forth.
           if(link==='tunnel'?delay<2.4:now-this.since<1.8)return stop;
           this.avoid=b;this.retry=now+18;this.path=[];
+          if(link==='tunnel'){
+            const d=dist(a,b);
+            const retreat:Point=[(a[0]-b[0])/d,(a[1]-b[1])/d];
+            const end:Point=[r.x+.6*retreat[0],r.y+.6*retreat[1]];
+            if(graph.clear(start,end,true)&&!occupied(r,start,end,near,false)){
+              this.back=[.45*retreat[0],.45*retreat[1]];this.backUntil=now+.55;
+              return {move:this.back};
+            }
+          }
           return stop;
         }
         if(gap>.14||Math.hypot(r.vx,r.vy)>.52)break;

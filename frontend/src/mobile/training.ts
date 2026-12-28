@@ -133,7 +133,7 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   if(mission.servicing)return motion;
   // A command is held for two physics frames. Explicitly clear the trigger
   // even without a target, including the first fold and final unfolding tick.
-  if(rm26(r)&&('transform' in motion||(r.transform_progress??0)>0)){
+  if((rm26(r)||r.transform_allowed)&&('transform' in motion||(r.transform_progress??0)>0)){
     defense.stopSearch();
     const aim='heading' in motion?motion.heading??r.heading:r.heading;
     const moving=r.role==='sentry'&&frame.time>=(r.posture_ready_at??0);
@@ -157,7 +157,7 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
     }
     return !sightBlocked(frame.court,eye,point);
   });
-  const free=!mission.nav.crossing&&!r.tipped&&!r.self_righting&&!r.weak&&!('jump' in motion)
+  const free=!mission.nav.crossing&&!mission.nav.committed(frame.time)&&!r.tipped&&!r.self_righting&&!r.weak&&!('jump' in motion)
     &&!('climb' in motion)&&!('transform' in motion)&&(r.transform_progress??0)<=1e-8;
   const tracking=!!r.dual_launcher&&!!visible&&r.ammo>0;
   const reaction=free?defense.react(frame,r,motion.move,recovering?undefined:visible,tracking):{};
@@ -174,7 +174,8 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
     const rounds=r.ammo+(local.cap-(frame.teams[r.team].purchased_17??0))/seats;
     paced=frame.time-(r.last_shot_time??-1e9)>=Math.max(r.ammo<=15?1.2:0,.65*Math.min(3,frame.remaining/Math.max(1,rounds)));
   }
+  const heatCost=r.launcher==='fitted'||r.posture==='attack'&&r.posture_enhanced?0:r.role==='heavy'?100:20;
   return {...motion,...order,aim,pitch,
     ...(tracking?{track_launcher:true}:{}),
-    fire:!!visible&&paced&&!r.weak&&r.ammo>0&&r.heat<r.max_heat*.85&&!r.overheated&&!('transform' in motion)&&!('jump' in motion),...reaction};
+    fire:!!visible&&paced&&!r.weak&&r.ammo>0&&r.heat+heatCost<=r.max_heat&&!r.overheated&&!('transform' in motion)&&!('jump' in motion),...reaction};
 }
