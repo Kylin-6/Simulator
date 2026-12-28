@@ -2,9 +2,9 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
 require('./work.cjs');const original=path.resolve('../soul-crossplay/sprint/source/build/soul-crossplay')
 const edge='C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const ff=execFileSync('python',['-c','import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())'],{encoding:'utf8',windowsHide:true}).trim()
-const [mode='proof',input='all',where='proof',count='3',px]=process.argv.slice(2)
+const [mode='proof',input='all',where='proof',count='3',px]=process.argv.slice(2).filter(v=>v!=="--rune")
 const width=+(px||(mode==='proof'?1152:1920)),height=width*9/16
-const all=require('./duels.cjs')
+const all=process.argv.includes('--rune')?require('./rune_shots.cjs'):require('./duels.cjs')
 const shots=input==='all'?all:input.split(',').map(q=>all.find(s=>s.name===q))
 if(shots.some(s=>!s))throw Error('unknown clip in '+input)
 const mime={'.js':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.bin':'application/octet-stream','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.html':'text/html; charset=utf-8','.json':'application/json','.ttf':'font/ttf','.woff2':'font/woff2'}

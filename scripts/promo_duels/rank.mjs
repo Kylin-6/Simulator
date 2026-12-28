@@ -86,6 +86,6 @@ function inspect(id){
  console.log(id,poses.at(-1)[0],counts.shot,counts.hit,counts.destroy,'top',JSON.stringify(best[0]))
  stats.push(...best)
 }
-for(const id of fs.readdirSync('rush'))if(id.endsWith('to168')===midMatch&&fs.existsSync('rush/'+id+'/result.json'))inspect(id)
+for(const id of fs.readdirSync('rush'))if(id!=='rune'&&id.endsWith('to168')===midMatch&&fs.existsSync('rush/'+id+'/result.json'))inspect(id)
 stats.sort((a,b)=>b.score-a.score)
 fs.writeFileSync(midMatch?'mid.json':'battles.json',JSON.stringify(stats,null,1))

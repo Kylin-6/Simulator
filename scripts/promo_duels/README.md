@@ -19,3 +19,15 @@ python scripts/promo_duels/join.py
 各段来自独立对局，段内四个机位按实速连续切换。781 从 14.75 秒开始，782 从 15.50 秒，783 从 56.75 秒，784 从 146.25 秒，785 从 88.30 秒，786 从 38.50 秒。785 在 96.30 秒切出，避开 96.35 秒的快速复活。
 
 out/s781.mkv 至 out/s786.mkv 是 1920×1080、60 fps、各 480 帧的无声视频。对应的 .events.json 逐项记录引擎事件与本段时间，.cues.json 为稀疏音效点，三列依次为段内秒数、类别、镜头名。join.py 全解码检查时间戳、帧率及帧数，逐镜取 8 帧生成检查图。已存在的录像和合并视频会跳过，重拍时请先另存对应分镜和整段。
+
+## 小能量机关专项
+
+~~~powershell
+node scripts/promo_duels/rune.cjs
+node scripts/promo_duels/align.cjs --rune
+node scripts/promo_duels/shoot.cjs proof all runeproof 5 896 --rune
+node scripts/promo_duels/shoot.cjs take all out --rune
+python scripts/promo_duels/join.py rune
+~~~
+
+种子 42，默认阵容，红 7（2771）在出生位使用引擎自瞄。脚本按亮臂更新锁定和扳机指令，弹道与判定由游戏引擎计算。其余机体未下发操作。out/rune.mkv 从本局 0.30 秒录到 8.30 秒，三镜共 480 帧。片内 0.90 秒启动，五次有效命中分别为 8、8、6、6、4 环。片内 5.941666667 秒触发 rune_activated，红方获得 25% 防御增益，持续 45 秒。最后一镜保留游戏观战提示。对应音效和事件见 out/rune.cues.json、out/rune.events.json。

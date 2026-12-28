@@ -9,7 +9,7 @@ for id in sys.argv[1:] or ['s781','s782','s783','s784','s785','s786']:
  if not target.exists():
   subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),'-v','error','-f','concat','-safe','0','-i',str(root/(id+'.txt')),'-c','copy',str(target)],check=True)
  im=Image.new('RGB',(300*5,190*7))
- cuts=[q for q in json.loads(Path('duels.json').read_text()) if q['run'].split('to')[0]==id]
+ cuts=[q for q in json.loads(Path('rune.json' if id=='rune' else 'duels.json').read_text()) if q['run'].split('to')[0]==id]
  start=0
  picks=[]
  for q in cuts:

@@ -36,3 +36,22 @@ python scripts/promo_verify.py
 ~~~
 
 `build/recut/proof300` 保存全片镜头表、抽帧图、响度报告和二维码结果。旧片逐镜审阅表见 `build/shotreview/check.md`。
+
+## 五分钟双曲版
+
+沿用前版的主赛、跨端录制、片头和片尾缓存。02:01.15 起依次展示双臂装配四级矿、无人机、飞镖、小能量机关，每段 480 帧。后接四场交火。无人机和飞镖按回放离线渲染，飞镖只展示出架和飞行。联机使用 Windows 房主与 Android 模拟器，其余八个位置由 AI 控制。
+
+先按 scripts/promo_duels/README.md 准备对局与小能量机关，再按下列顺序处理。两首用户提供的 MP3 仅供本地剪辑，可通过 PROMO_OPENING 和 PROMO_MUSIC 指向原文件。输出目录使用绝对路径，保留前版。
+
+~~~powershell
+$env:PROMO_OUTPUT='D:/ARTINXSoul-OpenTest-Moments'
+node scripts/promo_duels/dual.cjs take all out
+python scripts/promo_duels/dual_join.py
+node scripts/promo_duels/air.cjs take
+python scripts/promo_duels/air_check.py
+python scripts/promo_continuous.py
+python scripts/promo_gameplay.py return showcase mix deliver
+python scripts/promo_verify.py gameplay
+~~~
+
+默认只从原对战录音中提取口令，之前的电子变奏不进入双曲版。Timecop1983《Moments in Time》从片头起连续走时，口令期间压到静音。03:47.60 电脑建房时切至 Rynn《Good Times》原曲最后 72.4 秒，保持原速直到片尾。联机换歌预览覆盖 03:38–04:08。核查输出在 build/recut/gameplay_proof。

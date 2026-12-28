@@ -1,5 +1,5 @@
 """Decode the delivered MP4, map each source shot, check blank frames, audio and QR."""
-import json,subprocess as sp
+import sys,json,subprocess as sp
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import cv2 as cv
@@ -7,8 +7,11 @@ import av
 from promo_release import FF, OUT, TITLE, WORK, MONTAGE, PARTS, SIZES
 from promo_master import BATTLE, BUILD, frame, read, edits, beat
 from promo_players import LAN
+gameplay='gameplay' in sys.argv
+if gameplay:
+    from promo_gameplay import OUT,edits,SPECIAL,FIGHTS,START,ANGLES
 movie=OUT/(TITLE+'.mp4')
-review=WORK/'proof300'
+review=WORK/('gameplay_proof' if gameplay else 'proof300')
 review.mkdir(exist_ok=True)
 cv.setNumThreads(1)
 
@@ -23,7 +26,12 @@ def shots():
         cuts[a]=next(n for t,n in reversed(old) if t<=s)
         for t,n in old:
             if s<=t<s+b-a:cuts[a+t-s]=n
-    for k,(seed,_) in enumerate(MONTAGE):
+    if gameplay:
+        for k,name in enumerate(SPECIAL):
+            for j,offset in enumerate(ANGLES[name]):
+                cuts[START+480*k+offset]=name+str(j)
+    fights=enumerate([(s,'') for s in FIGHTS],start=len(SPECIAL)) if gameplay else enumerate(MONTAGE)
+    for k,(seed,_) in fights:
         i=beat(208)+480*k
         for shot in read(BUILD/'duels/duels.json'):
             if shot['run'].split('to')[0]==f's{seed}':
