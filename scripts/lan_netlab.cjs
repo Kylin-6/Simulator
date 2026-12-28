@@ -103,7 +103,7 @@ function observe() {
   function sendInput(body, http) {
     const raw=JSON.parse(body);
     const {sequence,tick,action} = Array.isArray(raw)?{sequence:raw[0],tick:raw[1],action:raw[2]}:raw;
-    data.inputs.push({at:now(),sequence,tick,http,move:action.move});
+    data.inputs.push({at:now(),sequence,tick,http,move:Array.isArray(action)?action.slice(0,2):action.move});
     return sequence;
   }
   const fetch = window.fetch;
@@ -125,11 +125,13 @@ function observe() {
       super(...args);
       const route = new URL(this.url).pathname;
       let base;
+      const decode=window.labBinary();
       this.addEventListener('close', e => data.closed.push({at:now(),route,code:e.code}));
       this.addEventListener('message', e => {
         const at = now();
         try {
-          const raw=JSON.parse(e.data);
+          const packet=typeof e.data==='string'?null:decode(e.data);
+          const raw=packet?packet.message:JSON.parse(e.data);
           const m=typeof raw==='number'?{sequence:raw,status:200}:raw;
           if (route === '/api/drive/input') {
             data.acks.push({at,sequence:m.sequence,status:m.status,
@@ -138,9 +140,9 @@ function observe() {
             const {frame,revision,base_revision,match_id} = m.state;
             if (base_revision!==undefined && base?.revision!==base_revision) throw Error('invalid base revision');
             const f = base_revision===undefined ? frame : {...base.frame,...frame,
-              ...window.labUnpack(base.frame,m.state.pose||{})};
+              ...(packet?packet.apply(base.frame):window.labUnpack(base.frame,m.state.pose||{}))};
             base = {revision,frame:f};
-            if (f.tick>0) data.snaps.push({at,tick:f.tick,match:match_id,chars:e.data.length,
+            if (f.tick>0) data.snaps.push({at,tick:f.tick,match:match_id,chars:e.data.byteLength??e.data.length,
               delta:base_revision!==undefined,ack:m.input_ack,red:score(f,'red'),blue:score(f,'blue')});
           }
         } catch (error) {data.errors.push(String(error));}
@@ -217,8 +219,9 @@ async function run() {
     for (const [i,team] of teams.entries()) {
       const p = await page(), link = await relay(i===0);
       pages.push(p);links.push(link);
-      await p.addInitScript({content:'(()=>{const exports={};'+decoder+
-        ';window.labUnpack=exports.unpackPose;('+observe.toString()+')()})()'});
+      const inflate=fs.readFileSync(path.resolve(__dirname,'../node_modules/fflate/umd/index.js'),'utf8');
+      await p.addInitScript({content:inflate+';\n(()=>{const exports={},require=()=>window.fflate;'+decoder+
+        ';window.labBinary=exports.binarySnapshots;window.labUnpack=exports.unpackPose;('+observe.toString()+')()})()'});
       const title = i===0 ? '红方' : '蓝方';
       assert.equal((await p.request.get(link.url+'/api/host/state')).status(),403);
       assert.equal((await p.request.post(link.url+'/api/host/start',{data:{}})).status(),403);

@@ -4,7 +4,8 @@ const assert=require('node:assert/strict');
 const [url,executablePath,profile]=process.argv.slice(2);
 assert.equal(new URL(url).hostname,'127.0.0.1');
 (async()=>{
-  const browser=await chromium.launch({headless:true,executablePath,args:['--mute-audio','--enable-gpu']});
+  const browser=await chromium.launch({headless:true,executablePath,args:['--mute-audio','--enable-gpu',
+    '--disable-background-timer-throttling','--disable-renderer-backgrounding']});
   const errors=[];
   const press=(page,name)=>page.getByRole('button',{name,exact:true}).click();
   const read=page=>page.evaluate(()=>window.soulDiagnostics());
@@ -17,9 +18,19 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     if(profile==='--timing'&&team==='蓝方')await page.addInitScript(()=>{
       const send=WebSocket.prototype.send,raf=requestAnimationFrame.bind(window);
       window.testLag=0;window.testFrameMin=0;
+      window.inputSockets=new Set();
+      window.lastSocketAck=0;
       let deadline=0;
       WebSocket.prototype.send=function(data){
         if(!this.url.endsWith('/api/drive/input'))return send.call(this,data);
+        if(!window.inputSockets.has(this)){
+          window.inputSockets.add(this);
+          const index=window.inputSockets.size;
+          this.addEventListener('message',event=>{
+            const ack=JSON.parse(event.data);
+            if(typeof ack==='number'||ack.status===200)window.lastSocketAck=index;
+          });
+        }
         const now=performance.now();
         deadline=Math.max(now+window.testLag,deadline);
         if(deadline===now)return send.call(this,data);
@@ -66,7 +77,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await red.getByText('蓝队测试',{exact:true}).waitFor();
     await red.screenshot({path:'.tmp-qa/lan-lobby.png'});
     await press(red,'开始比赛');
-    await together(p=>p.locator('.cer-skip').waitFor());
+    await together(p=>p.locator('.cer-skip').waitFor({timeout:120000}));
     console.log('both scenes loaded');
     await together(p=>p.locator('.cer-skip').click());
     await together(p=>p.locator('.drive-check footer .pilot-act-resume').click());
@@ -97,6 +108,21 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
           assert.ok(row.deltaSnapshots>0&&row.inputCount>0&&row.appliedTick>0&&row.fps>0);
         }
       }
+      // Exceed the input timeout on blue only. The snapshot socket stays
+      // live, so recovery cannot rely on a reconnect of the whole match.
+      const before=await blue.evaluate(()=>{
+        window.testFrameMin=0;window.testLag=450;
+        return {count:window.inputSockets.size,stats:window.soulDiagnostics().network};
+      });
+      await blue.keyboard.down('w');
+      await blue.waitForFunction(()=>[...window.inputSockets].at(-1)?.readyState===WebSocket.CLOSED);
+      await blue.evaluate(()=>{window.testLag=0;});
+      await blue.keyboard.up('w');
+      await blue.waitForFunction(n=>window.lastSocketAck>n,before.count,{timeout:8000});
+      const after=(await read(blue)).network;
+      assert.equal(after.reconnects,before.stats.reconnects);
+      assert.ok(after.acceptedSequence>before.stats.acceptedSequence);
+      console.log('input socket recovered after 450 ms delay');
     }
     await blue.reload({waitUntil:'domcontentloaded'});
     await blue.waitForFunction(n=>window.soulDiagnostics?.().connected&&window.soulDiagnostics().tick>n,b.tick);

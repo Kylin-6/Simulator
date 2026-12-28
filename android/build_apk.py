@@ -90,6 +90,12 @@ def prepare():
     shutil.copyfile(ANDROID / "engine/target" / TARGET / "release/soul_mobile.wasm", WEB / "soul_mobile.wasm")
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert html.count("<head>") == 1
+    # MainActivity already owns orientation and cutout insets in the LAN
+    # client. Mark the bundled page without enabling the training worker.
+    handset = '<meta name="soul-handset" content="1">'
+    if handset not in html:
+        html = html.replace("<head>", "<head>" + handset)
+        (WEB / "index.html").write_text(html, encoding="utf-8")
     (WEB / "training.html").write_text(html.replace("<head>", '<head><meta name="soul-training" content="1">'), encoding="utf-8")
     # A reused web build may still contain the previous project notice.
     (WEB / "LICENSE").unlink(missing_ok=True)

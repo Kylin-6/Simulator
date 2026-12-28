@@ -2,8 +2,9 @@
 declare const __SOUL_WEB__:boolean;
 export const webBuild=typeof __SOUL_WEB__!=='undefined'&&__SOUL_WEB__;
 const apk=typeof document!=='undefined'&&!!document.querySelector('meta[name="soul-training"]');
+export const nativeHandset=typeof document!=='undefined'&&!!document.querySelector('meta[name="soul-handset"]');
 export const offline=webBuild||apk;
-export const touch=apk||(typeof window!=='undefined'&&window.matchMedia?.('(pointer: coarse)').matches===true);
+export const touch=apk||nativeHandset||(typeof window!=='undefined'&&window.matchMedia?.('(pointer: coarse)').matches===true);
 if(touch&&typeof document!=='undefined')document.documentElement.classList.add('handset');
 
 // Asset paths are also simulation identifiers. Resolve them only when requesting a file.

@@ -307,6 +307,143 @@ export function batchMeasuredFloor(root:THREE.Object3D){
 // Keep the original nodes for articulation, LOD selection and picking.
 // 32 mat4s leave room for the camera, shadows and lighting on WebGL2.
 const jointLimit=32;
+// The mobile low-effects path has no shadow pass. Group plain, untextured
+// hardware across vehicles and fixtures. Keep detector grids, HP masks,
+// decals and any other custom shaders on their original draw paths.
+const mobileHardware=new Set(['DetectorShell','LightBarHousing','SideArmorHousing','TeamGlow',
+  'Step27_Mechanism','TeamGlowStep27','ReceiverMetal','TeamGlowReceiver','DartGuideGreen',
+  'TeamGlowOutpost','OutpostGraphite','FieldStation','WarningAmber']);
+type Hardware=THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
+export function batchMobileHardware(scene:THREE.Scene,lens:THREE.Frustum,variableDetail:ReadonlySet<string>){
+  const groups=new Map<string,Hardware[]>();
+  scene.traverseVisible(o=>{
+    if(!(o instanceof THREE.Mesh)||o instanceof THREE.InstancedMesh||o instanceof THREE.SkinnedMesh||
+      variableDetail.has(o.name)||o.layers.mask!==1||o.renderOrder||o.onBeforeRender!==THREE.Object3D.prototype.onBeforeRender)return;
+    const m=o.material,g=o.geometry;
+    if(!(m instanceof THREE.MeshStandardMaterial)||m instanceof THREE.MeshPhysicalMaterial||
+      !mobileHardware.has(m.name)||m.onBeforeCompile!==THREE.Material.prototype.onBeforeCompile||
+      m.transparent||m.alphaTest||m.map||m.normalMap||m.aoMap||m.emissiveMap||m.roughnessMap||
+      m.metalnessMap||m.alphaMap||m.bumpMap||m.lightMap||m.displacementMap||m.envMap||
+      !m.depthTest||!m.depthWrite||m.polygonOffset||!g.attributes.normal||g.groups.length||
+      g.drawRange.start||g.drawRange.count!==Infinity||Object.keys(g.morphAttributes).length)return;
+    // The field, base covers and rails use static vertex paint. Dynamic
+    // streams and packed four-channel finishes keep their own shader.
+    const c=g.attributes.color;
+    if(m.vertexColors&&c&&(!(c instanceof THREE.BufferAttribute)||c.itemSize!==3||
+      c.count!==g.attributes.position.count||c.usage!==THREE.StaticDrawUsage))return;
+    const key=[m.side,m.toneMapped,m.fog].join('/');
+    const list=groups.get(key)??[];
+    list.push(o as Hardware);groups.set(key,list);
+  });
+  const batches:MobileHardware[]=[];
+  for(const meshes of groups.values())for(let i=0;i+2<meshes.length;i+=jointLimit){
+    const batch=new MobileHardware(meshes.slice(i,i+jointLimit),lens);
+    batches.push(batch);scene.add(batch);
+  }
+  return ()=>{for(const batch of batches)batch.restore();};
+}
+
+class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>{
+  private readonly poses=new Float32Array(jointLimit*16);
+  private readonly ink=new Float32Array(jointLimit*8);
+  private readonly sphere=new THREE.Sphere();
+  private readonly parts:{mesh:Hardware;offset:number;geometry:THREE.BufferGeometry;shown:boolean}[];
+  constructor(meshes:Hardware[],private lens:THREE.Frustum){
+    const first=meshes[0].material;
+    super(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({side:first.side,toneMapped:first.toneMapped,fog:first.fog}));
+    this.name='MobileHardware';
+    this.frustumCulled=false;
+    let vertices=0,indices=0;
+    this.parts=meshes.map(mesh=>{
+      const geometry=mesh.geometry,offset=vertices;
+      vertices+=geometry.attributes.position.count;
+      indices+=geometry.index?.count??geometry.attributes.position.count;
+      // Leave visibility and transforms available to the lamp controllers.
+      mesh.layers.disableAll();
+      return {mesh,geometry,offset,shown:false};
+    });
+    const ids=new Uint8Array(vertices);
+    for(const name of ['position','normal']){
+      const attr=new THREE.BufferAttribute(new Float32Array(vertices*3),3);
+      for(const {geometry,offset} of this.parts){
+        const src=geometry.attributes[name];
+        for(let i=0;i<src.count;i++)attr.setXYZ(offset+i,src.getX(i),src.getY(i),src.getZ(i));
+      }
+      this.geometry.setAttribute(name,attr);
+    }
+    if(meshes.some(m=>m.material.vertexColors&&m.geometry.attributes.color)){
+      const colors=new THREE.BufferAttribute(new Float32Array(vertices*3).fill(1),3);
+      for(const {mesh,geometry,offset} of this.parts){
+        const src=geometry.attributes.color;
+        if(!mesh.material.vertexColors||!src)continue;
+        for(let i=0;i<src.count;i++)colors.setXYZ(offset+i,src.getX(i),src.getY(i),src.getZ(i));
+      }
+      this.geometry.setAttribute('color',colors);
+      this.material.vertexColors=true;
+    }
+    this.parts.forEach(({geometry,offset},i)=>ids.fill(i,offset,offset+geometry.attributes.position.count));
+    this.geometry.setAttribute('aPart',new THREE.BufferAttribute(ids,1));
+    this.geometry.setIndex(new THREE.BufferAttribute(vertices>65535?new Uint32Array(indices):new Uint16Array(indices),1)
+      .setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setDrawRange(0,0);
+    this.material.customProgramCacheKey=()=>'mobile-hardware';
+    this.material.onBeforeCompile=shader=>{
+      shader.uniforms.uHardware={value:this.poses};
+      shader.uniforms.uInk={value:this.ink};
+      const varying='varying vec4 vPaint; varying vec4 vLight;\n';
+      shader.vertexShader=varying+`attribute float aPart; uniform mat4 uHardware[${jointLimit}]; uniform vec4 uInk[${jointLimit*2}];\n`+shader.vertexShader
+        .replace('#include <beginnormal_vertex>',`
+          #include <beginnormal_vertex>
+          int part=int(aPart);
+          mat4 pose=uHardware[part];
+          mat3 axes=mat3(pose);
+          objectNormal=axes*(objectNormal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
+          vPaint=uInk[part*2];vLight=uInk[part*2+1];
+        `)
+        .replace('#include <begin_vertex>','vec3 transformed=(pose*vec4(position,1.)).xyz;');
+      shader.fragmentShader=varying+shader.fragmentShader.replace('#include <metalnessmap_fragment>',`
+        diffuseColor.rgb*=vPaint.rgb;
+        totalEmissiveRadiance=vLight.rgb;
+        roughnessFactor=vPaint.w;
+        float metalnessFactor=vLight.w;
+      `);
+    };
+  }
+  override updateMatrixWorld(force?:boolean){
+    super.updateMatrixWorld(force);
+    let changed=false;
+    for(let i=0;i<this.parts.length;i++){
+      const part=this.parts[i],{mesh}=part,m=mesh.material,g=mesh.geometry;
+      let node:THREE.Object3D|null=mesh;
+      while(node&&node!==this.parent&&node.visible)node=node.parent;
+      if(!g.boundingSphere)g.computeBoundingSphere();
+      const shown=node===this.parent&&m.visible&&this.lens.intersectsSphere(this.sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld));
+      if(shown!==part.shown||part.geometry!==g)changed=true;
+      part.shown=shown;part.geometry=g;
+      if(!shown)continue;
+      mesh.matrixWorld.toArray(this.poses,i*16);
+      const j=i*8,k=m.emissiveIntensity;
+      m.color.toArray(this.ink,j);this.ink[j+3]=m.roughness;
+      this.ink[j+4]=m.emissive.r*k;this.ink[j+5]=m.emissive.g*k;this.ink[j+6]=m.emissive.b*k;
+      this.ink[j+7]=m.metalness;
+    }
+    if(!changed)return;
+    const index=this.geometry.index!;
+    let n=0;
+    for(const {shown,geometry,offset} of this.parts)if(shown){
+      const a=geometry.index?.array,length=a?.length??geometry.attributes.position.count;
+      for(let i=0;i<length;i++)index.array[n++]=offset+(a?a[i]:i);
+    }
+    this.geometry.setDrawRange(0,n);
+    index.clearUpdateRanges();
+    if(n){index.addUpdateRange(0,n);index.needsUpdate=true;}
+  }
+  override raycast(){}
+  restore(){
+    for(const {mesh} of this.parts)mesh.layers.mask=1;
+    this.removeFromParent();this.geometry.dispose();this.material.dispose();
+  }
+}
 const poseAttributes='attribute float aJoint; uniform mat4 uPose['+jointLimit+'];\n';
 class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial> {
   private inverse=new THREE.Matrix4();

@@ -72,7 +72,7 @@ test('an acknowledged scene pipelines only three pictures and drains before a ne
  g.waiting=true
  for(let i=0;i<3;i++){assert.equal(q.begin(g),true);q.submitted(g)}
  assert.equal(q.begin(g),false)
- assert.equal(g.flushed,4)
+ assert.equal(g.flushed,1)
  q.prepared='next'
  assert.equal(q.begin(g),false)
  g.waiting=false
@@ -82,6 +82,7 @@ test('an acknowledged scene pipelines only three pictures and drains before a ne
  q.submitted(g)
  assert.equal(q.begin(g),true)
  assert.equal(q.completed,'next')
+ assert.equal(g.flushed,2)
  for(let i=0;i<3;i++){assert.equal(q.begin(g),true);q.submitted(g)}
  q.reset()
  assert.equal(g.deleted.length,8)

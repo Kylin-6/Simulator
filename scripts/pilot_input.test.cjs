@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 
 // Exercise the same private cockpit functions without a renderer or room.
 const source=fs.readFileSync(path.join(__dirname,'../frontend/src/pilot.tsx'),'utf8');
-const code=ts.transpileModule(source+'\nexport {command,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion};',{
+const code=ts.transpileModule(source+'\nexport {command,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion,stickEdge};',{
   fileName:'pilot.tsx',compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
 const hud={exports:{}};
@@ -14,6 +14,14 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../fr
 const scope={exports:{},require:id=>id==='./pilotHud'?hud.exports:id.startsWith('.')?{}:require(id)};
 vm.runInNewContext(code,scope);
 const {command,steeringCadence,SEND_MS,REFRESH_MS}=scope.exports;
+test('joystick drag samples share the steering tick while starts, stops and reversals bypass it',()=>{
+  const {stickEdge}=scope.exports;
+  assert.equal(stickEdge(undefined,0,0),false);
+  assert.equal(stickEdge(undefined,0,1),true);
+  for(let i=1;i<=120;i++)assert.equal(stickEdge([0,i/120],0,(i+1)/120),false);
+  assert.equal(stickEdge([.7,.3],-.7,-.3),true);
+  assert.equal(stickEdge([.7,.3],0,0),true);
+});
 test('305 jumps on a single Z edge or Space, never from repeats or browser shortcuts',()=>{
   const {serialJumpKey}=scope.exports;
   assert.equal(serialJumpKey(305,{code:'KeyZ'}),'high');

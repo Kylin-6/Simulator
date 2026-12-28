@@ -21,16 +21,21 @@
 @keyframes walk-hit{from{opacity:0;scale:1.65;filter:blur(5px)}}
 .walk-versus,.walk-face,.walk-squad{display:flex;align-items:center;justify-content:center;width:100%;position:relative;gap:12vw}
 .walk-versus>div,.walk-team{width:36%;animation:walk-side .48s cubic-bezier(.16,.7,.24,1) both}
-.walk-versus>div{text-align:center;position:relative}
+.walk-versus>div{text-align:center;position:relative;width:40%;transform:translateY(-3vh)}
+.walk-versus>div::before{content:"";position:absolute;inset:-9% -8% 12%;z-index:-1;background:radial-gradient(ellipse,color-mix(in srgb,var(--side) 24%,transparent),transparent 69%)}
+.walk-crest{display:flex;align-items:center;justify-content:center;gap:1vw}
+.walk-crest::before,.walk-crest::after{content:"";width:30%;height:5px;background:linear-gradient(90deg,transparent,var(--side)) top/100% 1px no-repeat,linear-gradient(90deg,transparent,var(--side)) bottom right/55% 2px no-repeat;opacity:.72}
+.walk-crest::after{scale:-1 1}
+.walk-crest .bc-emblem{width:min(13vw,18vh);height:auto;filter:drop-shadow(0 4px 8px #09051780) drop-shadow(0 0 2vh color-mix(in srgb,var(--side) 38%,transparent))}
 .walk-versus .side-blue,.walk-team.side-blue{--dx:6vw}
 .walk-versus strong,.walk-squad>strong,.walk-spec>b{
   display:block;font:italic 1000 min(12vw,22vh)/1 var(--display);letter-spacing:-.045em;
   background:linear-gradient(white 2%,var(--side) 82%);background-clip:text;color:transparent;
   filter:drop-shadow(0 0 40px color-mix(in srgb,var(--side) 30%,transparent));
 }
-.walk-versus strong,.walk-squad>strong{font-size:min(7.4vw,16vh)}
-.walk-versus span{display:block;letter-spacing:.15em;font-size:clamp(14px,1.75vw,42px);margin-top:2.5vh}
-.walk-versus em{position:absolute;white-space:nowrap;left:50%;translate:-50% 0;font-style:normal;padding:6px 16px;margin-top:2vh;background:var(--violet);font-size:clamp(12px,1.1vw,23px);border-left:3px solid var(--signal)}
+.walk-versus strong{font-size:min(7.4vw,14vh)}
+.walk-versus span{display:block;letter-spacing:.15em;font-size:clamp(13px,1.6vw,3.2vh);margin-top:1.5vh}
+.walk-versus em{position:absolute;white-space:nowrap;left:50%;translate:-50% 0;font-style:normal;padding:min(6px,1vh) 16px;margin-top:1.5vh;background:var(--violet);font-size:clamp(12px,1.1vw,23px);border-left:3px solid var(--signal)}
 .walk-versus>b,.walk-face>b{position:absolute;font:italic 1000 6vw/1 var(--display);letter-spacing:-.08em;animation:walk-hit .42s .22s ease-out both}
 .walk-squad{gap:6vw}
 .walk-squad>strong{width:40%;text-align:center;animation:walk-side .4s ease-out both}
@@ -61,12 +66,21 @@
 .walk-versus.compare>div{width:31%}
 .walk-versus.compare strong{font-size:min(5.9vw,12vh)}
 .walk-versus.compare small{position:absolute;top:calc(50% + min(16.5vw,30vh));letter-spacing:.12em;font-size:max(12px,1.05vw);color:#dad4ed}
-.walk-versus .squad-photo{height:30vh;margin-bottom:3vh;mask-image:linear-gradient(black 80%,transparent)}
-.walk-versus.compare .squad-photo{opacity:.43;height:20vh}
-.walk-versus.compare>div{translate:0 -7vh}
-.walk-versus.duel>b{font-size:9vw;color:#e9ddff;filter:drop-shadow(0 6px 20px #000)}
-.squad-photo{height:33vh;width:100%;position:relative;isolation:isolate}
-.squad-photo img{width:var(--width);position:absolute;height:92%;object-fit:contain;left:calc(100% * var(--place));bottom:calc(12% * var(--row));translate:-50% 0;z-index:calc(2 - var(--row));filter:drop-shadow(0 8px 9px #000b);animation:walk-side .4s calc(.08s * var(--order)) both}
+.walk-versus.compare .walk-crest .bc-emblem{width:min(11vw,17vh)}
+.walk-versus.compare .squad-photo{height:min(21vw,27vh);margin-top:1vh}
+.walk-versus.duel>b{font-size:min(9vw,17vh);color:#f6f1ff;filter:drop-shadow(0 6px 20px #000)}
+.walk-versus.duel::before{content:"";position:absolute;width:2px;height:110%;transform:skewX(-12deg);background:linear-gradient(transparent,#d7c7ff88 30%,transparent 42% 58%,#d7c7ff88 70%,transparent)}
+.squad-photo{height:min(27vw,32vh);width:100%;margin:0 auto 1.5vh;position:relative;isolation:isolate;container-type:size}
+.squad-photo::before,.squad-photo::after{content:"";position:absolute;bottom:0;left:0;right:0;height:30%;background:radial-gradient(ellipse at bottom,color-mix(in srgb,var(--side) 35%,transparent),transparent 70%)}
+.squad-photo::after{height:1px;background:linear-gradient(90deg,transparent,var(--side) 30%,white,var(--side) 70%,transparent)}
+.squad-photo>div{
+  --step:min(32cqw,68cqh);width:calc(var(--step) * 1.45 * var(--scale));aspect-ratio:8/5;
+  position:absolute;left:calc(50% + var(--offset) * var(--step) * var(--scale));translate:-50% 0;
+  bottom:calc(2% + var(--depth) * 8%);z-index:2;filter:brightness(1.24) drop-shadow(0 .8vh .65vh #070413c9);
+  animation:walk-side .38s calc(.05s * var(--order)) both;
+}
+.squad-photo .squad-back{--step:min(40cqw,80cqh);width:calc(var(--step) * 1.02);bottom:47%;z-index:1}
+.squad-photo img{display:block;width:100%;height:100%;object-fit:contain}
 .walk-squad>strong{font-size:min(6.3vw,12vh)}
 .walk-squad .squad-photo{margin-bottom:2vh}
 .walk-units>div{background:linear-gradient(106deg,color-mix(in srgb,var(--side) 18%,#14131d),#0d0d1bd9);height:min(10vh,calc(64vh / var(--units,6)));border-bottom:1px solid #ffffff20}
@@ -80,6 +94,11 @@
 .walk-spec dd{font-style:italic;font-size:clamp(13px,1.42vw,32px);margin:0}
 .walk-on.paused *{animation-play-state:paused}
 .soul-count{display:grid;justify-items:center;align-content:center;text-shadow:0 2px 12px #0b061d;z-index:15}
+@media(max-height:580px) and (min-aspect-ratio:1){
+  .walk-versus>div{transform:translateY(-1vh)}
+  .walk-versus span,.walk-versus em{display:inline-block;vertical-align:middle;margin-top:1vh}
+  .walk-versus em{position:static;translate:none;padding:2px 8px;margin-left:1vw}
+}
 @media(max-aspect-ratio:1){
   .walk-face,.walk-squad{gap:6vw}
   .walk-squad>strong{width:auto;font-size:14vw}
@@ -93,12 +112,13 @@
   .walk-spec{width:53vw;text-shadow:0 2px 8px black}
   .walk-spec dl{flex-wrap:wrap;gap:10px}
   .walk-spec small{font-size:12px}
-  .walk-versus{gap:6vw}
-  .walk-versus.compare{gap:7vw;translate:0 -12vh}
-  .walk-versus.compare .squad-photo{height:12vh}
-  .walk-versus.compare .lineup-radar{width:min(78vw,44vh);top:100%}
+  .walk-versus{gap:12vw}
+  .walk-crest .bc-emblem{width:21vw}
+  .walk-versus.compare{gap:7vw;translate:0 -17vh}
+  .walk-versus.compare>div{width:40%}
+  .walk-versus.compare .squad-photo{height:min(26vw,16vh)}
+  .walk-versus.compare .lineup-radar{width:min(78vw,40vh);top:calc(100% + 4vh)}
   .walk-versus.compare small{display:none}
-  .walk-versus.duel .squad-photo{height:20vh}
   .walk-squad .squad-photo{display:none}
 }
 @media(prefers-reduced-motion:reduce){

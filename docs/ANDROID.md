@@ -4,7 +4,7 @@
 
 1. 只需把 [ARTINX-Soul.apk](../build/android/ARTINX-Soul.apk) 传到安卓手机。在文件管理器中点 APK，按系统提示允许该来源安装应用，然后点「安装」。安装完成后可关闭这个来源的安装权限。
 2. 从桌面打开 ARTINX-Soul，横持手机。包名为 `org.artinx.soul`，最低系统版本为 Android 8.0（API 26），需要支持 WebGL 2 和 WebAssembly 的新版 Android System WebView 以及 OpenGL ES 3.0。最低版本是安装条件，未逐一验证各系统与硬件组合。
-3. 本地测试包 `0.8.6-mobile.23`（版本号 23）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
+3. 本地测试包 `0.8.7-mobile.32`（版本号 32）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
 
 ## 画质和联机
 
@@ -12,7 +12,30 @@
 
 联机双方都更新后，手机和电脑都能接收首帧和后续变化量。遇到旧版房主或数据基线失配时仍可使用完整快照。协议不改变房主的裁判逻辑或输入时效检查。正常驾驶时，如果连续 650 毫秒没有收到比赛快照，客户端会重新连接并取回最新状态。此机制不用于加载、赛前展示或暂停期间。
 
+手机驾驶保留音效方向和播报，关闭场馆卷积混响。游戏内录制音轨在开始录制时创建。
+
+局域网输入连接每次建立后先发完整指令。房主校验并确认支持短格式后，后续输入省略重复的房间和机位信息，常规移动还会省略字段名和重复的朝向。每条指令保留序号、仿真步和当前动作。房主会重新核对玩家身份、机位和输入时效。特殊动作保留原有动作对象。旧房主、重连首包和普通 HTTP 请求继续使用完整格式。云房需更新房主和网页才能启用这项优化。
+
+新客户端订阅驾驶快照时用 `binary_delta: 1` 声明支持二进制增量。房主以该连接上一次实际发送的阵营可见数据为基准，对机器人、前哨站、能量机关、弹丸和雷达递归记录变化，独立压缩每一份。数字按双精度传输。首帧和基准重置使用完整 JSON。解压失败时重新连接，退回文本增量。统计带宽时分别看快照通道和驾驶输入通道，注明采样时长。
+
+## Windows 模拟器复测
+
+本轮用 Android SDK 的 Android 16 x86_64 模拟器，1280×720、240 dpi、60 Hz。测试机使用 Ryzen 9 8940HX 和 RTX 5070 Ti Laptop。在已配置 SDK 路径和测试 AVD 的 PowerShell 里执行以下命令。将 `SoulCapture` 和空闲端口替换为实际值，等系统启动完成后再安装。只读模式退出后不保存本次安装和游戏数据。
+
+```powershell
+Start-Process emulator.exe -WindowStyle Hidden -ArgumentList '-avd SoulCapture -port 5576 -no-window -no-audio -no-snapshot -no-boot-anim -read-only -gpu host -feature Vulkan -feature VulkanBatchedDescriptorSetUpdate -feature AsyncComposeSupport -cores 8 -memory 4096'
+adb -s emulator-5576 install -r build/android/ARTINX-Soul-mobile.32.apk
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1 -Serial emulator-5576
+```
+
+手动试玩时去掉 `-no-window` 并用普通窗口启动模拟器。已有模拟器可直接执行最后一行，序列号以 `adb devices` 为准。脚本支持 `-Adb` 指定路径，`-Restart` 会结束现有游戏进程。实测系统识别 6 核。脚本在启动期间仅为游戏选择 ANGLE，随后删除这两项临时配置。若已有驱动偏好，则保留原值并停止。检查输出中的 `angleInUse = 1`。在相同 CPU、明确指定端口的模拟器上，脚本将其调度到逻辑 CPU 16–31，优先级设为 AboveNormal。保持脚本运行，退出游戏进程或按 Ctrl+C 后恢复调度。直接点图标冷启动不会启用这些设置。
+
 在隔离测试设备上用 `adb logcat -s chromium:I` 查看 `SOUL_DRAW`。每五秒统计一次实际提交的 3D 帧，包含帧数、耗时、平均帧率、95 分位帧间隔和超过 100 毫秒的次数。与 SurfaceFlinger 呈现统计分别核对。单机、联机、录屏分别实测，模拟器结果不能代表真机。
+
+进入驾驶后运行 `python -B scripts/android_fps.py -s <设备序列号> --seconds 60`。可用 `--adb` 指定 adb 路径。脚本跳过跨越采样起点的第一个绘制窗口。分别检查提交（`draw`）和呈现（`present`）的五秒最低帧率 `minWindowFps`、不超过 30 帧的窗口数 `windowsAtOrBelow30` 以及呈现帧间隔 `present.p95Ms`。两组计时起点独立。系统未提供该应用的呈现时间时，只报告绘制数据。
+
+真机 WebView 未导出控制台日志时，可加 `--present-only` 单独统计应用图层的呈现时间。界面刷新也会更新该图层。呈现次数不能证明每次都有新的 3D 画面、服务器状态或已生效的驾驶指令。云房间加载服务器提供的页面。要验收下行快照和输入恢复逻辑，必须同时核对房主程序和前端版本。
+
 4. 手机可直接选「单人训练」。双方各有五个机位，点红方或蓝方再选机位。在中央换型号，点队友右侧的调节图标或对手机位可调整阵容。首次加载机库和比赛场地需要读取机体、赛场和材质，请等画面就绪。点击「跳过展示」可直接进入自检。
 
 ### 版本更新

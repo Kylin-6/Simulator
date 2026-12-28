@@ -54,11 +54,23 @@ export async function request<T>(path:string,body?:unknown,signal?:AbortSignal,k
 // One acknowledgement per message in wire order. A broken stream can only
 // switch *future* inputs to POST. Replaying a sent order could charge it twice.
 type SteeringMessage=Input&Credentials&{sequence:number;tick:number;countdown?:number};
-function steeringStream(network?:ReturnType<typeof networkStats>){
+// Protocol levels=1. Preserve numeric precision, every release and all
+// special actions. A null heading means exactly the same angle as aim.
+function packLevels(action:unknown){
+  if(!action||typeof action!=='object')return action;
+  const {move,aim,pitch,fire,heading,power}=action as Record<string,unknown>;
+  if(!Array.isArray(move)||move.length!==2||!move.every(Number.isFinite)||
+    !Number.isFinite(aim)||!Number.isFinite(pitch)||typeof fire!=='boolean'||!Number.isFinite(heading)||
+    (power!==undefined&&!Number.isFinite(power))||Object.keys(action).length!==(power===undefined?5:6))return action;
+  const packet=[move[0],move[1],aim,pitch,fire,heading===aim?null:heading];
+  if(power!==undefined)packet.push(power);
+  return packet;
+}
+function steeringStream(network?:ReturnType<typeof networkStats>,onAck?:()=>void){
   const socket=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/api/drive/input`);
   type Receipt={sequence:number;timer:number;resolve:()=>void;reject:(error:Error)=>void};
   const waiting:Receipt[]=[];
-  let closed=false,short=false;
+  let closed=false,short=false,levels=false,closedAt=Infinity;
   let queued:{message:SteeringMessage;resolve:()=>void;reject:(e:Error)=>void;since:number}|undefined;
   const cancel=()=>{
     if(!queued)return;
@@ -67,6 +79,7 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
   const close=()=>{
     if(closed)return;
     closed=true;
+    closedAt=performance.now();
     cancel();
     socket.close();
     for(const item of waiting.splice(0)){
@@ -78,16 +91,19 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
   socket.onmessage=event=>{
     const item=waiting[0];
     if(!item)return;
-    let reply:{sequence?:number;status:number;detail?:string;short?:boolean};
+    let reply:{sequence?:number;status:number;detail?:string;short?:boolean;levels?:number};
     try{
       const value=JSON.parse(event.data);
       reply=short&&typeof value==='number'?{sequence:value,status:200}:value;
     }catch{close();return;}
     if(!reply||(reply.sequence!==item.sequence&&reply.status!==422)){close();return;}
-    if(network&&reply.status===200&&reply.short===true)short=true;
+    if(network&&reply.status===200&&reply.short===true){
+      short=true;
+      levels=reply.levels===1;
+    }
     waiting.shift();
     window.clearTimeout(item.timer);
-    if(reply.status===200){network?.accepted(item.sequence);item.resolve();}
+    if(reply.status===200){onAck?.();network?.accepted(item.sequence);item.resolve();}
     else item.reject(Object.assign(new Error(reply.detail||'请求未通过校验'),{status:reply.status}));
     if(queued&&waiting.length<2){
       const next=queued;queued=undefined;
@@ -100,7 +116,8 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
     try{
       let body:unknown=message;
       if(short){
-        const {sequence,tick,action,assist,countdown}=message;
+        const {sequence,tick,assist,countdown}=message;
+        const action=levels?packLevels(message.action):message.action;
         body=countdown!==undefined?[sequence,tick,action,assist,countdown]:
           assist!==undefined?[sequence,tick,action,assist]:[sequence,tick,action];
       }
@@ -108,7 +125,8 @@ function steeringStream(network?:ReturnType<typeof networkStats>){
       network?.sent(message.sequence);
     }catch{close();}
   }
-  return {close,cancel,send(message:SteeringMessage,onOrdered?:()=>void){
+  return {close,cancel,canRetry:(delay:number)=>closed&&performance.now()-closedAt>=delay,
+    send(message:SteeringMessage,onOrdered?:()=>void){
     if(closed||socket.readyState!==WebSocket.OPEN)return;
     return new Promise<void>((resolve,reject)=>{
       // The cockpit only marks continuous, non-edge input as pipelineable.
@@ -131,6 +149,8 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
   let latest:Frame|null=null,held=true,unwatch:(()=>void)|undefined;
   let pending=new AbortController();
   let steering:ReturnType<typeof steeringStream>|undefined;
+  let retryDelay=1000;
+  const openSteering=()=>steeringStream(network,()=>{retryDelay=1000;});
   let sample:number|undefined;
   const envelope=()=>({match_id:credentials.match_id,player_id:credentials.player_id,sequence:++seq});
   const suspend=()=>{
@@ -158,7 +178,7 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
         accept(state);
       },connected=>{
         online=connected;
-        if(online)steering=steeringStream(network);
+        if(online){retryDelay=1000;steering=openSteering();}
         else{network?.disconnected();suspend();steering?.close();steering=undefined;}
         status(connected);
       // The same projected state and delta decoder serve desktop and touch.
@@ -180,6 +200,13 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
       const signal=pending.signal;
       try{
         const message={...body,...envelope(),tick:latest.tick,countdown};
+        // A slow input ACK can close steering while snapshots stay healthy.
+        // Probe only on fresh input. Keep POST available during the handshake,
+        // and never replay a press, release or purchase from the old socket.
+        if(lan&&steering?.canRetry(retryDelay)){
+          retryDelay=Math.min(retryDelay*2,8000);
+          steering=openSteering();
+        }
         const receipt=steering?.send(message,onOrdered);
         if(receipt)return await receipt;
         network?.sent(message.sequence);

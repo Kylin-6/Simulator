@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 function compile(name,imports={},extras={}){
- if(name==='media'){imports['./interactionSound']=compile('interactionSound');imports['./types']=compile('types');imports['./mobile/device']=compile('mobile/device');}
+ if(name==='media'){imports['./interactionSound']=compile('interactionSound');imports['./types']=compile('types');imports['./mobile/device']??=compile('mobile/device');}
  const source=fs.readFileSync(path.join(__dirname,'../frontend/src/'+name+'.ts'),'utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const scope={exports:{},require:n=>{if(!(n in imports))throw new Error('Unexpected import '+n);return imports[n];},Float32Array,Map,Set,Math,Promise,Error,window:{setTimeout:()=>0,clearTimeout(){}},...extras};vm.runInNewContext(code,scope);return scope.exports;
@@ -38,6 +38,23 @@ function harness(fetcher=async url=>({ok:true,arrayBuffer:async()=>({url})}),ext
  const {SoulAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{AudioContext:Context,fetch:fetcher,...extras});return new SoulAudio();
 }
 async function flush(){for(let i=0;i<40;i++)await Promise.resolve();}
+test('touch audio keeps the direct mix and only opens a media stream for recording',async()=>{
+ const device={...compile('mobile/device'),touch:true};
+ class PhoneContext extends Context{createConvolver(){throw Error('unexpected room convolution')}}
+ const {SoulAudio}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,
+   './strategyIdentity':identity,'./mobile/device':device},{AudioContext:PhoneContext,fetch:async url=>({ok:true,arrayBuffer:async()=>({url})})});
+ const a=new SoulAudio();
+ await a.enable();
+ a.setEffectsVolume(.5);
+ assert.equal(a.bus.gain.value,.29);
+ assert.equal(a.wet,undefined);
+ assert.equal(a.destination,undefined);
+ const destination=a.recordingOutput();
+ assert.ok(destination);
+ assert.equal(a.recordingOutput(),destination);
+ assert.equal(a.master.connections.filter(n=>n===destination).length,1);
+ a.dispose();
+});
 test('recorded video headings use display names and the actual season and roster',()=>{
  const labels=[],ctx={fillRect(){},drawImage(){},fillText(text){labels.push(text);}};
  const {BroadcastRecorder}=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity},{document:{createElement:()=>({getContext:()=>ctx})}});

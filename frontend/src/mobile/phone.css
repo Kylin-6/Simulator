@@ -154,7 +154,7 @@
 .touch-controls button.pressed,.touch-controls button:active,.touch-top button.pressed,.touch-tools button[aria-expanded=true]{background:#e3dbfc;color:#0f091f}
 .touch-stick{position:absolute;display:grid;place-items:center;left:5.4vw;bottom:17vh;width:clamp(94px,28vh,154px);aspect-ratio:1;
   border:2px solid #e2ebffb3;border-radius:50%;background:radial-gradient(circle,#10183399 0 57%,#ffffff29 58% 60%,#10183366 61%);box-shadow:0 2px 10px #0004}
-.touch-stick span{width:43%;aspect-ratio:1;border-radius:50%;background:#e3dbfcbf;border:2px solid white;box-shadow:0 2px 10px #03051b88}
+.touch-stick span{width:43%;aspect-ratio:1;border-radius:50%;background:#e3dbfcbf;border:2px solid white;box-shadow:0 2px 10px #03051b88;will-change:transform}
 .touch-stick:before{position:absolute;content:"";top:4px;border:6px solid transparent;border-top:0;border-bottom:8px solid #fff}
 .touch-motion{left:2.6vw;bottom:calc(17vh + clamp(94px,28vh,154px) + 6px)}
 .touch-fire{right:4vw;bottom:13vh;gap:12px}

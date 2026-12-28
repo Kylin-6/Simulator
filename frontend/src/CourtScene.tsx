@@ -5,7 +5,7 @@ import {MobileFrames} from './mobile/frameBudget';
 import {bindBalanceDrive} from './balancePitch';
 import {bindLauncherRollers} from './robotRig';
 import {bindDogleg} from './dogleg';
-import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces} from './matchBatches';
+import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchMobileHardware,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
 import {sentryFine} from './sentryYaw';
 import {omniFeedAngle} from './rmCad';
@@ -1175,7 +1175,14 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
     endSceneFrame();
   },2);
   useFrame(()=>{if(!audio?.enabled)return;const focus=mode==='orbit'?controls.current?.target||origin:mode==='follow'?target:origin;ear.copy(camera.position).sub(focus);ear.setLength(Math.min(ear.length(),9)).add(focus);camera.getWorldDirection(ahead);up.set(0,1,0).applyQuaternion(camera.quaternion);audio.listen(ear,ahead,up,feed.current.frame?.court);});
-  useFrame(()=>{audio?.drones(feed.current.frame);},-2);
+  const rotorSample=useRef<Frame|null>(null);
+  useFrame(()=>{
+    if(!audio)return;
+    const frame=feed.current.frame;
+    if(mobile&&frame&&frame===rotorSample.current)return;
+    rotorSample.current=audio.enabled&&audio.context?.state==='running'?frame:null;
+    audio.drones(frame);
+  },-2);
   // A fixed directional light does not need new shadows for camera motion, only for moving casters.
   // At 144 Hz refresh moving shadows at 48 Hz, with full-rate pose interpolation.
   // Still refresh on generation, pause and seek, even when the camera is static.
@@ -1255,6 +1262,11 @@ function sceneSignature(frame:Frame){
   return key;
 }
 
+function MobileBatches({lens,signature}:{lens:THREE.Frustum;signature:string}){
+  const scene=useThree(s=>s.scene);
+  useLayoutEffect(()=>batchMobileHardware(scene,lens,fieldDetailNodes),[scene,lens,signature]);
+  return null;
+}
 // Shader programs are built on the first frame that draws a material. With a full court and a
 // dozen robots that first frame is a long stall, and it used to land exactly when the match
 // started. `compileAsync` walks the tree and compiles every program through the parallel shader
@@ -1281,6 +1293,7 @@ function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onRead
     const {generation,frame}=feed.current;
     if(!onReady||!frame||!generation||shown.current===generation||gl.getContext().isContextLost())return;
     if(mobile&&mobile.completed!==generation)return;
+    if(mobile)sortMatchSurfaces(gl,scene);
     shown.current=generation;
     onReady();
   },3);
@@ -1332,7 +1345,9 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
   // The boolean default reapplies PCFSoft on configure, invalidating the
   // PCF programs warmed at mount when off-screen chassis enter the view.
   const dpr=touch?1:mode==='fpv'?FPV_DPR:BROADCAST_DPR;
-  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows={options.effects!=='low'&&'percentage'} dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{antialias:!touch&&options.quality==='high',powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
+  // The court always fills its canvas. Only the DOM instruments above it
+  // need alpha. Allow an opaque surface on the mobile compositor.
+  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows={options.effects!=='low'&&'percentage'} dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{alpha:!touch,antialias:!touch&&options.quality==='high',powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
     // Where the draw calls come from, on demand: the render tree is deeply nested, so a flat mesh
     // count says nothing about which subtree to attack. Bucketing by the nearest named ancestor (or the
     // top-level child) is what turns "1175 calls" into "the venue is 400 of them", and the name-stem
@@ -1364,7 +1379,10 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
       <JumpApproach court={frame.court} feed={feed} pilot={selected} enabled={jumpMarks}/>}
     <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/><CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.court.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
       ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} groundView={mode==='fpv'&&!commander&&!shot}/>
-      :<RobotModel lens={commander?undefined:mobile?.lens} mobile={mobile} lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel groundView={mode==='fpv'&&!commander&&!shot} key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}</Suspense>
+      :<RobotModel lens={commander?undefined:mobile?.lens} mobile={mobile} lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel groundView={mode==='fpv'&&!commander&&!shot} key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}
+      {mobile&&!commander&&options.effects==='low'&&!bodies.some(r=>isCustomAsset(r.model_asset||''))&&
+        <MobileBatches lens={mobile.lens} signature={sceneSignature(frame)}/>}
+    </Suspense>
     {/* The world-space plates are DOM overlays (drei `Html`): a pilot has none of them, so they
         are unmounted rather than hidden, which saves both the per-frame DOM updates and the
         broadcast readouts a pilot must not see. */}
@@ -1375,7 +1393,7 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
     {/* The capture plate belongs to the world rather than the broadcast furniture: a pilot in a
         third-person view still sees the base-armour countdown on the enemy plateau, and the first
         person lens (or an intro shot) hides it. */}
-    {(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
+    {(!mobile||mode!=='fpv')&&(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
     {frame.darts&&<DartFlights feed={feed}/>}<SightRig/><group name="command-effects"><Effects feed={feed}/></group><Director mobile={mobile} mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}/>
   </Canvas></SceneBoundary>;
 }

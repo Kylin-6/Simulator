@@ -11,7 +11,62 @@ function load(name,extra=''){
   }}).outputText,scope);
   return scope.exports;
 }
-const {batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
+const {batchMobileHardware,batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
+test('phone hardware shares a draw but tracks each mount, light, visibility and restoration',()=>{
+  const scene=new T.Scene(),rig=new T.Group(),camera=new T.PerspectiveCamera(80,1,.1,30);
+  scene.add(rig);
+  rig.position.z=-5;
+  const lens=new T.Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  const parts=Array.from({length:5},()=>{
+    const mesh=new T.Mesh(new T.BoxGeometry(.2,.2,.2),new T.MeshStandardMaterial({name:'TeamGlow',emissive:0xff0000}));
+    mesh.geometry.clearGroups();rig.add(mesh);return mesh;
+  });
+  parts[3].material.onBeforeCompile=()=>{};
+  parts[4].name='CADFan19A';
+  const restore=batchMobileHardware(scene,lens,new Set(['CADFan19A']));
+  scene.updateMatrixWorld();
+  const batch=scene.getObjectByName('MobileHardware');
+  assert.equal(batch.geometry.drawRange.count,108);
+  assert.deepEqual(parts.map(m=>m.layers.mask),[0,0,0,1,1]);
+  const shader={...T.ShaderLib.standard,uniforms:{}};
+  batch.material.onBeforeCompile(shader);
+  const {uHardware,uInk}=shader.uniforms;
+  assert.equal(uHardware.value[14],-5);
+  assert.equal(uInk.value[4],1);
+  const version=batch.geometry.index.version;
+  parts[0].position.x=1;parts[0].material.emissiveIntensity=0;
+  scene.updateMatrixWorld();
+  assert.equal(uHardware.value[12],1);
+  assert.equal(uInk.value[4],0);
+  assert.equal(batch.geometry.index.version,version);
+  parts[0].position.x=30;parts[1].visible=false;
+  scene.updateMatrixWorld();assert.equal(batch.geometry.drawRange.count,36);
+  rig.visible=false;scene.updateMatrixWorld();assert.equal(batch.geometry.drawRange.count,0);
+  restore();assert.ok(parts.every(m=>m.layers.mask===1));
+  assert.equal(scene.getObjectByName('MobileHardware'),undefined);
+});
+test('phone batches retain normalized vertex paint, neutral plain parts and live team tints',()=>{
+  const scene=new T.Scene(),lens=new T.Frustum();
+  const meshes=Array.from({length:5},(_,i)=>{
+    const g=new T.PlaneGeometry(),m=new T.MeshStandardMaterial({name:'FieldStation',vertexColors:i!==1});
+    const c=new T.BufferAttribute(new Uint8Array(12).fill(128),3,true);
+    if(i===3)c.setUsage(T.DynamicDrawUsage);
+    g.setAttribute('color',i===4?new T.BufferAttribute(new Float32Array(16),4):c);
+    const part=new T.Mesh(g,m);scene.add(part);return part;
+  });
+  const restore=batchMobileHardware(scene,lens,new Set());
+  const batch=scene.getObjectByName('MobileHardware');
+  assert.deepEqual(meshes.map(m=>m.layers.mask),[0,0,0,1,1]);
+  assert.ok(batch.material.vertexColors);
+  const color=batch.geometry.attributes.color;
+  assert.ok(Math.abs(color.getX(0)-128/255)<1e-6);
+  assert.equal(color.getX(4),1);
+  meshes[0].material.color.setRGB(.25,.5,.75);
+  scene.updateMatrixWorld(true);
+  assert.deepEqual(Array.from(uniform(batch,'uInk').slice(0,3)),[.25,.5,.75]);
+  restore();
+  assert.ok(meshes.every(m=>m.layers.mask===1));
+});
 for(const name of ['teamMaterials','rigidMeshes','rmCad','robotFinish'])deps['./'+name]=load(name+'.ts');
 const {cloneForTeam}=deps['./teamMaterials'];
 const {batchStaticStructure,batchFlyingBody}=deps['./rigidMeshes'];

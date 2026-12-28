@@ -896,7 +896,13 @@ impl Engine {
         // below its datum. Keep the receiver between their lower edges.
         let mount = if matches!(r.design_slot(),2734|2735|2738) {
             let pose=super::physics::folding_infantry::pose(r.design_slot(),r.transform_progress);
-            pose[1] - match r.design_slot() {2735=>(0.063+0.017)*pose[2].cos(),2738=>0.045,_=>0.049}
+            pose[1] - match r.design_slot() {
+                2735 => (0.063 + 0.017) * pose[2].cos(),
+                // TCR4Leg FI02 bottom face: seat, standoff and reader thickness
+                // below the moving deck (frontend/src/robotSignals.ts).
+                2738 => 0.0495 + 0.005 + 0.0178,
+                _ => 0.049,
+            }
         } else {n(design, "ground_clearance_m")};
         let [qx, qy, qz, qw] = r.quaternion;
         [

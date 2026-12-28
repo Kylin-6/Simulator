@@ -1,5 +1,5 @@
 import {tr} from './options';
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
+import {startTransition,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
 import {ControlScore} from '../ControlScore';
@@ -115,7 +115,8 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
 
   useEffect(()=>{
     const marks:PaceMark[]=[],seen=new Set<string>(),deaths=new Map<string,number>();
-    const mobile=touch?mobileSnapshotView(setLive):null;
+    // Permit input and camera work to interrupt passive scoreboard updates.
+    const mobile=touch?mobileSnapshotView(setLive,next=>startTransition(()=>setLive(next))):null;
     const host=window as Window&{soulDiagnostics?:()=>unknown};
     let state:ServerState|undefined,connected=false;
     host.soulDiagnostics=()=>({page:'drive',mode:'player',connected,engine:state?.frame.engine,robots:state?.frame.robots.length,

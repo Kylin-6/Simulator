@@ -28,6 +28,12 @@ import './pilot.css';
 const SEND_MS=50;
 const REFRESH_MS=SEND_MS*2;
 const NUDGE_MS=12;
+
+// A joystick drag updates a level. Send starts, stops and reversals
+// immediately. Other positions ride the next 20 Hz sample or button edge.
+function stickEdge(previous:[number,number]|undefined,x:number,y:number){
+  return previous ? (!x&&!y)||previous[0]*x+previous[1]*y<0 : !!(x||y);
+}
 // The first-person lens is 64°, so one mouse pixel has to turn the gimbal further than it did on
 // the old 80° view for the same hand movement; keeping the ratio keeps the aim familiar.
 // The lobbed-fire sight magnifies only its aperture (2.5×), so the mouse is slowed by the same
@@ -1727,8 +1733,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       },
       toggleAssist(){if(keys.current.has('MouseRight'))release(2);else press(2);},
       move(x,y){
+        const transition=stickEdge(stick.current,x,y);
         stick.current=x||y?[x,y]:undefined;
-        if(canLook())nudgeNow(performance.now());
+        if(transition&&canLook())nudgeNow(performance.now());
       },
       trigger(button,down){if(down)press(button);else release(button);},
       look(x,y){

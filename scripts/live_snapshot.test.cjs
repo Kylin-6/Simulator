@@ -7,6 +7,18 @@ const code=ts.transpileModule(source,{fileName:'liveSnapshot.ts',compilerOptions
 const scope={exports:{},atob,require:id=>id==='react'?require('react'):{}};
 vm.runInNewContext(code,scope);
 const {liveSnapshotFeed}=scope.exports;
+test('only passive handset updates enter the interruptible render path',()=>{
+  let next;
+  const commits=[];
+  scope.document={hidden:false};
+  scope.window={requestAnimationFrame(fn){next=fn;return 1;},cancelAnimationFrame(){next=undefined;}};
+  const hud=scope.exports.mobileSnapshotView(s=>commits.push('now'+s.frame.tick),s=>commits.push('passive'+s.frame.tick));
+  const state=tick=>({busy:true,frame:{status:'running',tick}});
+  hud.push(state(1),[]);next(1);
+  hud.push(state(2),[]);hud.push(state(3),[],true);next(50);
+  hud.push({...state(4),paused:true},[]);
+  assert.deepEqual(commits,['passive1','now3','now4']);
+});
 
 test('mobile HUD coalesces a burst but preserves hits and bypasses the queue for controls',()=>{
   let seq=0;

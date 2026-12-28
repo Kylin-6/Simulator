@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 
 function client(touch=false){
   let now=0;
-  const sockets=[],timers=new Map();
+  const sockets=[],timers=new Map(),posts=[];
   class Socket{
     static OPEN=1;
     readyState=1;
@@ -17,8 +17,11 @@ function client(touch=false){
   function module(name,imports){
     const source=fs.readFileSync(path.join(__dirname,'../frontend/src',name+'.ts'),'utf8');
     const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    const context={exports:{},require:id=>imports[id],AbortController,location:{protocol:'https:',host:'testserver'},
-      window,WebSocket:Socket,performance:{now:()=>now},fetch:async()=>({ok:true,json:async()=>({})})};
+    const context={exports:{},require:id=>id==='fflate'?require(id):imports[id],TextDecoder,AbortController,location:{protocol:'https:',host:'testserver'},
+      window,WebSocket:Socket,performance:{now:()=>now},fetch:async(url,init)=>{
+        if(url==='/api/drive/input')posts.push(JSON.parse(init.body));
+        return {ok:true,json:async()=>({}),text:async()=>''};
+      }};
     vm.runInNewContext(code,context);
     return context.exports;
   }
@@ -40,8 +43,42 @@ function client(touch=false){
   }
   connect();
   const motion=x=>conn.input({...seat,action:{move:[x,0]}},()=>{});
-  return {conn,sockets,states,wireModels,timers,snapshot,connect,motion,seat,at:t=>{now=t;}};
+  return {conn,sockets,posts,states,wireModels,timers,snapshot,connect,motion,seat,at:t=>{now=t;}};
 }
+
+test('input ACK timeout recovers independently of snapshots without replaying orders',async()=>{
+  const {conn,sockets,posts,seat,motion,at,timers,snapshot}=client(true);
+  await conn.control('ready');
+  snapshot(2,{tick:2,status:'running',robots:[{hp:200}]});
+  const first=sockets[1];
+  const purchase=conn.input({...seat,action:{buy_ammo:true}});
+  const failed=assert.rejects(purchase,/驾驶指令未确认/);
+  at(350);
+  [...timers].find(([,ms])=>ms===350)[0]();
+  await failed;
+  at(1349);await motion(1);
+  assert.equal(sockets.length,2);
+  assert.equal(posts.length,1);
+  at(1350);
+  const moved=motion(2),second=sockets[2];
+  assert.equal(second.url,first.url);
+  assert.equal(sockets[0].readyState,1);
+  assert.equal(second.sent.length,1);
+  assert.equal(second.sent[0].action.move[0],2);
+  assert.ok(second.sent[0].sequence>posts[0].sequence);
+  first.recv({sequence:first.sent[0].sequence,status:200});
+  second.recv({sequence:second.sent[0].sequence,status:200});
+  await moved;
+  second.close();
+  at(2350);
+  const next=motion(3),third=sockets[3];
+  third.recv({sequence:third.sent[0].sequence,status:200});
+  await next;
+  assert.equal(first.sent.length,1);
+  conn.dispose();
+  at(20000);await motion(4);
+  assert.equal(sockets.length,4);
+});
 
 test('two in flight, latest continuous sample retained, edges bypass stale levels',async()=>{
   const {conn,sockets,motion,seat,at,snapshot,states}=client();
@@ -137,6 +174,33 @@ test('desktop and touch seats request deltas and recover with a new full stream'
   }
 });
 
+test('binary poses preserve the baseline and disable compression on a corrupt frame',()=>{
+  const {conn,sockets,states,timers,connect,wireModels}=client(true);
+  const stream=sockets[0];
+  assert.equal(stream.sent[0].binary_delta,1);
+  assert.equal(stream.binaryType,'arraybuffer');
+  const header=Buffer.from(JSON.stringify({type:'snapshot',state:{match_id:'room',busy:true,
+    revision:2,base_revision:1,frame:{tick:2,status:'running'}}}));
+  // robots -> element 0 -> hp, then three nested terminators.
+  const body=Buffer.concat([Buffer.alloc(4),header,Buffer.from([2,2,3]),Buffer.alloc(11)]);
+  body.writeUInt32LE(header.length);
+  body.writeDoubleLE(187.25,7+header.length);
+  const wire=Buffer.concat([Buffer.alloc(4),require('node:zlib').deflateRawSync(body)]);
+  wire.writeUInt32LE(body.length);
+  stream.onmessage({data:Uint8Array.from(wire).buffer});
+  assert.equal(states[1].frame.robots[0].hp,187.25);
+  assert.equal(states[0].frame.robots[0].hp,200);
+  assert.deepEqual(wireModels,['original','original']);
+  wire.writeUInt32LE(0xffffffff);
+  stream.onmessage({data:Uint8Array.from(wire).buffer});
+  assert.equal(states.length,2);
+  assert.equal(stream.readyState,3);
+  [...timers.keys()][0]();connect();
+  assert.equal(sockets[2].sent[0].binary_delta,undefined);
+  assert.equal(sockets[2].sent[0].mobile_delta,1);
+  conn.dispose();
+});
+
 test('mobile patches carry skipped events separately, retain radar changes and steer at the latest tick',async()=>{
   const {conn,sockets,states,snapshot,motion}=client(true);
   await conn.control('ready');
@@ -177,5 +241,29 @@ test('short steering starts on a positive ACK and retains releases and orders',a
   const old=conn.input({...seat,action:{jump:1}});
   input.recv({sequence:input.sent[2][0],status:409});
   await assert.rejects(old,{status:409});
+  conn.dispose();
+});
+
+test('negotiated levels omit repeated headings without changing precision or losing an order',async()=>{
+  const {conn,sockets,seat,snapshot}=client(true);
+  await conn.control('ready');
+  snapshot(2,{tick:2,status:'running',robots:[{hp:200}]});
+  const input=sockets[1],aim=1.123456789012345;
+  const action={move:[.125,-.5],aim,pitch:-.42,fire:false,heading:aim,power:80};
+  const full=conn.input({...seat,action});
+  input.recv({status:200,sequence:input.sent[0].sequence,short:true,levels:1});
+  await full;
+  const next=conn.input({...seat,action});
+  const [seq,tick,packed]=input.sent[1];
+  assert.equal(tick,2);
+  assert.deepEqual(packed,[.125,-.5,aim,-.42,false,null,80]);
+  assert.ok(JSON.stringify(input.sent[1]).length<JSON.stringify(input.sent[0]).length/2);
+  input.recv(seq);
+  await next;
+  const order={...action,jump:1};
+  const send=conn.input({...seat,action:order,assist:'target'});
+  assert.deepEqual(input.sent[2].slice(2),[order,'target']);
+  input.recv(input.sent[2][0]);
+  await send;
   conn.dispose();
 });

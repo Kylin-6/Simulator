@@ -2,6 +2,7 @@ import type {CSSProperties} from 'react';
 import type {Robot,TeamId} from './types';
 import {TEAMS} from './matchStats';
 import {Mark} from './player/Identity';
+import {lineupPortrait} from './player/lineupPortrait';
 import './matchGraphics.css';
 
 // A cutaway lives inside the incoming shot. It never advances the clock,
@@ -48,11 +49,21 @@ export function LineupRadar({robots}:{robots:Robot[]}){
 }
 
 export function SquadPhoto({team,robots,images}:{team:TeamId;robots:Robot[];images:Record<string,string>}){
-  const units=robots.filter(r=>r.team===team&&images[r.id]);
+  // Keep the hangar and heavy chassis behind the smaller robots. Reserve each
+  // position even while a custom appearance is still rendering.
+  const rear=(r:Robot)=>Number(r.role==='aerial'||r.role==='heavy');
+  const units=robots.filter(r=>r.team===team).sort((a,b)=>rear(a)-rear(b)||a.slot-b.slot);
+  const front=units.length<=2?units.length:Math.ceil(units.length/2);
   return <div className={'squad-photo '+team} aria-hidden>
-    {units.map((r,i)=><img key={r.id} alt="" src={images[r.id]} style={{
-      '--order':i,'--place':(i+.5)/units.length,'--row':i%2,'--width':Math.min(82,155/units.length)+'%',
-    } as CSSProperties}/>)}
+    {units.map((r,i)=>{
+      const back=i>=front,count=back?units.length-front:front;
+      const offset=((back?i-front:i)-(count-1)/2)*(back&&units.length===4?1.5:1);
+      const portrait=r.model_asset&&lineupPortrait(team,r.slot,r.model_asset);
+      return <div key={r.id} className={back?'squad-back':'squad-front'} style={{
+        '--order':i,'--offset':offset*(team==='red'?1:-1),'--depth':Math.abs(offset),
+        '--scale':units.length<=2?1.35:1,...portrait,
+      } as CSSProperties}>{!portrait&&images[r.id]&&<img src={images[r.id]} alt=""/>}</div>;
+    })}
   </div>;
 }
 

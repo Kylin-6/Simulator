@@ -62,6 +62,8 @@ struct Seat {
     sequence: u64,
     profile: V,
     input: navigation::pilot::Pilot,
+    pending_input: Option<u64>,
+    sampled_input: Option<(u64, u64)>,
     seen: Instant,
 }
 impl Seat {
@@ -78,6 +80,8 @@ impl Seat {
             sequence: 0,
             profile: V::Null,
             input: Default::default(),
+            pending_input: None,
+            sampled_input: None,
             seen: Instant::now(),
         }
     }
@@ -122,7 +126,7 @@ struct Packet {
     base: Arc<String>,
     live: String,
     player_views: [Option<Arc<lan_delta::View>>; 2],
-    receiving: Vec<(String, usize)>,
+    receiving: Vec<(String, usize, Option<(u64, u64)>)>,
     watch: Option<String>,
 }
 type Shared = Arc<App>;
@@ -172,6 +176,7 @@ impl Room {
                 }
                 "pause" => {
                     p.paused = true;
+                    p.pending_input = None;
                     p.input = Default::default()
                 }
                 "resume" => p.paused = false,
@@ -211,6 +216,7 @@ impl Room {
                 return Err("驾驶画面已过期".into());
             }
             p.input.send(q, &p.public["model"]);
+            p.pending_input = Some(seq);
         }
         p.sequence = seq;
         p.seen = Instant::now();
@@ -371,6 +377,8 @@ impl Room {
             p.confirmed = false;
             p.paused = false;
             p.input = Default::default();
+            p.pending_input = None;
+            p.sampled_input = None;
             p.profile = V::Null;
             p.seen = Instant::now()
         }
@@ -434,6 +442,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                 elapsed = 0;
                 if room.stage == 3 {
                     for p in &mut room.players {
+                        p.pending_input = None;
                         p.input = Default::default()
                     }
                 }
@@ -484,11 +493,11 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                         && r["red_card"] != true
                 })
             })
-            .map(|p| (p.token.clone(), usize::from(p.team() == "blue")))
+            .map(|p| (p.token.clone(), usize::from(p.team() == "blue"), p.sampled_input))
             .collect();
         let render = |s: V| json!({"type":"snapshot","state":s}).to_string();
         let player_views = std::array::from_fn(|i| {
-            if !receiving.iter().any(|(_, side)| *side == i) {
+            if !receiving.iter().any(|(_, side, _)| *side == i) {
                 return None;
             }
             let mut v = state.clone();
@@ -576,6 +585,11 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                 &e.robot_models[&robot["model_slot"].to_string()],
             );
             has_input |= active;
+            if stage == 3 {
+                if let Some(seq) = p.pending_input.take().filter(|_| active) {
+                    p.sampled_input = Some((seq, e.tick + 1));
+                }
+            }
             if e.tick == 0 && !p.profile.is_null() {
                 action["profile"] = p.profile.clone()
             }
@@ -1024,12 +1038,72 @@ async fn remove(State(a): State<Shared>, Path(id): Path<String>) -> Response {
     }
     StatusCode::NOT_FOUND.into_response()
 }
+// A compact command carries complete levels, never changes relative to a
+// preceding action. A lost ACK cannot repeat a purchase or leave fire held.
+fn expand_input(binding: &V, fields: &[V]) -> Option<V> {
+    if !(3..=5).contains(&fields.len()) || !binding.is_object() {
+        return None;
+    }
+    let mut q = binding.clone();
+    q["sequence"] = json!(fields[0].as_u64()?);
+    q["tick"] = json!(fields[1].as_u64()?);
+    q["action"] = match &fields[2] {
+        V::Object(_) => fields[2].clone(),
+        V::Array(a) if (6..=7).contains(&a.len()) => {
+            if !a[..4].iter().all(V::is_number) || !a[4].is_boolean()
+                || !(a[5].is_number() || a[5].is_null())
+                || a.get(6).is_some_and(|v| !v.is_number()) {
+                return None;
+            }
+            let heading = if a[5].is_null() { &a[2] } else { &a[5] };
+            let mut action = json!({"move":[a[0],a[1]],"aim":a[2],"pitch":a[3],
+                                    "fire":a[4],"heading":heading});
+            if let Some(power) = a.get(6) { action["power"] = power.clone(); }
+            action
+        }
+        _ => return None,
+    };
+    if let Some(assist) = fields.get(3).filter(|v| !v.is_null()) {
+        q["assist"] = json!(assist.as_str()?);
+    }
+    if let Some(countdown) = fields.get(4) {
+        q["countdown"] = json!(countdown.as_u64()?);
+    }
+    Some(q)
+}
+
+#[test]
+fn compact_input_keeps_identity_precision_and_edges() {
+    let binding = json!({"match_id":"test","player_id":"pilot","team":"red","slot":3});
+    let raw = json!([8,51,[0.125,-0.5,1.123456789012345,-0.42,false,null,80],null,12]);
+    let fields = raw.as_array().unwrap();
+    assert!(expand_input(&V::Null, fields).is_none());
+    let q = expand_input(&binding, fields).unwrap();
+    assert_eq!(q, json!({"match_id":"test","player_id":"pilot","team":"red","slot":3,
+        "sequence":8,"tick":51,"countdown":12,"action":{"move":[0.125,-0.5],
+        "aim":1.123456789012345,"pitch":-0.42,"fire":false,"heading":1.123456789012345,"power":80}}));
+    let order = json!([9,52,{"buy_ammo":10,"jump":1},"target"]);
+    let q = expand_input(&binding, order.as_array().unwrap()).unwrap();
+    assert_eq!(q["action"], order[2]);
+    assert_eq!(q["assist"], "target");
+    assert!(q.get("countdown").is_none());
+    for bad in [json!([1]), json!([2,4,[0,0,1,1,0,null]]), json!([2,4,{},true])] {
+        assert!(expand_input(&binding, bad.as_array().unwrap()).is_none());
+    }
+}
+
 async fn input(mut ws: WebSocket, app: Shared, session: Option<String>) {
+    let mut binding = V::Null;
     while let Some(Ok(msg)) = ws.recv().await {
         let Message::Text(data) = msg else { continue };
         let Ok(q) = serde_json::from_str::<V>(&data) else {
             break;
         };
+        let compact = q.is_array();
+        let q = if let Some(fields) = q.as_array() {
+            let Some(full) = expand_input(&binding, fields) else { break };
+            full
+        } else { q };
         if session.as_ref().is_some_and(|id| {
             !app.room
                 .lock()
@@ -1041,7 +1115,14 @@ async fn input(mut ws: WebSocket, app: Shared, session: Option<String>) {
             return;
         }
         let resp = match process(&app, "drive/input", &q) {
-            Ok(_) => json!({"sequence":q["sequence"],"status":200}),
+            Ok(_) if compact => q["sequence"].clone(),
+            Ok(_) => {
+                // Bind only after the session, seat, match, sequence and
+                // tick checks succeed. Recheck all of them on every send.
+                binding = json!({"match_id":q["match_id"],"player_id":q["player_id"],
+                                 "team":q["team"],"slot":q["slot"]});
+                json!({"sequence":q["sequence"],"status":200,"short":true,"levels":1})
+            }
             Err(e) => json!({"sequence":q["sequence"],"status":409,"detail":e}),
         };
         if ws
@@ -1056,6 +1137,44 @@ async fn input(mut ws: WebSocket, app: Shared, session: Option<String>) {
 async fn stream(ws: WebSocket, app: Shared, mode: u8) {
     stream_user(ws, app, mode, None).await
 }
+// Count only acknowledgements for packets still in flight. A brief congestion
+// spike must not leave a healthy 80-140 ms link in stop-and-wait for the match.
+fn snapshot_window(window: &mut usize, quick: &mut usize, age: Duration) {
+    let target = if age > Duration::from_millis(150) {
+        1
+    } else if age < Duration::from_millis(75) {
+        3
+    } else {
+        2
+    };
+    if target <= *window {
+        *window = target;
+        *quick = 0;
+    } else {
+        *quick += 1;
+        // Restore one slot at a time. Give the extra packet a chance to
+        // reveal queue growth before opening the third slot.
+        if *quick >= if *window == 1 { 6 } else { 20 } {
+            *window += 1;
+            *quick = 0;
+        }
+    }
+}
+
+#[test]
+fn snapshot_window_recovers_on_mobile_links() {
+    let (mut window, mut quick) = (3, 0);
+    for (ms, count, expected) in [
+        (180, 1, 1), (110, 5, 1), (170, 1, 1), (110, 6, 2), (110, 30, 2),
+        (55, 19, 2), (90, 1, 2), (55, 20, 3), (200, 1, 1),
+    ] {
+        for _ in 0..count {
+            snapshot_window(&mut window, &mut quick, Duration::from_millis(ms));
+        }
+        assert_eq!(window, expected);
+    }
+}
+
 async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<String>) {
     let _watch = if mode == 2 {
         let Ok(guard) = app.watchers.clone().try_acquire_owned() else {
@@ -1096,6 +1215,7 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
     };
     let flow = auth.as_ref().is_some_and(|q| q["flow"] == true);
     let mobile = mode == 0 && flow && auth.as_ref().is_some_and(|q| q["mobile_delta"] == 1);
+    let binary = mobile && auth.as_ref().is_some_and(|q| q["binary_delta"] == 1);
     let mut previous = None;
     const WINDOW: usize = 3;
     let mut pending = std::collections::VecDeque::with_capacity(WINDOW);
@@ -1119,15 +1239,16 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                     return;
                 }
             }
+            let mut patch = Vec::new();
             let view = match mode {
                 1 => Some(p.live.clone()),
                 2 => p.watch.clone(),
                 _ => p
                     .receiving
                     .iter()
-                    .find(|(token, _)| auth.as_ref().is_none_or(|q| q["player_id"] == *token))
-                    .and_then(|(_, i)| p.player_views[*i].as_ref())
-                    .map(|v| if mobile { lan_delta::encode(v, &mut previous) } else { v.full() })
+                    .find(|(token, _, _)| auth.as_ref().is_none_or(|q| q["player_id"] == *token))
+                    .and_then(|(_, i, _)| p.player_views[*i].as_ref())
+                    .map(|v| if mobile { lan_delta::encode_wire(v, &mut previous, binary.then_some(&mut patch)) } else { v.full() })
                     .or_else(|| {
                         previous = None;
                         p.watch.clone()
@@ -1162,8 +1283,20 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                     }
                 }
             }
+            // Attach the sampled input to this recipient's envelope only.
+            // Keep team projections and the delta baseline shared.
+            if let Some(q) = auth.as_ref().filter(|_| flow && mode == 0) {
+                if let Some((_, _, Some((sequence, tick)))) =
+                    p.receiving.iter().find(|(token, _, _)| q["player_id"] == *token)
+                {
+                    if live.ends_with('}') {
+                        live.pop();
+                        live.push_str(&format!(r#","input_ack":{{"sequence":{sequence},"tick":{tick}}}}}"#));
+                    }
+                }
+            }
             if !matches!(
-                tokio::time::timeout(Duration::from_secs(2), ws.send(Message::Text(live.into())))
+                tokio::time::timeout(Duration::from_secs(2), ws.send(lan_delta::packet(live, patch)))
                     .await,
                 Ok(Ok(()))
             ) {
@@ -1219,17 +1352,7 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                             if let Some(seen) = ack["seen"].as_u64().or_else(|| ack.as_u64()) {
                                 if let Some(i) = pending.iter().position(|&(rev, _)| rev == seen) {
                                     let age = pending[i].1.elapsed();
-                                    if age > Duration::from_millis(150) {
-                                        window = 1;
-                                        quick_acks = 0;
-                                    } else if age < Duration::from_millis(75) {
-                                        quick_acks = (quick_acks + 1).min(20);
-                                        if quick_acks == 20 {
-                                            window = WINDOW;
-                                        }
-                                    } else {
-                                        quick_acks = 0;
-                                    }
+                                    snapshot_window(&mut window, &mut quick_acks, age);
                                     pending.drain(..=i);
                                 }
                             }

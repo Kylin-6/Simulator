@@ -4,6 +4,7 @@ import {ChevronsRight} from 'lucide-react';
 import type {IntroCut} from '../intro';
 import {PLAYER_TEAM_NAMES,type Prematch,type Robot,type TeamId} from '../types';
 import {Mark} from './Identity';
+import {TeamCrest} from '../broadcast';
 import {LineupRadar,SquadPhoto,Sweep} from '../MatchGraphics';
 import {roleTitle,sides,teamTitle} from './formation';
 import type {Formation} from './transport';
@@ -44,6 +45,7 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
       {segment.kind==='open'&&<>
         <div className={'walk-versus '+(comparison?'compare':'duel')}>
           {sides.map(team=><div key={team} className={'side-'+team}>
+            <div className="walk-crest"><TeamCrest team={team} size={180}/></div>
             <SquadPhoto team={team} robots={robots} images={crew.images}/>
             <strong>{PLAYER_TEAM_NAMES[team]}</strong>
             <span>{teamTitle(team)}　/　{robots.filter(r=>r.team===team).length} 台</span>

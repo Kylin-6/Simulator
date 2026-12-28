@@ -2,7 +2,7 @@ import {formatControl,frameSeason,type Frame,type Metadata,type MatchEvent} from
 import {soundBuffer,type InterfaceCue} from './interactionSound';
 import {strategyDisplayName} from './strategyIdentity';
 import {MATCH_BODY,MUSIC,type BgmCue} from './audioPlaylist';
-import {gameUrl,webBuild} from './mobile/device';
+import {gameUrl,touch,webBuild} from './mobile/device';
 import {KILL_CUES,type KillCue,type KillAnnouncement,type KillHighlight} from './killAnnouncements';
 export type {BgmCue} from './audioPlaylist';
 export const clock=(s:number)=>{s=Math.ceil(Math.max(0,s));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
@@ -116,7 +116,7 @@ export type {InterfaceCue} from './interactionSound';
 // Procedural match audio: layered noise/tone voices, 3D panned around the camera, with a shared room reverb and limiter.
 export class SoulAudio {
   enabled=false;context:AudioContext|null=null;master!:GainNode;destination!:MediaStreamAudioDestinationNode;
-  private bus!:GainNode;private wet!:GainNode;private noise!:AudioBuffer;private last=new Map<string,number>();private voices:number[]=[];private court={width:28,height:15};
+  private bus!:GainNode;private wet?:GainNode;private noise!:AudioBuffer;private last=new Map<string,number>();private voices:number[]=[];private court={width:28,height:15};
   private music!:GainNode;private buffers=new Map<string,AudioBuffer>();private loading=new Map<BgmCue,Promise<void>>();private resolved=new Map<BgmCue,string>();private levels=new Map<string,number>();private failures=new Map<BgmCue,string[]>();private source:Music|null=null;private saturation!:Float32Array<ArrayBuffer>;private musicError:string|null=null;private musicStarts=0;
   // During the live countdown matchTime is null. Preload without starting the recording.
   private wanted:MusicRequest|null=null;private paused=false;private closingSecond=0;
@@ -153,7 +153,7 @@ export class SoulAudio {
       const t=this.context.currentTime;
       this.bus.gain.cancelScheduledValues(t);
       this.bus.gain.setValueAtTime(.58*v*(this.announcementVoice?.7:1),t);
-      this.wet.gain.setValueAtTime(.34*v,t);
+      this.wet?.gain.setValueAtTime(.34*v,t);
       this.stageGain.gain.setValueAtTime(v,t);
     }
     if(!v)this.silenceInterface();
@@ -251,15 +251,26 @@ export class SoulAudio {
     this.wanted=null;
     this.fadeOut(.32);this.trimTracks();
   }
+  recordingOutput(){
+    if(!this.destination){
+      this.destination=this.context!.createMediaStreamDestination();
+      this.master.connect(this.destination);
+    }
+    return this.destination;
+  }
   async enable(){
     if(this.menuCue==='home')this.stopMenuMusic();
     const c=this.musicOutput();
     if(!this.bus){
-      this.destination=c.createMediaStreamDestination();this.master.connect(this.destination);
+      if(!touch)this.recordingOutput();
       const limiter=this.limitedBus(c,-9,8,6);
       this.bus=c.createGain();this.bus.gain.value=.58*this.effectsVolume;this.bus.connect(limiter);
       this.stageGain=c.createGain();this.stageGain.gain.value=this.effectsVolume;this.stageGain.connect(this.master);
-      const reverb=c.createConvolver();reverb.buffer=this.room(c,1.25);this.wet=c.createGain();this.wet.gain.value=.34*this.effectsVolume;this.wet.connect(reverb);reverb.connect(limiter);
+      // On WebView the long stereo room tail starts extra convolution
+      // threads. Keep spatial panning and the limiter on the direct path.
+      if(!touch){
+        const reverb=c.createConvolver();reverb.buffer=this.room(c,1.25);this.wet=c.createGain();this.wet.gain.value=.34*this.effectsVolume;this.wet.connect(reverb);reverb.connect(limiter);
+      }
       this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
       // Leave headroom when speech is added over a full-volume, unchanged BGM.
       this.announcementBus=c.createGain();this.announcementBus.gain.value=.65;this.announcementBus.connect(limiter);
@@ -784,7 +795,7 @@ export class SoulAudio {
       const p=c.createPanner();p.panningModel='equalpower';p.distanceModel='inverse';p.refDistance=7;p.rolloffFactor=.7;p.maxDistance=100;
       p.positionX.value=e.x-this.court.width/2;p.positionY.value=e.z??.5;p.positionZ.value=e.y-this.court.height/2;out.connect(p);tail=p;
     }
-    tail.connect(this.bus);if(send>0){reverb=c.createGain();reverb.gain.value=send;tail.connect(reverb);reverb.connect(this.wet);}
+    tail.connect(this.bus);if(send>0&&this.wet){reverb=c.createGain();reverb.gain.value=send;tail.connect(reverb);reverb.connect(this.wet);}
     if(life!==null){
       this.voices.push(c.currentTime+life);window.setTimeout(()=>{tail.disconnect();out.disconnect();reverb?.disconnect();},(life+.3)*1000);
     }
@@ -835,7 +846,7 @@ export class BroadcastRecorder {
     this.ctx.fillStyle='#10191f';this.ctx.fillRect(0,0,1920,1080);this.frames=0;
     const stream=this.canvas.captureStream(30);this.stream=stream;this.chunks=[];
     try{
-      for(const track of this.audio.destination.stream.getAudioTracks())stream.addTrack(track.clone());
+      for(const track of this.audio.recordingOutput().stream.getAudioTracks())stream.addTrack(track.clone());
       const recorder=this.recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8000000});
       this.capture=new Promise(resolve=>{let error:string|null=null;
         recorder.ondataavailable=e=>{if(e.data.size)this.chunks.push(e.data);};

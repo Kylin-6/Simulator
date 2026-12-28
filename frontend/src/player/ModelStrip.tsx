@@ -4,18 +4,14 @@ import {robotImage} from '../thumbnails';
 import type {RobotHardware,TeamId} from '../types';
 import {roleTitle,type Catalog,type Squad} from './formation';
 import {tr} from './options';
-import atlas from './lineupArt.json';
-import sheet from './lineupArt.webp';
+import {lineupPortrait} from './lineupPortrait';
 
 type Portrait={asset:string;team:TeamId;slot:number};
 export function UnitArt(props:Portrait){
   const {asset,team,slot}=props;
-  const {columns,rows,keys}=atlas,index=keys.indexOf([team,slot,asset].join('|'));
+  const portrait=lineupPortrait(team,slot,asset);
   return <div className="bay-art" aria-hidden>
-    {index<0?<CustomArt key={asset} {...props}/>:<i style={{
-      backgroundImage:'url('+sheet+')',backgroundSize:columns*100+'% '+rows*100+'%',
-      backgroundPosition:(index%columns)*100/(columns-1)+'% '+Math.floor(index/columns)*100/(rows-1)+'%',
-    }}/>}
+    {portrait?<i style={portrait}/>:<CustomArt key={asset} {...props}/>}
   </div>;
 }
 

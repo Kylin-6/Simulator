@@ -77,7 +77,78 @@ fn changes(old: &V, new: &V, skip: &str) -> Option<V> {
     (retained == old.len()).then_some(V::Object(diff))
 }
 
-fn delta(before: &View, next: &View) -> Option<V> {
+// Binary pose v1. Indices refer only to the previous projection on this
+// socket. Object keys are ASCII sorted, arrays keep their original order.
+// Shape changes use JSON literals. Numbers retain the full JS f64 value.
+const POSE: [&str; 5] = ["robots", "outposts", "runes", "projectiles", "radar"];
+
+fn uint(mut n: usize, out: &mut Vec<u8>) {
+    while n >= 128 {
+        out.push((n as u8 & 127) | 128);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+
+fn patch_value(old: &V, new: &V, skip: usize, out: &mut Vec<u8>) {
+    let tag = skip * 8;
+    if let Some(number) = new.as_f64() {
+        uint(tag + 3, out);
+        out.extend(number.to_le_bytes());
+        return;
+    }
+    let mut pos = 0;
+    match (old, new) {
+        (V::Array(a), V::Array(b)) if a.len() == b.len() => {
+            if !b.is_empty() && b.iter().all(|v| v.as_f64().is_some()) && a.iter().zip(b).all(|(x,y)| x != y) {
+                uint(tag + 4, out);
+                for v in b { out.extend(v.as_f64().unwrap().to_le_bytes()); }
+                return;
+            }
+            uint(tag + 2, out);
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                if x != y {
+                    patch_value(x, y, i - pos, out);
+                    pos = i + 1;
+                }
+            }
+        }
+        (V::Object(a), V::Object(b)) if a.keys().eq(b.keys()) &&
+            a.keys().all(|key| key.is_ascii() && key != "__proto__") && a.keys().is_sorted() => {
+            uint(tag + 2, out);
+            for (i, (x, y)) in a.values().zip(b.values()).enumerate() {
+                if x != y {
+                    patch_value(x, y, i - pos, out);
+                    pos = i + 1;
+                }
+            }
+        }
+        _ => {
+            let text = new.to_string();
+            uint(tag + 1, out);
+            uint(text.len(), out);
+            out.extend_from_slice(text.as_bytes());
+            return;
+        }
+    }
+    out.push(0);
+}
+
+pub fn packet(text: String, patch: Vec<u8>) -> axum::extract::ws::Message {
+    use axum::extract::ws::Message;
+    if patch.is_empty() {
+        return Message::Text(text.into());
+    }
+    let mut data = Vec::with_capacity(4 + text.len() + patch.len());
+    data.extend((text.len() as u32).to_le_bytes());
+    data.extend_from_slice(text.as_bytes());
+    data.extend(patch);
+    let mut bytes = (data.len() as u32).to_le_bytes().to_vec();
+    bytes.extend(miniz_oxide::deflate::compress_to_vec(&data, 1));
+    Message::Binary(bytes.into())
+}
+
+fn delta(before: &View, next: &View, patch: Option<&mut Vec<u8>>) -> Option<V> {
     let (old, new) = (&before.state, &next.state);
     if before.revision >= next.revision
         || old["match_id"] != new["match_id"]
@@ -93,7 +164,18 @@ fn delta(before: &View, next: &View) -> Option<V> {
         return None;
     }
     let mut frame = changes(a, b, "robots")?;
-    frame["robots"] = V::Array(
+    if let Some(out) = patch {
+        let mut pos = 0;
+        for (i, key) in POSE.iter().enumerate() {
+            if a.get(*key) != b.get(*key) {
+                patch_value(&a[*key], &b[*key], i - pos, out);
+                pos = i + 1;
+            }
+            frame.as_object_mut()?.remove(*key);
+        }
+        out.push(0);
+    } else {
+        frame["robots"] = V::Array(
         prev.iter()
             .zip(bots)
             .map(|(left, right)| {
@@ -107,7 +189,8 @@ fn delta(before: &View, next: &View) -> Option<V> {
                 json!({"replace":right})
             })
             .collect(),
-    );
+        );
+    }
     let mut state = V::Object(
         new.as_object()?
             .iter()
@@ -120,11 +203,16 @@ fn delta(before: &View, next: &View) -> Option<V> {
     Some(state)
 }
 
-pub fn encode(next: &Arc<View>, previous: &mut Option<Arc<View>>) -> String {
+#[cfg(test)]
+fn encode(next: &Arc<View>, previous: &mut Option<Arc<View>>) -> String {
+    encode_wire(next, previous, None)
+}
+
+pub fn encode_wire(next: &Arc<View>, previous: &mut Option<Arc<View>>, patch: Option<&mut Vec<u8>>) -> String {
     let Some(before) = previous.replace(next.clone()) else {
         return next.full();
     };
-    let mut state = delta(&before, next);
+    let mut state = delta(&before, next, patch);
     // Keep recent combat events across backpressure, even if the frame itself
     // needs a full reset. Leave frame.events scoped to the current tick.
     if next.revision > before.revision.saturating_add(1)

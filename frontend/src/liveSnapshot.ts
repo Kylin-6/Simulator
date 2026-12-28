@@ -1,4 +1,74 @@
 import type {Frame,MatchEvent,RenderFeed,ServerState} from './types';
+import {inflateSync} from 'fflate';
+
+// One independent raw DEFLATE stream per projected update. No history is
+// shared between seats. The two little-endian sizes bound inflate and JSON.
+const poseKeys=['robots','outposts','runes','projectiles','radar'];
+export function binarySnapshots(){
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let scratch=new Uint8Array(0);
+  return (wire:ArrayBuffer)=>{
+    const size=new DataView(wire).getUint32(0,true);
+    if(size<5||size>1024*1024||wire.byteLength>2*1024*1024)throw Error('snapshot size');
+    if(scratch.length<size+1)scratch=new Uint8Array(Math.max(16384,size+1));
+    const data=inflateSync(new Uint8Array(wire,4),{out:scratch.subarray(0,size+1)});
+    if(data.length!==size)throw Error('snapshot length');
+    const view=new DataView(data.buffer,data.byteOffset,size);
+    let at=4;
+    function literal(len:number){
+      if(at+len>size)throw Error('snapshot literal');
+      const start=at;
+      at+=len;
+      return JSON.parse(decoder.decode(data.subarray(start,at)));
+    }
+    function uint(){
+      let value=0;
+      for(let shift=0;shift<=21&&at<size;shift+=7){
+        const b=data[at++];
+        value+=(b&127)<<shift;
+        if(b<128)return value;
+      }
+      throw Error('snapshot integer');
+    }
+    function number(){
+      const n=view.getFloat64(at,true);
+      at+=8;
+      if(!Number.isFinite(n))throw Error('snapshot number');
+      return n;
+    }
+    function patch(old:any,depth:number):any{
+      if(!old||typeof old!=='object'||depth>32)throw Error('snapshot base');
+      const array=Array.isArray(old);
+      const keys=depth===0?poseKeys:array?null:Object.keys(old).sort();
+      const copy:any=depth===0?{}:array?old.slice():{...old};
+      let index=0;
+      for(let tag=uint();tag;tag=uint()){
+        index+=Math.floor(tag/8);
+        if(index>=(keys?keys.length:old.length))throw Error('snapshot index');
+        const key=keys?keys[index]:index;
+        if(key==='__proto__')throw Error('snapshot key');
+        index++;
+        switch(tag%8){
+          case 1:copy[key]=literal(uint());break;
+          case 2:copy[key]=patch(old[key],depth+1);break;
+          case 3:copy[key]=number();break;
+          case 4:
+            if(!Array.isArray(old[key])||old[key].length*8>size-at)throw Error('snapshot vector');
+            copy[key]=old[key].map(number);break;
+          default:throw Error('snapshot tag');
+        }
+      }
+      return copy;
+    }
+    const message=literal(view.getUint32(0,true));
+    if(message.type!=='snapshot'||message.state?.base_revision===undefined)throw Error('snapshot header');
+    return {message,apply(previous:Frame):Partial<Frame>{
+      const result=patch(previous,0);
+      if(at!==size)throw Error('snapshot tail');
+      return result;
+    }};
+  };
+}
 
 // Snapshots behind the live pace slope. Twenty-four is about 1.2 s of stream: long enough for the
 // slope's arrival noise to fall under a percent, short enough to follow a real speed change.
@@ -8,7 +78,7 @@ export type PaceMark={t:number;tick:number};
 // Split the paint clocks. The scene and pilot read live data on every draw,
 // while a passive ground HUD needs just the latest sample about every 100 ms.
 // Accumulate effects for ONE display interval only, never for the HUD interval.
-export function mobileSnapshotView(commit:(state:ServerState)=>void){
+export function mobileSnapshotView(commit:(state:ServerState)=>void,passive=commit){
   let ticket:number|undefined,latest:ServerState|undefined,last=-Infinity;
   let effects:MatchEvent[]|undefined;
   function cancel(){
@@ -25,7 +95,7 @@ export function mobileSnapshotView(commit:(state:ServerState)=>void){
     last=now;
     const next=latest;
     latest=undefined;
-    commit(next);
+    passive(next);
   }
   function push(state:ServerState,events:MatchEvent[],urgent=false){
     if(document.hidden||state.paused||state.loading||state.prematch||!state.busy||state.frame.status!=='running'){
@@ -123,10 +193,13 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
   let watchdog:number|undefined;
   let recovering=false;
   let mobileDelta=subscription?.mobileDelta===true;
+  let binary=mobileDelta;
+  let decode:ReturnType<typeof binarySnapshots>|undefined;
   const connect=()=>{
     if(disposed)return;
     const stream=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}${path}`);
     socket=stream;
+    if(binary)stream.binaryType='arraybuffer';
     // A cloud socket can remain OPEN even after snapshots stop. Once the
     // seven-tick input window has elapsed, waiting on TCP recovery can freeze
     // the entire field for seconds. Rejoin with a fresh static/dynamic pair.
@@ -149,16 +222,23 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
     // for ordinary snapshots on reconnect instead of repeating the failure.
     function invalidDelta(){mobileDelta=false;stream.close();}
     if(subscription)stream.onopen=()=>{
-      if(!disposed&&socket===stream)stream.send(JSON.stringify(mobileDelta?{...subscription.hello,mobile_delta:1}:subscription.hello));
+      if(!disposed&&socket===stream)stream.send(JSON.stringify(mobileDelta?
+        {...subscription.hello,mobile_delta:1,binary_delta:binary?1:undefined}:subscription.hello));
     };
     stream.onmessage=event=>{
       if(disposed||stream!==socket)return;
-      const message=JSON.parse(event.data);
+      let packet:ReturnType<ReturnType<typeof binarySnapshots>>|undefined;
+      if(typeof event.data!=='string'){
+        if(!binary||!mobileDelta)return invalidDelta();
+        try{packet=(decode??=binarySnapshots())(event.data);}
+        catch{binary=false;stream.close();return;}
+      }
+      const message=packet?packet.message:JSON.parse(event.data);
       if(message.type==='static'){cached=message.state;offered=message.pose_version===1;return;}
       if(message.type!=='snapshot')return;
       const state:ServerState=message.state;
       if(subscription){
-        state.wireChars=event.data.length;
+        state.wireChars=packet?event.data.byteLength:event.data.length;
         if(message.input_ack)state.input_ack=message.input_ack;
         if(state.base_revision!==undefined){
           // Older hosts may start sending deltas without advertising pose v1.
@@ -167,7 +247,10 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
           deltaStream=true;
           if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id)return invalidDelta();
           state.metadata=base.metadata;
-          if(message.state.pose){
+          if(packet){
+            try{state.frame={...base.frame,...state.frame,...packet.apply(base.frame)};}
+            catch{binary=false;stream.close();return;}
+          }else if(message.state.pose){
             try{
               state.frame={...base.frame,...state.frame,...unpackPose(base.frame,message.state.pose)};
               state.events??=state.frame.events;
@@ -212,12 +295,14 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
         window.clearTimeout(watchdog);
         if(state.busy&&!state.paused&&!state.loading&&!state.prematch&&state.frame.status==='running')arm(650);
       }
-      accept(state);
+      // The wire baseline is complete. Release the sender's slot before
+      // React, audio or scene updates can occupy this WebView turn.
       if(subscription&&state.busy&&stream.readyState===WebSocket.OPEN){
         stream.send(JSON.stringify(packed?state.revision:
           offered?{seen:state.revision,packed:true}:{seen:state.revision}));
         packed=offered;
       }
+      accept(state);
       if(subscription&&!state.busy){
         // A completed LAN session must not follow a new match into another lobby.
         disposed=true;stream.close();return;
@@ -229,6 +314,7 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       if(disposed||stream!==socket)return;
       window.clearTimeout(watchdog);
       if(subscription&&event.code===1008){subscription.expired();return;}
+      if(binary&&online&&!deltaStream)binary=false;
       onConnection(false);
       retry=window.setTimeout(connect,subscription&&online?180:1500);
     };

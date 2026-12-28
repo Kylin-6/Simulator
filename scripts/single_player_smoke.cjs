@@ -162,7 +162,23 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await page.waitForTimeout(1000);
     await snap('opening');
     assert.deepEqual(await page.locator('.walk-versus span').allTextContents(),['红方　/　4 台','蓝方　/　4 台']);
+    async function checkOpening(){
+      for(const side of ['red','blue']){
+        const team=page.locator('.walk-versus .side-'+side);
+        assert.ok(await team.locator('.bc-emblem.'+side).isVisible());
+        const portraits=await team.locator('.squad-photo>div').evaluateAll(nodes=>nodes.filter(node=>{
+          const rect=node.getBoundingClientRect();
+          return rect.width>0&&rect.height>0&&getComputedStyle(node).backgroundImage!=='none';
+        }).length);
+        assert.equal(portraits,4,side+' fielded portraits');
+      }
+    }
+    await checkOpening();
     if(process.argv.includes('--full-intro')){
+      await page.locator('.walk-versus.duel').waitFor();
+      await page.waitForTimeout(850);
+      await checkOpening();
+      await snap('duel');
       await page.locator('.walk-team.side-red').waitFor();
       await page.waitForTimeout(720);
       const card=await page.locator('.walk-team.side-red').boundingBox();

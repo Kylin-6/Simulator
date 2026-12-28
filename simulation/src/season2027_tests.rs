@@ -1720,6 +1720,29 @@ fn solo_2027_pairing_recovery_and_new_record_only_budget_reset() {
 }
 
 #[test]
+fn tcr_four_leg_supply_rfid_clears_weakness_throughout_folding() {
+    let mut m = Engine::new_with_terrain(42,60.0,"rmuc2027",lineup(&[
+        (1,2711),(3,2738),(4,305),(6,2762),(7,2771),
+    ]),None,true).unwrap();
+    for team in ["red", "blue"] {
+        let i = robot(&m, &format!("{team}-3"));
+        let [x,y] = zone_center(&m, &format!("{team}_supply"));
+        place(&mut m, i, x, y);
+        for step in 0..=60 {
+            let r = &mut m.robots[i];
+            r.transform_progress = step as f64 / 60.0;
+            r.zone_contacts.clear();
+            r.weak = true;
+            m.update_buffs_2027();
+            assert!(m.contacted_zone_2027(i, "supply", Some(team)), "{team} step {step}");
+            assert!(!m.robots[i].weak);
+        }
+        m.robots[i].z += 0.1;
+        assert!(!m.raw_zone_2027(i, "supply", Some(team)));
+    }
+}
+
+#[test]
 fn rm26_folded_vehicles_clear_tunnel_and_recover() {
     for model in [2736,2737,2738,2775,2776] {
         let sentry = model == 2775 || model == 2776;

@@ -103,7 +103,13 @@ export class MobileFrames {
     if('fenceSync' in gl){
       this.device=gl;
       const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-      if(fence){this.queue.push({fence,generation:this.prepared});gl.flush();return;}
+      if(fence){
+        this.queue.push({fence,generation:this.prepared});
+        // Bootstrap serially. During play the WebView flushes the canvas
+        // at the end of rAF, including our fence in that same submission.
+        if(!this.prepared||this.completed!==this.prepared)gl.flush();
+        return;
+      }
     }
     if(!gl.isContextLost())this.completed=this.prepared;
   }

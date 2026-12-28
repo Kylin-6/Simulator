@@ -320,7 +320,7 @@ async fn relay(mut ws: WebSocket, dest: Arc<Upstream>, path: String) -> ResultNe
     loop {
         tokio::select! {
         msg=ws.recv()=>match msg{Some(Ok(Message::Text(s)))=>other.send(Remote::Text(s.to_string().into())).await?,Some(Ok(Message::Ping(_)|Message::Pong(_)))=>(),_=>break},
-        msg=other.next()=>match msg{Some(Ok(Remote::Text(s)))=>ws.send(Message::Text(s.to_string().into())).await?,Some(Ok(Remote::Ping(_)|Remote::Pong(_)))=>(),_=>break}
+        msg=other.next()=>match msg{Some(Ok(Remote::Text(s)))=>ws.send(Message::Text(s.to_string().into())).await?,Some(Ok(Remote::Binary(data)))=>ws.send(Message::Binary(data)).await?,Some(Ok(Remote::Ping(_)|Remote::Pong(_)))=>(),_=>break}
         }
     }
     Ok(())
