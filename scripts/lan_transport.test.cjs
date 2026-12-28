@@ -77,6 +77,26 @@ test('two in flight, latest continuous sample retained, edges bypass stale level
   conn.dispose();
 });
 
+test('stalled open socket is replaced without waiting for TCP close and late frames are ignored',()=>{
+  const {conn,sockets,states,timers,connect,snapshot}=client();
+  const old=sockets[0],watch=[...timers.keys()][0];
+  assert.equal(timers.get(watch),650);
+  timers.delete(watch);
+  watch();
+  assert.equal(conn.network.read().reconnects,1);
+  assert.equal(old.readyState,3);
+  old.recv({type:'snapshot',state:{busy:true,match_id:'room',frame:{tick:55}}});
+  assert.equal(states.length,1);
+  connect();
+  assert.equal(states.length,2);
+  snapshot(3,{tick:3,status:'running',robots:[{}]},{paused:true});
+  assert.equal(timers.size,0);
+  snapshot(4,{tick:4,status:'running',robots:[{}]});
+  assert.equal(timers.size,1);
+  conn.dispose();
+  assert.equal(timers.size,0);
+});
+
 test('invalid baseline closes, reconnect restarts with static and full data',()=>{
   const {conn,sockets,states,timers,snapshot,connect}=client();
   snapshot(9,{tick:4,robots:[]},{base_revision:6});
@@ -100,9 +120,9 @@ test('full stream can switch to deltas without leaking pilot model overrides int
   conn.dispose();
 });
 
-test('only touch seats opt in, missing or invalid deltas fall back to a fresh full stream',()=>{
+test('desktop and touch seats request deltas and recover with a new full stream',()=>{
   const desktop=client();
-  assert.equal(desktop.sockets[0].sent[0].mobile_delta,undefined);
+  assert.equal(desktop.sockets[0].sent[0].mobile_delta,1);
   desktop.conn.dispose();
   for(const [base_revision,robots] of [[99,[{patch:{}}]],[1,[]],[1,[{}]],[1,[{patch:null}]]]){
     const {conn,sockets,states,timers,snapshot,connect}=client(true);

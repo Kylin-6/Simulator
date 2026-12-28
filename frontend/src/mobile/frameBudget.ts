@@ -43,7 +43,7 @@ export class MobileFrames {
     if(hidden||dt<=0){this.slow=this.fast=0;return;}
     // Include repeated stalls above 250 ms, which the normal DPR loop discards.
     this.slow=dt>.08?this.slow+1:0;
-    this.fast=dt<.035?this.fast+1:0;
+    this.fast=dt<1/38?this.fast+1:0;
     if(this.slow>=3)this.overloaded=true;
     if(this.fast>=120){this.overloaded=false;this.misses=0;}
   }
@@ -71,7 +71,9 @@ export class MobileFrames {
     this.time+=this.drawDelta;
     this.draws++;
     if(this.time>=.6){
-      this.misses=this.time/this.draws>1/26?this.misses+1:0;
+      // Switch down before the 30 Hz floor. Leave headroom for the next
+      // fight, and require 120 fast submissions before moving back up.
+      this.misses=this.time/this.draws>1/33?this.misses+1:0;
       if(this.misses>=2)this.overloaded=true;
       this.time=this.draws=0;
     }

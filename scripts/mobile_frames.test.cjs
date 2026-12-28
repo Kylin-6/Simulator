@@ -97,6 +97,16 @@ test('sustained long frames lower cost, single hitches and hidden tabs do not',(
  for(let i=0;i<120;i++)q.sample(1/60,false)
  assert.equal(q.overloaded,false)
 })
+test('a handset hovering around 30 Hz lowers cost and does not oscillate',()=>{
+ const g=gpu(),q=new MobileFrames()
+ g.waiting=false
+ for(let i=0;i<180;i++){q.plan(g,1/30,false);q.submitted(g)}
+ assert.equal(q.overloaded,true)
+ for(let i=0;i<180;i++){q.plan(g,1/35,false);q.submitted(g)}
+ assert.equal(q.overloaded,true)
+ for(let i=0;i<120;i++){q.plan(g,1/50,false);q.submitted(g)}
+ assert.equal(q.overloaded,false)
+})
 test('the budget follows submitted pictures and carries skipped time into wheel motion',()=>{
  const g=gpu(),q=new MobileFrames()
  for(let i=0;i<32;i++){

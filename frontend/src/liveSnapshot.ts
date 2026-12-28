@@ -120,10 +120,28 @@ export function unpackPose(previous:Frame,changes:Record<string,unknown[]>):Part
 export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,onConnection:(online:boolean)=>void,
   subscription?:{hello:object;expired:()=>void;mobileDelta?:boolean}):()=>void{
   let socket:WebSocket|undefined,retry:number|undefined,disposed=false;
+  let watchdog:number|undefined;
+  let recovering=false;
   let mobileDelta=subscription?.mobileDelta===true;
   const connect=()=>{
+    if(disposed)return;
     const stream=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}${path}`);
     socket=stream;
+    // A cloud socket can remain OPEN even after snapshots stop. Once the
+    // seven-tick input window has elapsed, waiting on TCP recovery can freeze
+    // the entire field for seconds. Rejoin with a fresh static/dynamic pair.
+    function arm(delay:number){
+      window.clearTimeout(watchdog);
+      watchdog=window.setTimeout(()=>{
+        if(disposed||socket!==stream)return;
+        socket=undefined;
+        recovering=true;
+        onConnection(false);
+        stream.close();
+        connect();
+      },delay);
+    }
+    if(subscription&&recovering)arm(5000);
     let cached:{match_id:string|null;frame:Partial<Frame>}|undefined;
     let online=false,base:ServerState|undefined,offered=false,packed=false;
     let fullPacket:string|undefined,deltaStream=false;
@@ -131,7 +149,7 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
     // for ordinary snapshots on reconnect instead of repeating the failure.
     function invalidDelta(){mobileDelta=false;stream.close();}
     if(subscription)stream.onopen=()=>{
-      if(!disposed)stream.send(JSON.stringify(mobileDelta?{...subscription.hello,mobile_delta:1}:subscription.hello));
+      if(!disposed&&socket===stream)stream.send(JSON.stringify(mobileDelta?{...subscription.hello,mobile_delta:1}:subscription.hello));
     };
     stream.onmessage=event=>{
       if(disposed||stream!==socket)return;
@@ -189,6 +207,11 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
         if(!cached||cached.match_id!==state.match_id||!cached.frame.court){stream.close();return;}
         state.frame={...state.frame,...cached.frame};
       }
+      if(subscription){
+        recovering=false;
+        window.clearTimeout(watchdog);
+        if(state.busy&&!state.paused&&!state.loading&&!state.prematch&&state.frame.status==='running')arm(650);
+      }
       accept(state);
       if(subscription&&state.busy&&stream.readyState===WebSocket.OPEN){
         stream.send(JSON.stringify(packed?state.revision:
@@ -204,12 +227,13 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
     stream.onerror=()=>stream.close();
     stream.onclose=event=>{
       if(disposed||stream!==socket)return;
+      window.clearTimeout(watchdog);
       if(subscription&&event.code===1008){subscription.expired();return;}
       onConnection(false);
-      retry=window.setTimeout(connect,1500);
+      retry=window.setTimeout(connect,subscription&&online?180:1500);
     };
   };
   connect();
-  return()=>{disposed=true;window.clearTimeout(retry);socket?.close();};
+  return()=>{disposed=true;window.clearTimeout(watchdog);window.clearTimeout(retry);socket?.close();};
 }
 
