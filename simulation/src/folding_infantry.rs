@@ -27,7 +27,8 @@ pub(crate) fn pose(slot:u32,p:f64)->[f64;20] {
     let (i,t)=infantry_sample(p);
     std::array::from_fn(|j|if j==19 {0.} else {rows[i][j]+(rows[i+1][j]-rows[i][j])*t})
 }
-pub(crate) fn plates(slot:u32,p:f64)->[[f64;3];4] {
+pub(super) const PLATE_COUNT: usize = 4;
+pub(crate) fn plates(slot:u32,p:f64)->[[f64;3];PLATE_COUNT] {
     let sample=pose(slot,p);
     std::array::from_fn(|i|std::array::from_fn(|j|sample[7+i*3+j]))
 }
@@ -83,6 +84,8 @@ fn chassis(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64,released:bool)->ColliderB
             parts.push((Isometry::translation(0.181,s*0.103,z),SharedShape::ball(0.017)));
         }
     }
+    // Keep these last so recessed_contact can exclude just the driving
+    // proxies when testing a projectile against the active detector.
     for [x,y,z] in plates(slot,p) {
         parts.push((Isometry::translation(x,y,z),SharedShape::ball(0.018)));
     }
@@ -105,14 +108,35 @@ fn head_frame(r:&Robot)->(Vector<f64>, UnitQuaternion<f64>) {
     }
     (pivot,mount*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-r.pitch*travel))
 }
+// HIK lens centres in field axes (Three X,Z,Y). NJUST's OpticFrame
+// is a sibling of GunPitch, so it follows the deck and yaw only.
+pub(crate) fn assist_lens(r:&Robot)->(Vector<f64>,UnitQuaternion<f64>) {
+    let slot=r.design_slot();
+    if slot==2734 {
+        let (pivot,_,_,mount)=infantry_frame(r);
+        return (pivot+mount*vector![0.177-0.043,0.061+0.006,0.0705-0.056],mount);
+    }
+    if slot==2735 {
+        let (pivot,head,_,_)=infantry_frame(r);
+        return (pivot+head*vector![0.0514,-0.050,0.03665],head);
+    }
+    let (pivot,head)=head_frame(r);
+    let offset=match slot {
+        2736|2775=>vector![0.161,-0.075,0.001],
+        2737|2738=>vector![0.190958,-0.077642,0.009],
+        2776=>vector![0.159,-0.042,0.],
+        _=>unreachable!(),
+    };
+    (pivot+head*offset,head)
+}
 pub(crate) fn eye(r:&Robot)->Option<[f64;3]> {
     if r.design_slot()==2735 {
         // ORIGIN VT03 glass, body centred 10.9 mm ahead of the roller axes.
-        let (pivot,head,_)=infantry_frame(r);
+        let (pivot,head,_,_)=infantry_frame(r);
         return Some((pivot+head*vector![0.0452495,0.,0.0344504]).into());
     }
     if r.design_slot()==2734 {
-        let (pivot,head,_)=infantry_frame(r);
+        let (pivot,head,_,_)=infantry_frame(r);
         let (i,t)=infantry_sample(r.transform_progress);
         let a=Vector::from(NJUST_EYE[i]);
         let offset=a+(Vector::from(NJUST_EYE[i+1])-a)*t;
@@ -128,10 +152,10 @@ pub(super) fn muzzle(r:&Robot)->([f64;3],[f64;3]){
         let (pivot,head)=head_frame(r);
         return ((pivot+head*vector![r.muzzle_reach_m,0.,OPTICS[i][3]]).into(),(head*Vector::x()).into());
     }
-    let (pivot,head,h)=infantry_frame(r);
+    let (pivot,head,h,_)=infantry_frame(r);
     ((pivot+head*vector![r.muzzle_reach_m,0.,h]).into(),(head*Vector::x()).into())
 }
-fn infantry_frame(r:&Robot)->(Vector<f64>,UnitQuaternion<f64>,f64) {
+fn infantry_frame(r:&Robot)->(Vector<f64>,UnitQuaternion<f64>,f64,UnitQuaternion<f64>) {
     let a=pose(r.design_slot(),r.transform_progress);
     let (x,y,z,h)=if r.design_slot()==2735 {(0.031,0.,0.100,0.)} else {(0.043,-0.006,0.127,0.011)};
     let yaw=r.aim-r.heading;
@@ -140,7 +164,7 @@ fn infantry_frame(r:&Robot)->(Vector<f64>,UnitQuaternion<f64>,f64) {
         *UnitQuaternion::from_axis_angle(&Vector::z_axis(),yaw.sin().atan2(yaw.cos())*travel);
     let head=mount*UnitQuaternion::from_axis_angle(&Vector::y_axis(),-r.pitch*travel);
     let pivot=vector![r.x,r.y,r.z]+q(r)*vector![0.,0.,a[1]]+mount*vector![x,y,z];
-    (pivot,head,h)
+    (pivot,head,h,mount)
 }
 
 #[test]

@@ -2,7 +2,7 @@ import {tr,keyLabel,movement} from './player/options';
 import {createContext,useContext,useEffect,useRef,useState} from 'react';
 import {Settings,Monitor,Radio,Cpu,Keyboard,Signal,Coins,Flag,Gamepad2,Maximize2,Minimize2,RotateCcw,Volume2,VolumeX,X} from 'lucide-react';
 import {cargoLabel,unitsOnBoard,ROLE_NAMES,type Frame,type Robot} from './types';
-import {runeOperator,runeWindow} from './pilotRune';
+import {runeOperator} from './pilotRune';
 import {TEAM_LABEL} from './matchStats';
 import {GimbalSensitivity,type GimbalSetting} from './GimbalSensitivity';
 import {canExtractCore,coreName,coreTravel,nextCoreStep,onAssemblyCard,pairDeadlines,pairedStep,type AssemblySnapshot,type CoreJob,type CoreSummary} from './pilotHud';
@@ -18,33 +18,6 @@ import type {ReactNode} from 'react';
 import {balanceInfantry,lowersChassis,directFold,foldGuide} from './pilotHud';
 
 const roleName=(robot:Robot)=>robot.role==='heavy'?'重装':ROLE_NAMES[robot.role];
-
-export function RuneProgress({frame,robot,hold}:{frame:Frame;robot:Robot;hold:number|null}){
-  const state=frame.runes?.[robot.team];
-  if(!state||!runeOperator(robot))return null;
-  if(state.status==='idle'&&hold!==null){
-    const small=frame.time<180;
-    return <div className="pilot-work pilot-rune">
-      <div className="pilot-work-head"><b>{touch?'继续长按 · 启动':'按住 F · 启动'}{small?'小':'大'}能量机关</b><em>{hold===1?'等待裁判确认':Math.floor(hold*100)+'%'}</em></div>
-      <div className="pilot-work-track"><i style={{width:hold*100+'%'}}/></div>
-      <small>剩余 {small?state.small_chances:state.large_chances} 次机会 · 启动后 20 秒内完成击打</small>
-    </div>;
-  }
-  if(state.status!=='activating')return null;
-  const {pair,total,left}=runeWindow(state,frame.time);
-  const large=state.mode==='large';
-  const progress=large?state.rounds+Number(pair):state.hit_count;
-  return <div className="pilot-work pilot-rune">
-    <div className="pilot-work-head">
-      <b>{large?'大':'小'}能量机关 · {progress}/5 {large?'组':'臂'}</b>
-      <em>{pair?'可补射':'击打亮靶'} {left.toFixed(1)} s</em>
-    </div>
-    <div className="pilot-work-track"><i style={{width:100*left/(pair?1:2.5)+'%'}}/></div>
-    <small>剩余 {total.toFixed(1)} s · {large
-      ?<>已中 {state.hit_count} 臂{state.hit_count>0&&' · 均环 '+(state.ring_sum/state.hit_count).toFixed(1)}{state.min_ring>1&&' · 至少 '+state.min_ring+' 环'}</>
-      :'用 17 mm 依次击打亮起的装甲'}</small>
-  </div>;
-}
 
 export function DriveStart({robot,countdown,legs,climb,armed}:{robot:Robot;countdown:number|null;legs:boolean;climb:boolean;armed:boolean}){
   const counting=countdown!==null&&countdown>0;
@@ -76,7 +49,7 @@ export function FoldStatus({robot,wanted}:{robot:Robot;wanted:boolean|null}){
     :wanted===false?(progress===1?'等待升台 · 留意上方净空':'云台升起中 · 留意上方净空'):'云台下降中')
     :low?(progress===0?(wanted?'等待降姿':raised?'已恢复常态':'')
     :wanted===false?'正在复位 · 留意上方净空':'降姿过洞')
-    :progress===0?(wanted?'请求折叠云台':raised?'云台已展开':'')
+    :progress===0?(wanted?(robot.model_slot===2733?'正在对准过洞轮位':'请求折叠云台'):raised?'云台已展开':'')
     :progress>=1?(wanted===false?'等待展开 · 留意上方净空':directFold(robot)&&!touch?`云台已折叠 · ${keyLabel('KeyE')} 展开`:'云台已折叠')
     :wanted===false?`展开中 · 折叠量 ${Math.round(progress*100)}% · 留意上方净空`
     :`折叠量 ${Math.round(progress*100)}%`;
@@ -162,7 +135,7 @@ export function SeatSettings({robot,league,portrait,lan,sound,onSound,fullscreen
               <div className="seat-row">远程补给<b>{touch?'更多':keyLabel('KeyH')}</b></div>}
           </section>
         </div>
-        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'}/></details>}
+        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={robot.role==='sentry'}/></details>}
         <footer>
           {pre?status:<><Signal/>{masked?'图传中断':'图传正常'}</>}
           <button aria-label="恢复默认云台灵敏度" title="恢复默认云台灵敏度" onClick={()=>sensitivity.change(100)}>恢复默认</button>
@@ -171,11 +144,11 @@ export function SeatSettings({robot,league,portrait,lan,sound,onSound,fullscreen
       </div>;
 }
 
-export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,gold,fullscreen,onFullscreen,
+export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,buyWait=0,gold,fullscreen,onFullscreen,
   sound,onSound,onResume,onWatch,onExit,confirming,onConfirm,sensitivity}:{
   league?:boolean;portrait?:string;sensitivity:GimbalSetting;
   lan?:boolean;robot:Robot;paused:boolean;canBuy:boolean;atSupply:boolean;masked:boolean;legs:boolean;climb:boolean;sentry:boolean;
-  clearing:boolean;reviveCost:number;gold:number;fullscreen:boolean;onFullscreen:()=>void;
+  clearing:boolean;reviveCost:number;buyWait?:number;gold:number;fullscreen:boolean;onFullscreen:()=>void;
   sound:boolean;onSound:()=>void;onResume:(revive:boolean)=>void;onWatch:()=>void;onExit:()=>void;confirming:boolean;onConfirm:(confirm:boolean)=>void;
 
 }){
@@ -183,6 +156,8 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
   const panel=useRef<HTMLDivElement>(null);
   useEffect(()=>{panel.current?.querySelector<HTMLButtonElement>(confirming?'.drive-confirm button':'.pilot-act-resume')?.focus({preventScroll:true});},[confirming]);
   const armed=robot.role!=='engineer';
+  const buyLabel=buyWait>0?`${buyWait} 秒后可买活`:`立即复活 · ${reviveCost} 金币`;
+  const buyDisabled=buyWait>0||gold<reviveCost;
   const close=()=>confirming?onConfirm(false):onResume(false);
   return <>
     <div className="pilot-backdrop drive-menu-shade" onClick={close}/>
@@ -195,7 +170,7 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }}>
       {options&&!confirming?<SeatSettings {...{robot,league,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,gold,atSupply,legs}}>
-          {clearing&&!masked&&<button disabled={gold<reviveCost} onClick={()=>onResume(true)}>立即复活 · {reviveCost} 金币</button>}
+          {clearing&&!masked&&<button disabled={buyDisabled} onClick={()=>onResume(true)}>{buyLabel}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}>退出驾驶</button>
           {!lan&&<button disabled={!paused} onClick={onWatch}>观战模式</button>}
           <button className="pilot-act-resume" aria-label="继续比赛" onClick={()=>onResume(false)}>继续操控</button>
@@ -224,17 +199,17 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
         <PerformanceSettings robot={robot} season={options?.season} selection={options?.selection}/>
         <GimbalSensitivity {...sensitivity}/>
         <div className="pilot-actions">
-          {clearing&&!masked&&<button className="pilot-clear-revive" disabled={gold<reviveCost} onClick={()=>onResume(true)}><Coins size={13}/>立即复活 · {reviveCost} 金币</button>}
+          {clearing&&!masked&&<button className="pilot-clear-revive" disabled={buyDisabled} onClick={()=>onResume(true)}><Coins size={13}/>{buyLabel}</button>}
           <button className="pilot-act-resume" aria-label={tr('继续比赛','繼續比賽','Resume','試合再開')} onClick={()=>onResume(false)}><RotateCcw size={13}/>{tr('继续操控','繼續操控','Resume','操作再開')}</button>
           {!touch&&<button className="pilot-act-fullscreen" onClick={onFullscreen}>{fullscreen?<Minimize2 size={13}/>:<Maximize2 size={13}/>}{fullscreen?tr('退出全屏','退出全螢幕','Exit fullscreen','全画面解除'):tr('全屏','全螢幕','Fullscreen','全画面')}</button>}
           {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>{tr('退出驾驶','退出駕駛','Leave seat','操縦終了')}</button>
         </div>
-        {touch?<TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'}/>:robot.role==='aerial'?<div className="pilot-keys">
+        {touch?<TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={sentry}/>:robot.role==='aerial'?<div className="pilot-keys">
           <span><kbd>Q / E</kbd>三侧云台与四分屏</span><span><kbd>V / 右键</kbd>指挥菜单</span>
           <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{league?'双方战况与占领进度':tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
           <span><kbd>H</kbd>甲板近景</span><span><kbd>M / N</kbd>地图 / 四机图传</span><span><kbd>J</kbd>哨兵指挥</span>
-          <span><kbd>I</kbd>飞镖目标</span><span><kbd>L</kbd>开舱 / 发射</span>
+          <span><kbd>I</kbd>飞镖目标</span><span><kbd>K</kbd>飞镖架近景 / 返回</span><span><kbd>L</kbd>开舱 / 发射</span>
           <p>菜单中按 ← → 选机，按 1 进攻、2 侦察、3 反导、4 召回。点击画面锁定云台，滚轮换侧。按 L 选靶，1 至 5 选择，再按 L 确认开舱。全开后按 L 发射。</p>
         </div>:<>
         <div className="pilot-hints-title">{tr('驾驶操作','駕駛操作','Driving controls','操縦方法')}</div>
@@ -256,9 +231,9 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
           {robot.role==='heavy'&&<>
             {league?<span><kbd>I</kbd>工作台拆除发射机构</span>:<><span><kbd>I</kbd>按住取矿或选择装配</span><span><kbd>Shift + I</kbd>双臂重装归还一枚</span></>}<span><kbd>按住 J</kbd>工位安装 42 mm</span>
             <span><kbd>R</kbd>吊射瞄具</span>
-            {robot.dual_launcher&&<span><kbd>{keyLabel('KeyE')}</kbd>保持起身 / 收起</span>}
+            {robot.dual_launcher&&<span><kbd>{keyLabel('KeyE')}</kbd>起身 / 收起</span>}
           </>}
-          {sentry&&<span><kbd>Y</kbd>姿态选择与强化</span>}
+          {sentry&&<span><kbd>按住 Y</kbd>鼠标选姿态，松开确认</span>}
           <span><kbd>P</kbd>关闭菜单并继续操控</span>
           <p>底部箭头指向车头。{armed&&'圆弧表示枪管热量。接近上限时自动停火。'}{league?'在己方补给区购弹、回血，争夺中央和高地。':'脱战 6 秒后可远程补给。'}{robot.role==='heavy'?'装好 42 mm 后可使用吊射，准星表示落点。':''}</p>
         </div></>}
@@ -295,8 +270,8 @@ function stepLights(s:AssemblySnapshot,c:CoreSummary){
   return '就位指示 · 三组灯 1 Hz';
 }
 
-export function CoreConsole({s,robot,time,selected,work,onSelect,onWork,onExtract,onClose,notice}:{
-  s:AssemblySnapshot;robot:Robot;time:number;selected:number;work:CoreJob|null;
+export function CoreConsole({s,robot,progress,time,selected,work,onSelect,onWork,onExtract,onClose,notice}:{
+  s:AssemblySnapshot;robot:Robot;progress:ReactNode;time:number;selected:number;work:CoreJob|null;
   onSelect:(index:number)=>void;onWork:(job:CoreJob|null)=>void;onExtract:()=>void;onClose:()=>void;notice:string;
 }){
   const [withdraw,setWithdraw]=useState(false);
@@ -335,11 +310,7 @@ export function CoreConsole({s,robot,time,selected,work,onSelect,onWork,onExtrac
     {s.difficulty===4&&<div className="core-stock">
       <span>间距 {Math.round((s.core_spacing_m??.35)*1000)} mm · 到位起计 45 秒 · 步骤 2、3、5、6 各限 5 秒配对</span>
     </div>}
-    {!ready&&<div className="core-progress" role="status">
-      <b>{s.stage==='unloading'?['机械臂伸向弹仓','夹紧能量单元','从弹仓取出'][s.unload_step]:'科技核心定位中'}</b>
-      <span>到位后才能插入</span>
-      <progress max="1" value={s.operation_progress}/>
-    </div>}
+    {progress}
     {s.cores.map(c=>{
       const stage=nextCoreStep(s,c);
       const deadlines=pairDeadlines(s,c.core,time);

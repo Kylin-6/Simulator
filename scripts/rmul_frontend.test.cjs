@@ -20,7 +20,7 @@ const normal={...raw.health,...hardware,skins:hardware.builtin_skins};
 const league=leagueCatalog(normal);
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props));
 const field={season:'2027',court:{name:'rmul2027'}};
-const {startSeries,finishRound,chargePause,confirmRulings,seriesScore,nextFormation,liveRound}=require('../frontend/src/player/leagueSeries.ts');
+const {startSeries,finishRound,confirmRulings,seriesScore,nextFormation,liveRound}=require('../frontend/src/player/leagueSeries.ts');
 const {SeriesRecap}=require('../frontend/src/player/SeriesRecap.tsx');
 const finished=winner=>({status:'finished',reason:'timeout',winner,robots:[]});
 const fixture=format=>startSeries(formation(newPlan(league),league),format);
@@ -38,7 +38,7 @@ test('RMUL group games count wins, allow ties and always stop after two games',(
     assert.equal(finishRound(end,finished('red')),end);
     const html=render(SeriesRecap,{config:plan,series:first,frame:finished(b)});
     assert.match(html,/再来一场/);
-    assert.doesNotMatch(html,/进入下一局/);
+    assert.doesNotMatch(html,/进入下一局|技术暂停/);
   }
 });
 test('RMUL knockout repeats every drawn game until two wins, with no win for leaving early',()=>{
@@ -60,7 +60,7 @@ test('RMUL knockout repeats every drawn game until two wins, with no win for lea
   assert.deepEqual([sweep.red,sweep.blue,sweep.over],[2,0,true]);
 });
 test('RMUL cross-game bans remove numbers, not saved models, and suspension expires after one game',()=>{
-  const c=fixture('bo3'),first=finishRound(c.rmul_series,finished('blue'),'red');
+  const c=fixture('bo3'),first=finishRound(c.rmul_series,finished('blue'));
   const s=confirmRulings(first,[{kind:'suspended',team:'red',slot:3},{kind:'banned',team:'blue',slot:7}]);
   const next=nextFormation(c,s);
   assert.equal(next.slot,1);
@@ -70,15 +70,13 @@ test('RMUL cross-game bans remove numbers, not saved models, and suspension expi
   assert.equal(init.rmul_series,s);
   assert.deepEqual(init.lineups.red.map(x=>x.slot),[1,7]);
   assert.deepEqual(init.lineups.blue.map(x=>x.slot),[1,3]);
-  const after=finishRound(s,finished('red'),'red');
-  assert.equal(after.pauses.red,2);
-  assert.equal(chargePause(after,'red'),after);
+  const after=finishRound(s,finished('red'));
   const last=nextFormation(next,after);
   assert.equal(last.slot,3);
   assert.equal(last.modes.blue[7],'off');
   assert.equal(c.modes.blue[7],'ai');
   assert.equal(c.modes.red[3],undefined);
-  assert.equal(nextFormation(c,confirmRulings(s,[{kind:'banned',team:'red',slot:1}])),undefined);
+  assert.equal(nextFormation(c,confirmRulings(s,[{kind:'banned',team:'red',slot:1}])).slot,7);
   const score=seriesScore(confirmRulings(after,[],'blue'));
   assert.deepEqual([score.red,score.blue,score.over],[2,0,true]);
 });
@@ -93,9 +91,9 @@ test('league formation keeps both teams and the offline engine on the same map',
   const rules=league.seasons['2027'];
   assert.deepEqual(rules.slots,[1,3,7]);
   assert.deepEqual(normal.seasons['2027'].slots,[1,3,4,6,7]);
-  assert.equal(canPilot(rules,7),false);
+  assert.equal(canPilot(rules,7),true);
   assert.equal(canPilot(normal.seasons['2027'],7),true);
-  for(const team of ['red','blue'])for(const slot of [1,3]){
+  for(const team of ['red','blue'])for(const slot of [1,3,7]){
     const plan=newPlan(league),squad=plan.squads['2027'][team];
     assert.equal(squad.seat,3);
     plan.team=team;squad.seat=slot;
@@ -108,7 +106,7 @@ test('league formation keeps both teams and the offline engine on the same map',
     assert.equal(config.modes[team][slot],undefined);
     for(const side of ['red','blue']){
       assert.deepEqual(init.lineups[side].map(r=>r.slot),[1,3,7]);
-      assert.equal(config.modes[side][7],'ai');
+      assert.equal(config.modes[side][7],side===team&&slot===7?undefined:'ai');
     }
     squad.modes[slot]='off';
     assert.equal(playerSeat(rules,squad),slot===1?3:1);
@@ -128,7 +126,7 @@ test('league seat restoration does not import the standard sentry or overwrite i
     team.seat=7;team.modes[7]='idle';team.modes[1]=team.modes[3]='off';
     slots.set(key,JSON.stringify(training));
     const checked=savedPlan(league).squads['2027'].red;
-    assert.equal(checked.seat,3);
+    assert.equal(checked.seat,7);
     assert.equal(checked.modes[7],'ai');
     assert.equal(savedPlan(normal).squads['2027'].red.seat,7);
   }finally{
@@ -153,7 +151,7 @@ test('league UI uses referee presence, the automatic respawn clock and local amm
   assert.match(touch,/安装/);assert.match(touch,/购弹/);assert.doesNotMatch(touch,/取矿|装配|远程|启动机关/);
 });
 
-test('league preparation exposes six seats, protects the automatic sentry and enforces the two-robot minimum',()=>{
+test('league preparation exposes six seats, allows sentry driving and enforces the two-robot minimum',()=>{
   const plan=newPlan(league),team='red';
   const body=focus=>render(Assembly,{plan,catalog:league,team,focus,pending:false});
   const html=body(3);
@@ -161,8 +159,8 @@ test('league preparation exposes six seats, protects the automatic sentry and en
   assert.match(html,/05:00/);
   assert.doesNotMatch(html,/指挥手/);
   const sentry=body(7);
-  assert.match(sentry,/全自动哨兵/);
-  assert.doesNotMatch(sentry,/data-mode="idle"|选用红方 7 号/);
+  assert.match(sentry,/选用红方 7 号/);
+  assert.doesNotMatch(sentry,/data-mode="idle"/);
   plan.squads['2027'].red.modes[1]='off';
   assert.match(body(7),/data-mode="off"[^>]*disabled/);
 });
@@ -223,4 +221,16 @@ test('league results describe the actual referee decision without base or outpos
   assert.match(verdict(frame).detail,/总剩余血量/);
   frame.winner=null;
   assert.equal(verdict(frame).headline,'双方平局');
+});
+
+test('UC and UL spectators leave every active slot to AI',()=>{
+  for(const catalog of [normal,league]){
+    const plan=newPlan(catalog);
+    plan.squads['2027'].blue.modes[1]='off';
+    const view=formation(plan,catalog,true);
+    assert.equal(view.spectate,true);
+    for(const side of ['red','blue'])for(const slot of catalog.seasons['2027'].slots)
+      assert.equal(view.modes[side][slot],side==='blue'&&slot===1?'off':'ai');
+    assert.equal(formation(plan,catalog).modes.red[view.slot],undefined);
+  }
 });

@@ -39,8 +39,14 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
     }
     ctx.fill('evenodd');
   }else{
-    ctx.font=cadDigit?'bold 140px Arial':white?'italic bold 120px Arial':'bold 104px Arial';
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(slot,64,68,118);
+    ctx.font=cadDigit?'bold 140px Arial':white?'bold 120px Arial':'bold 104px Arial';
+    // Centre the ink rather than the font's line box. The 1 and 4 have
+    // different side bearings even at the same point size.
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const ink=ctx.measureText(slot);
+    const x=(ink.actualBoundingBoxLeft-ink.actualBoundingBoxRight)*.5;
+    const y=(ink.actualBoundingBoxAscent-ink.actualBoundingBoxDescent)*.5;
+    ctx.fillText(slot,64+x*Math.min(1,118/ink.width),64+y,118);
   }
   const texture=new THREE.CanvasTexture(canvas),geometry=new THREE.PlaneGeometry(size,size).rotateX(-Math.PI/2);
   if(white)texture.colorSpace=THREE.SRGBColorSpace;
@@ -67,6 +73,60 @@ export function wheelChannels(asset:THREE.Object3D,wheels:THREE.Object3D[]){
     const channel=leftFirst?i:i^1;
     return {channel,forward:outward&&channel%2===0?1:-1};
   });
+}
+
+// Fold samples are measured with each tyre resting on z=0. They already
+// include axle extension, but not the suspension stroke of the live robot.
+// Apply the latter once, after the track has restored this frame's joints.
+export function bindFoldSuspension(asset:THREE.Object3D,wheels:THREE.Object3D[]){
+  const deck=asset.getObjectByName('Chassis');
+  if(!deck||!Array.isArray(deck.userData.foldTracks)||wheels.length!==4)return;
+  const get=(name:string)=>{
+    const node=asset.getObjectByName(name);
+    if(!node)throw new Error('Missing suspension joint '+name);
+    return node;
+  };
+  const channels=wheelChannels(asset,wheels);
+  const update=wheels.map((wheel,i)=>{
+    if(deck.userData.rm27==='NJUST'){
+      const fork=get('Fork'+i),top=get('Bar'+i+'Top'),bottom=get('Bar'+i+'Bottom');
+      // Parallel links in scripts/tunnel_trio/models.mjs, both ending on the same fork.
+      const length2=fork.position.x**2+fork.position.y**2;
+      return (rise:number)=>{
+        const y=THREE.MathUtils.clamp(fork.position.y+rise,-Math.sqrt(length2),Math.sqrt(length2));
+        const x=Math.sqrt(Math.max(0,length2-y*y));
+        fork.position.set(x,y,0);
+        top.rotation.z=bottom.rotation.z=Math.atan2(y,x);
+      };
+    }
+    if(deck.userData.rm27==='TCR4Leg'){
+      const swing=get('Swing'+i),ankle=get('Ankle'+i);
+      const cap=get('DamperBody'+i),rod=get('DamperRod'+i);
+      const side=Math.sign(swing.position.x),hip=Math.abs(swing.position.x),arm=Math.abs(ankle.position.x);
+      // Solve the same rocker and damper eyes as legSuspension in
+      // scripts/rm26/chassisDetails.mjs at the loaded wheel centre.
+      return (rise:number)=>{
+        const y=wheel.position.y+rise-deck.position.y;
+        const x=.100+Math.sqrt(Math.max(0,.125**2-(y+.015)**2));
+        const dx=x-hip,d=Math.hypot(dx,y);
+        const along=(arm*arm-.036**2-.014**2+d*d)/(2*d);
+        const normal=Math.sqrt(Math.max(0,arm*arm-along*along));
+        const ax=(along*dx-normal*y)/d,ay=(along*y+normal*dx)/d;
+        const a=Math.atan2(ay,ax),b=Math.atan2(ay-y,ax-dx)-Math.atan2(.014,.036);
+        wheel.position.set(side*x,deck.position.y+y,wheel.position.z);
+        swing.rotation.z=side*a;
+        ankle.rotation.z=side*(b-a);
+        cap.position.set(side*(hip+.034*Math.cos(a)-.014*Math.sin(a)),.034*Math.sin(a)+.014*Math.cos(a),wheel.position.z);
+        rod.position.set(side*(x-.084*Math.cos(b)-.012*Math.sin(b)),y-.084*Math.sin(b)+.012*Math.cos(b),wheel.position.z);
+        cap.rotation.z=rod.rotation.z=Math.atan2(rod.position.x-cap.position.x,cap.position.y-rod.position.y);
+      };
+    }
+    const axle=get('Axle'+i),neutral=axle.position.y;
+    return (rise:number)=>{axle.position.y=neutral+rise;};
+  });
+  return (rest:number,travel:(k:number)=>number)=>{
+    for(let i=0;i<4;i++)update[i](rest-travel(channels[i].channel));
+  };
 }
 
 // Absolute shaft angles keep a paused replay and a scrubbed preview identical.

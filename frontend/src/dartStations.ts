@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {cloneForTeam,LED_COLORS} from './teamMaterials';
 import {createGuidedDart} from './guidedDart';
-import {selectDartModel} from './dartScene';
+import {dartLoad,selectDartModel} from './dartScene';
+import {bindDartLoader,trayTravel} from './dartLoader';
 import type {Court,Frame,Prematch,TeamId} from './types';
 
 export const STATION_ASSET='/assets/dart-station-rmuc2027.glb';
@@ -163,7 +164,7 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
   rack.name='DartLauncher_'+team;
   root.add(rack);
   const sled=rack.getObjectByName('DartCarriage')!;
-  const rounds=[1,4,2,3].map(i=>{
+  const rounds=[1,4,3,2].map(i=>{
     const model=rack.getObjectByName('DartRound'+i) as THREE.Mesh;
     const parent=model.parent!,orientation=model.quaternion.clone(),origin=model.position.clone();
     const slot=dartSlot(model,team);
@@ -173,9 +174,21 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
     parent.add(slot);
     return slot;
   });
+  // The exported lower tray is occupied in the CAD inspection pose. In play
+  // there is already a round in the carriage. Park the other three on one
+  // slope, a single magazine pitch apart, until an actual launch occurs.
+  const [loaded,feed,rear,front]=rounds;
+  const near=rear.position.clone(),far=front.position.clone();
+  const high=near.clone().multiplyScalar(2).sub(far);
+  const low=high.clone().sub(trayTravel);
+  // Project the bottom of the feeder onto the existing carriage axis.
+  // The pickup and ready poses use exactly the same hook-to-slot transform.
+  const pickup=low.clone().sub(seatedTip).dot(rail);
+  const caught=seatedTip.clone().addScaledVector(rail,pickup);
+  const moveLoader=bindDartLoader(rack.getObjectByName('DartAssembly') as THREE.Mesh);
   gate.position.copy(closed);
   rack.visible=false;
-  function update(frame:Frame,previous:Frame|null,alpha:number,check?:Prematch|null){
+  function update(frame:Frame,previous:Frame|null,alpha:number,check?:Prematch|null,detailReady=true){
     const state=frame.darts?.[team],target=state?.gate??0;
     // The lineup also reports self_check. Only cycle during the actual
     // inspection, without spending a match credit or carrying over on skip.
@@ -184,28 +197,40 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
       :THREE.MathUtils.lerp(previous?.darts?.[team].gate??target,target,THREE.MathUtils.clamp(alpha,0,1));
     gate.position.copy(closed).multiplyScalar(1-lift);
     rack.visible=lift>0;
-    const spent=rounds.length-(state?.remaining??rounds.length);
+    const remaining=state?.remaining??rounds.length;
     const shot=state?.flights?.at(-1);
     const t=THREE.MathUtils.clamp(alpha,0,1);
-    let advance=state?.remaining===0?stroke:0;
-    if(shot?.origin){
+    const time=THREE.MathUtils.lerp(previous?.time??frame.time,frame.time,t);
+    const cycle=state?dartLoad(state,time):1;
+    const ease=THREE.MathUtils.smoothstep;
+    const down=ease(cycle,.31,.51),catching=ease(cycle,.51,.56);
+    const transfer=ease(cycle,.56,.71),up=ease(cycle,.71,.88),refill=ease(cycle,.88,1);
+    const feeding=remaining>0&&(!!shot||cycle<1);
+    const reset=remaining?ease(cycle,.05,.31):0;
+    let advance=remaining===0||feeding?stroke:0;
+    if(shot?.origin&&reset<1){
       const prev=previous?.darts?.[team].flights?.find(f=>f.fired===shot.fired);
       const [x,y,z]=shot.origin;
       const distance=([a,b,c]:number[])=>Math.hypot(a-x,b-y,c-z);
       const travel=THREE.MathUtils.lerp(prev?distance(prev.position):0,distance(shot.position),t);
-      const time=THREE.MathUtils.lerp(previous?.time??frame.time,frame.time,t);
       // Follow the actual interpolated tip up to the mechanical stop. Recock
       // during flight only if a reserve remains, including when seeking a replay.
-      const reset=state?.remaining?THREE.MathUtils.smoothstep(time,shot.fired+frame.dt,shot.due):0;
-      advance=Math.min(stroke,travel)*(1-reset);
+      advance=Math.min(stroke,travel);
     }
+    if(feeding)advance=THREE.MathUtils.lerp(advance,pickup*(1-transfer),reset);
     sled.position.copy(rail).multiplyScalar(advance-stroke);
-    // Keep all three reserve poses clear of the moving carriage.
-    const loaded=spent<rounds.length&&!state?.flights?.length;
-    for(let i=0;i<rounds.length;i++){
-      rounds[i].visible=i===0?loaded:i>=spent+Number(loaded);
-      selectDartModel(rounds[i],state?.target??'outpost');
-    }
+    // The empty tray returns before the two upper rounds slide back. At
+    // handoff each identical mesh changes roles at exactly the same pose.
+    loaded.visible=!feeding&&remaining>0;
+    feed.visible=remaining>(feeding?0:1);
+    rear.visible=remaining>(feeding?1:2);
+    front.visible=remaining>(feeding?2:3);
+    feed.position.lerpVectors(high,low,feeding?down:0);
+    if(feeding)feed.position.lerp(caught,catching).lerp(seatedTip,transfer);
+    rear.position.lerpVectors(near,high,feeding?refill:0);
+    front.position.lerpVectors(far,near,feeding?refill:0);
+    if(detailReady&&rack.visible)moveLoader(1-down+up);
+    for(const round of rounds)selectDartModel(round,state?.target??'outpost');
   }
   return {root,update};
 }

@@ -8,6 +8,8 @@ mod season2027;
 mod rmul2027;
 mod rmul_ai;
 mod rune_aim;
+mod rune_ai;
+pub use rune_ai::RunePlanner;
 mod adaptive_armor;
 mod physics;
 mod swept_bounds;
@@ -19,6 +21,11 @@ mod vision;
 mod training_scenario;
 
 pub const DT: f64 = 0.05;
+/// Paid revival uses match time, independent of the accelerated free respawn bar.
+pub fn paid_revive_ready(now: f64, death_time: f64) -> bool {
+    now - death_time >= 2.0 - 1e-10
+}
+
 pub const SLOT_IDS: [u32; 6] = [1, 2, 3, 4, 6, 7];
 pub const SLOT_IDS_2027: [u32; 5] = [1, 3, 4, 6, 7];
 pub const RMUL_MAP: &str = "rmul2027";
@@ -1364,9 +1371,12 @@ impl Engine {
                     muzzle_reach_m: d["muzzle_reach_m"].as_f64().unwrap(),
                     armor_center_z_m: d["armor_center_z_m"].as_f64().unwrap(),
                     armor_side_center_z_m: d["armor_side_center_z_m"].as_f64(),
-                    // Four independently measured active faces on A234, CAD +Z is field -Y.
                     armor_hit_centers_m: if physics::folding_infantry::sampled(deployment.model) {
                         Some(physics::folding_infantry::plates(deployment.model,0.))
+                    } else if deployment.model == 2773 && league {
+                        // A234.glb: +field Y is +Three Z (ArmorMount_3).
+                        Some([[0.264426,0.,0.102158],[-0.000033,0.270818,0.102158],
+                              [-0.264426,0.,0.102158],[-0.000101,-0.248671,0.102158]])
                     } else if deployment.model == 2773 {
                         Some([[0.264426,0.,0.102158],[-0.000101,0.248671,0.102158],
                               [-0.264426,0.,0.102158],[-0.000033,-0.270818,0.102158]])
@@ -1375,6 +1385,8 @@ impl Engine {
                         let (s, c) = 15_f64.to_radians().sin_cos();
                         let (x, y, z) = (0.277 + c * 0.009, 0.251 + c * 0.009, s * 0.009);
                         Some([[x,0.,0.105+z], [0.,y,0.123+z], [-x,0.,0.106+z], [0.,-y,0.108+z]])
+                    } else if league {
+                        physics::league_plates(deployment.model)
                     } else { None },
                     armor_side_hit_center_m: d["armor_side_mount_m"].as_f64().map(|mount| {
                         let tilt = 15.0_f64.to_radians();
@@ -2509,15 +2521,18 @@ impl Engine {
                     contact(t, 0, 0, normal);
                 }
             }
-            if let Some((t, normal)) = world.projectile_contact(
-                source.unwrap_or(usize::MAX), [p.x, p.y, p.z], [dx, dy, dz], self.step_base_armor)
+            // RMUL small rounds can touch a detector even if the centre
+            // passes outside it. Use the same sweep for recessed plates.
+            let armor_radius = if league && !is_42(&p.role) { p.radius } else { 0. };
+            if let Some((t, normal)) = world.projectile_contact(&self.robots,
+                source.unwrap_or(usize::MAX), [p.x, p.y, p.z], [dx, dy, dz], self.step_base_armor, armor_radius)
             {
                 contact(t, 5, 0, normal);
             }
             // Only exposed armor plates register HP damage; chassis stops projectiles.
             for (i, r) in self.robots.iter().enumerate() {
                 if r.alive && r.role != "aerial" && r.team != p.team {
-                    if let Some((t, face)) = physics::armor_hit(r, [p.x, p.y, p.z], [dx, dy, dz]) {
+                    if let Some((t, face)) = physics::armor_hit(r, [p.x, p.y, p.z], [dx, dy, dz], armor_radius) {
                         let n = physics::armor_normal(r, face);
                         contact(t, 1, i, [n.x, n.y, n.z]);
                     }

@@ -21,7 +21,7 @@ function load(name,extra=''){
   }}).outputText,scope);
   return scope.exports;
 }
-for(const name of ['world','commandView','teamMaterials','rigidMeshes'])deps['./'+name]=load(name+'.ts');
+for(const name of ['lightStrips','world','commandView','teamMaterials','rigidMeshes'])deps['./'+name]=load(name+'.ts');
 const {buildDeck,belowDeck,droneSeatHeight,droneSeatOffset}=load('HangarDeck.tsx','\nexport {buildDeck};');
 
 test('driving batches follow the two lifts and LEDs without merging top markings or losing shadows',()=>{
@@ -78,7 +78,10 @@ test('distant under-deck mode keeps side strips and restores the configured pad 
   deck.root.traverseVisible(o=>{
     if(o.isMesh){draws++;if(o.material.emissive?.getHex())lit++;}
   });
-  assert.ok(lit>0&&draws<=2);
+  const strips=deck.root.getObjectByName('StripHalos');
+  assert.equal(strips.geometry.instanceCount,4);
+  assert.equal(strips.visible,true);
+  assert.ok(lit>0&&draws<=3); // Two shell draws plus the four windows in one pass.
   deck.setShellOnly(false);
   assert.deepEqual(deck.root.children.map(o=>o.visible),shown);
   deck.dispose();

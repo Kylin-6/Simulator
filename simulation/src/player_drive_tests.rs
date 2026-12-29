@@ -175,7 +175,7 @@ fn heavy_player_armor_hits_match_the_four_small_faces() {
         let point=[r.x+c[0],r.y+c[1],r.z+c[2]];
         let hit=|offset:f64|physics::armor_hit(r,
             [point[0]+a.cos()*0.1-a.sin()*offset,point[1]+a.sin()*0.1+a.cos()*offset,point[2]],
-            [-a.cos()*0.2,-a.sin()*0.2,0.]);
+            [-a.cos()*0.2,-a.sin()*0.2,0.],0.);
         assert_eq!(hit(0.067).unwrap().1,face);
         assert!(hit(0.068).is_none());
         let [u,v]=physics::armor_point_mm(r,face,point);
@@ -1277,5 +1277,102 @@ fn balance_stairs_have_four_unpowered_flights() {
         let r = &m.robots[0];
         assert_eq!(flights, 4);
         assert!(r.y < 3.55 && r.z > 0.8 && r.grounded && r.upright > 0.97);
+    }
+}
+
+#[test]
+fn balance_rights_from_both_sides_at_the_road_lip() {
+    for (sign,y) in [(1.,10.44),(-1_f64,12.38),(1.,12.76)] {
+        let mut m=balance_at_ledge(305,8.316,12.66,0.);
+        if y<11. {
+            m.court.obstacles.push(Wall {
+                x:7.,y:10.5,w:4.,h:0.1,height:0.4,bottom:0.,
+                rotation:0.,kind:String::new(),id:String::new(),source_page:0,
+            });
+            m.physics=Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+        }
+        let r=&mut m.robots[0];
+        r.x=8.316;
+        r.y=y;
+        r.z=height_at(&m.court,r.x,r.y)+0.34;
+        r.vx=0.;r.vy=0.;r.vz=0.;
+        r.quaternion=[sign*0.5f64.sqrt(),0.,0.,0.5f64.sqrt()];
+        let mut started=false;
+        for k in 0..480 {
+            balance_step(&mut m,k,Action::default());
+            let r=&m.robots[0];
+            started |= r.self_righting;
+        }
+        let r=&m.robots[0];
+        assert!(started && !r.self_righting && r.upright>0.95 && r.grounded, "{sign} {y}: {} {}", r.upright,r.y);
+        assert!(r.wheel_loads_n[..2].iter().all(|&load|load>0.));
+        // Turn away from the wall and drive into open space.
+        let start = r.y;
+        for k in 480..720 {
+            balance_step(&mut m, k, Action {
+                mv: [0., -1.], heading: Some(-std::f64::consts::FRAC_PI_2),
+                ..Default::default()
+            });
+        }
+        let r = &m.robots[0];
+        assert!(r.y < start - 0.5 && !r.tipped, "{sign} {y}: {start} -> {}", r.y);
+    }
+}
+
+#[test]
+fn sentry_stays_upright_on_diagonal_road_exit() {
+    let squad=vec![Deployment{slot:7,model:2771}];
+    let mut m=Engine::new_with_terrain(42,420.,"rmuc2027",Some([("red".into(),squad.clone()),("blue".into(),squad)].into()),None,true).unwrap();
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    let r=&mut m.robots[0];
+    // Recorded 2771 approach to the road exit, followed by sustained diagonal input.
+    r.x=12.121473;r.y=3.367545;r.z=0.388534;
+    r.vx=-2.286268;r.vy=-0.655387;r.vz=-0.017507;
+    r.heading=-2.777114;
+    r.quaternion=[0.003866,-0.019003,0.983257,-0.181191];
+    for k in 0..240 {
+        balance_step(&mut m,k,Action{mv:[-0.96,-0.28],heading:Some(-3.03),..Default::default()});
+        let r=&m.robots[0];
+        assert!(r.upright>0.9,"tick {k}: {}",r.upright);
+    }
+    assert!(m.robots[0].x<10. && m.robots[0].grounded);
+}
+
+#[test]
+fn spin_then_drive_all_ground_models() {
+    for model in [305,2735,2711,2712,2733,2734,2736,2737,2738,2771,2773,2774,2775,2776] {
+        let slot = match model { 2711 | 2712 => 1, 2771..=2776 => 7, _ => 4 };
+        let squad = vec![Deployment { slot, model }];
+        let teams = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+        let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+        m.court.terrain.clear();
+        m.court.obstacles.clear();
+        m.court.floor_slope_deg = 0.;
+        let r = &mut m.robots[0];
+        (r.x, r.y, r.z, r.heading, r.aim) = (3., 4., 0., 0., 0.);
+        r.quaternion = [0., 0., 0., 1.];
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+        let rate = if matches!(model, 305 | 2735) { 12. } else {
+            (config().robot_designs[&model.to_string()]["turret_yaw_rate_rad_s"].as_f64().unwrap() * 1.71).min(12.)
+        };
+        m.advance(&json!({"player_drive":true,"player_field":true}));
+        let limit = m.robots[0].power_limit;
+        for tick in 0..60 {
+            m.robots[0].supercap_energy_j = 0.;
+            let action = if tick < 20 { json!({"heading":0.}) } else { json!({"yaw_rate":rate}) };
+            m.advance(&json!({"red":{slot.to_string():action}}));
+        }
+        let x = m.robots[0].x;
+        let before = m.robots[0].angular_velocity[2];
+        let mut peak = 0_f64;
+        for _ in 0..40 {
+            m.robots[0].supercap_energy_j = 0.;
+            m.advance(&json!({"red":{slot.to_string():{"move":[1.,0.],"aim":0.,"power":limit,"yaw_rate":rate}}}));
+            peak = peak.max(m.robots[0].power_w);
+        }
+        let r = &m.robots[0];
+        println!("{model} dx {:.3} spin {before:.2} -> {:.2} power {peak:.1}/{limit}", r.x-x, r.angular_velocity[2]);
+        assert!(r.x - x > 0.5 && r.angular_velocity[2] > 1., "{model}");
+        assert!(peak <= limit + 1e-6 && r.power_cutoff_until == 0., "{model}");
     }
 }

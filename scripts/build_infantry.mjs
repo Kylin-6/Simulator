@@ -1,4 +1,5 @@
 import {fitWheels} from './drive_wheels.mjs'
+import {withReader} from './bake_fi02.mjs'
 // bun scripts/build_infantry.mjs. Use the trial's joints for the renderer and collider.
 import {writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -95,7 +96,8 @@ for(const origin of [false,true]){
   })
   root.updateMatrixWorld(true)
   const bytes=await new GLTFExporter().parseAsync(root,{binary:true,trs:true})
-  write('frontend/public/assets/rm27/'+model+'.glb',origin?new Uint8Array(bytes):fitWheels(bytes,2734))
+  const asset='/assets/rm27/'+model+'.glb'
+  write('frontend/public'+asset,withReader(origin?bytes:fitWheels(bytes,2734),asset))
   console.log(model,info.duration,bytes.byteLength,frames.map(([name])=>name))
 }
 const number=n=>Number.isInteger(n)?n+'.0':String(n)

@@ -42,13 +42,17 @@ impl DualLauncher {
         let u = self.rise;
         let fold = 80_f64.to_radians() * (1.0 - u * u * (3.0 - 2.0 * u));
         let (sf, cf) = fold.sin_cos();
-        let (sp, cp) = (fold + self.pitch).sin_cos();
+        // The sliding pitch carriage counter-rotates 90 degrees over the
+        // 80-degree fold. Only the upright mount accepts firing commands.
+        let pitch = self.pitch - fold * 9. / 8.;
+        let dock = DOCK + 0.090 * (-pitch.sin()).max(0.);
+        let (sp, cp) = (fold + pitch).sin_cos();
         let forward = Vector3::new(cy, sy, 0.);
         let up = Vector3::z();
         let body = Engine::camera_rotation(r);
         let seat = Vector3::from(PIVOT)
-            + forward * (DOCK * cf - SPINE * sf)
-            + up * (SPINE * cf + DOCK * sf);
+            + forward * (dock * cf - SPINE * sf)
+            + up * (SPINE * cf + dock * sf);
         let axis = body * (forward * cp + up * sp);
         let exit = Vector3::new(r.x, r.y, r.z) + body * seat + axis * EXIT;
         (exit.into(), axis.into())

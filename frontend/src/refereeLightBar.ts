@@ -6,7 +6,7 @@ import {lodKey} from './robotLod';
 
 type Datum=[number,number,number];
 type Installation={
-  mount:string; emitter:string; body:string; key:number;
+  mount:string; emitter:string; body:string; key:number; previousKey?:number;
   remove:[number,number][]; face?:Datum; rear45?:boolean;
 };
 // Whole index ranges in the original exporter batches. Preserve mounting
@@ -14,8 +14,8 @@ type Installation={
 // topology. The two rear 45° datums are in Turret coordinates, not world.
 const cad=new Map<string,Installation>([
   ['/assets/robot-2733-spec2027.glb',{
-    mount:'Turret',emitter:'LightBarMain',body:'Turret_CAD_1',key:1151903627,
-    remove:[[672,828],[864,948]],face:[-245.12184,234.04608,-.00467],rear45:true,
+    mount:'Turret',emitter:'LightBarMain',body:'Turret_CAD_1',key:2875188550,
+    remove:[],face:[-181.774,241.72,-.00467],rear45:true,
   }],
   ['/assets/rm27/A234.glb',{
     mount:'Turret',emitter:'LightBarMain',body:'Turret_Black',key:3978292368,
@@ -23,7 +23,8 @@ const cad=new Map<string,Installation>([
   }],
   ['/assets/rm27/balance.glb',{
     // The two brackets occupy 108..144 and 180..216 ahead of the frame.
-    mount:'ArmorMount_2',emitter:'LightBarMain',body:'Chassis_CAD_1',key:648956120,
+    // The TB48 frame retains the same first 216 indexed positions.
+    mount:'ArmorMount_2',emitter:'LightBarMain',body:'Chassis_CAD_1',key:2090051128,previousKey:648956120,
     remove:[[0,108],[144,180]],face:[3.5,80,0],
   }],
   ['/assets/rm27/robot-2771-spec2027.glb',{
@@ -45,7 +46,8 @@ for(const [url,entry] of Object.entries(exportsByUrl)){
 
 function trimHousing(mesh:T.Mesh,installation:Installation){
   const g=mesh.geometry as T.BufferGeometry;
-  if(!g.index||lodKey(g)!==installation.key)return false;
+  const key=lodKey(g);
+  if(!g.index||key===undefined||(key!==installation.key&&key!==installation.previousKey))return false;
   const p=g.getAttribute('position'),src=g.index.array,keep:number[]=[];
   for(let i=0;i<src.length;i+=3){
     if(installation.remove.some(([a,b])=>i>=a&&i<b)){

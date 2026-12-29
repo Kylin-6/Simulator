@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Check,Maximize2,Minimize2,Volume2,VolumeX} from 'lucide-react';
+import {Check,Keyboard,Languages,Maximize2,Minimize2,Monitor,Users,Volume2,VolumeX} from 'lucide-react';
 import {touch} from '../mobile/device';
 import {actions,assign,choices,defaults,effectLevels,graphics,languages,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
 
@@ -18,11 +18,12 @@ function actionNames():Record<Action,string>{
     KeyO:tr('本地购弹','本地購彈','Buy ammo','弾薬購入'),KeyH:tr('远程补给','遠端補給','Resupply','遠隔補給')
   };
 }
+const tabIcons=[Monitor,Volume2,Keyboard,Languages,Users];
 function Volume({name,value,change,disabled}:{name:string;value:number;change:(v:number)=>void;disabled:boolean}){
   const percent=Math.round(value*100);
   return <label className="bay-setting bay-effects"><strong>{name}</strong>
     <input type="range" min="0" max="100" step="1" aria-label={name} disabled={disabled}
-      value={percent} onChange={e=>change(e.currentTarget.valueAsNumber/100)}/>
+      style={{backgroundSize:percent+'% 5px,100% 5px'}} value={percent} onChange={e=>change(e.currentTarget.valueAsNumber/100)}/>
     <output>{percent}%</output>
   </label>;
 }
@@ -51,8 +52,11 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
   }
   const names=actionNames();
   return <>
-    <nav className="prefs-tabs">{tabs.map((label,i)=><button key={i} aria-pressed={tab===i} onClick={()=>setTab(i)}>{label}</button>)}</nav>
-    <section className="prefs-body" aria-label={tabs[tab]}>
+    <nav className="prefs-tabs">{tabs.map((label,i)=>{
+      const Icon=tabIcons[i];
+      return <button key={i} aria-pressed={tab===i} onClick={()=>setTab(i)}><Icon size={17} aria-hidden/>{label}</button>;
+    })}</nav>
+    <section className="prefs-body" key={tab} aria-label={tabs[tab]}>
       {tab===0&&<>
         {graphic(tr('比赛画质','比賽畫質','Match quality','試合画質'),graphics,quality,prefs.quality,q=>update({quality:q}))}
         {graphic(tr('机器人细节','機器人細節','Robot detail','ロボットの精細度'),robotDetails,details,prefs.robotDetail,v=>update({robotDetail:v}),

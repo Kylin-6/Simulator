@@ -484,7 +484,7 @@ function chassis(g,compare){
     bar(g,black,[-.084,.326,s*.147],[.058,.326,s*.147],.006);
   }
   // Both rear masts stay with the deck even when the spine lies flat.
-  for(const [z,h] of [[-.033,.942],[.06,.75]]){
+  for(const [z,h,video] of [[-.033,.942,false],[.06,.89,true]]){
     const x=-.222;
     box(g,edge,x,.392,z,.017,.18,.019,.003);
     disc(g,carbon,x,(.34+h)/2,z,.013,h-.34,'y');
@@ -492,7 +492,7 @@ function chassis(g,compare){
       disc(g,black,x,y,z,.017,.02,'y');
       bolt(g,x,y,z+.018,.003);
     }
-    if(h>.8){
+    if(!video){
       box(g,steel,x,h,z-.021,.036,.009,.073,.002);
       box(g,black,x,h+.016,z-.043,.053,.028,.042,.006);
     }else{

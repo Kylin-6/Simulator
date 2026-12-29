@@ -1,3 +1,4 @@
+import {stripBatch} from './lightStrips';
 import * as THREE from 'three';
 import {coreGeometry} from './techCoreGeometry';
 import {terrainHeight} from './terrain';
@@ -26,38 +27,42 @@ const v=()=>new THREE.Vector3();
 // still occlude correctly when the gripper or another head crosses the dial.
 type LampRig=Pick<ReturnType<typeof coreGeometry>,'head'|'lamps'|'mark'>;
 function halo(rig:LampRig){
-  const positions:number[]=[],sizes:number[]=[];
   const {strip,ends}=rig.lamps;
   const p=strip.geometry.getAttribute('position');
-  const box=new THREE.Box3(),point=v();
+  const batch=stripBatch(ends.length+2);
+  rig.head.add(batch.mesh);
+  const windows:{a:THREE.Vector3;b:THREE.Vector3;half:THREE.Vector3;color:THREE.Color}[]=[];
+  // Read the individual radial tick spans from the same geometry that
+  // supplies the live colours. Their gaps encode distinct angular states.
   let start=0;
-  for(const end of ends){
-    box.makeEmpty();
-    for(let j=start;j<end;j++)box.expandByPoint(point.fromBufferAttribute(p,j));
-    box.getCenter(point);
-    positions.push(box.max.x+.001,point.y,point.z);sizes.push(.069);
+  for(const [i,end] of ends.entries()){
+    const angle=(i-18)*Math.PI/36;
+    const axis=new THREE.Vector3(0,Math.cos(angle),Math.sin(angle));
+    const origin=new THREE.Vector3(.0375,.015,0);
+    const half=new THREE.Vector3(0,-axis.z,axis.y).multiplyScalar(.0035);
+    let min=Infinity,max=-Infinity;
+    const point=v();
+    for(let j=start;j<end;j++){
+      const d=point.fromBufferAttribute(p,j).sub(origin).dot(axis);
+      min=Math.min(min,d);max=Math.max(max,d);
+    }
+    windows.push({a:origin.clone().addScaledVector(axis,min),b:origin.addScaledVector(axis,max),half,color:dark});
     start=end;
   }
-  for(const sign of [-1,1])for(let i=-2;i<=2;i++){
-    positions.push(.044,-.047+i*.027,sign*.0995);sizes.push(.104);
+  for(const side of [-1,1]){
+    const z=side*.0995;
+    windows.push({a:new THREE.Vector3(.0435,-.116,z),b:new THREE.Vector3(.0435,.021,z),
+      half:new THREE.Vector3(0,0,.012),color:dark});
   }
-  const g=new THREE.BufferGeometry(),colors=new THREE.Float32BufferAttribute(new Float32Array(positions.length),3);
-  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  g.setAttribute('diameter',new THREE.Float32BufferAttribute(sizes,1));
-  g.setAttribute('color',colors);
-  const mat=new THREE.PointsMaterial({transparent:true,vertexColors:true,depthWrite:false,
-    blending:THREE.AdditiveBlending,toneMapped:false});
-  mat.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute float diameter;\n'+shader.vertexShader.replace('#include <logdepthbuf_vertex>',
-      'gl_PointSize *= diameter * projectionMatrix[1][1];\n#include <logdepthbuf_vertex>');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
-      'diffuseColor.a *= .42 * pow(max(0.,1.-length(2.*gl_PointCoord-1.)),3.);\n#include <opaque_fragment>');
-  };
-  const points=new THREE.Points(g,mat);points.raycast=()=>{};rig.head.add(points);
-  return {paint(i:number,color:THREE.Color){
-    const on=color!==dark;
-    colors.setXYZ(i,on?color.r:0,on?color.g:0,on?color.b:0);colors.needsUpdate=true;
-  },dispose(){points.removeFromParent();g.dispose();mat.dispose();}};
+  const identity=new THREE.Matrix4();
+  let dirty=true;
+  return {paint(i:number,color:THREE.Color){windows[i].color=color;dirty=true;},
+    commit(){
+      if(!dirty)return;
+      for(const {a,b,half,color} of windows)if(color!==dark)batch.add(identity,a,b,half,color,.64);
+      batch.commit();
+      dirty=false;
+    },dispose:batch.dispose};
 }
 export function lightControl(rig:LampRig) {
   const spill=halo(rig);
@@ -84,7 +89,7 @@ export function lightControl(rig:LampRig) {
     const side=lamp(lifted),pin=lamp(seated);
     if(side!==sideColor){
       paint(sides,side);sideColor=side;
-      for(let i=37;i<47;i++)spill.paint(i,side);
+      spill.paint(ends.length,side);spill.paint(ends.length+1,side);
     }
     if(pin!==markColor){paint(mark,pin);markColor=pin;}
     const sweep=Math.floor(time*26)%37, target=tick(c.target_rotation), current=tick(rotation);
@@ -102,6 +107,7 @@ export function lightControl(rig:LampRig) {
         paint(dial,light,i===0?0:ends[i-1],ends[i]);
       }
     }
+    spill.commit();
   }
   return {update,dispose:spill.dispose};
 }

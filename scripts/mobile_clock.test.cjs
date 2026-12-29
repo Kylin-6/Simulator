@@ -100,7 +100,7 @@ async function setup({finishAt,errorAt,map=types.SEASON_MAPS['2027']}={}){
   const api=local({...window,window,Worker,URL,document,meta:{url:'https://localhost/training.html'},
     performance:{now:()=>now},crypto:{getRandomValues:a=>a},fetch:async()=>({json:async()=>({})})
   },{'./trainingClock':clock,'./training':training,'./device':{gameUrl:s=>s},'../types':types,
-    '../pilotHud':{balanceInfantry:id=>id===305},'../intro':{introSeconds:()=>2}});
+    '../pilotHud':{balanceInfantry:id=>id===305},'../intro':compile('../intro')()});
   const conn=await api.localMatch({...seat,modes:{red:{},blue:{3:'ai'}}},{});
   conn.watch(s=>states.push(s),v=>assert.equal(v,true));
   async function advance(ms){
@@ -129,11 +129,10 @@ async function setup({finishAt,errorAt,map=types.SEASON_MAPS['2027']}={}){
 test('league countdown freezes driving, sends no base penalties and lets Rust control the other seats',async()=>{
   const {conn,states,batches,steps,advance,decisions,input}=await setup({map:types.RMUL_MAP});
   await conn.control('ready');
-  assert.equal(states.at(-1).prematch.remaining,180);
-  await conn.control('technical_pause');
+  // Two robots in this fixture. Both modes use the natural walk-on duration.
+  assert.equal(states.at(-1).prematch.remaining,19.1);
   await advance(1000);
-  assert.equal(states.at(-1).prematch.technical_pause.remaining,119);
-  assert.equal(states.at(-1).prematch.remaining,180);
+  assert.equal(states.at(-1).prematch.remaining,18.1);
   await conn.control('skip_prematch');
   const check=states.at(-1).prematch;
   assert.equal(check.remaining,15);
@@ -158,9 +157,10 @@ test('league countdown freezes driving, sends no base penalties and lets Rust co
 test('self-check and countdown stop at each boundary and retain an intermediate excursion',async()=>{
   const {conn,states,batches,steps,advance,decisions}=await setup();
   await conn.control('ready');
-  await advance(1000);
-  assert.equal(states.at(-1).prematch.remaining,1);
-  await advance(1000);
+  assert.equal(states.at(-1).prematch.remaining,19.1);
+  for(let i=0;i<19;i++)await advance(1000);
+  assert.equal(states.at(-1).prematch.lineup,true);
+  await advance(100);
   assert.equal(states.at(-1).prematch.lineup,false);
   assert.equal(states.at(-1).prematch.remaining,15);
   await conn.control('confirm_profile');

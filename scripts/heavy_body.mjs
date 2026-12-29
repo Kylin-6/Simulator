@@ -30,10 +30,10 @@ function bar(g,m,a,b,r){
   s.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),q.sub(p).normalize());
   return s;
 }
-function plate(g,m,outline,thickness,z,holes=[]){
+function plate(g,m,outline,thickness,z,holes=[],curveSegments=12){
   const path=new T.Shape(outline.map(([x,y])=>new T.Vector2(x,y)));
   for(const [x,y,r] of holes){const h=new T.Path();h.absarc(x,y,r,0,2*PI,true);path.holes.push(h);}
-  const geo=new T.ExtrudeGeometry(path,{depth:thickness,bevelEnabled:false});
+  const geo=new T.ExtrudeGeometry(path,{depth:thickness,bevelEnabled:false,curveSegments});
   return mesh(g,geo,m,0,0,z-thickness/2);
 }
 function armor(g,glow,x,y,z,yaw){
@@ -192,7 +192,95 @@ function armSkins(parent){
   };
   panel(1);panel(-1);
 }
-function redrawArm(p){
+// Equal rockers, in mm relative to each fixed pivot. The moving pins
+// travel from (-60,-20) to (-52,36) for direct fire, then (20,60) for lob.
+function quickCamera(qc,joints){
+  const x=.113-qc.position.x-vt03Lens[0]*.001,y=.063-vt03Lens[1]*.001;
+  // Stagger the front pivot above the rear one. The two rockers can
+  // pass through horizontal without crossing or reaching a toggle.
+  const pivots=[[-.010,.061],[.014,.085]],dx=-.060,dy=-.020;
+  // Both ends of each journal terminate inside a cheek or under a cap.
+  const journal=(link,mat,u,h,z,r,length,n)=>mesh(link,
+    new T.CylinderGeometry(r,r,length,n,1,true).rotateX(PI/2),mat,u,h,z);
+  const links=pivots.map(([u,h],i)=>{
+    const link=group(qc,u,h,0);
+    joints.set(link,i?'HCCameraFollower':'HCCameraServo');
+    return link;
+  });
+  // One outboard servo, output facing inwards. Keep the body and bracket
+  // on the socket. Only the spline, horn and rear rockers turn together.
+  const motor=group(qc,...pivots[0],0),output=links[0];
+  box(motor,edge,-.008,-.006,.051,.004,.008,.031);
+  box(motor,black,0,-.0055,.058,.012,.023,.022);
+  box(motor,blue,0,-.0055,.049,.0125,.0235,.003);
+  box(motor,edge,0,-.0055,.068,.0125,.0235,.0025);
+  box(motor,steel,0,-.0055,.0694,.008,.012,.0004);
+  disk(motor,edge,0,0,.046,.0055,.002,'z',12);
+  disk(output,steel,0,0,.043,.003,.005,'z',12);
+  const horn=group(output,0,0,.0436);
+  horn.rotation.z=Math.atan2(dy,dx);
+  plate(horn,finish(0xe4ab38),[[-.004,-.003],[.002,-.004],[.013,-.002],
+    [.013,.002],[.002,.004],[-.004,.003]],.002,0);
+  disk(horn,alloy,.010,0,.0016,.0017,.0012,'z',6);
+  // A through shaft below the moving deck clears the low camera body.
+  journal(output,steel,dx,dy,0,.003,.056,8);
+  const deck=group(links[0],dx,dy,0);
+  joints.set(deck,'HCCameraDeck');
+  const foot=group(deck,x-pivots[0][0]-dx,y-pivots[0][1]-dy,0);
+  joints.set(foot,'VT03');
+  joints.set(group(foot,...vt03Lens.map(mm=>mm*.001)),'OpticalCenter');
+  vt03Body((geo,color,x,y,z)=>mesh(foot,geo.scale(.001,.001,.001),finish(color),
+    x*.001,y*.001,z*.001),0,true);
+  const base=foot;
+  box(base,edge,.017,-.002,0,.010,.004,.043);
+  for(const s of [-1,1]){
+    const shelf=group(base,0,0,0);shelf.rotation.x=-PI/2;
+    const outline=[[.004,.020],[.065,.020],[.070,.024],[.070,.029],
+      [.066,.033],[.008,.033],[.004,.029]];
+    const holes=[];
+    for(const [u,v] of vt03Ears){
+      if(v*s<0)continue;
+      const a=u*.001,b=v*.001;
+      holes.push([a,-b,.0016]);
+      disk(base,steel,a,-.0011,b,.0015,.0058,'y',6);
+      disk(base,alloy,a,.0031,b,.00275,.0026,'y',8);
+      disk(base,black,a,.00445,b,.00135,.0002,'y',6);
+    }
+    plate(shelf,edge,outline.map(([u,v])=>[u,-s*v]),.004,-.002,holes,5);
+    // Fixed cheeks stand outside the moving deck and above the latch dogs.
+    const face=group(qc,-.0275,0,0);face.rotation.y=PI/2;
+    plate(face,steel,[[.020,.032],[.026,.032],[.029,.035],[.029,.038],
+      [.0375,.040],[.0375,.044],[.020,.044]].map(([z,h])=>[-s*z,h]),.005,-.0025,[[-s*.024,.035,.0016]],5);
+    disk(qc,edge,-.0338,.035,s*.024,.00275,.0026,'x',10);
+    disk(qc,black,-.03515,.035,s*.024,.00135,.0002,'x',6);
+    plate(qc,edge,[[-.037,.042],[-.0325,.040],[-.025,.040],[-.005,.052],
+      [.020,.080],[.020,.088],[.017,.091],[.010,.091],[-.017,.069],
+      [-.037,.051]],.0034,s*.036);
+    for(const [i,link] of links.entries()){
+      const u=pivots[i][0]-pivots[0][0],h=pivots[i][1]-pivots[0][1];
+      if(i)plate(deck,edge,[[u-.009,.008],[u-.006,h+.003],[u-.003,h+.006],
+        [u+.003,h+.006],[u+.006,h+.003],[u+.009,.008]],.004,s*.030);
+      else plate(deck,edge,[[-.005,.004],[-.005,-.002],[-.002,-.004],[.003,-.004],
+        [.010,.004]],.004,s*.030);
+      const bar=group(link,0,0,s*.0404);
+      bar.rotation.z=Math.atan2(dy,dx);
+      const l=Math.hypot(dx,dy);
+      // Taper the rear tip above the elbow stay when the camera is down.
+      const tip=i?.0065:.0044;
+      plate(bar,blue,[[-.0065,-.003],[-.003,-.0065],[l-.013,-.0065],[l+.002,-tip],
+        [l+tip,-.002],[l+tip,.002],[l+.002,tip],[l-.013,.0065],[-.003,.0065],[-.0065,.003]],.0044,0);
+      for(const [a,b,inside] of [[0,0,.0343],[dx,dy,.028]]){
+        journal(link,steel,a,b,s*(inside+.0426)/2,.003,.0426-inside,6);
+        if(a===dx)journal(link,edge,a,b,s*.0351,i?.0055:.0039,.0062,8);
+        if(i===0&&s>0&&a===0)continue;
+        disk(link,alloy,a,b,s*.0436,.0045,.002,'z',8);
+        mesh(link,new T.CircleGeometry(.002,6).rotateY(s<0?PI:0),black,a,b,s*.0447);
+      }
+    }
+  }
+}
+
+function redrawArm(p,joints){
   // Retain both detachable tools, their end frames and three locking jaws.
   for(const {g} of p.locks.splice(3))g.removeFromParent();
   const status=p.qc.getObjectByName('QC status ring').material;
@@ -303,63 +391,46 @@ function redrawArm(p){
       }
     }
   }
-  // Both the camera and its saddle stay on the elbow when tools are exchanged.
-  const foot=group(p.endPitch,.113-vt03Lens[0]*.001,.063-vt03Lens[1]*.001,0);
-  vt03Body((geo,color,x,y,z)=>mesh(foot,geo.scale(.001,.001,.001),finish(color),
-    x*.001,y*.001,z*.001),0,true);
-  // Connect the two ledges behind the latch. Leave the centre over the
-  // Ø94 status ring open, including the sweep of the three lock dogs.
-  box(foot,edge,.017,-.002,0,.010,.004,.043);
-  for(const s of [-1,1]){
-    const shelf=group(foot,0,0,0);shelf.rotation.x=-PI/2;
-    const outline=[[.008,.020],[.065,.020],[.070,.024],[.070,.029],
-      [.066,.033],[.046,.033],[.025,.037],[.012,.037],[.008,.033]];
-    const holes=[];
-    for(const [x,z] of vt03Ears){
-      if(z*s<0)continue;
-      const u=x*.001,v=z*.001;
-      holes.push([u,-v,.0016]);
-      disk(foot,steel,u,-.0011,v,.0015,.0058,'y',10);
-      disk(foot,alloy,u,.0031,v,.00275,.0026,'y',12);
-      disk(foot,black,u,.00445,v,.00135,.0002,'y',6);
-    }
-    plate(shelf,edge,outline.map(([x,z])=>[x,-s*z]),.004,-.002,holes);
-    // Two clamp bands per side, coaxial with the existing tapered rail pair.
-    for(const x of [.054,.079]){
-      const z=s*(.039-x*.008/.085);
-      const band=group(p.endPitch,x,.031,z);
-      band.rotation.y=s*Math.atan2(.008,.085);
-      const ring=new T.Shape();ring.absarc(0,0,.0075,0,2*PI);
-      const bore=new T.Path();bore.absarc(0,0,.005,0,2*PI,true);ring.holes.push(bore);
-      mesh(band,new T.ExtrudeGeometry(ring,{depth:.009,curveSegments:6,bevelEnabled:false})
-        .translate(0,0,-.0045).rotateY(PI/2),edge,0,0,0);
-      box(band,edge,0,.0101,0,.009,.008,.009);
-      disk(band,alloy,0,.010,s*.0055,.0027,.002,'z',10);
-      disk(band,black,0,.010,s*.0066,.0013,.0003,'z',6);
-    }
-    plate(foot,carbon,[[.015,-.004],[.065,-.004],[.042,-.011],[.015,-.011]],.004,s*.032);
-  }
+  quickCamera(p.qc,joints);
   collar(p.endPitch,edge,.075,.034,.024,.029,'x');
-  collar(p.qc,edge,-.014,.034,.026,.027,'x');
-  collar(p.qc,carbon,-.023,.046,.034,.009,'x');
-  collar(p.qc,status,-.023,.047,.046,.004,'x').name='QC status ring';
-  collar(p.qc,steel,.00175,.0268,.0237,.0045,'x');
+  collar(p.qc,edge,-.014,.034,.026,.027,'x',10);
+  collar(p.qc,carbon,-.023,.046,.034,.009,'x',16);
+  collar(p.qc,status,-.023,.047,.046,.004,'x',16).name='QC status ring';
+  collar(p.qc,steel,.00175,.0268,.0237,.0045,'x',10);
   // The imported fixture parks two jaws above the coupler. Export the
   // same 120-degree locked pose that bindHeavyConcept uses at rest.
   for(const [i,{g}] of p.locks.entries()){
     const a=i*2*PI/3-PI/2;
+    // Fixed guide cheeks flank the moving 14 mm dog. Only the shoe and
+    // its witness mark travel the 10 mm radial unlock stroke.
+    const guide=group(p.qc,0,0,0);
+    guide.rotation.x=-a;
+    for(const s of [-1,1]){
+      box(guide,edge,-.010,s*.0095,.0455,.017,.004,.024);
+      box(guide,alloy,-.008,s*.0095,.058,.013,.004,.001);
+      disk(guide,steel,-.0009,s*.0095,.051,.0018,.0012,'x',8);
+      disk(guide,black,-.00025,s*.0095,.051,.00095,.0002,'x',6);
+    }
     g.rotation.set(-a,0,0);
     g.position.set(0,sin(a)*.046,cos(a)*.046);
     g.clear();
     box(g,steel,-.00325,0,0,.0305,.014,.006,.001);
     box(g,edge,.0095,0,-.007,.005,.014,.008,.0007);
     box(g,blue,-.015,0,-.007,.007,.014,.008,.001);
-    disk(g,blue,-.002,0,.0035,.003,.001,'z',12);
+    box(g,blue,-.006,0,.00375,.017,.010,.0015);
+    disk(g,alloy,-.009,0,.0055,.00275,.002,'z',10);
+    disk(g,black,-.009,0,.0066,.00135,.0002,'z',6);
+    box(g,finish(0xe4ab38),-.001,0,.0049,.003,.010,.0008);
   }
   flange(p.forearm);
   disk(p.forearm,edge,.048,0,0,.043,.064,'x');
   for(const s of [-1,1])box(p.forearm,carbon,.046,.000,s*.054,.06,.048,.012);
-  disk(p.forearm,carbon,.071,0,0,.067,.011,'x');
+  // Relieve only the top of the rear disc to clear the optical axis.
+  // Retain the full width over both side plates and the lower arc.
+  const rear=new T.Shape(),cut=Math.asin(.043/.067);
+  rear.absarc(0,0,.067,PI-cut,2*PI+cut,false);rear.closePath();
+  mesh(p.forearm,new T.ExtrudeGeometry(rear,{depth:.011,curveSegments:12,bevelEnabled:false})
+    .rotateY(PI/2),carbon,.0655,0,0);
   disk(p.forearm,blue,.084,0,0,.045,.015,'x');
 }
 
@@ -404,7 +475,7 @@ function jaws(p){
 }
 export function dressHeavyConcept(p){
   const joints=chassis(p);
-  redrawArm(p);
+  redrawArm(p,joints);
   fixedShoulder(p,joints,{collar,group,carbon,steel,blue,edge,alloy,black});
   jaws(p);
   return {...launcher(p),joints};

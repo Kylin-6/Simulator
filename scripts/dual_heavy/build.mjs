@@ -3,6 +3,7 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import * as T from 'three';
 import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {rig} from './geometry.mjs';
+import {withReader} from '../bake_fi02.mjs';
 import {sample,clips} from './motion.mjs';
 
 const out=new URL('../../build/dual-heavy/',import.meta.url);
@@ -43,7 +44,7 @@ for(const key of ['DualBar','ChestSeat'])scene.getObjectByName(key).userData.mot
 for(const n of ['ChestModule','LeftUnit','RightUnit'])scene.getObjectByName(n).scale.setScalar(1);
 // The game populates both grip frames from its shared energy-unit template.
 for(const n of ['LeftUnit','RightUnit'])scene.getObjectByName(n).clear();
-const runtime=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true});
+const runtime=withReader(await new GLTFExporter().parseAsync(scene,{binary:true,trs:true}),'/assets/robot-heavy-dual.glb');
 if(compare){
   writeFileSync(new URL('frames.glb',out),new Uint8Array(runtime));
   process.exit(0);

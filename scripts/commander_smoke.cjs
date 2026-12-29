@@ -38,13 +38,13 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
  try{
    // Optional fixture exercises loss of all video channels without changing the engine.
    const fallback=process.argv.includes('--fallback');
-   let interruptVideo=false;
+   let interruptVideo=false,blinded=false;
    if(fallback)await page.routeWebSocket('**/api/drive/ws',ws=>{
      const server=ws.connectToServer();
      server.onMessage(raw=>{
        const msg=JSON.parse(raw);
        if(msg.type==='snapshot'){
-         if(interruptVideo)msg.state.frame.darts.red.blind_until=msg.state.frame.time+8;
+         if(interruptVideo){msg.state.frame.darts.red.blind_until=msg.state.frame.time+8;blinded=true;}
          const own=msg.state.frame.robots.filter(r=>r.team==='red');
          for(const r of own){
            if(r.role==='aerial')for(const d of r.drones)d.state='disabled';
@@ -117,10 +117,12 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await snap('turned');
      interruptVideo=true;
      const veil=page.locator('.pilot-video-veil');
-     await veil.waitFor();
+     for(let i=0;i<50&&!blinded;i++)await page.waitForTimeout(50);
+     await page.waitForTimeout(150);
+     assert.equal(await veil.count(),0);
      await checkLock(true);
-     assert.deepEqual(await veil.boundingBox(),await page.locator('#viewport').boundingBox());
-     for(const selector of ['.bc-clock','.bc-minimap','.pilot-reticle','.pilot-readout','.command-health','.command-toggle']){
+     assert.ok(blinded);
+     for(const selector of ['.bc-clock','.bc-minimap.mm-contacts','.pilot-reticle','.pilot-readout','.command-health','.command-toggle']){
        assert.ok(await page.locator(selector).isVisible(),selector);
      }
      // No usable channels in this fixture. N must leave us on the live gimbal.
@@ -129,7 +131,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await key('m');await page.locator('.command-map').waitFor();await checkLock(false);
      assert.equal(await veil.count(),0);
      await key('m');await gimbal.waitFor();await checkLock(true);
-     await veil.waitFor();
+     assert.equal(await veil.count(),0);
      interruptVideo=false;
      await veil.waitFor({state:'detached'});
      await key('j');await checkLock(false);
@@ -260,8 +262,16 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await dart.waitFor({state:'hidden'});
      await page.locator('.command-ordnance.armed').waitFor();
      await snap('armed');
+     await key('k');
+     const launcher=page.getByRole('region',{name:'飞镖架近景'});
+     await launcher.waitFor();
+     assert.ok(await locked());
      assert.deepEqual(await order(()=>key('l')),{dart_fire:true});
      await page.locator('.command-rounds span').filter({hasText:'3 枚'}).waitFor();
+     await launcher.getByText('已上膛').waitFor();
+     await snap('reloaded');
+     await key('k');
+     await page.locator('.command-gimbal').waitFor();
      assert.ok(await locked());
      assert.equal(await heading(),angle);
      await key('p');await press('退出驾驶');await press('确认结束比赛');
@@ -375,14 +385,17 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await snap('intercept');
    }
    assert.equal(frame.darts.red.remaining,3);
-   assert.deepEqual((await station())[0].rounds,[2,3,4]);
+   // After the empty tray returns, slot 1 is seated again and the
+   // furthest magazine slot (2) is empty.
+   await page.waitForFunction(()=>window.courtScene.getObjectByName('DartLauncher_red').getObjectByName('DartRound1').visible);
+   assert.deepEqual((await station())[0].rounds,[1,3,4]);
    await page.waitForFunction(()=>window.courtScene.getObjectByName('DartStation_red').getObjectByName('StationGate').position.length()>.35,null,{timeout:100000});
    const [closing]=await station();
    assert.ok(closing.visible&&closing.lift<1);
    await page.waitForFunction(()=>!window.courtScene.getObjectByName('DartLauncher_red').visible);
    const [shut]=await station();
    assert.ok(Math.abs(shut.lift)<1e-6);
-   assert.deepEqual(shut.rounds,[2,3,4]);
+   assert.deepEqual(shut.rounds,[1,3,4]);
    await key('m');
    await key('p');
    await page.locator('.drive-menu').waitFor();

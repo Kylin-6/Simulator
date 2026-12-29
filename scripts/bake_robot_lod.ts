@@ -119,6 +119,7 @@ function cluster(g:THREE.BufferGeometry,src:Uint32Array,error:number){
 }
 async function bake(tolerance:number){
   const bytes:Buffer[]=[],saved=new Map<number,Uint32Array>();
+  const refreshed=new Set<number>();
   const phone=tolerance===handsetError;
   if(previous){
     const tier=tolerance===lodError?0:phone?2:1;
@@ -126,7 +127,6 @@ async function bake(tolerance:number){
       const segment=previous.subarray(ranges[tier],ranges[tier+1]);
       if(handsetOnly)return segment;
       for(const [key,index] of readLevels(Uint8Array.from(segment).buffer))saved.set(key,Uint32Array.from(index));
-      bytes.push(segment);
     }
   }
   const generatedCore='CoreHousing';
@@ -135,7 +135,7 @@ async function bake(tolerance:number){
     const prop=[STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-rmuc2027.glb'].includes(url);
     if(phone&&url==='/assets/rune-ch4v2.glb')continue;
     if(omniOnly&&url!==OMNI_CAD)continue;
-    if(wheelsOnly&&![OMNI_CAD,HEAVY_CONCEPT,'/assets/rm27/robot-2771-spec2027.glb','/assets/rm27/TCR4Leg.glb'].includes(url))continue;
+    if(wheelsOnly&&prop)continue;
     const loader=new GLTFLoader();
     // Only index and vertex streams are read. Bun has no browser image decoder.
     if(url===STEP_FIELD)loader.register(()=>({name:'geometryOnly',loadTexture:async()=>new THREE.Texture()}));
@@ -148,11 +148,10 @@ async function bake(tolerance:number){
       if(!(n instanceof THREE.Mesh)||Array.isArray(n.material))return;
       if(phone&&(!(n.material instanceof THREE.MeshStandardMaterial)||(!prop&&!n.material.vertexColors)||
         n.material.transparent||n.material.emissiveMap||n.material.emissive?.getHex()||n.material.name.startsWith('Team')))return;
-      if(wheelsOnly){
-        let parent=n.parent;
-        while(parent&&!/^(Wheel_|HCWheel)[0-3]$/.test(parent.name))parent=parent.parent;
-        if(!parent)return;
-      }
+      let parent=n.parent;
+      while(parent&&!/^(Wheel_|HCWheel)[0-3]$/.test(parent.name))parent=parent.parent;
+      const wheel=!!parent&&n.geometry.attributes.color?.array instanceof Uint16Array;
+      if(wheelsOnly&&!wheel)return;
       if(lineup.includes(url)&&(!n.material.vertexColors||n.material.transparent||n.material.emissiveMap))return;
       if(url===STEP_FIELD&&!fieldDetailNodes.has(n.name))return;
       // Simplify the opaque CAD surface of each joint separately. Keep
@@ -166,6 +165,9 @@ async function bake(tolerance:number){
       before+=src.length/3;
       const key=lodKey(g);
       if(key===undefined||n.material.name==='TeamGlow'){after+=src.length/3;return;}
+      // Replace existing entries on a wheel-only bake, including shared
+      // donor geometry. The first occurrence owns the physical scale.
+      if(wheelsOnly&&!refreshed.has(key)){saved.delete(key);refreshed.add(key);}
       if(!saved.has(key)){
         // Keep metal rims behind the scoring plane at every distance.
         const error=(url==='/assets/rune-rmuc2027.glb'?lodError:tolerance)/n.matrixWorld.getMaxScaleOnAxis();
@@ -173,7 +175,13 @@ async function bake(tolerance:number){
         // At subpixel relief preserve all ten front rims, skip their side
         // and buried back faces. Never simplify the narrow rings away.
         let simplified:Uint32Array,optic:number[]|undefined;
-        if(phone){
+        if(wheel){
+          // Rollers are disjoint solids around the contact circle. Pruning
+          // removes entire rollers and grid clustering welds rubber to metal.
+          // Collapse edges within each surface, retaining the original normals.
+          const limit=phone?.004:tolerance===farError?.0024:.001;
+          [simplified]=opt.simplify(src,p.array,3,0,limit/n.matrixWorld.getMaxScaleOnAxis(),['ErrorAbsolute']);
+        }else if(phone){
           const cells=cluster(g,src,error);
           const [reduced]=opt.simplify(cells,p.array,3,Math.max(12,3*Math.floor(cells.length/15)),error*.52,['ErrorAbsolute','Prune']);
           simplified=reduced.length>=12&&reduced.length<cells.length?reduced:cells;
@@ -203,7 +211,7 @@ async function bake(tolerance:number){
           [simplified]=opt.simplify(shell,p.array,3,0,error,['ErrorAbsolute','Prune']);
         }else [simplified]=opt.simplify(src,p.array,3,0,error,['ErrorAbsolute','Prune']);
         let ix=simplified.length?simplified:src;
-        if((phone||url===HEAVY_CONCEPT||tolerance===farError||g.getAttribute('color')?.array instanceof Uint16Array)&&n.material.vertexColors&&!n.material.transparent){
+        if(!wheel&&(phone||url===HEAVY_CONCEPT||tolerance===farError||g.getAttribute('color')?.array instanceof Uint16Array)&&n.material.vertexColors&&!n.material.transparent){
           // At the far threshold sample at 1.5 points per pixel for the
           // four opaque ground rigs. Keep the silhouette error unchanged.
           const sample=g.getAttribute('color')?.array instanceof Uint16Array&&tolerance===farError?error*4/3:error;
@@ -214,14 +222,16 @@ async function bake(tolerance:number){
         if(ix.length===0||ix.length>=src.length){after+=src.length/3;return;}
         if(ix.some(v=>v>=p.count))throw Error('Out-of-bounds robot index');
         saved.set(key,ix);
-        const wide=ix.some(v=>v>65535),index=wide?ix:Uint16Array.from(ix);
-        bytes.push(Buffer.from(new Uint32Array([key,+wide,index.length]).buffer),Buffer.from(index.buffer,index.byteOffset,index.byteLength));
-        if(index.byteLength%4)bytes.push(Buffer.alloc(2));
       }
       after+=saved.get(key)!.length/3;
     });
     console.log(url,before,after,'interior/subpixel',interior);
     core?.dispose();
+  }
+  for(const [key,ix] of saved){
+    const wide=ix.some(v=>v>65535),index=wide?ix:Uint16Array.from(ix);
+    bytes.push(Buffer.from(new Uint32Array([key,+wide,index.length]).buffer),Buffer.from(index.buffer,index.byteOffset,index.byteLength));
+    if(index.byteLength%4)bytes.push(Buffer.alloc(2));
   }
   const packed=Buffer.concat(bytes),decoded=readLevels(Uint8Array.from(packed).buffer);
   for(const [key,src] of saved){

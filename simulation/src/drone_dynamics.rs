@@ -392,7 +392,10 @@ impl PhysicsWorld {
             let collective = (force.z / up.z.max(tilt.cos())).min(max_force) * (up.z * 2.).clamp(0., 1.);
             dr.motor_thrust += (collective - dr.motor_thrust) * (1. - (-PHYSICS_DT / MOTOR_TAU).exp());
             body.add_force(up * dr.motor_thrust, true);
-            dr.power_w = dr.motor_thrust.powf(1.5) / (2. * AIR * disc).sqrt() / n(design, "hover_efficiency")
+            // Thrust is nonnegative. Evaluate T^(3/2) with the same IEEE operations
+            // in the player and replay verifier, independent of the linked pow().
+            let induced = dr.motor_thrust * dr.motor_thrust.sqrt();
+            dr.power_w = induced / (2. * AIR * disc).sqrt() / n(design, "hover_efficiency")
                 + n(design, "avionics_w");
             dr.battery_wh = (dr.battery_wh - dr.power_w * PHYSICS_DT / 3600.).max(0.);
         }

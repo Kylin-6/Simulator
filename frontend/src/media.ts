@@ -107,7 +107,7 @@ type MusicRequest={cue:BgmCue;scope:string;remaining:number;rate:number;at:numbe
 type DroneVoice={gain:GainNode;panner:PannerNode;noise:AudioBufferSourceNode;oscillators:OscillatorNode[];nodes:AudioNode[]};
 type AnnouncementRequest={announcement:KillAnnouncement;started:(seconds:number)=>void;queuedAt:number};
 type AnnouncementVoice={node:AudioBufferSourceNode;gain:GainNode;request:AnnouncementRequest};
-const ANNOUNCEMENT_DURATION:Record<KillCue,number>={'first-blood':3.142,'double-kill':1.52,'triple-kill':1.6,'quadra-kill':2.646,'penta-kill':3.650,aced:2.793};
+const ANNOUNCEMENT_DURATION:Record<KillCue,number>={'first-blood':3.142,'double-kill':3.671,'triple-kill':1.6,'quadra-kill':2.646,'penta-kill':3.650,aced:2.793};
 export type {InterfaceCue} from './interactionSound';
 
 // Procedural match audio: layered noise/tone voices, 3D panned around the camera, with a shared room reverb and limiter.

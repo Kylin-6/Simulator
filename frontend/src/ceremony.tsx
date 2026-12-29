@@ -40,28 +40,83 @@ const plates={
   blue:gameUrl('/assets/rmuc-finish-blue.webp'),
   draw:gameUrl('/assets/rmuc-finish-draw.webp'),
 };
+// Bake the fixed masks before the match. Only opacity and transforms change
+// during the clash. Keep the CSS version available while images are loading.
+type Pass='trail'|'plate'|'surge';
+const layers=new Map<string,string>();
+async function bakeVerdict(image:HTMLImageElement,url:string,pass:Pass){
+  const canvas=document.createElement('canvas'),trail=pass==='trail';
+  const w=canvas.width=trail?1344:1920,h=canvas.height=trail?346:1080;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)return;
+  if(trail){
+    ctx.filter='brightness(1.65)';
+    ctx.drawImage(image,0,-1.06*h,4*w,3.5*h);
+    ctx.filter='none';
+  }else ctx.drawImage(image,0,0,w,h);
+  ctx.globalCompositeOperation='destination-in';
+  function mask(g:CanvasGradient,stops:number[]){
+    stops.forEach((at,i)=>g.addColorStop(at,i===0||i===stops.length-1?'transparent':'black'));
+    ctx!.fillStyle=g;
+    ctx!.fillRect(0,0,1,1);
+  }
+  ctx.scale(w,h);
+  if(pass==='plate'){
+    mask(ctx.createLinearGradient(0,0,1,0),[0,.08,.92,1]);
+    mask(ctx.createLinearGradient(0,0,0,1),[0,.08,.92,1]);
+  }else{
+    if(trail)mask(ctx.createLinearGradient(0,0,1,0),[0,.1,.92,1]);
+    const x=trail?.6:.5;
+    const rx=trail?.72:.5,ry=trail?.48:.63;
+    ctx.scale(rx,ry);
+    const g=ctx.createRadialGradient(x/rx,.5/ry,0,x/rx,.5/ry,1);
+    g.addColorStop(trail?.22:.51,trail?'black':'transparent');
+    if(!trail)g.addColorStop(.66,'black');
+    g.addColorStop(trail?1:.86,'transparent');
+    ctx.fillStyle=g;
+    ctx.fillRect(0,0,1/rx,1/ry);
+  }
+  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve));
+  if(!blob)return;
+  const src=URL.createObjectURL(blob),ready=new Image();
+  ready.src=src;
+  try{await ready.decode();layers.set(url+pass,src);}
+  catch{URL.revokeObjectURL(src);}
+}
+let started=false;
 export function preloadVerdicts(){
+  if(started)return;
+  started=true;
   for(const url of Object.values(plates)){
     const image=new Image();
     image.fetchPriority='low';
     image.src=url;
+    void image.decode().then(async()=>{
+      const passes:Pass[]=url===plates.draw?['plate']:['trail','plate','surge'];
+      for(const pass of passes)await bakeVerdict(image,url,pass);
+    }).catch(()=>{});
   }
 }
 
 function WinnerCrest({team}:{team:TeamId|null}){
   const plate=plates[team||'draw'];
+  const trail=(side:TeamId)=>{
+    const src=layers.get(plates[side]+'trail');
+    return <div className={'vic-trail'+(side==='blue'?' reverse':'')+(src?' baked':'')}>
+      <img decoding="async" src={src||plates[side]} alt=""/>
+    </div>;
+  };
+  const face=(pass:Pass)=>{
+    const src=layers.get(plate+pass);
+    return <img className={'vic-'+pass+(src?' baked':'')} decoding="async" src={src||plate} alt=""/>;
+  };
   return <div className="vic-clash" aria-hidden>
     <div className="vic-frame">
-      {team&&<>
-        <div className="vic-trail"><img src={plates.red} alt=""/></div>
-        <div className="vic-trail reverse"><img src={plates.blue} alt=""/></div>
-        <img className="vic-surge" src={plate} alt=""/>
-      </>}
-      <img className="vic-plate" src={plate} alt=""/>
+      {team&&<>{trail('red')}{trail('blue')}{face('surge')}</>}
+      {face('plate')}
     </div>
   </div>;
 }
-
 export function Victory({frame,metadata,image,onNext}:{frame:Frame;metadata:Metadata|null;image?:string;onNext:()=>void}){
   const w=frame.winner,title=w?`${TEAM_LABEL[w]}胜利`:'双方平局';
   const {headline,detail}=verdict(frame);
@@ -108,7 +163,9 @@ export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=
     <div className="res-bg red"/><div className="res-bg blue"/>
     {TEAMS.map(t=>{const r=hero(t),img=r&&images[`${r.model_asset}|${t}|showcase`];return img?<img key={t} className={`res-robot ${t}`} src={img} alt=""/>:null;})}
     <div className="res-layout">
-      <header className="res-head">{TEAMS.map(t=><div key={t} className={`res-team ${t}`}>{w===t&&<span className="res-win">WIN</span>}<div><h2>{teamName(metadata,t)}</h2><small>{metadata?MODE_LABELS[metadata.teams[t].mode]:''}</small></div><TeamCrest team={t} size={112}/></div>)}
+      <header className="res-head">{TEAMS.map(t=>{
+        const subtitle=metadata?MODE_LABELS[metadata.teams[t].mode]:'';
+        return <div key={t} className={`res-team ${t}`}>{w===t&&<span className="res-win">WIN</span>}<div><h2>{teamName(metadata,t)}</h2>{subtitle&&<small>{subtitle}</small>}</div><TeamCrest team={t} size={112}/></div>})}
         <div className="res-score"><b className="red">{w==='red'?1:0}</b><span>VS</span><b className="blue">{w==='blue'?1:0}</b></div></header>
       <section className="res-verdict"><h3>胜利判定条件</h3>
         <div className="res-structures">{league?TEAMS.map(t=><div key={t} className={'res-struct '+t}>

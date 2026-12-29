@@ -4,7 +4,7 @@ export type KillCue='first-blood'|'double-kill'|'triple-kill'|'quadra-kill'|'pen
 export const MULTI_KILL_WINDOW_S=10;
 export const KILL_CUES:Record<KillCue,{title:string;subtitle:string;url:string;gain:number;rank:number}>={
   'first-blood':{title:'第一滴血',subtitle:'FIRST BLOOD',url:'/assets/audio/announcer/first-blood.mp3',gain:.9,rank:1},
-  'double-kill':{title:'双杀',subtitle:'DOUBLE KILL',url:'/assets/audio/announcer/double-kill-2026.wav',gain:.9,rank:2},
+  'double-kill':{title:'双杀',subtitle:'DOUBLE KILL',url:'/assets/audio/announcer/double-kill.mp3',gain:1.8,rank:2},
   'triple-kill':{title:'三杀',subtitle:'TRIPLE KILL',url:'/assets/audio/announcer/triple-kill-2026.wav',gain:.9,rank:3},
   'quadra-kill':{title:'四杀',subtitle:'QUADRA KILL',url:'/assets/audio/announcer/quadra-kill.mp3',gain:1.,rank:4},
   'penta-kill':{title:'五杀',subtitle:'PENTA KILL',url:'/assets/audio/announcer/penta-kill.mp3',gain:1.5,rank:5},

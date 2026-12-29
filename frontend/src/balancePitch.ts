@@ -6,8 +6,11 @@ import {lodKey} from './robotLod';
 // The equal-length arms form a parallelogram. The crank stays parallel
 // to the fixed arm while its centre travels with the 4310 housing.
 export function bindBalanceDrive(root:THREE.Object3D){
+  const input=root.getObjectByName('BalanceYawInput'),yaw=root.getObjectByName('Turret');
   const crank=root.getObjectByName('BalanceCrank'),bar=root.getObjectByName('BalanceCoupler');
   return (angle:number)=>{
+    // Equal pitch diameters and an open belt on the 305.
+    if(input&&yaw)input.rotation.y=yaw.rotation.y;
     if(crank&&bar){crank.rotation.z=-angle;bar.rotation.z=angle;}
   };
 }

@@ -26,21 +26,18 @@ export class OperatorJournal{
       const write=(channel:Channel,text:string,tone?:Entry['tone'])=>{
         this[channel]=[...this[channel].slice(-3),{key:++this.key,stamp:clock(frame.duration-time).replace(/^0/,''),text,tone}];
       };
-      if(e.type==='income'&&e.coins!=null&&(!e.team||e.team===this.team))write('system',`获得 ${e.coins} 金币`);
-      if(e.team===this.team&&e.type==='radar_double')write('system','双倍易伤开启 30 秒 · 优先集火标记目标','own');
-      if(e.team===this.team&&e.type==='radar_wave')write('system','雷达加密升级 · 按住 Tab 查看干扰状态','own');
-      if(!e.robot)continue;
-      const bot=frame.robots.find(b=>b.id===e.robot);
-      if(!bot)continue;
-      const mine=me.id===bot.id;
-      if(e.type==='ammo_purchase'&&bot.team===this.team&&e.amount!=null&&e.cost!=null)
-        write('system',`${bot.slot} 号${e.remote?'远程':''}兑换 ${e.amount} 发 ${is42(bot.role)?42:17} mm 弹丸，消耗 ${e.cost} 金币`,mine?'own':undefined);
+      const mine=e.robot===me.id;
+      if(!mine&&!(e.type==='destroy'&&e.killer===me.id))continue;
+      if(e.type==='ammo_purchase'&&e.amount!=null&&e.cost!=null)
+        write('system',`${me.slot} 号${e.remote?'远程':''}兑换 ${e.amount} 发 ${is42(me.role)?42:17} mm 弹丸，消耗 ${e.cost} 金币`,'own');
       if(e.type==='destroy'){
+        const bot=frame.robots.find(b=>b.id===e.robot);
+        if(!bot)continue;
         const actor=frame.robots.find(b=>b.id===e.killer);
         const label=(b:Robot)=>(b.team==='red'?'红':'蓝')+b.slot+' 号';
         write('unit',actor?`${label(actor)} 击毁 ${label(bot)}`:`${label(bot)} 被击毁`,bot.team===this.team?'warn':'own');
       }
-      if(!mine)continue;
+
       if(e.type==='hit'&&e.damage!=null){
         const old=this.burst;
         const continued=old&&time>=old.time&&time-old.time<.55&&this.unit.at(-1)?.key===old.key;
@@ -103,9 +100,9 @@ function TerrainModes({mode}:{mode:number}){
 
 type Instruments={
   robot:Robot;frame:Frame;legs:boolean;climb:boolean;climbing:boolean;spinning:boolean;boost:boolean;
-  jumping:boolean;landing:boolean;high:boolean;marks:boolean;units:number;canBuy:boolean;assembly:boolean;standing:boolean;
+  jumping:boolean;landing:boolean;high:boolean;marks:boolean;units:number;canBuy:boolean;assembly:boolean;standing:boolean;choosingPosture:boolean;
 };
-export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbing,jumping,landing,high,marks,units,canBuy,assembly,standing}:Instruments){
+export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbing,jumping,landing,high,marks,units,canBuy,assembly,standing,choosingPosture}:Instruments){
   const heavy=r.role==='heavy',sentry=r.role==='sentry',balance=balanceInfantry(r.model_slot),fold=directFold(r);
   const ready=inBalanceStance(r);
   const league=isLeague(frame);
@@ -121,7 +118,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
   const launcher=r.launcher==='installed'||r.launcher==='fitted';
   return <>
     {r.hp<r.max_hp*.25&&<div className="operator-critical" aria-hidden/>}
-    {rune&&<div className="operator-rune">{runeHint||<><kbd>{keyLabel('KeyF')}</kbd>{large?tr('长按开启大能量机关','長按啟動大能量機關','Hold for large rune','長押しで大ルーン起動'):tr('长按开启小能量机关','長按啟動小能量機關','Hold for small rune','長押しで小ルーン起動')} ({available})</>}</div>}
+    {rune&&rune.status==='idle'&&<div className="operator-rune">{runeHint||<><kbd>{keyLabel('KeyF')}</kbd>{large?tr('长按开启大能量机关','長按啟動大能量機關','Hold for large rune','長押しで大ルーン起動'):tr('长按开启小能量机关','長按啟動小能量機關','Hold for small rune','長押しで小ルーン起動')} ({available})</>}</div>}
     {balance&&!fold&&<TerrainModes mode={landing?3:jumping||r.grounded===false?2:climbing?1:0}/>}
     {fold&&<div className="operator-task fold"><span>{low?(r.model_slot===2735?stance:r.model_slot===2776?lift:suspension):'云台'+(folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开')}</span>
       <meter aria-label={r.model_slot===2776?'云台沉降进度':low?'降姿进度':'云台折叠量'} min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
@@ -129,7 +126,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       <b>{r.launcher==='installed'?'已定装':r.launcher==='fitted'?'等待首发':r.launcher==='installing'?'安装中':'等待安装'}</b></div>}
     {heavy&&!league&&<div className="operator-task heavy"><span>能量单元</span>
       <b>{units} / {r.dual_cargo?4:3}</b><i/>{r.dual_cargo?cargoLabel(r):r.arm_count===2?'双臂':'单臂'}<i/>{assembly?'科技核心装配中':launcher?'42 mm 已装配':r.launcher==='installing'?'发射机构装配中':'42 mm 待装配'}</div>}
-    {sentry&&<div className="operator-task stance">
+    {sentry&&!choosingPosture&&<div className="operator-task stance">
       {(['attack','defense','move'] as const).map((name,i)=>{
         const budget=postureWindow(r,name,frame.time);
         return <span key={name} className={r.posture===name?'current':''}>{['进攻','防御','移动'][i]} <b>{budget.enhancedLeft.toFixed(1)} s</b></span>;
@@ -148,8 +145,8 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       {heavy&&!league&&action('I',assembly?'操作核心':'取矿 / 装配',!!r.unit_pickup||assembly)}
       {heavy&&!launcher&&action('J','长按安装',r.launcher==='installing')}
       {heavy&&launcher&&action('R','吊射瞄具')}
-      {r.dual_launcher&&launcher&&action(keyLabel('KeyE'),standing?'收起':'保持起身',standing)}
-      {sentry&&action('Y','姿态强化',!!r.posture_enhanced)}
+      {r.dual_launcher&&launcher&&action(keyLabel('KeyE'),standing?'收起':'起身',standing)}
+      {sentry&&!touch&&action('按住 Y','姿态轮盘',!!r.posture_enhanced)}
     </aside>
     {!touch&&<div className="operator-keys">{canBuy&&<span><kbd>{keyLabel('KeyO')}</kbd>{tr('本地买弹','本地買彈','Ammo','弾薬')}</span>}{!league&&<span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','補給')}</span>}<span><kbd>P</kbd>{tr('驾驶菜单','駕駛選單','Menu','メニュー')}</span><span><kbd>Tab</kbd>{tr('战况','戰況','Score','戦況')}</span></div>}
   </>;

@@ -1,9 +1,10 @@
-import {memo,useEffect,useRef} from 'react';
+import {memo,useLayoutEffect,useRef} from 'react';
 
 // Mouse motion can arrive much faster than the simulation. Update only the strip.
 export const InputStrip=memo(function InputStrip(){
   const keys=useRef<HTMLSpanElement>(null),arrow=useRef<HTMLSpanElement>(null),mouse=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
+  // Detach window listeners before refs clear when leaving the driver's seat.
+  useLayoutEffect(()=>{
     const down=new Map<string,string>();
     let timer=0,buttons=0;
     function key(e:KeyboardEvent){

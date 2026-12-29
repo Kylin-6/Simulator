@@ -28,7 +28,9 @@
 .lan-teams header strong{font:bold italic clamp(20px,2.6vh,32px) var(--display);color:white;letter-spacing:.03em}
 .lan-teams header span{margin-left:auto;font:700 15px var(--mono);color:white}
 .lan-seat{gap:clamp(8px,1.3vw,22px);padding:0 4%;height:clamp(70px,10.5vh,120px);border-top:1px solid var(--edge)}
-.lan-seat.mine{box-shadow:inset 3px 0 var(--signal);background:#8553f42a}
+.lan-seat,.lan-desk>div,.lan-seat select{transition:background-color .16s,border-color .16s,box-shadow .18s}
+.lan-seat:has(:enabled:is(:hover,:focus-visible)){background-color:#8553f426;box-shadow:inset 3px 0 var(--side)}
+.lan .lan-seat.mine{box-shadow:inset 3px 0 var(--signal);background:#8553f440}
 .lan-seat>b{color:var(--side);font:italic bold clamp(18px,2vw,32px) var(--mono)}
 .lan-unit{flex:0 0 21%;height:94%}
 .lan-unit img{width:100%;height:100%;object-fit:contain}
@@ -48,7 +50,6 @@
 .lan-actions [role=alert]{color:#ffacaa}
 .lan-actions button{font-size:15px;height:48px;padding:0 22px}
 .lan button:focus-visible,.lan select:focus-visible{outline:3px solid var(--signal);outline-offset:-3px}
-.lan button:active:enabled{transform:translateY(1px)}
 .lan-actions button.primary{background:linear-gradient(108deg,#6233db,var(--violet) 75%,#8459ff);color:white;border:none;border-left:4px solid var(--signal);clip-path:polygon(0 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%)}
 .lan-actions button.primary:hover:enabled{background:var(--violet)}
 .lan-actions button.primary:disabled{background:#382666;color:var(--glow);border-color:var(--edge);opacity:1}

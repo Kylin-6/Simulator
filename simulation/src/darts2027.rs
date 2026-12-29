@@ -302,6 +302,7 @@ impl Engine {
             parts.push((pose, SharedShape::cuboid(span, 0.0012, (0.2374 - front) / 2.)));
         }
         world.colliders.insert_with_parent(ColliderBuilder::compound(parts)
+            .collision_groups(rapier3d::prelude::InteractionGroups::default())
             .mass(DART_MASS_KG).friction(0.65), body, &mut world.bodies);
         self.darts.get_mut(team).unwrap().spent.push(SpentDart {body, target:f.target, fired:f.fired, contact});
     }

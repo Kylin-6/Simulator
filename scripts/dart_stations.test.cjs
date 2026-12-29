@@ -18,7 +18,7 @@ const {withSidePlates}=loadModule('sidePlate.ts',{'./sidePlate.json':{default:re
 const {DartCamera}=loadModule('dartCamera.ts',{});
 const {BASE_RECEIVER,restoreBaseCrown,bindDartDetector}=loadModule('baseCrown.ts',{'./teamMaterials':team});
 const {DART_ASSET,STATION_ASSET,createDartStation,createDartFleet,removeStaticDartStations}=loadModule('dartStations.ts',{
-  './teamMaterials':team,'./dartScene':dartScene,'./guidedDart':guided,
+  './teamMaterials':team,'./dartScene':dartScene,'./guidedDart':guided,'./dartLoader':loadModule('dartLoader.ts',{}),
 });
 const court=require('../config/rules.json').maps.rmuc2027;
 async function load(url){
@@ -31,6 +31,31 @@ async function load(url){
   return (await loader.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'')).scene;
 }
 
+
+test('the lighter launcher keeps its mounting envelope and violet hardware separate from dart paint',async()=>{
+  const model=await load(DART_ASSET);
+  const violet=new THREE.Color('#784cf6').toArray().map(v=>Math.round(v*255)).join();
+  for(const name of ['DartAssembly','DartCarriage']){
+    const g=model.getObjectByName(name).geometry;
+    assert.ok(g.index.array instanceof Uint16Array);
+    const paint=new Set();
+    const c=g.attributes.color;
+    assert.equal(c.itemSize,4);
+    for(const i of g.index.array){
+      assert.ok(i<c.count);
+      paint.add(c.array.subarray(i*4,i*4+3).join());
+    }
+    assert.ok(paint.has(violet)&&paint.has('12,16,19'));
+    assert.ok(!paint.has('149,23,1')&&!paint.has('93,36,7'));
+  }
+  const body=model.getObjectByName('DartAssembly').geometry;
+  // The original rack alone drew 40,734 triangles. Keep the extremities
+  // and platform datum of that export even when re-baking its profiles.
+  assert.ok(body.index.count/3<=24032);
+  body.computeBoundingBox();
+  assert.deepEqual([...body.boundingBox.min.toArray(),...body.boundingBox.max.toArray()].map(x=>Math.round(x*1e5)),
+    [-57779,0,-27000,45000,82831,27150]);
+});
 
 test('the dart tip follows the flight, turns in the air and reaches the recorded impact',()=>{
   const fleet=new THREE.Group(),body=new THREE.Group();
@@ -158,13 +183,11 @@ test('both guided targets stay filtered from launch to contact, all fixed target
     for(const status of [{team:other},{team,red_card:true},{team,fpv_blocked_until:39}])draw(down,1,status);
     down.darts[team].phase='disabled';
     draw(down,1);
-    down.darts[team].phase='open';
-    down.darts[team].blind_until=39;
-    draw(down,1);
     assert.ok(first.hidden&&second.hidden);
     assert.equal(views.length,3);
     assert.equal(panels.length,3);
     const end=snapshot();
+    end.darts[team].blind_until=39;
     end.events.push(decision);
     feed.finish(decision);
     draw(end,.5);
@@ -560,6 +583,69 @@ test('both hooks stay in the front slots until the carriage stops',async()=>{
   }
 });
 
+test('the raised feeder lowers only after launch, catches both hooks and refills without a jump',async()=>{
+  const [station,model]=await Promise.all([load(STATION_ASSET),load(DART_ASSET)]);
+  const authored=model.getObjectByName('DartAssembly').geometry.attributes.position;
+  const point=(attr,i)=>new THREE.Vector3().fromBufferAttribute(attr,i);
+  for(const team of ['red','blue'])for(const target of ['fixed','terminal_moving']){
+    const {root,update}=createDartStation(team,station,model,court);
+    const body=root.getObjectByName('DartAssembly'),sled=root.getObjectByName('DartCarriage');
+    const [ready,feed,rear,front]=[1,4,3,2].map(i=>root.getObjectByName('DartRound'+i));
+    const shot={target,fired:37,due:39.2,origin:[0,0,0],position:[1,0,0]};
+    const frame=(progress,remaining=3,flights=[shot],spent=[])=>({
+      dt:.05,time:37+progress*2.2,darts:{[team]:{phase:'open',gate:1,target,remaining,flights,spent}}
+    });
+    const sample=(...args)=>{update(frame(...args),null,1);root.updateMatrixWorld(true);};
+    const tray=()=>point(body.geometry.attributes.position,23327);
+    const fixed=()=>point(body.geometry.attributes.position,379);
+    const hooks=round=>[675,679].map(i=>{
+      const part=round.getObjectByName(target==='fixed'?'FixedDart':'DartHooks');
+      return sled.worldToLocal(part.localToWorld(point(part.geometry.attributes.position,i)));
+    });
+    const opening=frame(-1,4,[]);
+    Object.assign(opening.darts[team],{phase:'opening',gate:.6});
+    update(opening,null,1);
+    const high=tray(),top=feed.position.clone(),second=rear.position.clone();
+    assert.ok(high.y>point(authored,23327).y+.14);
+    assert.ok(top.clone().sub(second).distanceTo(second.clone().sub(front.position))<1e-6);
+    sample(0,4,[]);
+    assert.ok(tray().equals(high)&&feed.position.equals(top));
+    const seated=sled.position.clone(),initial=hooks(ready);
+    sample(.31);
+    const pickup=sled.position.clone();
+    assert.ok(pickup.x<seated.x&&pickup.y<seated.y);
+    for(let i=31;i<=51;i++){
+      sample(i/100);
+      assert.ok(sled.position.distanceTo(pickup)<1e-6);
+      assert.ok(feed.position.clone().sub(top).distanceTo(tray().sub(high))<1e-6);
+      assert.ok(fixed().equals(point(authored,379)));
+    }
+    assert.ok(tray().distanceTo(point(authored,23327))<1e-6);
+    const bottom=tray();
+    for(let i=56;i<=100;i++){
+      sample(i/100);
+      assert.ok(!ready.visible&&feed.visible);
+      hooks(feed).forEach((h,k)=>assert.ok(h.distanceTo(initial[k])<1e-6));
+      if(i>=71)assert.ok(sled.position.distanceTo(seated)<1e-6);
+    }
+    assert.ok(tray().equals(high));
+    assert.ok(feed.position.distanceTo(ready.position)<1e-6);
+    assert.ok(rear.position.distanceTo(top)<1e-6&&front.position.distanceTo(second)<1e-6);
+    sample(1,3,[]);
+    assert.ok(ready.visible&&feed.visible&&rear.visible&&!front.visible);
+    assert.ok(feed.position.distanceTo(top)<1e-6&&rear.position.distanceTo(second)<1e-6);
+    // An early intercept and a replay seek must recover the intermediate pose.
+    sample(.51,3,[],[{fired:shot.fired}]);
+    assert.ok(tray().distanceTo(bottom)<1e-6&&sled.position.distanceTo(pickup)<1e-6);
+    for(const left of [3,2,1,0])for(const time of [.1,.4,.6,.95]){
+      sample(time,left);
+      assert.equal([ready,feed,rear,front].filter(r=>r.visible).length,left);
+      if(!left)assert.ok(tray().equals(high));
+    }
+    assert.notEqual(body.geometry.attributes.position,authored);
+  }
+});
+
 test('closed launchers and idle flights skip descendants and catch up on the first visible frame',async()=>{
   const [station,model]=await Promise.all([load(STATION_ASSET),load(DART_ASSET)]);
   const bay=createDartStation('red',station,model,court),fleet=createDartFleet(model);
@@ -649,6 +735,9 @@ test('STEP rails, painted launchers and ammunition follow independent team snaps
         if(i===1){
           assert.ok(round.position.distanceTo(new THREE.Vector3(-.1230888783651947,.4903774291074565,-.003130379611567984))<1e-6);
           assert.ok(fixed.getWorldQuaternion(new THREE.Quaternion()).angleTo(bay.root.quaternion.clone().multiply(original.quaternion))<1e-6);
+        }else if(i===4){
+          const a=rack.getObjectByName('DartRound3'),b=rack.getObjectByName('DartRound2');
+          assert.ok(round.position.distanceTo(a.position.clone().multiplyScalar(2).sub(b.position))<1e-6);
         }else assert.ok(mounted.elements.every((v,k)=>Math.abs(v-original.matrixWorld.elements[k])<1e-6));
       }
     }

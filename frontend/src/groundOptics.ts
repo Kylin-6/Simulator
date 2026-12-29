@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type {Robot} from './types';
+import type {VisionPose} from './scope';
 import {tdtEye} from './tdt';
 import {MUZZLE} from './heavyConcept';
 
@@ -8,10 +9,11 @@ const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
 const cameraBasis=new T.Quaternion().setFromAxisAngle(Y,-Math.PI/2);
 const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a));
 
-// ORIGIN's SM01 top surface enters the 64° view just 21 mm from the glass.
-// The same short near plane keeps the sentries' off-axis armour intact.
-export function groundNear(robot?:Pick<Robot,'role'|'model_slot'>){
-  return robot?.role==='sentry'||robot?.model_slot===2735 ? .01 : .1;
+// At 64 degrees the 305 and 2733 SM01 front faces are only 91 and
+// 70 mm ahead of the lens. Keep the physical lens pose and clear the shell.
+export function groundNear(robot?:Pick<Robot,'role'|'model_slot'|'launcher'>){
+  const slot=robot?.model_slot;
+  return robot?.role==='sentry'||slot===305||slot===2733||slot===2735||slot===2711||slot===2712 ? .01 : .1;
 }
 
 export function bindGroundOptics(asset:T.Object3D){
@@ -23,6 +25,14 @@ export function bindGroundOptics(asset:T.Object3D){
   const pan=get('MastYaw')??get('TdtSightYaw'),tilt=get('MastPitch')??get('TdtSightPitch');
   const major=kind==='TDT'?get('Turret'):undefined;
   const bore=get('Bore'),connector=get('HCLauncher')??get('ChestModule');
+  // Lens datums from scripts/hik_camera.test.cjs and omni_drive.mjs.
+  // NJUST mounts the camera on HeadFrame. TDT mounts it after roll and trim.
+  const visionMount=get('AimCamera')??get('OriginAimLens')??
+    (kind==='NJUST'?get('OpticFrame'):kind==='TDT'?pitch:kind==='omni'?cad:undefined);
+  const visionOffset=new T.Vector3();
+  if(kind==='NJUST')visionOffset.set(.031,-.001,0);
+  if(kind==='TDT')visionOffset.set(.155,-.029,0);
+  if(kind==='omni')visionOffset.set(.1397,.033,-.065);
   const offset=new T.Vector3(),local=new T.Quaternion(),delta=new T.Quaternion();
   let mount=optical;
   // Earlier TDT exports either lacked the lens or parented it to the chassis.
@@ -35,11 +45,11 @@ export function bindGroundOptics(asset:T.Object3D){
     if(cad&&(kind==='balance'||kind==='dogleg'||kind==='omni')){
       // scripts/ground_parts.mjs: actual VT03 glass, in GunPitch_CAD mm.
       mount=cad;
-      if(kind==='omni')offset.set(75.9225,18.7,-.99934);
+      if(kind==='omni')offset.set(75.9225,27.15,-8.325);
       else offset.set(50.06,33.6,0);
       offset.add(new T.Vector3(73.602,13.9504,0)).multiplyScalar(.001);
     }else if(quick){
-      // scripts/heavy_body.mjs: the blue glass alongside the quick connector.
+      // H01 exports before the quick-change socket carried OpticalCenter.
       mount=quick;offset.set(.113,.063,0);
     }else if(kind==='A234'&&lens instanceof T.Mesh){
       mount=lens;
@@ -56,7 +66,8 @@ export function bindGroundOptics(asset:T.Object3D){
   const position=new T.Vector3(),rotation=new T.Quaternion(),forward=new T.Vector3();
   const muzzle=new T.Vector3(),direction=new T.Vector3(),reference=new T.Vector3();
   const base=new T.Vector3();
-  const pose={base,position,rotation,forward,muzzle,direction,reference};
+  const vision=new T.Vector3(),visionForward=new T.Vector3(),visionUp=new T.Vector3();
+  const pose={base,position,rotation,forward,muzzle,direction,reference,vision,visionForward,visionUp};
   // VT03 is level relative to the large yaw stage. Only GunPitch elevates.
   function steer(yaw:number,elevation:number){
     if(kind!=='TDT'&&pan&&tilt){
@@ -88,11 +99,29 @@ export function bindGroundOptics(asset:T.Object3D){
       rotation.multiply(local.setFromAxisAngle(Y,yaw)).multiply(delta.setFromAxisAngle(Z,elevation));
     }
     forward.copy(X).applyQuaternion(rotation);
+    if(quick&&r.model_slot===2711&&!working){
+      // Keep the H01 detector at the host datum (physics.rs), independent
+      // of the pilot raising the VT03 to look over the launcher.
+      quick.updateWorldMatrix(true,false);
+      vision.set(.140,.110,0).applyMatrix4(quick.matrixWorld);
+      visionForward.copy(X).transformDirection(quick.matrixWorld);
+      visionUp.copy(Y).transformDirection(quick.matrixWorld);
+    }else if(visionMount){
+      visionMount.updateWorldMatrix(true,false);
+      vision.copy(visionOffset).applyMatrix4(visionMount.matrixWorld);
+      visionForward.copy(X).transformDirection(visionMount.matrixWorld);
+      visionUp.copy(Y).transformDirection(visionMount.matrixWorld);
+    }else{
+      vision.copy(position);
+      visionForward.copy(forward);
+      visionUp.copy(Y).applyQuaternion(rotation);
+    }
     const gun=cad??pitch??connector;
     if(gun){
       gun.updateWorldMatrix(true,false);
       direction.copy(X).transformDirection(gun.matrixWorld);
       if(bore)bore.getWorldPosition(muzzle);
+      else if(kind==='omni')muzzle.set(.219326,0,-.008866534).applyMatrix4(gun.matrixWorld);
       else if(connector&&!pitch)muzzle.set(MUZZLE,0,0).applyMatrix4(gun.matrixWorld);
       else muzzle.set(r.muzzle_reach_m??0,kind==='TDT'?.010:0,0).applyMatrix4(gun.matrixWorld);
     }else{
@@ -113,6 +142,28 @@ export function bindGroundOptics(asset:T.Object3D){
 }
 
 export type GroundPose=ReturnType<ReturnType<typeof bindGroundOptics>['sample']>;
+
+// Test the actual posed meshes of intervening robots, including wrecks.
+// The HUD rings and shield effects are siblings of the rig, not occluders.
+export function visionObstacles(rigs:Map<string,T.Object3D>,observer:string){
+  const ray=new T.Raycaster(),hits:T.Intersection[]=[];
+  const test=(part:T.Object3D)=>{
+    if(!hits.length&&part instanceof T.Mesh)part.raycast(ray,hits);
+  };
+  return (lens:GroundPose,dx:number,dz:number):NonNullable<VisionPose['blocked']>=>(point,target)=>{
+    ray.ray.origin.copy(lens.vision);
+    const d=ray.ray.direction.set(point[0]-dx,point[2],point[1]-dz).sub(lens.vision);
+    ray.far=d.length();
+    d.normalize();
+    hits.length=0;
+    for(const [id,rig] of rigs){
+      if(id===observer||id===target)continue;
+      rig.traverseVisible(test);
+      if(hits.length)return true;
+    }
+    return false;
+  };
+}
 const scopeDir=new T.Vector3(),scopeTurn=new T.Quaternion();
 export function rideLens(camera:T.Camera,pose:GroundPose,scope?:{yaw:number;pitch:number},levelHorizon=false){
   camera.position.copy(pose.position);

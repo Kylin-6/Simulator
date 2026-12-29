@@ -1,13 +1,15 @@
 import {balanceChains} from './balance_drive.mjs';
+import {frame,battery,driver,driven,seatNeck} from './balance_mount.mjs';
 import chassis from './balance_chassis.json' with {type:'json'};
 // node scripts/ground_finish.mjs --balance refreshes both 305 variants only.
 // node scripts/ground_finish.mjs — refresh the three CAD rigs from their tracked
 // exports. build_heavy_concept.mjs applies the same bake to the fourth rig.
 // After changes also bake_robot_lod.ts and refresh robotAssetUrl revisions.
 import {execFileSync} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {withReader} from './bake_fi02.mjs';
 import {createHash} from 'node:crypto';
 import {Color,BufferAttribute,BufferGeometry,Vector3,Ray,DoubleSide} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
@@ -105,7 +107,7 @@ function occlude(positions,normals,indices,colors){
 function refinish(id,node,material,doc,p,n,c,indices,three,detail){
   const head=node==='GunPitch_CAD'&&(id===305||id===2771);
   const omni=id===2733&&node==='GunPitch_CAD';
-  const links=id===305&&chassis[node];
+  const links=id===305&&(node==='Chassis_CAD'?frame:chassis[node]);
   let ix=links?[]:head||omni?removeProxies(p,indices,omni):indices;
   // Recover the hardware budget from tessellated cylinders and sub-mm
   // fasteners. Do this before adding the new cutouts and their hard edges.
@@ -207,13 +209,19 @@ export function bakeGround(input,id,three=false){
     }
     fixed.name=mesh.name='BalanceNeck';
     const detail=[];
-    cadParts(neck.parts.neck,'MachinedAlloy',detail);
+    const upright=dog?neck.parts.neck:seatNeck(neck.parts.neck,pitch.translation.map(v=>1000*v));
+    cadParts(upright,'MachinedAlloy',detail);
     for(const {g} of detail)g.translate(...pitch.translation.map(v=>1000*v));
     // Keep the dogleg bearing stack. The old solid 64 mm drum filled the feed opening above both mounting faces.
     components.set(base,{ix:values(base.indices).slice(0,dog?1152:0),detail});
     if(dog)components.set(metal,{ix:values(metal.indices).slice(0,384)});
     else mesh.primitives.pop();
     joint(pitch,'Turret_CAD',[0,0,0],neck.parts.motor,!dog);
+    if(!dog){
+      joint(get('Chassis'),'BalanceTB48',[0,0,0],battery);
+      joint(get('Chassis'),'BalanceYawInput',mm([-65,0,0]),driver);
+      joint(yaw,'BalanceYawOutput',[0,0,0],driven);
+    }
     // 紫外灯板+散热片-1/-2, origin on the inward face. The three-wheel
     // variant reserves the same pair of mounting positions behind its rear plate.
     joint(pitch,'BalanceUVRight',mm([26.5,0,10.5]),neck.parts.right);
@@ -261,13 +269,24 @@ export function bakeGround(input,id,three=false){
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
+  const exports=[];
   for(const [id,file] of [[305,'rm27/balance.glb'],[2733,'robot-2733-spec2027.glb'],[2771,'rm27/robot-2771-spec2027.glb']]){
     if(process.argv.includes('--balance')&&id!==305)continue;
     const path='frontend/public/assets/'+file;
     const src=execFileSync('git',['show','c651a3845dd47783f8f1ed578888cfab9b1176d4:'+path],{maxBuffer:8<<20});
     writeFileSync(path,bakeGround(src,id));
-    if(id===2771)writeFileSync('frontend/public/assets/rm27/robot-2771-three.glb',bakeGround(src,id,true));
+    exports.push('/assets/'+file);
+    if(id===2771){
+      const asset='/assets/rm27/robot-2771-three.glb';
+      writeFileSync('frontend/public'+asset,bakeGround(src,id,true));
+      exports.push(asset);
+    }
   }
   await import('./upgrade_sm01.mjs');
+  // SM01 checks the exact source digest before replacing its original housing.
+  for(const url of exports){
+    const path='frontend/public'+url;
+    writeFileSync(path,withReader(readFileSync(path),url));
+  }
   if(process.argv.includes('--balance'))await import('./balance_three.cjs');
 }

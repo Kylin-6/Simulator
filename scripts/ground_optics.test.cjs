@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const T=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
-const {bindGroundOptics,groundNear,rideLens}=require('../frontend/src/groundOptics.ts');
+const {bindGroundOptics,groundNear,rideLens,visionObstacles}=require('../frontend/src/groundOptics.ts');
 const {bindBalancePitch}=require('../frontend/src/balancePitch.ts');
 const {bindBalanceFall}=require('../frontend/src/balanceFall.ts');
 const {legRig,poseLegs}=require('../frontend/src/robotRig.ts');
@@ -23,6 +23,41 @@ function close(a,b,msg=''){
   assert.ok(a.distanceTo(b)<1e-6,msg+' '+a.toArray()+' vs '+b.toArray());
 }
 const attitudes=[[0,0,0],[.4,-.7,-.3],[1.64,.65,.14],[-2.8,-3,1.1],[0,0,0]];
+test('armour sight follows each dedicated lens joint independently of VT03 and the lob scope',async()=>{
+  for(const [slot,name,offset] of [
+    [2733,'GunPitch_CAD',v(.1397,.033,-.065)],[2734,'OpticFrame',v(.031,-.001,0)],
+    [2735,'OriginAimLens',v()],[2774,'GunPitch',v(.155,-.029,0)],
+    ...[2736,2737,2738,2775,2776].map(slot=>[slot,'AimCamera',v()]),
+    [2773,'OpticalCenter',v()]
+  ]){
+    const asset=await load(designs[slot].asset),lens=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
+    const node=asset.getObjectByName(name);
+    for(const p of [0,.48,1]){
+      asset.rotation.set(.21,-.15,.32);
+      asset.getObjectByName('Turret').rotation.y=.3;
+      asset.getObjectByName('GunPitch').rotation.z=.2;
+      fold(p,undefined,undefined,.12);
+      const pose=lens.sample(designs[slot],.3,.2);
+      rideLens(new T.PerspectiveCamera(),pose,{yaw:2,pitch:.6},true);
+      close(pose.vision,node.localToWorld(offset.clone()),String(slot));
+      close(pose.visionForward,v(1,0,0).transformDirection(node.matrixWorld));
+      close(pose.visionUp,v(0,1,0).transformDirection(node.matrixWorld));
+      if(slot!==2773)assert.ok(pose.vision.distanceTo(pose.position)>.01);
+    }
+  }
+});
+test('only a visible intervening robot mesh masks the target ray',()=>{
+  const box=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial());
+  box.position.x=2;box.updateMatrixWorld();
+  const rigs=new Map([['red-3',box],['blue-4',box]]);
+  const blocked=visionObstacles(rigs,'red-3')({vision:v()},14,7.5);
+  assert.ok(!blocked([18,7.5,0],'blue-4'));
+  rigs.set('red-4',box);
+  assert.ok(blocked([18,7.5,0],'blue-4'));
+  assert.ok(!blocked([15,7.5,0],'blue-4'));
+  box.visible=false;
+  assert.ok(!blocked([18,7.5,0],'blue-4'));
+});
 function check(pose,axis,offset=v()){
   const camera=new T.PerspectiveCamera();
   rideLens(camera,pose);
@@ -209,12 +244,26 @@ test('ORIGIN retains the displayed wheel position at power loss mid-fold and acc
     assert.ok(Math.abs(start.distanceTo(wheel.getWorldPosition(v()))-2*d.leg_max_m*Math.sin(.05))<1e-6);
   }
 });
+for(const [model_slot,url] of [[305,designs[305].asset],[305,'/assets/rm27/balance-three.glb'],[2733,designs[2733].asset]]){
+  test('cockpit near plane preserves the lower SM01 shell '+url,async()=>{
+    const asset=await load(url);
+    if(model_slot===305)bindBalancePitch(asset);
+    const camera=new T.PerspectiveCamera(64,16/9,groundNear({role:'infantry',model_slot}),160);
+    rideLens(camera,bindGroundOptics(asset).sample({},0,0));
+    camera.updateMatrixWorld();asset.updateMatrixWorld(true);
+    const ray=new T.Raycaster();
+    ray.setFromCamera(new T.Vector2(0,-.85),camera);
+    const hit=ray.intersectObject(asset.getObjectByName('MuzzleSpeedModule'))[0];
+    assert.ok(hit);
+    const depth=-camera.worldToLocal(hit.point).z;
+    assert.ok(depth>camera.near&&depth<.1,String(depth));
+  });
+}
 test('ORIGIN keeps the first visible barrel surface from the reticle to the bottom of the phone view',async()=>{
   const asset=await load(designs[2735].asset),head=asset.getObjectByName('GunPitch');
   const lens=bindGroundOptics(asset),fold=bindFoldingOmni(asset);
   const camera=new T.PerspectiveCamera(64,1280/582,groundNear({role:'infantry',model_slot:2735}),160);
   assert.equal(groundNear({role:'sentry'}),.01);
-  assert.equal(groundNear({role:'infantry',model_slot:305}),.1);
   assert.equal(groundNear(),.1);
   for(const p of [0,.5,1,0])for(const angle of [0,...designs[2735].pitch_limits_rad]){
     head.rotation.z=angle;fold(p);asset.updateMatrixWorld(true);
@@ -261,7 +310,7 @@ test('Folded and raised infantry and sentry shots use the lens in the posed rig'
       fold([0,.35,.75,1,0][i]);
       const pose=optic.sample({},.4,.1);
       if(id===2734||id===2735)check(pose,get('OpticalCenter'));
-      if(id===2733)check(pose,get('GunPitch_CAD'),v(.1495245,.0326504,-.00099934));
+      if(id===2733)check(pose,get('GunPitch_CAD'),v(.1495245,.0411004,-.008325));
       if(id===2771)check(pose,get('GunPitch_CAD'),v(.123662,.0475504,0));
       if(id===2773){
         const vt=get('VT03Inverted'),head=get('GunPitch');
@@ -299,6 +348,51 @@ test('heavy steering stops on the sight ray and horizon leveling preserves the l
     }
   }
 });
+test('H01 keeps the forearm in view across grip, release and carry without slicing the roll tube',async()=>{
+  const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
+  const optics=bindGroundOptics(asset),end=asset.getObjectByName('HCEndPitch');
+  const input=asset.getObjectByName('HCInputRoll');
+  const r={role:'heavy',alive:true,team:'red',model_slot:2711,arm_mode:'stow',launcher:'locked',
+    ammo:0,carried_units:0,x:1.22,y:13.85,z:.03,heading:Math.PI,arm_joints:[0,0,0,0,0,0,0]};
+  const {instance,opening,axis}=require('../config/resource_units_2027.json').red[0];
+  const unit={instance:String(instance),bore:opening,axis,feed:[-1,0,0],available:true};
+  const frame={time:0,court:{width:28,height:15,terrain:[]},teams:{red:{resource_units:[unit]}}};
+  const camera=new T.PerspectiveCamera(64,1.85,groundNear(r),160),ray=new T.Raycaster();
+  const shown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true;};
+  asset.position.set(r.x-14,r.z,r.y-7.5);asset.rotation.y=-r.heading;
+  const draw=(robot,inside,yaw=0)=>{
+    poseHeavyFrame(rig,frame,null,robot,robot,1,yaw,0,inside);
+    asset.updateMatrixWorld(true);
+    const pose=optics.sample(robot,yaw,0);
+    check(pose,end,v(.113,.063,0));
+    rideLens(camera,pose);camera.updateMatrixWorld(true);
+    assert.equal(shown(input),true);
+    assert.equal(shown(rig.jaws[0]),true);
+    assert.equal(shown(rig.held),!!robot.unit_pickup?.held);
+    assert.ok(rig.forearm.children.some(o=>o.isMesh&&shown(o)));
+    assert.ok(shown(asset.getObjectByName('HCConnector')));
+    return pose;
+  };
+  draw(r,true);
+  ray.setFromCamera(new T.Vector2(0,0),camera);
+  assert.ok(!ray.intersectObject(rig.forearm).some(h=>shown(h.object)));
+  // The lower field sees the outside face, including the part that used
+  // to be behind the 100 mm near plane.
+  ray.setFromCamera(new T.Vector2(0,-.85),camera);
+  const hit=ray.intersectObject(rig.forearm)[0];
+  const depth=-camera.worldToLocal(hit.point).z;
+  assert.ok(depth>camera.near&&depth<.1);
+  const pickup={stage:'gripping',instance:unit.instance,held:false,point:opening,direction:unit.feed};
+  draw({...r,arm_mode:'pick',unit_pickup:pickup},true);
+  draw(r,true);
+  // rulebook.rs assigns the retained third unit a local manual hold.
+  const carry={...r,arm_mode:'manual',carried_units:2,unit_pickup:{...pickup,held:true,stage:'carrying'}};
+  for(const yaw of [-1,0,1]){
+    const pose=draw(carry,true,yaw);
+    close(pose.forward,v(Math.cos(yaw),0,-Math.sin(yaw)).applyQuaternion(asset.quaternion));
+  }
+  draw(r,false);
+});
 test('H01 returns from the bay to the requested sight without snapping the VT03 or wrist',async()=>{
   const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
   const optics=bindGroundOptics(asset),end=asset.getObjectByName('HCEndPitch');
@@ -326,7 +420,7 @@ test('H01 returns from the bay to the requested sight without snapping the VT03 
     close(optics.sample(free,aim,0).forward,v(Math.cos(aim),0,-Math.sin(aim)));
   }
 });
-test('H01 quick connector carries the lens before and after fitting; 2712 mast moves independently',async()=>{
+test('H01 lifts the VT03 clear of the fitted launcher; 2712 mast moves independently',async()=>{
   const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
   const quick=bindGroundOptics(asset);
   const mast=await load('/assets/robot-heavy-dual.glb'),optic=bindGroundOptics(mast);
@@ -335,8 +429,24 @@ test('H01 quick connector carries the lens before and after fitting; 2712 mast m
     const r={role:'heavy',alive:true,team:'red',model_slot:2711,x:0,y:0,z:0,arm_mode:'stow',
       launcher:i<2?'locked':'fitted',ammo:1,carried_units:0,muzzle_height_m:.64,muzzle_reach_m:.3};
     const yaw=.3*i,pitch=.15*i;
-    poseHeavyFrame(rig,{time:0,court:{width:28,height:15,terrain:[]}},null,r,r,1,yaw,pitch,false);
-    check(quick.sample(r,yaw,pitch),asset.getObjectByName('HCEndPitch'),v(.113,.063,0));
+    poseHeavyFrame(rig,{time:0,court:{width:28,height:15,terrain:[]}},null,r,r,1,yaw,pitch,true);
+    const view=quick.sample(r,yaw,pitch);
+    check(view,asset.getObjectByName('HCEndPitch'),i<2?v(.113,.063,0):v(.121,.119,0));
+    if(i>=2){
+      assert.ok(rig.launcher.visible&&rig.mount.visible);
+      asset.updateMatrixWorld(true);
+      const camera=new T.PerspectiveCamera(64,1.85,groundNear(r),160),ray=new T.Raycaster();
+      rideLens(camera,view);camera.updateMatrixWorld(true);
+      // The upper friction wheel remains in the lower view. The sight
+      // line and the area around the reticle clear the physical mesh.
+      for(const x of [-.15,0,.15])for(const y of [-.25,0,.25]){
+        ray.setFromCamera(new T.Vector2(x,y),camera);
+        assert.equal(ray.intersectObject(rig.launcher).length,0);
+      }
+      ray.setFromCamera(new T.Vector2(0,-.75),camera);
+      const hit=ray.intersectObject(rig.launcher)[0];
+      assert.ok(hit&&-camera.worldToLocal(hit.point).z>camera.near);
+    }
     const arm=mast.getObjectByName('LeftJ1'),waist=mast.getObjectByName('Waist');
     arm.rotation.x=i;waist.rotation.y=-i;
     optic.steer(yaw,pitch);
@@ -375,5 +485,71 @@ test('sentry cockpit retains the rig and follows the optical frame through death
     }
     lens.cockpit(false);
     if(id===2771)assert.equal(glass.visible,true);
+  }
+});
+
+test('single-arm workbench exchange rides the quick-change VT03 with the body visible',async()=>{
+  const asset=await load('/assets/robot-heavy-concept.glb'),body=new T.Group();
+  body.add(asset);
+  const rig=bindHeavyConcept(asset,heavyUnit()),lens=bindGroundOptics(asset);
+  for(const court of [require('../config/rules.json').maps.rmuc2027,require('../config/rmul2027.json')]){
+    const dock=court.zones.find(z=>z.id==='red_workbench');
+    body.position.set(dock.x-court.width/2,0,dock.y-court.height/2);
+    for(const progress of [0,.25,.4,.6,.75,.8,.95,1,.5]){
+      const r={role:'heavy',alive:true,team:'red',model_slot:2711,arm_mode:'stow',launcher:'installing',
+        launcher_progress:progress,ammo:0,carried_units:0,muzzle_height_m:.64,muzzle_reach_m:.3};
+      poseHeavyFrame(rig,{time:6*progress,court},null,r,r,1,0,0,true);
+      check(lens.sample(r,0,0),asset.getObjectByName('OpticalCenter'));
+      assert.ok(asset.visible&&rig.mount.visible&&rig.launcher.visible&&rig.forearm.visible);
+    }
+  }
+});
+
+test('both heavy sights seat on the 3x ray and clear the 11 m ground target',async()=>{
+  const {bindLobSight,sightSlope}=require('../frontend/src/lobSight.ts');
+  const {lobScope}=require('../frontend/src/scope.ts');
+  const {trainingAim}=require('../frontend/src/mobile/training.ts');
+  const {bindDualHeavy}=require('../frontend/src/dualHeavy.ts');
+  assert.equal(lobScope.zoom,3);
+  for(const single of [true,false]){
+    const asset=await load(single?'/assets/robot-heavy-concept.glb':'/assets/robot-heavy-dual.glb');
+    const rig=single?bindHeavyConcept(asset,heavyUnit()):bindDualHeavy(asset);
+    const optics=bindGroundOptics(asset),move=bindLobSight(asset,single),get=name=>asset.getObjectByName(name);
+    const r={role:'heavy',alive:true,team:'red',model_slot:single?2711:2712,x:0,y:0,z:0,vx:0,vy:0,vz:0,
+      arm_mode:'stow',launcher:'fitted',ammo:1,carried_units:0,muzzle_height_m:.64,muzzle_reach_m:.3};
+    if(!single){
+      close(get('MastYaw').position,v(-.222,.89,.06));
+      r.dual_launcher={rise:1,ready:true,yaw:0,pitch:0};
+    }
+    const frame={time:0,court:{width:28,height:15,terrain:[]}};
+    const {pitch}=trainingAim(frame,r,[11,0,0]);
+    const cam=new T.PerspectiveCamera(64,1.85,groundNear(r),160),ray=new T.Raycaster();
+    const glass=single?['SightRearGlass','SightFrontGlass']:['SightFrontGlass'];
+    for(const t of [0,.25,.5,.75,1,.5,0]){
+      if(single)poseHeavyFrame(rig,frame,null,r,r,1,0,pitch,true,undefined,t);
+      else {r.dual_launcher.pitch=pitch;rig.live(frame,null,r,r,1,0,-.07,true);}
+      const view=optics.sample(r,0,pitch),scope={yaw:0,pitch:Math.atan2(-view.position.y,11-view.position.x)};
+      move(t,scope);asset.updateMatrixWorld(true);
+      if(single){
+        close(view.vision,get('HCEndPitch').localToWorld(v(.140,.110,0)));
+        close(get('SightFollower').localToWorld(v(46,-2,0)),get('SightCarrier').localToWorld(v(12,-9,0)));
+        close(get('HCCameraFollower').localToWorld(v(-.06,-.02,0)),get('HCCameraDeck').localToWorld(v(.024,.024,0)));
+      }
+      if(t===0)assert.ok(get('OpticalCenter').worldToLocal(get('SightFrontGlass').getWorldPosition(v())).y>.04);
+      if(t!==1)continue;
+      rideLens(cam,view,scope,true);cam.updateMatrixWorld(true);
+      const solids=[];
+      asset.traverseVisible(o=>{if(o.isMesh&&!glass.includes(o.name))solids.push(o);});
+      for(const key of glass){
+        const p=cam.worldToLocal(get(key).getWorldPosition(v()));
+        assert.ok(Math.hypot(p.x,p.y)<1e-6&&-p.z>cam.near);
+      }
+      const radius=sightSlope/lobScope.zoom/Math.tan(cam.fov*Math.PI/360);
+      for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)if(i*i+j*j<=9){
+        ray.setFromCamera(new T.Vector2(i*radius/3/cam.aspect,j*radius/3),cam);
+        assert.ok(!ray.intersectObjects(solids,false).some(h=>-cam.worldToLocal(h.point).z>cam.near),
+          r.model_slot+' blocked at '+[i,j]);
+      }
+    }
   }
 });

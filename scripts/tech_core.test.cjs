@@ -3,7 +3,7 @@ const path=require('node:path'),fs=require('node:fs'),ts=require('typescript'),v
 const THREE=require('three');
 const {maps:{rmuc2027:court}}=require('../config/rules.json');
 const modules={three:THREE};
-for(const name of ['teamMaterials','terrain','techCoreGeometry','techCore']){
+for(const name of ['teamMaterials','terrain','lightStrips','techCoreGeometry','techCore']){
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src/'+name+'.ts'),'utf8');
   const out=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
   const context={exports:{},require:key=>modules[key]};

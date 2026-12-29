@@ -43,13 +43,32 @@ fn free_look_and_short_release_stay_safe() {
             assert_eq!(gun.rise, 0.);
             let sight = physics::sight_direction(r);
             let (_, axis) = physics::muzzle(r);
-            assert!(axis[2] > 0.95 && sight[2] < 0.4);
+            assert!(axis[2] < -0.15 && sight[2] < 0.4);
         }
         if tick == 35 {
             assert!(gun.rise > 0.5 && gun.rise < 1.);
         }
     }
     assert!(m.projectiles.is_empty());
+}
+
+#[test]
+fn folded_head_points_down_and_raised_launcher_can_fire_at_minus_25_degrees() {
+    let (mut m, i) = rig(2712);
+    let aim = m.robots[i].heading;
+    let pitch = -25_f64.to_radians();
+    let (exit, axis) = physics::muzzle(&m.robots[i]);
+    assert!((axis[2] + 10_f64.to_radians().sin()).abs() < 1e-6);
+    assert!(exit[2] - m.robots[i].z < 0.55);
+    for _ in 0..45 {
+        m.step(&json!({"red":{"1":{"track_launcher":true,"aim":aim,"pitch":pitch,"brake":true}}}));
+    }
+    let gun = m.robots[i].dual_launcher.unwrap();
+    assert!(gun.ready && (physics::muzzle(&m.robots[i]).1[2] - pitch.sin()).abs() < 0.002);
+    assert_eq!(m.robots[i].ammo, 4);
+    m.step(&json!({"red":{"1":{"track_launcher":true,"fire":true,"aim":aim,"pitch":pitch,"brake":true}}}));
+    assert_eq!(m.robots[i].ammo, 3);
+    assert!((physics::muzzle(&m.robots[i]).1[2] - pitch.sin()).abs() < 0.002);
 }
 
 #[test]

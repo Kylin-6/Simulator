@@ -222,14 +222,18 @@ fn coins_follow_the_2027_schedule() {
 fn occupying_an_outpost_position_takes_temporary_control_and_strips_the_base_defense() {
     let mut m = match_();
     let blue = robot(&m, "blue-3");
-    let card = zone_center(&m, "red_outpost");
-    place(&mut m, blue, card[0], card[1]);
+    // The polygon centroid is inside the outpost. Park on the highland
+    // between the card's straight edge and the octagonal pedestal instead.
+    let card = m.court.zones.iter().find(|z| z.id == "red_outpost").unwrap();
+    let pedestal = m.court.terrain.iter().find(|t| t.id == "red_outpost_pedestal").unwrap();
+    let [a, b] = [card.polygon[0], card.polygon[1]];
+    let spot = [(a[0] + b[0]) / 2., (a[1] + pedestal.y) / 2.];
+    place(&mut m, blue, spot[0], spot[1]);
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     assert_eq!(m.structure_defense("red", false), 1.0);
     for _ in 0..140 {
-        m.robots[blue].x = card[0];
-        m.robots[blue].y = card[1];
         m.step(&json!({}));
+        assert!(m.raw_zone_2027(blue, "outpost", Some("red")));
         if m.positions["red_outpost"].control == "temporary" {
             break;
         }
@@ -496,11 +500,12 @@ fn a_remote_heal_order_lands_on_any_tick_and_says_why_it_was_refused() {
         let ordered = m.events.iter().any(|e| e["type"] == "remote_heal_ordered");
         assert!(ordered, "a heal ordered on tick {tick} was dropped; events {:?}", m.events);
         assert!(m.robots[i].pending_heal.is_some(), "tick {tick}");
-        // Six seconds later the delivery lands and heals the hull.
+        // Damage after ordering must reduce the delivery to 60% × 0.75.
+        m.bases.get_mut("red").unwrap().hp = 5000.0;
         let before = m.robots[i].hp;
         m.robots[i].pending_heal = Some(m.time());
         m.step(&json!({}));
-        assert!(m.robots[i].hp > before, "tick {tick}: the delivery healed nothing");
+        assert_eq!(m.robots[i].hp, (before + (m.robots[i].max_hp * 0.45).round()).min(m.robots[i].max_hp));
     }
     // In combat the order is refused with a reason instead of vanishing.
     let mut m = match_();
@@ -534,6 +539,23 @@ fn lost_base_hp_slows_respawn_and_remote_healing() {
     m.robot_hit_2027(i, &Projectile { x: face[0] + 0.2, y: face[1], z: face[2], ..p }, face[0], face[1], face[2]);
     assert!(!m.robots[i].alive);
     assert_eq!(m.robots[i].respawn_required, 25.0);
+}
+
+#[test]
+fn lost_base_hp_scales_supply_healing_once() {
+    let mut m = match_();
+    let i = robot(&m, "red-3");
+    let spot = zone_center(&m, "red_supply");
+    place(&mut m, i, spot[0], spot[1]);
+    for _ in 0..4 {
+        m.step(&json!({}));
+    }
+    assert!(m.contacted_zone_2027(i, "supply", Some("red")));
+    m.bases.get_mut("red").unwrap().hp = 6000.0;
+    m.robots[i].hp = 60.0;
+    m.tick = 20;
+    m.step(&json!({}));
+    assert_eq!(m.robots[i].hp, 60.0 + (m.robots[i].max_hp * 0.08).round());
 }
 
 #[test]

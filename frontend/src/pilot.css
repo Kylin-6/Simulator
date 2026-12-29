@@ -162,10 +162,6 @@
 .pilot-notice{display:flex;align-items:center;gap:7px}
 .pilot-notice i{flex:none;width:5px;height:5px;border-radius:50%;background:var(--hud-accent,#8fd3e8)}
 .pilot-work{display:flex;flex-direction:column;gap:4px;width:254px;border-color:#8fd3e855}
-.pilot-work.pilot-rune{width:276px;background:#06131ef2;font-variant-numeric:tabular-nums}
-.pilot-rune .pilot-work-head b,.pilot-rune .pilot-work-head em{font-size:12px}
-.pilot-rune.pilot-work small{font-size:11px;color:#c2d7e4}
-.pilot-work.pick{border-color:#8fe45266}
 .pilot-work.install{border-color:#f2c35b66}
 .pilot-work-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-variant-numeric:tabular-nums}
 .pilot-work-head b{font-size:10px;font-weight:700;letter-spacing:.4px}
@@ -174,6 +170,26 @@
 .pilot-work-track>i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#6fd3f0,#9fe86a);transition:width .12s linear}
 .pilot-work.install .pilot-work-track>i{background:linear-gradient(90deg,#f2c35b,#ffe9a8)}
 .pilot-work small{color:#a8bcc8;font-size:9px;line-height:1.3}
+.pilot-work.ore{
+  --ore:#9fe86a;--ore-start:#6fd3f0;
+  display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 9px;
+  width:278px;max-width:100%;background:#06131ef2;border-color:#8fe45266;
+  border-left:3px solid var(--ore);font-variant-numeric:tabular-nums
+}
+.pilot-work.ore.exchange{--ore:#ffdc95;--ore-start:#eba43c;border-color:#f2c35b66;border-left-color:var(--ore)}
+.pilot-work.ore .pilot-work-head{display:contents}
+.pilot-work.ore b,.pilot-work.ore em{font-size:13px}
+.pilot-work.ore em{grid-area:1/3;color:var(--ore)}
+.pilot-work.ore small{grid-area:1/2;color:#c2d7e4;text-align:center;font-size:11px}
+.pilot-prompts .pilot-work.ore :is(b,em){font-size:15px}
+.pilot-prompts .pilot-work.ore small{font-size:13px}
+.pilot-work.ore .pilot-work-track{grid-area:2/1/3/-1;height:6px;background:#293d48}
+.pilot-work.ore .pilot-work-track>i{
+  transition:none;background:linear-gradient(90deg,var(--ore-start),var(--ore));
+  box-shadow:inset -2px 0 #fff,0 0 8px var(--ore)
+}
+.pilot-work.ore .pilot-work-track::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),#06131e99 calc(25% - 1px) 25%)}
+.drive-core .pilot-work.ore{width:100%}
 .pilot-status{position:absolute;left:50%;top:calc(50% + 68px);z-index:9;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:5px;max-width:90%;width:380px;pointer-events:none}
 .pilot-spin{display:flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid var(--hud-accent,#8fd3e8);border-radius:99px;background:#04121aa8;color:#bfe8f5;font-size:10px;font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap}
 .pilot-spin i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--hud-accent,#8fd3e8);border-top-color:transparent;animation:pilot-spin .5s linear infinite}
@@ -195,7 +211,7 @@
 @container cockpit (max-width:550px){
   .pilot-evacuate{bottom:136px}
 }
-/* The 2.5× scope's lens pass draws its aperture. Keep the ordinary reticle off this sight. */
+/* Keep the ordinary reticle off the mechanical sight. */
 .pilot-scope{position:absolute;inset:0;z-index:9;pointer-events:none;display:grid;place-items:center}
 /* The crosshair of the lobbed-fire sight: UI, not a texture, so the hairline stays one pixel wide.
    Its box is 58 % of the viewport height, which is exactly the lens aperture in `sight.tsx`

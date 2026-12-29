@@ -80,7 +80,7 @@ export const vt03Length=78.505,vt03Lens=[73.602,13.9504,0];
 function vt03(add,omni,error=0){
   // 图传VT03-2 on 云台纵向铝板-11月v2-4 and 图传模块发送端VT03-标准件-0517-1
   // on 图传固定板-哨ver-0517-1, respectively. Dogleg uses the 305 head.
-  const [x,y,z]=omni?[75.9225,18.7,-.99934]:[50.06,33.6,0];
+  const [x,y,z]=omni?[75.9225,27.15,-8.325]:[50.06,33.6,0];
   vt03Body((g,col,dx,dy,dz)=>add(g,col,x+dx,y+dy,z+dz),error);
 }
 // Fig. 3-40, through holes [7], from the rear edge and optical centreline (mm).

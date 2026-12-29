@@ -33,6 +33,21 @@ export type DartState={
   pause_until:number;base_disabled_until:number;outpost_disabled_until:number;
 };
 
+// Display timeline only. The referee owns the gate, release and flight times.
+// Sampling the match clock lets a pause, replay seek or camera switch recover
+// the same load pose without a second client-side queue of fire commands.
+export function dartLoad(d:DartState,time:number){
+  if(!d.remaining)return 1;
+  const f=d.flights?.at(-1);
+  // An interception moves the round to spent before the tray has returned.
+  // Keep animating on the original 2.2 s flight clock (darts2027.rs FLIGHT).
+  let fired=f?.fired??-Infinity;
+  for(const spent of d.spent??[])fired=Math.max(fired,spent.fired);
+  if(!Number.isFinite(fired))return 1;
+  const duration=f&&fired===f.fired&&f.due>fired?f.due-fired:2.2;
+  return THREE.MathUtils.clamp((time-fired)/duration,0,1);
+}
+
 export type DartFeed=Pick<Flight,'fired'|'due'|'target'>&{
   decision?:MatchEvent;result?:'命中'|'脱靶'|'被拦截'|'未命中';detail?:string;
 };

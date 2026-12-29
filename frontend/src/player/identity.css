@@ -79,8 +79,8 @@
   box-shadow:inset 4px 0 var(--signal);overflow:hidden;transition:filter .22s,translate .22s;
 }
 .bay-action:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(109deg,transparent 30%,#ffffff42 50%,transparent 70%);transform:translateX(-100%);transition:transform .55s}
-.bay-action:hover:after,.bay-action:focus-visible:after{transform:translateX(100%)}
-.bay-action:is(:hover,:focus-visible){filter:brightness(1.18);translate:3px 0;background:linear-gradient(108deg,#6233db,#966eff)}
+.bay-action:enabled:is(:hover,:focus-visible):after{transform:translateX(100%)}
+.bay-action:enabled:is(:hover,:focus-visible){filter:brightness(1.14)}
 .bay-action:focus-visible{box-shadow:inset 0 0 0 3px var(--signal)}
 .bay-action>svg:last-child{color:var(--signal)}
 .bay-wait,.drive-recap{position:fixed;inset:0;overflow:hidden;color:#fff;background:var(--night);z-index:55}
@@ -109,7 +109,8 @@
   .soul-load-copy{top:59%;max-height:39%;width:32%}
   .soul-load-label{font-size:11px;letter-spacing:0}
 }
-.bay-dialog[open],.drive-recap>div,.archive-page,.soul-replay,.drive-menu,.drive-check{animation:soul-enter .36s cubic-bezier(.2,.72,.2,1) both}
+.bay-dialog[open],.crew-dialog[open]{animation:soul-enter .22s cubic-bezier(.2,.72,.2,1) backwards}
+.drive-recap>div,.archive-page,.soul-replay,.drive-menu,.drive-check{animation:soul-enter .36s cubic-bezier(.2,.72,.2,1) both}
 .drive-recap section button,.soul-load-actions button,.soul-transport button,.soul-transport select,.archive-page button,.delete-match-dialog button{background:#211737db;color:#f5f1ff;border:1px solid var(--edge);border-radius:0}
 .drive-recap section button:hover,.archive-page button:hover,.soul-transport button:hover,.soul-load-actions button:hover{background:#402580;color:#fff;border-color:#c2aaff}
 .archive-page,.soul-replay,#viewport.drive-view .drive-recap{min-height:100vh;background:radial-gradient(ellipse at 75% 0,#332063,transparent 60%),#0f091f}
@@ -126,7 +127,51 @@
 #viewport.drive-view .cer-results button,#viewport.drive-view .cer-mvp button{background:#170e2cea;border-color:#ae8bff;color:white}
 #viewport.drive-view .cer-results .res-actions button:first-child{background:#bda6ff;color:#190d36}
 #viewport.drive-view :is(.cer-results,.cer-mvp) .res-actions button:is(:hover,:focus-visible){background:#e3dbfc;color:#190d36}
+/* Menu feedback stays on the controls. Keep the pointer targets stationary. */
+:is(.bay,.bay-dialog,.crew-dialog,.soul-archive) button{
+  transition:background-color .15s,border-color .15s,color .15s,box-shadow .18s,filter .16s,scale .16s;
+}
+:is(.bay,.bay-dialog,.crew-dialog,.soul-archive) :is(button,select,input,a):focus-visible{
+  outline:2px solid var(--signal,#afff00);outline-offset:-3px
+}
+.bay .bay-side-picker button[aria-pressed=true]:focus-visible,.bay.atlas footer button:focus-visible,
+.bay.atlas .atlas-steps button[aria-current=step]:focus-visible{outline-color:var(--night)}
+:is(.bay,.bay-dialog,.crew-dialog,.soul-archive) button:enabled:active{
+  filter:brightness(1.35);transition-duration:0s
+}
+.bay-tools button,.bay-back,.bay-dialog nav button{position:relative}
+:is(.bay-tools,.bay-dialog nav) button:after,.bay-back:after{
+  content:"";position:absolute;bottom:0;left:12%;right:12%;height:2px;background:var(--signal);
+  transform:scaleX(0);transition:transform .16s ease-out;pointer-events:none
+}
+:is(.bay-tools,.bay-dialog nav) button:enabled:is(:hover,:focus-visible,[aria-pressed=true]):after,
+.bay-back:is(:hover,:focus-visible):after{transform:scaleX(1)}
+.bay-dialog nav button[aria-pressed=true]:after{left:0;right:0;bottom:-2px}
+.bay-dialog nav button:enabled[aria-pressed=true]:hover{background-color:#603fb4}
+.bay-tools button:enabled:is(:hover,:focus-visible) svg,.bay-modes button:not(.bay-action):is(:hover,:focus-visible)>svg,
+.pose-tools label:focus-within,.bay-effects:focus-within output{color:var(--signal)}
+.bay :is(.pose-tools,.bay-effects) input[type=range]:focus-visible{outline-offset:1px}
+@media(prefers-reduced-motion:no-preference){
+  :is(.bay,.bay-dialog,.crew-dialog,.soul-archive) button:enabled:active{scale:.974}
+  .bay-modes button>svg,.competition-options svg,.bay-tools button>svg,.bay-back svg,.bay-action>svg:last-child,
+  :is(.bay-rotator,.atlas-view,.bay-picker)>button svg,.archive-heading button svg,.room-row b svg{
+    transition:translate .18s ease-out,color .15s
+  }
+  .bay-modes button:is(:hover,:focus-visible)>svg:last-child,.competition-options button:is(:hover,:focus-visible) svg,
+  .bay-action:enabled:is(:hover,:focus-visible)>svg:last-child,.room-row:enabled:is(:hover,:focus-visible) b svg,
+  :is(.bay-rotator,.atlas-view,.bay-picker)>button:last-of-type:enabled:is(:hover,:focus-visible) svg{translate:4px}
+  :is(.bay-rotator,.atlas-view,.bay-picker)>button:first-of-type:enabled:is(:hover,:focus-visible) svg,
+  .bay-back:enabled:is(:hover,:focus-visible) svg,.archive-heading button:is(:hover,:focus-visible) svg{translate:-3px}
+  .bay-tools button:enabled:is(:hover,:focus-visible) svg{translate:0 -2px}
+  .bay-pages button:is(:hover,:focus-visible,[aria-pressed=true]):before{scale:1 1.5}
+  .crew-tile>img,.competition-driver i,.bay-member .bay-art{transition:scale .24s cubic-bezier(.2,.72,.2,1)}
+  .crew-choice button:is(:hover,:focus-visible) .crew-tile>img,.competition-options button:is(:hover,:focus-visible) i,
+  .bay-member:is(:hover,:focus-visible) .bay-art,.atlas nav button:is(:hover,:focus-visible) i{scale:1.08}
+  .crew-choice button>svg,.bay-setting button[aria-pressed=true] svg,.prefs-languages button svg{animation:menu-check .22s ease-out}
+  @keyframes menu-check{from{opacity:.4;scale:.7}65%{scale:1.12}}
+}
 @media(prefers-reduced-motion:reduce){
+  .bay-dialog::backdrop,.crew-dialog::backdrop,.crew-dialog[open],.crew-dialog *,.soul-archive *{transition:none!important;animation:none!important}
   .bay,.bay *,.bay *:before,.bay *:after,.bay-wait,.bay-wait *,.soul-sky *,#viewport.drive-view .drive-menu,#viewport.drive-view .drive-check,.drive-recap>div,.archive-page,.soul-replay{transition:none!important;animation:none!important}
   .soul-load.is-ready{opacity:0}
   .soul-track .active{background:var(--signal)}

@@ -140,3 +140,5 @@
   .cer-victory .vic-poster{animation:vic-ready 2s step-end backwards!important}
   .cer-victory .vic-trail,.cer-victory .vic-surge{display:none}
 }
+.vic-frame .baked{mask-image:none}
+.vic-trail.baked img{width:100%;height:100%;top:0;filter:none}

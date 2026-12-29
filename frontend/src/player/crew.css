@@ -17,9 +17,9 @@
 .crew-hero{position:absolute;inset:5% 0 0;display:grid;place-items:center;animation:soul-enter .26s ease-out both}
 .crew-hero>img,.crew-hero>svg,.crew-tile>img{position:absolute;display:block;width:100%;height:100%;object-fit:contain;object-position:center bottom}
 .crew-hero>svg.lucide{width:45%;height:auto}
-.crew-sign{bottom:6%;text-shadow:0 2px 10px #120828}
+.crew-sign{bottom:6%;right:5%;text-wrap:balance;text-shadow:0 2px 10px #120828}
 .crew-sign small{display:block;font-weight:700;font-size:14px;letter-spacing:.18em;color:var(--signal)}
-.crew-sign strong{font-size:clamp(24px,3vw,43px);font-weight:900;letter-spacing:.06em}
+.crew-sign strong{font-size:clamp(22px,3vw,39px);line-height:1.15;font-weight:900;letter-spacing:.06em}
 .crew-controls{display:flex;flex-direction:column;gap:clamp(9px,1.7dvh,16px);min-width:0;padding:clamp(16px,3.6dvh,35px);background:linear-gradient(135deg,#261c40,#120d23)}
 .crew-dialog button{color:var(--glow);line-height:1.4;font-family:inherit;font-size:15px;font-weight:600;
   display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;border:1px solid transparent;background:transparent;border-radius:0;padding:0}
@@ -34,14 +34,16 @@
 .crew-roles button{position:relative;flex-wrap:wrap;padding:6px 0 12px}
 .crew-roles button[aria-pressed=true]{color:white;box-shadow:inset 0 -3px var(--signal)}
 .crew-roles small{font-size:12px;color:#c9bfe0;font-weight:400}
-.crew-choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.crew-choice{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.crew-choice button{grid-column:span 2}
+.crew-choice button:nth-child(5):nth-last-child(3){grid-column:2/span 2}
 .crew-choice button{position:relative;flex:1;min-width:0;flex-direction:column;gap:0;border-color:var(--edge);background:#19132b;overflow:hidden}
 .crew-choice button[aria-pressed=true]{border-color:#cbb6ff;box-shadow:inset 0 -3px var(--signal);background:#492893;color:white}
 .crew-choice button>svg{position:absolute;right:5px;top:5px;background:var(--signal);color:#0f091f;padding:2px}
-.crew-choice span{gap:8px;height:35px}
-.crew-choice span small{color:#c9bfe0;font:12px Consolas,monospace}
-.crew-tile{position:relative;width:100%;height:clamp(82px,17.5dvh,168px);overflow:hidden;background:linear-gradient(135deg,#412972,#815aba)}
-.crew-tile img{left:0;width:100%;height:195%;top:-4%;object-fit:cover;object-position:center top;transform:translateZ(0)}
+.crew-choice span{justify-content:center;width:100%;min-height:40px;padding:3px 2px;font-size:14px;line-height:1.15;text-wrap:balance;white-space:normal}
+.crew-tile small{position:absolute;top:4px;left:4px;background:#100a25cf;padding:2px 4px;color:white;font:600 12px Consolas,monospace}
+.crew-tile{position:relative;width:100%;height:clamp(82px,16.5dvh,150px);overflow:hidden;background:linear-gradient(135deg,#412972,#815aba)}
+.crew-tile img{left:0;width:100%;height:172%;top:-3%;object-fit:cover;object-position:center top;transform:translateZ(0)}
 .crew-note{color:#c9bfe0;line-height:1.6;font-size:14px;min-height:23px}
 .crew-note button{display:inline;padding:0 4px;font-size:14px;color:#fff;text-decoration:underline;text-underline-offset:3px}
 .crew-dialog .crew-custom{justify-content:start;min-height:44px;padding:6px 12px;border-color:var(--edge)}
@@ -54,8 +56,8 @@
   .crew-controls{padding:14px 20px;gap:10px}
   .crew-controls h2{font-size:21px}
   .crew-tile{height:clamp(75px,14dvh,110px)}
-  .crew-choice span,.crew-controls header button{height:32px}
-  .crew-choice span small{display:none}
+  .crew-controls header button{height:32px}
+  .crew-choice span{min-height:34px;font-size:12px}
   .crew-roles button,.crew-dialog .crew-custom,.crew-dialog .crew-save{min-height:34px}
   .crew-roles button{padding:3px 0 8px}
   .crew-edition{font-size:10px;letter-spacing:0}
@@ -67,8 +69,8 @@
   .crew-controls .crew-roles button{min-height:28px;padding:0}
   .crew-controls header,.crew-roles,.crew-choice,.crew-note{grid-column:1/-1}
   .crew-choice{gap:4px}
-  .crew-choice span{height:22px}
-  .crew-tile{height:clamp(54px,calc(47.5dvh - 108px),128px)}
+  .crew-choice span{min-height:32px;padding:1px 2px}
+  .crew-tile{height:clamp(54px,calc(47.5dvh - 118px),128px)}
   .crew-tile img{top:-12%}
   .crew-dialog .crew-custom,.crew-dialog .crew-save{grid-row:5;min-height:35px;margin:0;padding:3px 8px}
   .crew-custom+.crew-note{grid-row:6}
@@ -81,6 +83,8 @@
 }
 @media(max-width:620px){
   .crew-layout{display:block}
+  .crew-choice{gap:4px}
+  .crew-choice span{font-size:12px}
   .crew-stage{position:relative;height:27dvh;min-height:160px}
   .crew-controls{gap:8px;padding:10px 14px}
   .crew-sign strong{font-size:22px}

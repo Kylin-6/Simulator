@@ -1,4 +1,6 @@
 import rm26Assets from './rm26Assets.json';
+import {wireUW01} from './uw01Cable';
+import {installUW01} from './uw01';
 import {prepareLightBar} from './refereeLightBar';
 import {withSidePlates} from './sidePlate';
 import {BALANCE_CAD,BALANCE_THREE,OMNI_CAD} from './rmCad';
@@ -6,10 +8,12 @@ import {bindBalancePitch,splitHeadRollers,install3508} from './balancePitch';
 import * as THREE from 'three';
 import {useGLTF} from '@react-three/drei';
 import {robotAssetUrl} from './heavyConcept';
-import {useMemo} from 'react';
+import {use,useMemo} from 'react';
 import type {Frame,Metadata,RobotSkin,TeamId} from './types';
 import {batchFlyingBody,batchRigidMeshes} from './rigidMeshes';
 import {finishCadRobot,finishRobot} from './robotFinish';
+import {robotFinishes} from './teamMaterials';
+import {attachRobotOcclusion,preloadRobotOcclusion} from './robotOcclusion';
 import {stockTool} from './stockGripper';
 import {heavySpeedModule} from './heavySpeedModule';
 
@@ -48,7 +52,8 @@ export function prepareRobotScene(scene:THREE.Object3D,url:string,animated:boole
   // Both heads use the same chassis, side plates and referee light mounting.
   if(url==='/assets/rm27/robot-2771-three.glb')url='/assets/rm27/robot-2771-spec2027.glb';
   if(!isCustomAsset(url)&&(url.startsWith('/assets/robot-')||url===BALANCE_CAD||url==='/assets/rm27/robot-2771-spec2027.glb'||url==='/assets/base-ch4.glb'||url==='/assets/outpost-ch4.glb'))scene=withSidePlates(scene);
-  return prepareLightBar(scene,url,rig=>finishScene(rig,url,animated));
+  const robot=prepareLightBar(scene,url,rig=>finishScene(rig,url,animated));
+  return wireUW01(installUW01(robot,url),url);
 }
 function finishScene(scene:THREE.Object3D,url:string,animated:boolean){
   if(url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb'||Object.prototype.hasOwnProperty.call(rm26Assets,url)){
@@ -66,7 +71,8 @@ function finishScene(scene:THREE.Object3D,url:string,animated:boolean){
 }
 export function useRobotScene(url:string){
   const {scene,animations}=useGLTF(robotAssetUrl(url));
-  return useMemo(()=>prepareRobotScene(scene,url,animations.length>0),[scene,animations,url]);
+  const template=useMemo(()=>prepareRobotScene(scene,url,animations.length>0),[scene,animations,url]);
+  return robotFinishes.has(template)?attachRobotOcclusion(template,use(preloadRobotOcclusion())):template;
 }
 
 export const skinFor=(metadata:Metadata|null|undefined,team:TeamId,model:number|undefined):RobotSkin|undefined=>model===undefined?undefined:metadata?.skins?.[team]?.[String(model)];

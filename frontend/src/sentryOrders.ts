@@ -1,5 +1,5 @@
 import type {Frame,MatchEvent,Robot,Season,SentryMode,TeamId} from './types';
-import {disengageWait,inSupply,postureWindow,remoteHealCostFor,reviveCostFor,type AmmoEconomy} from './pilotHud';
+import {disengageWait,inSupply,postureWindow,remoteHealCostFor,reviveCostFor,reviveWait,type AmmoEconomy} from './pilotHud';
 
 export type SentrySetup=Record<TeamId,{mode:SentryMode;manual:boolean}>;
 export const defaultSentries:SentrySetup={
@@ -62,8 +62,11 @@ export function quoteOrder(frame:Frame,robot:Robot,mode:SentryMode,action:Sentry
   }else if('remote_heal' in action){
     cost=remoteHealCostFor(frame);
     if(robot.pending_heal!=null)reason='回血已在配送中。';
-  }else if('revive' in action)cost=reviveCostFor(frame,robot);
-  else if('confirm_revive' in action){
+  }else if('revive' in action){
+    cost=reviveCostFor(frame,robot);
+    const wait=reviveWait(frame,robot);
+    if(wait>0)reason=`${wait} 秒后可买活。`;
+  }else if('confirm_revive' in action){
     if(!robot.sentry_manual_confirmation)reason='本局读条结束后自动复活。';
     else if(!reviveReady(robot))reason='复活进度未满。';
   }else if('posture' in action){

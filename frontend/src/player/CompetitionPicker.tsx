@@ -2,13 +2,28 @@ import {useLayoutEffect,useRef} from 'react';
 import {ArrowRight,X} from 'lucide-react';
 import {RMUL_MAP,SEASON_MAPS} from '../types';
 import {tr} from './options';
+import type {Catalog,Plan} from './formation';
+import {lineupPortrait} from './lineupPortrait';
+import {portraitAsset} from './ModelStrip';
 
 const competitions=[
   {map:SEASON_MAPS['2027'],code:'RMUC',size:'5V5',title:()=>tr('超级对抗赛','超級對抗賽','University Championship','大学対抗戦')},
   {map:RMUL_MAP,code:'RMUL',size:'3V3',title:()=>tr('高校联盟赛','高校聯盟賽','University League','大学リーグ戦')},
 ];
 
-export function CompetitionMenu({league,close,choose}:{league:boolean;close:()=>void;choose:(league:boolean)=>void}){
+function DriverPreview({plan,catalog}:{plan:Plan;catalog:Catalog}){
+  const squad=plan.squads[plan.season][plan.team];
+  const model=catalog.models[squad.lineup[squad.seat]];
+  const art=lineupPortrait(plan.team,squad.seat,portraitAsset(catalog,squad,model));
+  return <span className="competition-driver">
+    {art&&<i aria-hidden style={art}/>}
+    <small>{tr('驾驶位','駕駛位','Seat','操縦席')} {squad.seat}　{model.name}</small>
+  </span>;
+}
+
+export function CompetitionMenu({league,catalog,standard,leaguePlan,close,choose}:{
+  league:boolean;catalog:Catalog;standard?:Plan;leaguePlan?:Plan;close:()=>void;choose:(league:boolean)=>void;
+}){
   const dialog=useRef<HTMLDialogElement>(null),initial=useRef<HTMLButtonElement>(null);
   useLayoutEffect(()=>{
     const el=dialog.current!;
@@ -35,13 +50,16 @@ export function CompetitionMenu({league,close,choose}:{league:boolean;close:()=>
         event.preventDefault();
         event.currentTarget.querySelectorAll('button')[first?0:1].focus();
       }}>
-        {competitions.map(({map,code,size,title})=>
-          <button key={map} ref={league===(map===RMUL_MAP)?initial:undefined} data-sound="confirm"
+        {competitions.map(({map,code,size,title})=>{
+          const plan=map===RMUL_MAP?leaguePlan:standard;
+          return <button key={map} ref={league===(map===RMUL_MAP)?initial:undefined} data-sound="confirm"
             aria-label={code+' · '+size} aria-describedby={map} onClick={()=>choose(map===RMUL_MAP)}>
             <span>{code}<ArrowRight size={20}/></span>
             <strong>{size}</strong>
             <span id={map}>{title()}</span>
-          </button>)}
+            {plan&&<DriverPreview plan={plan} catalog={catalog}/>}
+          </button>;
+        })}
       </div>
     </div>
   </dialog>;

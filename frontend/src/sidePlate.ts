@@ -18,6 +18,12 @@ function geometry(keys:(keyof typeof raw)[]){
   g.setIndex(ix);g.computeVertexNormals();g.computeBoundingSphere();return g;
 }
 const shell=geometry(['body','panel','bolts']),lights=geometry(['lamp']);
+// The cut-outs alongside the digits must stay clear of the lamp lenses
+// even when the housing is simplified. Keep their CAD index range.
+shell.userData.numberPanel={
+  start:raw.body.points.length/3,end:(raw.body.points.length+raw.panel.points.length)/3,
+  first:raw.body.indices.length,count:raw.panel.indices.length,
+};
 const black=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.64,metalness:.13,name:'SideArmorHousing'});
 const glow=new THREE.MeshStandardMaterial({name:'TeamGlow',emissive:0xffffff});
 function insert(mount:THREE.Object3D,x:number){

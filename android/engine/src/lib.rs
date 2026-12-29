@@ -9,6 +9,7 @@ mod intel;
 
 struct Training {
     engine: Engine,
+    rune: rmuc_sim::RunePlanner,
     court: Value,
     wave: Value,
     seat: Option<(String, u32)>,
@@ -43,11 +44,11 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
         let frame = engine.snapshot();
         let seat = request["driver"]["team"].as_str().zip(request["driver"]["slot"].as_u64())
             .map(|(team, slot)| (team.to_owned(), slot as u32));
-        *state = Some(Training { engine, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
+        *state = Some(Training { engine, rune: Default::default(), court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
             seat, modes:request["modes"].take() });
         return Ok(frame);
     }
-    let Training { engine, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
+    let Training { engine, rune, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
     match request["op"].as_str() {
         Some("step") => {
             if engine.court.name == rmuc_sim::RMUL_MAP {
@@ -59,6 +60,10 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
                 }
             } else {
                 engine.command_ai_hangars(modes, &mut request["commands"]);
+                let busy = request["rune_busy"].take();
+                rune.apply(engine, &mut request["commands"], |r| {
+                    modes[&r.team][r.slot.to_string()] == "ai" && busy[&r.id] != true
+                });
             }
             engine.advance(&request["commands"]);
         }
@@ -77,6 +82,13 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
             .then_some(team.as_str())
     });
     intel::project_frame(&mut frame, side, wave, court);
+    // Private to the worker. Its normal terrain navigator drives to the
+    // station and still owns folds, jumps and commander patrols.
+    for robot in &engine.robots {
+        if let Some(goal) = rune.goal(engine, &robot.team, robot.slot) {
+            frame["rune_goals"][&robot.id] = json!(goal);
+        }
+    }
     Ok(frame)
 }
 

@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const T=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const modules={three:T,'./rm26Assets.json':{default:require('../frontend/src/rm26Assets.json')},'./speedModule.json':{default:require('../frontend/src/speedModule.json')}};
-for(const name of ['terrain','teamMaterials','rigidMeshes','techCoreGeometry','techCore','heavyFeed','feedLight','heavyConcept','stockGripper','sm11','heavySpeedModule']){
+for(const name of ['terrain','teamMaterials','rigidMeshes','lightStrips','techCoreGeometry','techCore','heavyFeed','feedLight','heavyConcept','stockGripper','sm11','heavySpeedModule']){
   const context={exports:{},require:id=>modules[id]??require(id)};
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',name+'.ts'),'utf8');
   vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
@@ -32,14 +32,35 @@ async function load(url){
   const b=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
   return (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'')).scene;
 }
+test('H01 roll plate seats on the motor and both cheeks throughout roll',async()=>{
+  const asset=await load(HEAVY_CONCEPT);
+  const {forearm}=bindHeavyConcept(asset,heavyUnit());
+  const input=forearm.getObjectByName('HCInputRoll'),plate=input.getObjectByName('HCRollPlate');
+  const meshes=node=>node.children.filter(o=>o.isMesh&&o!==plate);
+  assert.equal(plate.parent,input);
+  for(let i=0;i<=36;i++){
+    input.rotation.x=i*Math.PI/18;
+    input.updateWorldMatrix(true,true);
+    for(const side of [-1,1]){
+      for(const [sign,z,parts] of [[-1,.03,meshes(forearm)],[1,.043,meshes(input)]]){
+        const direction=new T.Vector3(sign,0,0).transformDirection(input.matrixWorld);
+        const ray=new T.Raycaster(input.localToWorld(new T.Vector3(.006,0,side*z)),direction);
+        const seat=ray.intersectObjects(parts,false)[0];
+        const face=new T.Raycaster(ray.ray.at(.01,new T.Vector3()),direction.clone().negate()).intersectObject(plate)[0];
+        assert.ok(face.point.distanceTo(seat.point)<.0001);
+      }
+    }
+  }
+});
 test('cached ground model URLs identify the shipped rigs',()=>{
   const {robotAssetUrl}=modules['./heavyConcept'];
-  for(const url of [HEAVY_CONCEPT,modules['./heavyConcept'].HEAVY_DUAL,'/assets/rm27/balance.glb','/assets/robot-2733-spec2027.glb','/assets/rm27/robot-2771-spec2027.glb']){
+  const {models,builtin_skins}=require('../player/catalog.json')['drive/models'];
+  const all=[...Object.values(models),...builtin_skins,...Object.values(require('../config/rules.json').robot_designs)];
+  for(const url of new Set(all.filter(m=>m.role!=='aerial').map(m=>m.asset))){
     const data=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
     const revision=require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0,12);
     assert.equal(robotAssetUrl(url),url+'?v='+revision);
   }
-  assert.equal(robotAssetUrl('/assets/robot-2711-spec2027.glb'),'/assets/robot-2711-spec2027.glb');
 });
 const source=load(HEAVY_CONCEPT);
 async function makeRig(team='red'){
@@ -85,18 +106,39 @@ function pose(rig,overrides={},core={},time=0){
   poseHeavyFrame(rig,frame,null,r,r,1,r.heading-r.aim,r.pitch,false);
 }
 
-test('H01 carries four seated VT03 screws on the elbow side of the removable coupler',async()=>{
+test('H01 bolts all four VT03 ears to the moving deck and the linkage to the fixed latch ring',async()=>{
   const end=(await source).getObjectByName('HCEndPitch').clone();
   end.position.setScalar(0);end.quaternion.identity();end.updateMatrixWorld(true);
-  const fixed=end.children.filter(o=>o.isMesh);
+  const qc=end.getObjectByName('HCConnector'),vt=end.getObjectByName('VT03');
+  assert.equal(vt.parent.name,'HCCameraDeck');
+  assert.equal(vt.parent.parent.parent,qc);
+  const eye=vt.getObjectByName('OpticalCenter');
+  assert.equal(eye.parent,vt);
+  close(eye.getWorldPosition(v()),v(.113,.063,0));
+  const fixed=qc.children.filter(o=>o.isMesh);
+  const platform=vt.children.filter(o=>o.isMesh);
+  // One fixed case on +Z. The opposite side is a passive bearing.
+  const drive=qc.getObjectByName('HCCameraServo');
+  const axis=drive.getWorldPosition(v());
+  for(const side of [-1,1]){
+    const probe=new T.Raycaster(axis.clone().add(v(0,-.0055,side*.080)),v(0,0,-side),0,.026);
+    const cap=probe.intersectObjects(fixed,false)[0];
+    if(side>0)assert.ok(cap&&Math.abs(cap.point.z-.0696)<.0008);
+    else assert.equal(cap,undefined);
+  }
   // Fig 3-40 through-hole pattern, referred to the unchanged optical origin.
   for(const [x,z] of [[.053603,.02525],[.103603,.02725]])for(const s of [-1,1]){
     const ray=new T.Raycaster(v(x,.060,s*z),v(0,-1,0));
-    const head=ray.intersectObjects(fixed,false)[0];
+    const head=ray.intersectObjects(platform,false)[0];
     assert.ok(head&&Math.abs(head.point.y-.05345)<.0008);
-    const underside=new T.Raycaster(v(x,.041,s*(z-.003)),v(0,1,0));
-    const support=underside.intersectObjects(fixed,false)[0];
+    // Probe the deck beside the screw.
+    const underside=new T.Raycaster(v(x,.041,s*(z+.003)),v(0,1,0));
+    const support=underside.intersectObjects(platform,false)[0];
     assert.ok(support&&Math.abs(support.point.y-.04505)<.0008);
+  }
+  for(const s of [-1,1]){
+    const bolt=new T.Raycaster(v(.079,.035,s*.024),v(1),0,.009).intersectObjects(fixed,false)[0];
+    assert.ok(bolt&&Math.abs(bolt.point.x-(qc.position.x-.03525))<.0008);
   }
   for(let i=0;i<3;i++){
     const a=i*2*Math.PI/3-Math.PI/2;
@@ -614,12 +656,27 @@ test('H01 feed joins both pitch bearings and keeps white rounds behind the tool 
 
 test('H01 keeps both seats fixed and closes three radial jaws only at coaxial contact',async()=>{
   const rig=await makeRig(),core=demoCore(),qc=rig.root.getObjectByName('HCConnector');
+  const eye=qc.getObjectByName('OpticalCenter');
+  const deck=qc.getObjectByName('HCCameraDeck'),front=qc.getObjectByName('HCCameraFollower');
+  const servo=qc.getObjectByName('HCCameraServo');
+  assert.equal(deck.parent,servo);
+  assert.equal(qc.children.filter(node=>node.name==='HCCameraServo').length,1);
   const locks=[0,1,2].map(i=>rig.root.getObjectByName('HCLock'+i));
   assert.equal(rig.root.getObjectByName('HCLock3'),undefined);
   for(let k=0;k<=600;k++){
     const t=k/600;
     previewHeavy(rig,14+6*t,true,core);
     const end=qc.getWorldPosition(v());
+    const lens=qc.worldToLocal(eye.getWorldPosition(v()));
+    assert.equal(servo.rotation.z,front.rotation.z);
+    assert.equal(deck.rotation.z,-servo.rotation.z);
+    if(t<=.43)close(lens,v(-.005,.063,0));
+    if(t>=.57)close(lens,v(.003,.119,0));
+    if(k===300)close(lens,v(.055-.140/Math.sqrt(5),.083+.020/Math.sqrt(5),0));
+    // The passenger pivot and its pin must agree even halfway through
+    // the arc, and the lens must remain level in the tool frame.
+    close(front.localToWorld(v(-.060,-.020,0)),deck.localToWorld(v(.024,.024,0)));
+    close(v(1).transformDirection(eye.matrixWorld),v(1).transformDirection(qc.matrixWorld));
     if(t>=.33&&t<1)close(rig.forearm.getWorldPosition(v()),v(.42,.54,-.1125));
     if(t<=.76)close(rig.launcher.getWorldPosition(v()),v(.42,.54,.1125));
     if((t>=.27&&t<=.33)||(t>=.69&&t<=.76)){

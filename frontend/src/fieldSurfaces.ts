@@ -2,7 +2,47 @@ import * as THREE from 'three';
 import {fieldRelief} from './fieldOcclusion';
 import {touch} from './mobile/device';
 
-export type FieldSurface='rubber'|'aggregate'|'solid';
+export type FieldSurface='rubber'|'aggregate'|'powder'|'solid';
+
+// The STEP floor shader owns the three inner bars on each side of #24852.
+// The GLB also draws narrower strips above them. Their meshes continue up
+// the base and around the high platforms, so remove only the floor triangles.
+export function bindStepFloorPaint(root:THREE.Object3D){
+  const restore:(()=>void)[]=[];
+  const point=new THREE.Vector3();
+  root.updateWorldMatrix(true,true);
+  root.traverse(mesh=>{
+    if(!(mesh instanceof THREE.Mesh)||!(mesh.material instanceof THREE.MeshStandardMaterial))return;
+    if(mesh.material.name!=='RedFieldPaint'&&mesh.material.name!=='BlueFieldPaint')return;
+    const source:THREE.BufferGeometry=mesh.geometry;
+    const {index,attributes:{position}}=source;
+    if(!index)return;
+    // STEP bars are 920 x 40 mm, 201 mm apart. Include the legacy 8 mm
+    // stand-off from the sloping mat, but never trim a face rising off it.
+    const onMat=new Uint8Array(position.count);
+    for(let i=0;i<position.count;i++){
+      const {x,y,z}=point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+      if(Math.abs(Math.abs(x)-10.27470)>.460)continue;
+      const row=-Math.sign(x)*z-.020;
+      const bar=THREE.MathUtils.clamp(Math.round(row/.201),-1,1);
+      if(Math.abs(row-bar*.201)>.040)continue;
+      const floor=.19639441*(1-Math.abs(z)/7.5);
+      if(Math.abs(y-floor)<.010)onMat[i]=1;
+    }
+    const keep:number[]=[];
+    for(let i=0;i<index.count;i+=3){
+      const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+      if(!onMat[a]||!onMat[b]||!onMat[c])keep.push(a,b,c);
+    }
+    if(keep.length===index.count)return;
+    // Colour and shadow passes must see the same index. Leave the cached
+    // GLTF geometry untouched for other matches, replays and remounts.
+    const trimmed=source.clone().setIndex(keep);
+    mesh.geometry=trimmed;
+    restore.push(()=>{mesh.geometry=source;trimmed.dispose();});
+  });
+  return ()=>{for(const undo of restore)undo();};
+}
 
 // Keep the measured atlas and its painted markings intact.
 export function setFieldSurface(m:THREE.MeshStandardMaterial):FieldSurface|undefined{
@@ -14,7 +54,10 @@ export function setFieldSurface(m:THREE.MeshStandardMaterial):FieldSurface|undef
       m.color.set(m.name==='MeasuredKerb'?'#908e90':'#767477');
       m.roughness=.91;m.metalness=0;return 'aggregate';
     case 'Step27_Powder':
-      m.color.setScalar(.68);m.roughness=.81;return 'solid';
+      // Keep the CAD faces visible from both sides. Only the far face of
+      // each solid writes depth, so the lit face never shadows itself.
+      m.shadowSide=THREE.BackSide;
+      m.color.setScalar(.68);m.roughness=.81;return 'powder';
     case 'RedFieldPaint':case 'BlueFieldPaint':case 'WhiteFieldPaint':
     case 'PadEnamel_red':case 'PadEnamel_blue':return 'solid';
   }
@@ -31,7 +74,8 @@ export function fieldFinish(root:THREE.Object3D,width:number,depth:number){
     }
   });
   if(!surfaces.size)return;
-  return {surfaces,relief:fieldRelief(root,width,depth),grain:fieldGrain()};
+  const stepFloor=root.getObjectByName('StepFloor')?.userData.stepInstance===24852;
+  return {surfaces,relief:fieldRelief(root,width,depth),grain:fieldGrain(),stepFloor};
 }
 
 // Ground markings come from the original atlas. Only the procedural

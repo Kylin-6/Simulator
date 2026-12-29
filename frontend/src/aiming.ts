@@ -3,14 +3,24 @@
 // Everything here reads the same referee frame the HUD does — obstacle boxes, terrain, armour plates —
 // so the assist and the shot can never disagree with the field that is drawn.
 import type {Court,Frame,Robot,Structure,TeamId} from './types';
+import type {VisionPose} from './scope';
 import {terrainHeight} from './terrain';
 import {runeOperator} from './pilotRune';
 
-// The first-person lens is 64°, so the assist only considers plates inside it; 12 m is the hard
-// ceiling, which is what the rules use for close-quarters assisted fire.
-export const LOCK_YAW=.80,LOCK_PITCH=.56,LOCK_RANGE=12;
-// A plate must also sit within this true angular distance of the crosshair to take the lock.
-export const LOCK_ANGLE=.62;
+// The independent vision camera covers 60 degrees on each axis.
+export const LOCK_RANGE=12;
+const HALF_FRAME=Math.tan(Math.PI/6);
+type Point=[number,number,number];
+const dot=(a:number[],b:number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function projection({eye,forward:f,up:u}:VisionPose){
+  const right=[f[1]*u[2]-f[2]*u[1],f[2]*u[0]-f[0]*u[2],f[0]*u[1]-f[1]*u[0]];
+  return (point:Point)=>{
+    const d=[point[0]-eye[0],point[1]-eye[1],point[2]-eye[2]];
+    const depth=dot(d,f),limit=depth*HALF_FRAME+1e-9;
+    const x=dot(d,right),y=dot(d,u);
+    return depth>0&&Math.abs(x)<=limit&&Math.abs(y)<=limit?Math.atan2(Math.hypot(x,y),depth):null;
+  };
+}
 // Target retention: a lock that is still visible and still close to the reticle is kept until another
 // plate is clearly better, so a spinning or partly covered chassis never makes the lock flicker
 // between two neighbours. `KEEP_SLACK` is the extra angular room the held plate gets (radians) and
@@ -50,7 +60,7 @@ function sightGeometry(court:Court){
 
 // Sight line from the gimbal eye to a point, through the field the pilot sees: the same obstacle
 // boxes and terrain the renderer draws, so a plate behind a wall or a deck never locks.
-export function sightBlocked(court:Court,from:[number,number,number],to:[number,number,number]){
+export function sightBlocked(court:Court,from:[number,number,number],to:[number,number,number],terrainClearance=.12){
   const dx=to[0]-from[0],dy=to[1]-from[1],dz=to[2]-from[2];
   // Exact segment/box test for every barrier. Walking the ray in fixed steps could step over a
   // 0.15 m wall and report a plate behind it as visible. The boxes arrive with their rotation
@@ -74,7 +84,7 @@ export function sightBlocked(court:Court,from:[number,number,number],to:[number,
   const length=Math.hypot(dx,dy,dz),steps=Math.max(1,Math.ceil(length/.1));
   for(let i=1;i<steps;i++){
     const t=i/steps,x=from[0]+dx*t,y=from[1]+dy*t,z=from[2]+dz*t;
-    if(terrainHeight(court,x,y)>z+.12)return true;
+    if(terrainHeight(court,x,y)>z+terrainClearance)return true;
   }
   return false;
 }
@@ -85,7 +95,7 @@ export function sightBlocked(court:Court,from:[number,number,number],to:[number,
 // crosshair — and the assist could lock onto the sliver peeking out of cover while the fully exposed
 // one beside it stayed unhittable. The face is sampled on a grid instead, so "least occluded" is a
 // measurement rather than a guess.
-export function plateExposure(court:Court,eye:[number,number,number],center:[number,number,number],normal:number[],width=.27,height=.25){
+export function plateExposure(court:Court,eye:[number,number,number],center:[number,number,number],normal:number[],width=.27,height=.25,inside?:(point:Point)=>boolean){
   // Two in-plane axes for the plate face: the normal is horizontal-ish, so up and its cross product
   // span it.
   const up:[number,number,number]=[0,0,1];
@@ -96,7 +106,7 @@ export function plateExposure(court:Court,eye:[number,number,number],center:[num
   for(const u of [-.4,0,.4])for(const v of [-.4,0,.4]){
     const p:[number,number,number]=[center[0]+right[0]*u*width+up[0]*v*height,center[1]+right[1]*u*width+up[1]*v*height,center[2]+right[2]*u*width+up[2]*v*height];
     total++;
-    if(!sightBlocked(court,eye,p))clear++;
+    if((!inside||inside(p))&&!sightBlocked(court,eye,p,0))clear++;
   }
   return clear/total;
 }
@@ -108,118 +118,100 @@ export const rotateVector=(q:number[],v:[number,number,number]):[number,number,n
   return [vx+w*tx+y*tz-z*ty,vy+w*ty+z*tx-x*tz,vz+w*tz+x*ty-y*tx];
 };
 
-// The armour plate the engine's solver will aim at for a robot. The frame does not publish a
-// robot's plate list, so rebuild the same four face centres from its chassis size and quaternion:
-// the hull centre can peek over a barrier while the lower plate stays hidden, and only the plate
-// actually aimed at may take the lock.
-export function robotPlate(robot:Robot,eye:[number,number,number]){
+// Face order, mounting offsets and moving centres match physics::armor_axes.
+type Face={point:Point;normal:Point;score:number;face:number};
+function robotFaces(robot:Robot,eye:Point){
   const size=robot.chassis_size_m,q=robot.quaternion;
-  const fallback:[number,number,number]=[robot.x,robot.y,(robot.z||0)+(robot.armor_center_z_m??.3)];
-  const fallbackNormal:[number,number,number]=[eye[0]-robot.x,eye[1]-robot.y,0];
-  if(!size||!q||q.length!==4||robot.role==='aerial')return {point:fallback,normal:fallbackNormal};
-  let best:{point:[number,number,number];normal:[number,number,number];score:number}|null=null;
+  const faces:Face[]=[];
+  if(!size||!q||q.length!==4||robot.role==='aerial')return faces;
   for(let face=0;face<4;face++){
     const angle=face*Math.PI/2,nx=Math.cos(angle),ny=Math.sin(angle);
     const side=face%2?robot.armor_side_hit_center_m:undefined;
-    const reach=side?.[0]??((face%2===0?size[0]:size[1])/2-.032);
-    const height=side?.[1]??(face%2?(robot.armor_side_center_z_m??robot.armor_center_z_m??.3):(robot.armor_center_z_m??.3));
-    const offset=rotateVector(q,robot.armor_hit_centers_m?.[face]??[nx*reach,ny*reach,height]);
-    const point:[number,number,number]=[robot.x+offset[0],robot.y+offset[1],(robot.z||0)+offset[2]];
-    const normal=rotateVector(q,[nx*Math.cos(Math.PI/12),ny*Math.cos(Math.PI/12),Math.sin(Math.PI/12)]);
-    const dx=eye[0]-point[0],dy=eye[1]-point[1],dz=eye[2]-point[2];
-    const score=(normal[0]*dx+normal[1]*dy+normal[2]*dz)/Math.max(.001,Math.hypot(dx,dy,dz));
-    if(!best||score>best.score)best={point,normal,score};
+    const reach=side?.[0]??(size[face%2]/2-(robot.armor_inset_m??.032)+(robot.armor_mount_offset_m??0));
+    const height=side?.[1]??(face%2?robot.armor_side_center_z_m:undefined)??robot.armor_center_z_m??.3;
+    const axis:Point=[nx*Math.cos(Math.PI/12),ny*Math.cos(Math.PI/12),Math.sin(Math.PI/12)];
+    const shift=side?0:robot.armor_hit_face_offset_m??0;
+    const offset=rotateVector(q,robot.armor_hit_centers_m?.[face]??
+      [nx*reach+axis[0]*shift,ny*reach+axis[1]*shift,height+axis[2]*shift]);
+    const point:Point=[robot.x+offset[0],robot.y+offset[1],(robot.z||0)+offset[2]];
+    const normal=rotateVector(q,axis);
+    const d=[eye[0]-point[0],eye[1]-point[1],eye[2]-point[2]];
+    const score=dot(normal,d)/Math.max(.001,Math.hypot(...d));
+    faces.push({point,normal,score,face});
   }
-  return best?{point:best.point,normal:best.normal}:{point:fallback,normal:fallbackNormal};
+  return faces.sort((a,b)=>b.score-a.score);
 }
 
-// The plate a shooter at `eye` can actually hit: the one whose face points at the eye, or the
-// weakspot when an opened structure exposes it (the same choice the engine's solver makes).
-export function facingPlate(structure:Structure,eye:[number,number,number]){
-  const plates=(structure.armor_plates??[]).filter(p=>p.weakspot||!structure.armor_open);
-  const pool=plates.length?plates:structure.armor_plates??[];
-  let best:{point:[number,number,number];normal:number[];score:number}|null=null;
-  for(const plate of pool){
-    const [x,y,z]=plate.center as [number,number,number];
-    const score=plate.normal[0]*(eye[0]-x)+plate.normal[1]*(eye[1]-y)+plate.normal[2]*(eye[2]-z);
-    if(!best||score>best.score)best={point:[x,y,z],normal:plate.normal as number[],score};
-  }
-  return best?{point:best.point,normal:best.normal}:null;
+// Training controllers also accept legacy frames without plate geometry.
+export function robotPlate(robot:Robot,eye:Point){
+  const best=robotFaces(robot,eye)[0];
+  if(best)return best;
+  const point:Point=[robot.x,robot.y,(robot.z||0)+(robot.armor_center_z_m??.3)];
+  return {point,normal:[eye[0]-robot.x,eye[1]-robot.y,0]};
 }
 
 export type PlateCandidate={id:string;angle:number;distance:number;priority:number;exposure:number;side?:TeamId;
   /** The face the exposure was measured on; filled in by `lockTarget` before ranking. */
-  plate?:{point:[number,number,number];normal:number[]|null}};
+  plate?:{point:Point;normal:number[];face:number;width:number;height:number}};
 
 export type RuneLock={arm:number;hit_deadline:number;pair_deadline:number};
-export function lockRune(robot:Robot,frame:Frame,view:{yaw:number;pitch:number},keep:RuneLock|null,eyeLift:number,opticalCenter?:[number,number,number]):RuneLock|null{
+export function lockRune(robot:Robot,frame:Frame,vision:VisionPose,keep:RuneLock|null):RuneLock|null{
   const rune=frame.court.rune,state=frame.runes?.[robot.team];
   if(!rune||rune.axis_yaw===undefined||state?.status!=='activating'||!runeOperator(robot)||!robot.alive||robot.red_card||robot.weak)return null;
-  const eye:[number,number,number]=opticalCenter??[robot.x,robot.y,robot.z+(robot.muzzle_height_m??.5)*eyeLift];
+  const {eye}=vision,project=projection(vision);
   const sign=robot.team==='red'?1:-1;
   let result:RuneLock|null=null,best=Infinity;
   for(const t of state.targets){
     if(!t.lit)continue;
     const dx=t.x-eye[0],dy=t.y-eye[1];
     if(sign*(dx*Math.cos(rune.axis_yaw)+dy*Math.sin(rune.axis_yaw))<=0)continue;
-    const yaw=shortest(view.yaw,Math.atan2(dy,dx)),pitch=Math.atan2(t.z-eye[2],Math.hypot(dx,dy))-view.pitch;
-    if(Math.abs(yaw)>LOCK_YAW||Math.abs(pitch)>LOCK_PITCH||sightBlocked(frame.court,eye,[t.x,t.y,t.z]))continue;
+    const point:Point=[t.x,t.y,t.z],error=project(point);
+    if(error===null||sightBlocked(frame.court,eye,point,0)||vision.blocked?.(point))continue;
     const lock={arm:t.arm,hit_deadline:state.hit_deadline,pair_deadline:state.pair_deadline};
     if(keep&&keep.arm===lock.arm&&keep.hit_deadline===lock.hit_deadline&&keep.pair_deadline===lock.pair_deadline)return lock;
-    const error=Math.hypot(yaw,pitch);
     if(error<best){best=error;result=lock;}
   }
   return result;
 }
 
-// Which enemy plate the assisted lock takes: gather every plate inside the lens with a clear line
-// from both the eye and the muzzle, measure how exposed each face is, then rank them.
-export function lockTarget(robot:Robot,robots:Robot[],court:Court,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null,eyeLift=1.27,origins?:{eye:[number,number,number];muzzle:[number,number,number]}){
+// Only a visible centre may be sent to the solver. A covered front plate
+// can give way to a visible side plate on the same chassis.
+export function lockTarget(robot:Robot,robots:Robot[],court:Court,vision:VisionPose,frame:Frame,keep?:string|null){
+  if(!robot.alive||robot.red_card)return null;
   const hits:PlateCandidate[]=[];
-  const muzzleHeight=robot.muzzle_height_m??.5;
-  const baseZ=robot.z||0;
-  // The eye the pilot actually looks through; the barrel sits lower. A plate must be visible from
-  // the eye and reachable from the muzzle, so neither the camera nor the shot can see through cover.
-  const eye:[number,number,number]=origins?.eye??[robot.x,robot.y,baseZ+muzzleHeight*eyeLift];
-  const muzzle:[number,number,number]=origins?.muzzle??[robot.x,robot.y,baseZ+muzzleHeight+.08];
-  const consider=(id:string,point:[number,number,number],normal:number[]|null,priority:number,side?:TeamId)=>{
-    const dx=point[0]-eye[0],dy=point[1]-eye[1];
-    const distance=Math.hypot(dx,dy);
-    if(distance>LOCK_RANGE||distance<.05)return;
-    const yawOff=Math.abs(shortest(view.yaw,Math.atan2(dy,dx)));
-    const platePitch=Math.atan2(point[2]-eye[2],distance);
-    const pitchOff=Math.abs(platePitch-view.pitch);
-    if(yawOff>LOCK_YAW||pitchOff>LOCK_PITCH)return;
-    if(sightBlocked(court,eye,point))return;
-    if(sightBlocked(court,muzzle,point))return;
-    // The true angular separation from the crosshair, so "nearest the reticle" means the same thing
-    // for a plate straight ahead as for one near the edge of the lens.
-    const cosine=Math.sin(view.pitch)*Math.sin(platePitch)
-      +Math.cos(view.pitch)*Math.cos(platePitch)*Math.cos(shortest(view.yaw,Math.atan2(dy,dx)));
-    const angle=Math.acos(Math.max(-1,Math.min(1,cosine)));
-    if(angle>LOCK_ANGLE)return;
-    hits.push({id,angle,distance,priority,exposure:-1,side,plate:{point,normal}});
+  const {eye,muzzle}=vision;
+  const project=projection(vision);
+  const consider=(id:string,point:Point,normal:number[],face:number,priority:number,width:number,height:number,side?:TeamId)=>{
+    const distance=Math.hypot(point[0]-eye[0],point[1]-eye[1]);
+    if(distance>LOCK_RANGE||distance<.05)return false;
+    const angle=project(point);
+    if(angle===null||sightBlocked(court,eye,point,0)||sightBlocked(court,muzzle,point,0)||vision.blocked?.(point,id))return false;
+    hits.push({id,angle,distance,priority,exposure:-1,side,plate:{point,normal,face,width,height}});
+    return true;
   };
   for(const other of robots){
-    if(other.team===robot.team||!other.alive||other.role==='aerial')continue;
-    const plate=robotPlate(other,eye);
-    consider(other.id,plate.point,plate.normal,GROUND_PRIORITY_SLOTS.has(other.slot)?0:1);
+    if(other.team===robot.team||!other.alive||other.red_card||other.role==='aerial')continue;
+    for(const p of robotFaces(other,eye)){
+      if(p.score<=0)break;
+      if(consider(other.id,p.point,p.normal,p.face,GROUND_PRIORITY_SLOTS.has(other.slot)?0:1,.135,.125))break;
+    }
   }
-  // Outposts and bases are valid targets too: their armour plates are ordinary plates. An outpost
-  // belongs to whoever last rebuilt it (`owner`), not to the half of the field it stands on, so a
-  // red outpost rebuilt by blue is a blue structure.
-  const enemy:TeamId=robot.team==='red'?'blue':'red';
-  const hostileOutposts=(['red','blue'] as const)
-    .map(key=>[key,frame.outposts?.[key]] as const)
-    .filter(([key,structure])=>!!structure&&structure.hp>0&&(structure.owner??key)!==robot.team&&!!structure.armor_plates?.length);
-  const base=frame.bases?.[enemy];
-  if(base&&base.hp>0&&base.armor_plates?.length){
-    const plate=facingPlate(base,eye);
-    if(plate)consider(`${enemy}_base`,plate.point,plate.normal,2,enemy);
-  }
-  for(const [key,structure] of hostileOutposts){
-    const plate=facingPlate(structure,eye);
-    if(plate)consider(`${key}_outpost`,plate.point,plate.normal,2,structure.owner??key);
+  const structure=(id:string,b:Structure|undefined,side:TeamId)=>{
+    if(!b||b.hp<=0||side===robot.team)return;
+    const plates=(b.armor_plates??[]).filter(p=>!p.heavy_only||robot.role==='heavy');
+    const weak=b.armor_open&&plates.some(p=>p.weakspot);
+    const facing=(p:typeof plates[number])=>dot(p.normal,[eye[0]-p.center[0],eye[1]-p.center[1],eye[2]-p.center[2]]);
+    for(const p of plates.sort((a,b)=>facing(b)-facing(a))){
+      if(facing(p)<=0)break;
+      if(weak&&!p.weakspot)continue;
+      if(consider(id,p.center as Point,p.normal,p.face,2,p.width,p.height,side))break;
+    }
+  };
+  const enemy=robot.team==='red'?'blue':'red';
+  structure(enemy+'_base',frame.bases?.[enemy],enemy);
+  for(const team of ['red','blue'] as const){
+    const post=frame.outposts?.[team];
+    structure(team+'_outpost',post,post?.owner??team);
   }
   // Occlusion is the expensive part of the assist (nine sight lines per plate), and `pickPlate`
   // can only ever choose a plate within `LOCK_EXPOSURE_BAND` of the closest one — so the faces
@@ -228,7 +220,7 @@ export function lockTarget(robot:Robot,robots:Robot[],court:Court,view:{yaw:numb
   if(hits.length){
     const best=Math.min(...hits.map(c=>c.angle));
     for(const c of hits){
-      if(c.angle<=best+LOCK_EXPOSURE_BAND) c.exposure=c.plate?.normal?plateExposure(court,eye,c.plate.point,c.plate.normal):1;
+      if(c.angle<=best+LOCK_EXPOSURE_BAND) c.exposure=c.plate?.normal?plateExposure(court,eye,c.plate.point,c.plate.normal,c.plate.width,c.plate.height,p=>project(p)!==null):1;
       else c.exposure=0;
     }
   }

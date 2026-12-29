@@ -3,12 +3,13 @@ import type {Frame,MatchEvent,Robot} from './types';
 export const RUNE_HOLD_MS=2000;
 export const runeOperator=(robot:Pick<Robot,'role'>)=>robot.role==='infantry'||robot.role==='sentry';
 
-export function runeHitReport({valid,ring,min_ring}:Pick<MatchEvent,'valid'|'ring'|'min_ring'>){
-  if(ring===undefined)return valid?'能量机关 · 有效命中':'能量机关 · 未计分';
-  if(!ring)return '能量机关 · 环外，未计分';
-  if(valid)return `能量机关 · 命中 ${ring} 环`;
-  if(min_ring!==undefined&&ring<min_ring)return `能量机关 · ${ring} 环，未达到 ${min_ring} 环`;
-  return `能量机关 · ${ring} 环，未计分`;
+// A collision outside the sensor or below the current threshold is silent.
+// Only rune_hit identifies the shooter. A team-wide reset cannot identify them.
+export function runeHitReport({valid,detected,ring,mode}:Pick<MatchEvent,'valid'|'detected'|'ring'|'mode'>){
+  if(detected===true&&valid===false)return '击中非目标装甲 · 进度重置';
+  if(!valid||detected===false)return null;
+  if(mode==='small')return '小能量机关 · 灯臂已点亮';
+  return ring?`能量机关 · 命中 ${ring} 环`:'能量机关 · 有效命中';
 }
 
 export function runeAvailability(frame:Frame,robot:Robot){
@@ -57,8 +58,9 @@ export class RunePress {
   }
 }
 
-export function runeWindow(state:{started:number;hit_deadline:number;pair_deadline:number},time:number){
+export function runeWindow(state:{started:number;hit_deadline:number;pair_deadline:number;relight_at?:number},time:number){
   const end=state.started+20;
-  const pair=state.pair_deadline>0;
-  return {pair,total:Math.max(0,end-time),left:Math.max(0,Math.min(end,pair?state.pair_deadline:state.hit_deadline)-time)};
+  const switching=state.relight_at!=null,pair=!switching&&state.pair_deadline>0;
+  const deadline=state.relight_at??(pair?state.pair_deadline:state.hit_deadline);
+  return {switching,pair,total:Math.max(0,end-time),left:Math.max(0,Math.min(end,deadline)-time)};
 }

@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {characters,awardCrew,readCrew}=require('../frontend/src/player/crew.ts');
+const {characters,characterNames,awardCrew,readCrew}=require('../frontend/src/player/crew.ts');
 const {trainingSetup}=require('../frontend/src/mobile/training.ts');
 
 const red={team:'red',slot:1,name:'R',crew:{style:'portrait',operator:'mecha',developer:'engineer'}};
@@ -24,8 +24,10 @@ test('old games, missing seats and bad IDs do not use a viewer preset',()=>{
     {style:'portrait',operator:'mecha'});
 });
 
-test('all six characters work in either role and can leave the partner empty',()=>{
-  assert.deepEqual(characters,['mecha','pilot','engineer','console','signal','stand']);
+test('all seven characters work in either role and can leave the partner empty',()=>{
+  assert.deepEqual(characters,['mecha','pilot','engineer','console','signal','stand','programmer']);
+  assert.deepEqual(characters.map(id=>characterNames[id]),
+    ['小南娘','命苦队长','可爱の机械师','王牌操作手','A队最帅的男人','被AI性转的神秘长发男','通子不吃压力']);
   for(const operator of characters)for(const developer of [...characters,undefined]){
     const crew={style:'portrait',operator,...(developer?{developer}:{})};
     assert.deepEqual(readCrew(crew),crew);

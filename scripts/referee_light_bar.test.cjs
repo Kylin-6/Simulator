@@ -15,7 +15,7 @@ const current={
   '/assets/rm27/ORIGIN.glb':['LI01',[0,0,0]],
   '/assets/rm27/TDT.glb':['LI01',[0,0,0]],
   '/assets/rm27/A234.glb':['Turret',[-206.9286,116.4642,0]],
-  '/assets/robot-2733-spec2027.glb':['Turret',[-245.12184,234.04608,-.00467]],
+  '/assets/robot-2733-spec2027.glb':['Turret',[-181.774,241.72,-.00467]],
   '/assets/rm27/robot-2771-spec2027.glb':['Chassis',[-209.635,234.829,.439]],
   '/assets/rm27/robot-2771-three.glb':['Chassis',[-209.635,234.829,.439]],
   '/assets/rm27/balance.glb':['ArmorMount_2',[3.5,80,0]],

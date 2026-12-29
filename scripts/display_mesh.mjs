@@ -40,7 +40,7 @@ export function displayMesh(bytes,id){
     if(node.mesh===undefined)continue;
     const group=parents.get(i);
     if(!heavy&&['Turret_Black','GunPitch_Rubber','GunPitch_Black','GunPitch_Steel','VT03Inverted','LightBarMain','GunPitch_Lens','GunPitch_Optic'].includes(node.name))continue;
-    if(heavy?['HCFeedDisk','HCFeedTray','HCConnector','HCLock0','HCLock1','HCLock2','HCPinion','HCSpin0','HCSpin1','HCSpin2','HCRound','MuzzleSpeedModule','HCSideGrip','HCJaw0','HCJaw1'].includes(group):
+    if(heavy?['HCFeedDisk','HCFeedTray','HCConnector','VT03','HCCameraDeck','HCCameraServo','HCCameraFollower','HCLock0','HCLock1','HCLock2','HCPinion','HCSpin0','HCSpin1','HCSpin2','HCRound','MuzzleSpeedModule','HCSideGrip','HCJaw0','HCJaw1'].includes(group):
         !['Chassis','Turret','GunPitch','FoldArm','SmallYaw'].includes(group))continue;
     if(!fields.has(group)){
       const step=group==='Chassis'?.029:heavy?.012:.022;

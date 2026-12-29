@@ -6,6 +6,7 @@ export type ControlMode='ai'|'idle'|'off';
 export type LanPlayer={crew?:import('./crew').Crew;friction_wheels?:number;team:TeamId;slot:number;model:number;name:string};
 export type Formation={
   crew?:import('./crew').Crew;
+  spectate?:boolean;
   players?:LanPlayer[];
   map?:typeof RMUL_MAP;
   rmul_series?:import('./leagueSeries').LeagueSeries;
@@ -22,7 +23,7 @@ export type Formation={
 export type Input={team:TeamId;slot:number;action:unknown;assist?:string};
 type Credentials={match_id:string;player_id:string};
 export type PerformanceProfile={chassis:'hp'|'power';weapon:'burst'|'cooling'}|'melee'|'ranged';
-type Command='ready'|'pause'|'resume'|'stop'|'skip_prematch'|'confirm_profile'|'profile'|'technical_pause';
+type Command='ready'|'pause'|'resume'|'stop'|'skip_prematch'|'confirm_profile'|'profile';
 
 // The cockpit owns steering only. The transport owns identity, ordering,
 // freshness and cancellation. Steering uses an ordered local socket with POST fallback.

@@ -75,6 +75,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
         <h2 id="room-title">{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</h2></div><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close} disabled={busy}><X size={19}/></button></div>
       <nav aria-label="联机方式">{tabs.map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
         onClick={()=>{setTab(i);setError('');}}>{label}</button>)}</nav>
+      <div className="room-body" key={tab}>
       {tab===0?<RoomFinder discovery={discovery} installed={discovery} parse={roomAddress}/>:tab===1&&offline?<section>
         <strong>创建云房间</strong>
         <p>输入房间密码后，选择玩家机位、裁判席或观众席创建房间。服务器负责仿真和 AI。已有对局时可以排队。</p>
@@ -102,6 +103,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
         <button className="bay-action" onClick={()=>setTab(0)}>{tr('输入房间地址','輸入房間位址','Enter address','アドレス入力')}<ArrowRight size={20}/></button>
       </section>}
       {error&&<p role="alert">{error}</p>}
+      </div>
       <footer>{offline?'手机可创建云房间，也可加入局域网房间':mode==='legacy'?'旧版单人服务 · 可加入房间，开房请使用新版启动器':mode==='host'?'本机单人模式 · 尚未进入房间':'本机单人模式 · 专职开房请使用主持脚本'}</footer>
     </div>
   </dialog>;

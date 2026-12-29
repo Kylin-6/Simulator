@@ -19,7 +19,8 @@ test('history and highlight windows agree after seeking directly to a second or 
  const clip=scope.exports.replayKillCalls([second,third],events);
  assert.deepEqual(cues(clip.flat()),['double-kill','triple-kill']);
  assert.deepEqual(cues(scope.exports.replayKillCalls([third],events)[0]),['triple-kill']);
- assert.equal(KILL_CUES['double-kill'].url,'/assets/audio/announcer/double-kill-2026.wav');
+ assert.equal(KILL_CUES['double-kill'].url,'/assets/audio/announcer/double-kill.mp3');
+ assert.equal(KILL_CUES['double-kill'].gain,1.8);
  assert.equal(KILL_CUES['triple-kill'].url,'/assets/audio/announcer/triple-kill-2026.wav');
 });
 

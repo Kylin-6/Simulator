@@ -4,7 +4,7 @@ import type {TeamId} from './types';
 
 // Material grain follows the exported parts. Do not project fake vents,
 // bolt heads, seams or cable routes across unrelated robot assemblies.
-const enum Surface { Plain, Carbon, Alloy, Rubber, Plate, Laminate, Twill }
+const enum Surface { Plain, Carbon, Alloy, Rubber, Plate, Laminate, Twill, WheelCarbon }
 type Finish=readonly [color:string,roughness:number,metalness:number,surface:Surface];
 const stock:Record<string,Finish>={
   CarbonPlate:['#222328',.61,.04,Surface.Carbon],
@@ -122,6 +122,7 @@ export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.
     if(finish||(!m.name.startsWith('Team')&&m.emissive.getHex()===0))encodePart(o,finish?.[3]??Surface.Plain);
   });
   const template=batch(scene);
+  if(url==='/assets/robot-2711-spec2027.glb'||url==='/assets/robot-2771-spec2027.glb')finishWheelPlates(template);
   if(dual){
     for(let i=0;i<4;i++){
       const plate=template.getObjectByName('DualPlate_'+i)!;
@@ -159,52 +160,91 @@ function applyFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team?:T
   };
 }
 
-// Soften the broad reflection of a resin or dyed finish while retaining the
-// grazing highlight. This runs before both direct lights and environment lighting.
+// Keep the exported pigment and cavity shading. Apply the extra return
+// before the physical BRDF and the per-link directional occlusion pass.
 function finishShader(fragment:string,surface:string){
   return fragment.replace('#include <metalnessmap_fragment>',
     '#include <metalnessmap_fragment>\n'+surface+detail)
     .replace('#include <lights_physical_fragment>',`
       #include <lights_physical_fragment>
       material.specularColor*=finishReflectance;
+    `)
+    .replace('#include <lights_fragment_maps>',`
+      #include <lights_fragment_maps>
+      #if defined( FINALS_RIBBON ) && defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+        // Resolve the light panels in the existing filtered probe. Its dark
+        // underside lacks the return from the mat beneath the vehicle.
+        if(alloyResponse>0.){
+          vec3 ray=inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix);
+          float matReturn=1.-smoothstep(-.46,.08,ray.y);
+          // venue.tsx stands: the 890 mm ribbon is centred at 9.825 m
+          // and recessed 6.4 m from the 24 x 18 m half extents.
+          vec3 pos=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+          vec2 wall=vec2(30.4,24.4)-sign(ray.xz)*pos.xz;
+          vec2 invRange=abs(ray.xz)/max(wall,vec2(.1));
+          float invDist=max(invRange.x,invRange.y);
+          float width=.445*invDist+material.roughness*material.roughness;
+          float delta=(ray.y-(9.825-pos.y)*invDist)/width;
+          float ribbon=exp2(-delta*delta)*(.89*invDist/width);
+          radiance+=alloyResponse*(radiance+vec3(.092,.093,.104)*matReturn
+                                  +vec3(3.6,3.55,3.45)*ribbon);
+        }
+      #endif
     `);
 }
 // All distances in millimetres. Fade subpixel tooling out at broadcast range.
 // vFinish is constant in the moving part's frame, including a spinning wheel.
 const detail=/* glsl */`
-float finishReflectance=1.;
+float finishReflectance=1.,alloyResponse=0.;
 {
   vec3 p=vFinish.xyz;
   int kind=int(vFinish.w+0.5);
-  float px=max(0.01,length(fwidth(p))*0.55);
-  float nearDetail=1.0-smoothstep(0.8,3.5,px);
+  // Fade the 1/1.7 mm grain before one pixel spans several random cells.
+  // The longer screen axis also catches a panel seen nearly edge-on.
+  float px=max(length(dFdx(p)),length(dFdy(p)));
+  float nearDetail=1.0-smoothstep(.18,.68,px);
   vec2 q=vec2(p.x+p.z,p.y+p.z);
   vec3 hashP=fract(floor(p*1.7)*vec3(.1031,.1030,.0973));
   hashP+=dot(hashP,hashP.yzx+33.33);
   float grain=(fract((hashP.x+hashP.y)*hashP.z)-.5)*nearDetail;
   float shade=1.0+.085*grain;
   float polish=.06*grain;
-  if(kind==${Surface.Twill}){
-    // Two-over-two diagonal weave on the computer lid, in its local XZ plane.
-    vec2 weave=p.xz/2.25;
+  if(kind==${Surface.Twill}||kind==${Surface.WheelCarbon}){
+    // Two-over-two twill. The lid lies in XZ, both wheel cheeks in axle-local XY.
+    vec2 weave=(kind==${Surface.WheelCarbon}?p.xy:p.xz)/2.25;
     float over=step(2.,mod(floor(weave.x)-floor(weave.y),4.));
     float strand=mix(fract(weave.x),fract(weave.y),over);
-    float fibre=(.32*(over-.5)-.14*cos(6.283185*strand))*(1.-smoothstep(.65,2.6,px));
+    float fibre=(.28*(over-.5)-.11*cos(6.283185*strand))*(1.-smoothstep(.42,1.18,px));
     shade+=fibre;
     polish-=fibre*.34;
-    finishReflectance=.55;
+    finishReflectance=.68;
+    roughnessFactor=max(.39,roughnessFactor-.045);
   }else if(kind==${Surface.Carbon}){
-    finishReflectance=.48;
+    finishReflectance=.79;
+    roughnessFactor=max(.36,roughnessFactor-.17);
+    shade*=.82;
     vec2 t=vec2(q.x+q.y,q.x-q.y)*.24;
-    float twill=sin(3.14159*t.x)*sin(3.14159*t.y)*(1.-smoothstep(.48,1.9,px));
+    float twill=sin(3.14159*t.x)*sin(3.14159*t.y)*(1.-smoothstep(.48,1.36,px));
     shade+=.13*twill;
     polish+=.036*twill;
   }else if(kind==${Surface.Laminate}){
     finishReflectance=.42;
     shade+=.065*grain;
   }else if(kind==${Surface.Alloy}){
-    finishReflectance=mix(.56,.84,smoothstep(.32,.74,metalnessFactor));
-    float tool=sin((q.y+.025*q.x)*4.4+grain*.55)*(1.-smoothstep(.35,1.1,px));
+    // Anodised rails retain coloured diffuse light. Exposed metal gets
+    // its shape from the reflected panels, including in the shadowed bays.
+    float bare=smoothstep(.4,.68,metalnessFactor);
+    alloyResponse=mix(.65,1.,bare);
+    // The original satin silver and black anodising have different tints.
+    // Retain the baked values at zero and compress only bright reflections.
+    vec3 metal=diffuseColor.rgb;
+    float peak=max(max(metal.r,metal.g),metal.b);
+    diffuseColor.rgb=metal*mix(1.48,3.2,bare)/(1.+peak*mix(.82,1.95,bare));
+    metalnessFactor=mix(.68,.965,bare);
+    float minRough=mix(.30,.22,bare)+.065*smoothstep(1.,5.,px);
+    roughnessFactor=max(minRough,roughnessFactor-mix(.162,.18,bare));
+    finishReflectance=mix(1.14,1.,bare);
+    float tool=sin((q.y+.025*q.x)*4.4+grain*.55)*(1.-smoothstep(.22,.68,px));
     shade+=.055*tool;
     polish+=.055*tool;
   }else if(kind==${Surface.Rubber}||kind==${Surface.Plate}){
@@ -217,10 +257,65 @@ float finishReflectance=1.;
 }
 `;
 
-// The CAD files are already combined by moving joint, sharing a single
-// vertex-coloured material. Register the template without cloning, regrouping,
-// mutating buffers or passing it through the photo-model geometry builder.
+// drive_wheels.mjs copies the 2733 and 2771 wheels, sometimes shortening the
+// hub. The index stream identifies the same solids across those position edits.
+// Each range is a complete plate including its cut edges, never the neighbouring
+// roller brackets, fasteners or hub that share the original alloy material.
+const omniPlates=[[312,1200],[1622,2510]];
+const doglegPlates=[[156,636],[636,1116]];
+const doglegIndices=new Set([0x132c2204,0xfe7e3263,0x8b0326a2,0xbd9fb944]);
+const manualIndices=new Set([0x6bc98892,0x64390871,0x349eac10,0xad04cd01,0x8fdf091e]);
+const wheelCarbon=new THREE.Color(0x292b30);
+const wheelRoughness=.55,wheelMetalness=.04;
+const finishedWheels=new WeakSet<THREE.Object3D>();
+function finishWheelPlates(scene:THREE.Object3D){
+  if(finishedWheels.has(scene))return;
+  finishedWheels.add(scene);
+  const prefix=scene.getObjectByName('HCWheel3')?'HCWheel':'Wheel_';
+  if(!scene.getObjectByName(prefix+'3'))return;
+  for(let i=0;i<4;i++)scene.getObjectByName(prefix+i)?.traverse(o=>{
+    if(!(o instanceof THREE.Mesh))return;
+    const g:THREE.BufferGeometry=o.geometry;
+    const {color,aFinish,aSurface}=g.attributes;
+    if(!g.index||!color)return;
+    let key=2166136261;
+    for(const index of g.index.array)key=Math.imul(key^index,16777619);
+    key>>>=0;
+    if(aFinish&&aSurface&&manualIndices.has(key)){
+      // The construction-manual rigs are already private colour batches.
+      for(let j=0;j<568;j++){
+        color.setXYZ(j,wheelCarbon.r,wheelCarbon.g,wheelCarbon.b);
+        aSurface.setXY(j,wheelRoughness,wheelMetalness);
+        aFinish.setW(j,Surface.WheelCarbon);
+      }
+      return;
+    }
+    if(color.itemSize!==4||!color.normalized||!(color.array instanceof Uint16Array))return;
+    const omni=key===0x417a796b;
+    if(!omni&&!doglegIndices.has(key))return;
+    // Undo the red channel of the donor finish to recover its baked cavity
+    // visibility. Replace just COLOR_0, preserving the LOD and shadow streams.
+    const sourceRed=new THREE.Color(omni?0x86888c:0x414249).r;
+    const sourceCode=omni?surfaceCode(.34,.69):surfaceCode(.36,.52);
+    const out=color.clone(),code=surfaceCode(wheelRoughness,wheelMetalness);
+    for(const [start,end] of omni?omniPlates:doglegPlates)for(let j=start;j<end;j++){
+      if(color.array[j*4+3]!==sourceCode)return;
+      const shade=color.getX(j)/sourceRed;
+      out.setXYZW(j,wheelCarbon.r*shade,wheelCarbon.g*shade,wheelCarbon.b*shade,code/65535);
+    }
+    // The unprepared GLTF and other cached templates can share this geometry.
+    const plate=new THREE.BufferGeometry();
+    plate.index=g.index;
+    plate.attributes={...g.attributes,color:out};
+    plate.boundingBox=g.boundingBox;
+    plate.boundingSphere=g.boundingSphere;
+    o.geometry=plate;
+  });
+}
+
+// Keep the original per-joint batches for both studio and match rendering.
 export function finishCadRobot(scene:THREE.Object3D){
+  finishWheelPlates(scene);
   robotFinishes.set(scene,applyCadFinish);
   return scene;
 }
@@ -229,6 +324,7 @@ export function finishCadRobot(scene:THREE.Object3D){
 // Preserve their original hue and the different grades of silver hardware.
 const namedCad=new Map<string,readonly [Surface,number,number,number]>([
   // surface, linear albedo scale, minimum roughness, metalness
+  ['FI02Housing',[Surface.Plain,1,.64,.19]],
   ['NjustTwill',[Surface.Twill,1,.48,.08]],
   ['Carbon',[Surface.Carbon,.72,.61,.04]],
   ['Tyre',[Surface.Rubber,1,.86,.015]],
@@ -248,6 +344,16 @@ const namedCad=new Map<string,readonly [Surface,number,number,number]>([
   ['Copper',[Surface.Alloy,.74,.44,.63]],
 ]);
 const partVarying='varying vec4 vFinish;\n';
+
+// Only the material paths that decode a physical finish receive a local
+// visibility stream. Signal, number, display and lens materials stay separate.
+export function robotSurface(mesh:THREE.Mesh){
+  const m=mesh.material,g=mesh.geometry;
+  if(!(m instanceof THREE.MeshStandardMaterial)||m.transparent||m.emissive.getHex())return false;
+  if(mesh.parent?.name==='MuzzleSpeedModule'||mesh.parent?.name.startsWith('ArmorNumber'))return false;
+  if(g.hasAttribute('aFinish'))return true;
+  return namedCad.has(m.name)||(m.name==='RobotMatteGraphite'&&m.vertexColors);
+}
 
 function applyCadFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team?:TeamId){
   if(m.name==='TeamGlow'){
@@ -291,15 +397,20 @@ function applyCadFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team
 
 // ground_finish.mjs packs two UNORM8 values into alpha. Match the original
 // pairs before interpolation so the baked cavity shade in RGB stays intact.
+function surfaceCode(r:number,m:number){
+  return Math.round(r*255)*256+Math.round(m*255);
+}
 function packedCode(r:number,m:number){
-  return (Math.round(r*255)*256+Math.round(m*255)).toFixed(1);
+  return surfaceCode(r,m).toFixed(1);
 }
 const bakedSurface=/* glsl */`
 {
   float code=floor(color.a*65535.+.5);
   vCadSurface=vec2(floor(code/256.),mod(code,256.))/255.;
   vColor.a=1.;
-  if(code==${packedCode(.86,.015)}||code==${packedCode(.66,.025)}){
+  if(code==${packedCode(wheelRoughness,wheelMetalness)}){
+    vFinish.w=${Surface.WheelCarbon}.;
+  }else if(code==${packedCode(.86,.015)}||code==${packedCode(.66,.025)}){
     vFinish.w=${Surface.Rubber}.;
   }else if(code==${packedCode(.40,.31)}){
     vFinish.w=${Surface.Carbon}.;

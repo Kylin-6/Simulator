@@ -40,14 +40,15 @@ export function dualLights(root:T.Object3D,studio=false){
             p.x=abs(p.x)-spacing;
           #endif
           float d=length(max(abs(p)-halfSize,0.));
-          float halo=exp(-5.*d/soft);
+          // Match the 200% strip preset within the same depth-tested panel.
+          float halo=1.4*exp(-4.2*d/soft);
           float white=1.-smoothstep(0.,.002,d);
           float progress=step(.5-p.y/(2.*halfSize.y),installed)*step(.001,installed)*status;
           vec3 ink=mix(colour,vec3(.06,1.,.42),progress);
           #ifdef LI01
-            gl_FragColor=vec4(ink*halo*.22,energy);
+            gl_FragColor=vec4(ink*halo*.22+white*.09,energy);
           #else
-            gl_FragColor=vec4(ink*halo*.62+white*(.31+.22*progress),energy);
+            gl_FragColor=vec4(ink*halo*.62+white*(.40+.22*progress),energy);
           #endif
           #include <colorspace_fragment>
         }`,
@@ -73,11 +74,10 @@ export function dualLights(root:T.Object3D,studio=false){
     glow(bar,size.z,size.y,0,.05,source.position.x+g.boundingBox!.max.x,source.position.y,source.position.z,Math.PI/2);
   }else glow(bar,.254,.021,0,.05,.022,.006,0,Math.PI/2);
   glow(chest,.003,.074,.068,.023,0,0,-.0105,0,true);
-  // In a match, ArmourHalos batches all eight plate strips with the field.
-  if(studio)for(let i=0;i<4;i++)glow(root.getObjectByName('DualPlate_'+i)!, .007,.064,.075,.035,.0025,0,0,Math.PI/2);
+  // Match and studio both use the original CAD pair for each plate.
   root.addEventListener('removed',()=>passes.forEach(m=>m.dispose()));
   return (time:number,power:boolean,progress:number)=>{
-    energy.value=power?(studio?.78+.1*Math.sin(time*5.5):Math.min(1,.72*light.emissiveIntensity/nominal)):0;
+    energy.value=power?(studio?.74+.025*Math.cos(time*4*Math.PI):Math.min(1,.72*light.emissiveIntensity/nominal)):0;
     installed.value=progress;
     colour.value.copy(light.emissive);
   };

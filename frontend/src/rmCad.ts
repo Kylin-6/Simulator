@@ -3,6 +3,20 @@ import * as THREE from 'three';
 export const BALANCE_CAD = '/assets/rm27/balance.glb';
 export const BALANCE_THREE = '/assets/rm27/balance-three.glb';
 export const OMNI_CAD = '/assets/robot-2733-spec2027.glb';
+// Chassis-relative simulation yaw. Three's Y rotation has the opposite sign.
+export const OMNI_TUNNEL_YAW = THREE.MathUtils.degToRad(-34.70903170169262);
+const OMNI_TUNNEL_PITCH = THREE.MathUtils.degToRad(-3);
+
+// Scrubbing and interpolation across the first/last folded snapshot must
+// finish slewing at full height. Reverse the same path on the way back.
+export function omniTransition(yaw:number,pitch:number,stroke:number,t:number){
+  const diff=-OMNI_TUNNEL_YAW-yaw;
+  const delta=Math.atan2(Math.sin(diff),Math.cos(diff));
+  const align=Math.max(Math.abs(delta)/5.5,Math.abs(pitch)/2.5);
+  const elapsed=t*(align+stroke*.8);
+  const fraction=align>0?Math.min(1,elapsed/align):1;
+  return {yaw:yaw+delta*fraction,pitch:pitch*(1-fraction),fold:Math.max(0,(elapsed-align)/.8)};
+}
 
 type XY = [number, number];
 const angle = (a:XY,b:XY) => Math.atan2(b[1]-a[1],b[0]-a[0]);
@@ -28,21 +42,21 @@ function linkage(origin:THREE.Vector3,first:THREE.Object3D,second:THREE.Object3D
 
 export const omniFeedAngle=(rounds:number)=>rounds*(2*Math.PI/9);
 
-// Local to FoldArm. Part 308 turns at y=17 and 108 mm about z=-120 mm.
-// End the visible queue inside the two coaxial unions (parts 318 and 137).
-const bend=.017,arc=bend*Math.PI/2,lower=.120-.0887,upper=.120-.0877;
+// R4P side-feed elbows share the sleeve centreline at z = -133.9 mm.
+// End the visible queue inside the two coaxial unions.
+const bend=.020,arc=bend*Math.PI/2,lower=.1139-.0887,upper=.1139-.0877;
 const ballRadius=.0084,step=2*bend*Math.asin(ballRadius/bend);
 export function omniGuide(height:number){
   const straight=height-2*bend,length=lower+2*arc+straight+upper;
   return {length,step,point(s:number,v:THREE.Vector3){
     if(s<lower)return v.set(0,0,-.0887-s);
     s-=lower;
-    if(s<arc)return v.set(0,bend*(1-Math.cos(s/bend)),-.120-bend*Math.sin(s/bend));
+    if(s<arc)return v.set(0,bend*(1-Math.cos(s/bend)),-.1139-bend*Math.sin(s/bend));
     s-=arc;
-    if(s<straight)return v.set(0,bend+s,-.120-bend);
+    if(s<straight)return v.set(0,bend+s,-.1139-bend);
     s-=straight;
-    if(s<arc)return v.set(0,height-bend+bend*Math.sin(s/bend),-.120-bend*Math.cos(s/bend));
-    return v.set(0,height,-.120+s-arc);
+    if(s<arc)return v.set(0,height-bend+bend*Math.sin(s/bend),-.1139-bend*Math.cos(s/bend));
+    return v.set(0,height,-.1139+s-arc);
   }};
 }
 
@@ -109,15 +123,16 @@ export function bindFoldingOmni(asset:THREE.Object3D):(progress:number)=>void {
   const maxRelative=angle(motor,upper)-angle(zero,driveOffset)-Math.acos((reach*reach-a*a-b*b)/(2*a*b));
   const yaw=get('Turret'),input=asset.getObjectByName('OmniYawInput');
   const harness=input?bindOmniHarness(arm,height):undefined;
-  const travel:number=arm.userData.travel;
+  const travel=arm.userData.travel;
   return progress=>{
     const fold=-THREE.MathUtils.clamp(progress,0,1)*travel;
+    if(fold<0)yaw.rotation.y=-OMNI_TUNNEL_YAW;
     // Two 48-tooth pulleys. Only the output is carried by the turntable.
     if(input)input.rotation.y=yaw.rotation.y;
     arm.rotation.z=fold;
     // Existing controls keep writing the requested world pitch. Compensate at
     // the child mesh so calling this twice at one replay time is idempotent.
-    const aim=Math.min(pitch.rotation.z,maxRelative+fold);
+    const aim=Math.min(fold<0?-fold/travel*OMNI_TUNNEL_PITCH:pitch.rotation.z,maxRelative+fold);
     gun.rotation.z=aim-pitch.rotation.z-fold;
     harness?.(fold,aim-fold);
     const upperNow=turn(upper,fold),lug=turn(driveOffset,aim);
@@ -215,16 +230,16 @@ function bindOmniHarness(arm:THREE.Object3D,height:number){
     const base=fold!==lastFold,head=relative!==lastHead;
     lastFold=fold;lastHead=relative;
     if(base){
-      start.set(...turn([-36,-22],-fold),84);
-      end.set(-35,52,88.5);
-      pair(0,135);
+      start.set(...turn([0,0],-fold),96);
+      end.set(-28,41,95);
+      pair(0,57);
     }
     if(head){
-      start.set(-41,75,88.5);
-      end.set(...turn([-22,34],relative),79);
+      start.set(-42,86,94);
+      end.set(...turn([-20,16],relative),94);
       end.y+=height*1000;
-      pair(2,126);
-      start.set(-24,69,-109);
+      pair(2,68);
+      start.set(-24,69,-115);
       end.set(...turn([-31,36],relative),-97);
       end.y+=height*1000;
       pair(4,121,-1);
@@ -274,45 +289,45 @@ function bridgeWiring(arm:THREE.Object3D,moving:boolean){
   if(moving){
     // Three conductors from the feed cheek to the actuator side.
     for(const [dy,r,tint] of [[0,3.8,black],[6.5,2.25,copper],[-6.5,2.35,grey]]){
-      wire([[21,65+dy,-106],[23,65+dy,-87],[29,64+dy,-57],[32,61+dy,-22],
-        [32,61+dy,0],[28,65+dy,33],[22,67+dy,57],[21,67+dy,78]],r,tint);
+      wire([[32,72+dy,-111],[33,72+dy,-87],[36,65+dy,-57],[36,65+dy,-22],
+        [36,65+dy,0],[34,65+dy,33],[22,67+dy,57],[21,67+dy,78]],r,tint);
     }
-    for(const [x,y,z] of [[29,64,-57],[28,65,33]]){
+    for(const [x,y,z] of [[36,65,-57],[34,65,33]]){
       block(x,y,z,10,21,5,black);
       block(x+5,y,z,1.6,20,4,alloy);
       block(x-3,(y+80)/2,z,5,80-y,5,grey);
-      block(23.31,80,z,8,3,6,grey);
-      block(23.31,79,z,9,1.6,4,alloy);
+      block(x-2,80,z,8,3,6,grey);
+      block(x-2,79,z,9,1.6,4,alloy);
     }
-    for(const [y,z] of [[65,-101],[67,71]]){
-      block(21,y,z,12,22,13,grey);
-      block(21,y,z,12.5,23,3,gold);
+    for(const [y,z] of [[72,-114],[67,71]]){
+      block(z<0?32:21,y,z,12,22,13,grey);
+      block(z<0?32:21,y,z,12.5,23,3,gold);
     }
     // Return along the back of the thin cheek to the upper service loop.
-    wire([[-24,69,-107],[-24,66,-98],[-16,55,-95],[4,53,-95],[18,59,-96],[21,66,-99]],2.8,black);
+    wire([[-24,69,-107],[-24,66,-103],[-16,55,-102],[4,53,-102],[18,59,-102],[21,66,-103]],2.8,black);
     // Motor board lead and the lower strain relief on the drive side.
     wire([[19,68,69],[18,58,61],[16,46,48],[1,37,44],[-17,35,43],[-32,42,46],[-36,54,51]],2.9,black);
-    for(const [x,y,z] of [[-35,52,90],[-41,75,90],[-24,69,-109]]){
+    for(const [x,y,z] of [[-28,41,95],[-42,86,94],[-24,69,-115]]){
       ferrule(x,y,z,7,5,grey);
       ferrule(x,y,z+Math.sign(z)*2,6.5,2,alloy);
     }
   }else{
     // A separate slack return on the stationary frame clears the yaw bearing.
     for(const [dy,r,tint] of [[0,3.6,black],[6,2.1,copper],[-6,2.1,grey]]){
-      wire([[21,-43+dy,-92],[21,-43+dy,-75],[38,-50+dy,-58],[46,-58+dy,-27],
+      wire([[32,-48+dy,-92],[32,-48+dy,-75],[38,-50+dy,-58],[46,-58+dy,-27],
         [47,-59+dy,0],[42,-54+dy,33],[32,-45+dy,51],[28,-43+dy,59],[28,-43+dy,76]],r,tint);
     }
-    for(const [x,y,z] of [[38,-50,-58],[42,-54,33]]){
+    for(const [x,y,z] of [[38,-57,-58],[42,-60,33]]){
       block(x,y,z,10,20,5,black);
       block(x+5,y,z,1.6,18,4,alloy);
     }
-    for(const [x,z] of [[21,-86],[28,68]]){
-      block(x,-43,z,13,22,z<0?21:19,grey);
-      block(x,-43,z-Math.sign(z)*10,11,19,5,black);
-      block(x,-43,z,13.5,23,3,gold);
+    for(const [x,z] of [[32,-86],[28,68]]){
+      block(x,x===32?-48:-43,z,13,22,z<0?21:19,grey);
+      block(x,x===32?-48:-43,z-Math.sign(z)*10,11,19,5,black);
+      block(x,x===32?-48:-43,z,13.5,23,3,gold);
     }
-    ferrule(-36,-22,85,7,5,grey);
-    ferrule(-36,-22,88,6.5,2,alloy);
+    ferrule(0,0,96,7,5,grey);
+    ferrule(0,0,96,6.5,2,alloy);
   }
   const g=new THREE.BufferGeometry();
   for(const [key,data] of [['position',positions],['normal',normals],['color',colors]] as const)

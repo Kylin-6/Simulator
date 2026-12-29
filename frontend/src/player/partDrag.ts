@@ -1,5 +1,5 @@
 import {MathUtils,Mesh,Raycaster,Vector2,type Camera,type Object3D,type Vector3} from 'three';
-import {dualAxes,heavyAxes,type Clip} from './showMotion';
+import {dualAxes,heavyAxes,travel,type Clip} from './showMotion';
 import type {Stage} from './hangarView';
 
 export type Handle={x?:Clip;y?:Clip;down?:boolean};
@@ -102,7 +102,7 @@ export function partDrag(stage:Stage,handle:Handle,size:number){
 }
 
 export function bindStagePointer(canvas:HTMLCanvasElement,camera:Camera,stage:Stage,
-  size:()=>number,orbit:(dx:number,dy:number)=>void,gallery:boolean,reduced:boolean){
+  size:()=>number,orbit:(dx:number,dy:number)=>void,{wide,gallery,reduced}:{wide:boolean;gallery:boolean;reduced:boolean}){
   type Hit=ReturnType<NonNullable<Stage['pick']>>;
   let drag:{id:number;x:number;y:number;hit:Hit;move?:(dx:number,dy:number)=>void}|undefined;
   let frame=0,latest:PointerEvent;
@@ -118,12 +118,17 @@ export function bindStagePointer(canvas:HTMLCanvasElement,camera:Camera,stage:St
     stage.changed();
   }
   function down(e:PointerEvent){
-    if(!e.isPrimary||e.button!==0||drag)return;
+    const mouse=e.pointerType==='mouse',right=mouse&&e.button===2;
+    if(!e.isPrimary||(!right&&e.button!==0)||drag)return;
     cancelAnimationFrame(frame);frame=0;
-    const hit=pick(e);
+    // Decide once at press time. Right drag never picks a joint, even over a moving part.
+    const hit=right?undefined:pick(e);
+    const handle=!mouse&&wide&&!gallery?undefined:hit?.handle;
     dragged=false;
-    hover(hit?.handle);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,hit};
+    hover(handle);
+    const move=handle?partDrag(stage,handle,size()):right||!mouse?orbit:undefined;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,hit,move};
+    if(right)canvas.style.cursor='grabbing';
     canvas.setPointerCapture(e.pointerId);
   }
   function move(e:PointerEvent){
@@ -136,25 +141,29 @@ export function bindStagePointer(canvas:HTMLCanvasElement,camera:Camera,stage:St
     }
     if(e.pointerId!==drag.id)return;
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(!drag.move){
+    if(!dragged){
       if(Math.hypot(dx,dy)<=3)return;
       dragged=true;
-      const handle=drag.hit?.handle;
-      drag.move=handle?partDrag(stage,handle,size()):orbit;
     }
-    drag.move(dx,dy);
+    drag.move?.(dx,dy);
     drag.x=e.clientX;drag.y=e.clientY;
   }
   function up(e:PointerEvent){
     if(!drag||drag.id!==e.pointerId)return;
     const {hit,move}=drag;
     drag=undefined;
+    if(move===orbit)canvas.style.cursor='';
     if(e.pointerType!=='mouse'||e.type!=='pointerup')hover();
-    if(move||!hit||e.type!=='pointerup'||!e.isTrusted)return;
-    const feed=hit.handle?.x;
-    if(!gallery&&feed?.label==='弹链传动'&&!reduced){
-      if(stage.pose.playing&&stage.pose.active===feed)stage.pose.drag(feed,stage.pose.position);
-      else stage.pose.play(feed);
+    if(dragged||!hit||e.type!=='pointerup'||!e.isTrusted||e.button!==0)return;
+    const {pose}=stage,handle=hit.handle;
+    const clip=handle?.x??handle?.y;
+    if(clip&&(e.pointerType==='mouse'||(!wide&&clip.label==='弹链传动'&&!reduced))){
+      const same=pose.active===clip;
+      // Select in place in the gallery so a second click still hits the same detail.
+      if(gallery)pose.drag(clip,same?pose.position:pose.clock.held?.[clip.label]??0);
+      else if(reduced)pose.drag(clip,same&&pose.position?0:travel(clip).stop);
+      else if(same&&pose.playing)pose.drag(clip,pose.position);
+      else pose.play(clip);
       stage.changed();
     }
     stage.pulse++;stage.invalidate();stage.inspect();
@@ -172,8 +181,11 @@ export function bindStagePointer(canvas:HTMLCanvasElement,camera:Camera,stage:St
   }
   function cancel(){
     if(drag&&canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id);
+    if(drag?.move===orbit)canvas.style.cursor='';
     drag=undefined;leave();
   }
+  const contextMenu=(e:MouseEvent)=>e.preventDefault();
+  canvas.addEventListener('contextmenu',contextMenu);
   canvas.addEventListener('pointerdown',down);
   canvas.addEventListener('pointermove',move);
   canvas.addEventListener('pointerleave',leave);
@@ -183,6 +195,7 @@ export function bindStagePointer(canvas:HTMLCanvasElement,camera:Camera,stage:St
   window.addEventListener('blur',cancel);
   if(gallery)canvas.addEventListener('dblclick',detail);
   return ()=>{
+    canvas.removeEventListener('contextmenu',contextMenu);
     canvas.removeEventListener('pointerdown',down);
     canvas.removeEventListener('pointermove',move);
     canvas.removeEventListener('pointerleave',leave);

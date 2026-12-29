@@ -36,8 +36,58 @@ const chassis=(over)=>({id:'blue-3',slot:3,team:'blue',role:'infantry',x:10,y:7.
   alive:true,quaternion:[0,0,0,1],chassis_size_m:[.5,.5,.5],armor_center_z_m:.3,armor_side_center_z_m:.3,
   muzzle_height_m:.5,aim:0,pitch:0,heading:0,...over});
 const shooter=chassis({id:'red-3',slot:3,team:'red',x:2,y:7.5,role:'infantry'});
+function lensAt(yaw=0,pitch=0){
+  const c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  return {eye:[2,7.5,.635],muzzle:[2,7.5,.58],forward:[c*cp,s*cp,sp],up:[-c*sp,-s*sp,cp]};
+}
 const frame=(extra={})=>({court:court(),bases:{red:{hp:10000,max_hp:10000,x:2,y:2,armor_plates:[]},blue:{hp:10000,max_hp:10000,x:26,y:13,armor_plates:[]}},
   outposts:{},robots:[],teams:{red:{},blue:{}},...extra});
+
+test('armour needs a front-facing centre inside both 30 degree edges, even on a held lock',()=>{
+  const eye=[2,7.5,4],lens={eye,muzzle:eye,forward:[1,0,0],up:[0,0,1]};
+  const pick=(h,v,normal=[-1,0,0],depth=4)=>{
+    const center=[eye[0]+depth,eye[1]+depth*Math.tan(h*Math.PI/180),eye[2]+depth*Math.tan(v*Math.PI/180)];
+    const plate={face:4,center,normal,width:.135,height:.125};
+    const f=frame({bases:{blue:{hp:10,armor_plates:[plate]}}});
+    return aiming.lockTarget(shooter,[],f.court,lens,f,'blue_base');
+  };
+  for(const sign of [-1,1]){
+    assert.equal(pick(sign*30,sign*30)?.plate.face,4);
+    assert.equal(pick(sign*30.01,0),null);
+    assert.equal(pick(0,sign*30.01),null);
+  }
+  assert.equal(pick(0,0,[1,0,0]),null);
+  assert.equal(pick(0,0,[1,0,0],-4),null);
+  assert.equal(pick(0,0,undefined,12.01),null);
+  lens.up=[0,Math.SQRT1_2,Math.SQRT1_2];
+  assert.equal(pick(25,25),null);
+  assert.ok(pick(35,0));
+});
+
+test('a barrier at the vision lens, a shallow ridge or another rig releases a held robot',()=>{
+  const other=chassis({}),f=frame({robots:[other]});
+  const vision={eye:[2,7.35,.3],muzzle:[2,7.5,.3],forward:[1,0,0],up:[0,0,1]};
+  const lock=()=>aiming.lockTarget(shooter,f.robots,f.court,vision,f,other.id);
+  assert.equal(lock().plate.face,2);
+  f.court=court([box(2.3,7.32,.04,.07)]);
+  assert.equal(lock(),null);
+  f.court=court([],[{x:4,y:7,w:.3,h:1,elevation:.31}]);
+  assert.equal(lock(),null);
+  f.court=court();
+  vision.blocked=(_,id)=>id===other.id;
+  assert.equal(lock(),null);
+  vision.blocked=()=>false;
+  assert.equal(lock().id,other.id);
+});
+
+test('covering the preferred plate sends the face number of the exposed side',()=>{
+  const other=chassis({x:6,y:9.5}),f=frame({robots:[other]});
+  const eye=[2,7.5,.3],lens={eye,muzzle:eye,forward:[1,0,0],up:[0,0,1]};
+  const lock=()=>aiming.lockTarget(shooter,f.robots,f.court,lens,f,null);
+  assert.equal(lock().plate.face,2);
+  f.court=court([box(5.7,9.4,.06,.2)]);
+  assert.equal(lock().plate.face,3);
+});
 
 test('a half-hidden plate loses the lock to the clean plate beside it',()=>{
   const near=chassis({id:'blue-3',slot:3,x:7.0,y:6.4});
@@ -46,7 +96,7 @@ test('a half-hidden plate loses the lock to the clean plate beside it',()=>{
   const wall=box(4.6,5.0,.6,2.6,1.4);
   const field=frame({court:court([wall]),robots:[near,clear]});
   // The reticle sits between the two, so both are valid candidates at almost the same angle.
-  const view={yaw:0,pitch:-.02};
+  const view=lensAt(0,-.02);
   const eye=[2,7.5,(shooter.muzzle_height_m)*1.27];
   assert.equal(aiming.sightBlocked(field.court,eye,[7.0,6.4,.3]),true,'the wall hides the near chassis');
   assert.equal(aiming.sightBlocked(field.court,eye,[7.0,8.6,.3]),false,'the far chassis stays visible');
@@ -61,7 +111,7 @@ test('a plate dead under the reticle still beats a cleaner one further out',()=>
   const offside=chassis({id:'blue-4',slot:4,x:7.0,y:10.2});
   const wall=box(4.6,9.4,.6,3.0,1.4);
   const field=frame({court:court([wall]),robots:[centre,offside]});
-  const pick=aiming.lockTarget(shooter,[centre,offside],field.court,{yaw:0,pitch:0},field,null);
+  const pick=aiming.lockTarget(shooter,[centre,offside],field.court,lensAt(),field,null);
   assert.equal(pick.id,'blue-3','angular distance decides outside the exposure band');
 });
 
@@ -69,8 +119,8 @@ test('a lock is kept until the challenger is clearly better',()=>{
   const a=chassis({id:'blue-3',slot:3,x:7.0,y:7.2});
   const b=chassis({id:'blue-4',slot:4,x:7.0,y:7.9});
   const field=frame({court:court(),robots:[a,b]});
-  const first=aiming.lockTarget(shooter,[a,b],field.court,{yaw:0,pitch:0},field,null);
-  const kept=aiming.lockTarget(shooter,[a,b],field.court,{yaw:(b.y-7.5)/9,pitch:0},field,first.id);
+  const first=aiming.lockTarget(shooter,[a,b],field.court,lensAt(),field,null);
+  const kept=aiming.lockTarget(shooter,[a,b],field.court,lensAt((b.y-7.5)/9),field,first.id);
   assert.equal(kept.id,first.id,'the held plate is not traded away by a small angle change');
 });
 
@@ -111,8 +161,9 @@ test('rune assist holds a lit arm through a pair and drops expired, hidden and b
     status:'activating',hit_deadline:183,pair_deadline:0,
     targets:[{arm:0,x:11,y:7.5,z:2,lit:true},{arm:1,x:11,y:8.2,z:2,lit:true}]
   }}});
-  const pick=(keep=null,robot=shooter)=>aiming.lockRune(robot,field,{yaw:0,pitch:.15},keep,1.27);
+  const pick=(keep=null,robot=shooter)=>aiming.lockRune(robot,field,lensAt(0,.15),keep);
   assert.equal(pick().arm,0);
+  assert.equal(aiming.lockRune(shooter,field,lensAt(-.6,.15),null),null);
   const lock={arm:1,hit_deadline:183,pair_deadline:0};
   assert.equal(pick(lock).arm,1);
   field.runes.red.pair_deadline=182;

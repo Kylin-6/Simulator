@@ -126,9 +126,14 @@ function healthBar(asset:THREE.Object3D){
 const white=new THREE.Color(0xffffff);
 export function chassisLighting(asset:THREE.Object3D){
   const windows:THREE.Mesh[]=[];
+  let reader:THREE.Mesh|undefined;
   const materials=new Set<THREE.MeshStandardMaterial>(),lenses=new Set<THREE.MeshStandardMaterial>();
   asset.traverse(o=>{
     if(!(o instanceof THREE.Mesh))return;
+    if(o.parent?.name==='FI02'&&o.name==='FI02Windows'&&o.material instanceof THREE.MeshStandardMaterial){
+      reader=o;
+      lenses.add(o.material);
+    }
     if(o.userData.li01Lens===true||detectorGrids.has(o)){
       if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
       windows.push(o);
@@ -181,23 +186,27 @@ export function chassisLighting(asset:THREE.Object3D){
     if(display)display.value=r.overheated?2:r.max_heat>0?THREE.MathUtils.clamp(r.heat/r.max_heat,0,1):0;
   }
   const signals=main?[...lamps,main]:lamps;
-  function flash(time:number,hit:number){
+  function flash(time:number,hit:number,card=1){
     if(disabled)return;
-    // Two smooth peaks per match second. Lift the core at the crest even
-    // when the dominant red or blue channel is already saturated.
-    const peak=(.5+.5*Math.cos(time*4*Math.PI))**2;
-    const gain=(.38+1.32*peak)*(1+hit*3);
-    const highlight=.13*peak+(1-.13*peak)*hit*.7;
+    // Stay close to the diffuser's steady output. All windows still share
+    // the match clock, but only a hit calls for a strong white transient.
+    const peak=.5+.5*Math.cos(time*4*Math.PI);
+    const gain=(.84+.10*peak)*(1+hit*1.5);
+    const highlight=.018*peak+(1-.018*peak)*hit*.45;
     for(const g of signals){
       if(g===main&&protectedBar)continue;
       g.m.emissive.copy(g.emissive).lerp(white,highlight);
       g.m.emissiveIntensity=g.intensity*gain;
+      if(g.m===reader?.material){
+        g.m.emissiveIntensity*=card;
+        g.m.color.copy(g.color).multiplyScalar(card);
+      }
     }
   }
-  return {lamps,power,heat,flash,windows,display,detectorGrid:(mesh:THREE.Mesh)=>detectorGrids.get(mesh)};
+  return {lamps,power,heat,flash,reader,windows,display,detectorGrid:(mesh:THREE.Mesh)=>detectorGrids.get(mesh)};
 }
 
-export function cloneForTeam(scene:THREE.Object3D,team?:TeamId){
+export function cloneForTeam(scene:THREE.Object3D,team?:TeamId,studio=false){
   const clone=scene.clone(true);
   const level={value:0};
   let detectorShell:THREE.MeshStandardMaterial|undefined;
@@ -222,7 +231,11 @@ export function cloneForTeam(scene:THREE.Object3D,team?:TeamId){
     // cast one doubled the shadow pass for shadows nobody can see from a broadcast camera.
     if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
     const radius=o.geometry.boundingSphere?.radius??0;
-    o.castShadow=o.parent!==compactHead&&(radius===0||radius>=SHADOW_CASTER_RADIUS);
+    // The gallery frames one vehicle. Include its wheels, uprights and head
+    // in the close light frustum without adding casters to a ten-robot match.
+    o.castShadow=studio&&finish&&o.material instanceof THREE.MeshStandardMaterial
+      ?radius>=.035&&!o.material.transparent&&!o.material.emissive.getHex()&&!o.material.name.startsWith('TeamGlow')
+      :o.parent!==compactHead&&(radius===0||radius>=SHADOW_CASTER_RADIUS);
     o.receiveShadow=true;
     const list=Array.isArray(o.material)?o.material as THREE.Material[]:[o.material as THREE.Material];
     if(o.parent?.name==='MuzzleSpeedModule'&&o.material instanceof THREE.MeshStandardMaterial&&

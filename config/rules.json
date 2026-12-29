@@ -2277,7 +2277,7 @@
       "turret_yaw_rate_rad_s": 4.5,
       "turret_pitch_rate_rad_s": 2.2,
       "pitch_limits_rad": [
-        -0.2617993878,
+        -0.4363323129985824,
         0.7853981634
       ],
       "muzzle_z_m": 0.64,
@@ -4786,7 +4786,7 @@
       "armor_count": 4,
       "armor_width_m": 0.135,
       "armor_height_m": 0.125,
-      "armor_center_z_m": 0.121035,
+      "armor_center_z_m": 0.12920835,
       "armor_inset_m": 0,
       "armor_normal_to_up_deg": 75,
       "armor_mount_offset_m": 0.0058495,
@@ -4797,16 +4797,16 @@
         -0.2617993878,
         0.7853981634
       ],
-      "muzzle_z_m": 0.32695460936564846,
-      "muzzle_reach_m": 0.190988,
+      "muzzle_z_m": 0.33125,
+      "muzzle_reach_m": 0.219526,
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
       "contact_restitution": 0.08,
       "source_status": "chosen engineering parameters within construction limits; not rulebook speed or tire specification",
       "coast_friction": 0.22,
       "transform_allowed": true,
-      "folded_muzzle_z_m": 0.16019154828552123,
-      "folded_height_m": 0.249917,
+      "folded_muzzle_z_m": 0.17953769613541667,
+      "folded_height_m": 0.249025,
       "transform_time_s": 0.8,
       "name_en": "I27-O Folding Omni Infantry",
       "focus_en": "Omni wheels and folding gimbal",
@@ -4848,7 +4848,7 @@
             "center_m": [
               0.2558495,
               0.0,
-              0.121035
+              0.12920835
             ],
             "normal": [
               0.9659258262890683,
@@ -4867,7 +4867,7 @@
             "center_m": [
               1.6324847994334003e-17,
               0.266605,
-              0.121035
+              0.12920835
             ],
             "normal": [
               5.914589856893349e-17,
@@ -4886,7 +4886,7 @@
             "center_m": [
               -0.2558495,
               3.133252712384507e-17,
-              0.121035
+              0.12920835
             ],
             "normal": [
               -0.9659258262890683,
@@ -4905,7 +4905,7 @@
             "center_m": [
               -4.897454398300201e-17,
               -0.266605,
-              0.121035
+              0.12920835
             ],
             "normal": [
               -1.7743769570680046e-16,

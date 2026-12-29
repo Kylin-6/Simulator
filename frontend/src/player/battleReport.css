@@ -22,6 +22,7 @@
 .br-team b{font-size:24px;color:white}
 .br-team:has(.br-control){gap:14px;padding-inline:14px}
 .br-team .br-control b{color:var(--br-side)}
+.br-team .br-logistics{display:block;font-size:16px;line-height:1.3;color:var(--br-side);font-variant-numeric:tabular-nums}
 .br-grid{display:grid;grid-template-columns:195px 112px 98px 162px minmax(0,1fr);align-items:center;padding:0 16px}
 .br-columns{height:38px;background:#030c166b;color:var(--report-muted);font-size:18px}
 .br-row{min-height:88px;box-shadow:inset 0 -1px #92bbd425}

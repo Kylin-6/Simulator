@@ -38,6 +38,7 @@ export function bindFoldingInfantry(asset:Object3D){
     return o;
   };
   const deck=joint('Chassis'),yaw=joint('Turret'),head=joint('GunPitch');
+  const level=asset.getObjectByName('UW01Level');
   const yawMotor=asset.getObjectByName('YawMotorPulley');
   const minor=asset.getObjectByName('SmallYaw');
   const pitchCrank=asset.getObjectByName('TaurusPitchCrank');
@@ -70,6 +71,8 @@ export function bindFoldingInfantry(asset:Object3D){
     yaw.rotation.y=Math.atan2(Math.sin(a),Math.cos(a))*travel;
     // Equal pitch diameters, open belt. Local +Z of the motor maps to +Y.
     if(yawMotor)yawMotor.rotation.z=yaw.rotation.y;
+    // Level the ORIGIN receiver at the end of the bracket in deck coordinates.
+    if(level)level.quaternion.copy(yaw.quaternion).invert().multiply(delta.copy(deck.quaternion).invert()).multiply(yaw.quaternion);
     head.rotation.z*=travel;
     // Upper parallelogram follows live aim. The lower four-bar uses foldTracks.
     if(pitchCrank&&pitchRod){

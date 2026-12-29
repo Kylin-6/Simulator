@@ -32,6 +32,45 @@ fn sample(m: &mut Engine, action: Action) -> &Robot {
 }
 
 #[test]
+fn omni_fold_indexes_at_full_height_and_holds_through_unfolding() {
+    let mut m = flat(2733, 0., 0.);
+    let wheel = -34.70903170169262_f64.to_radians();
+    let error = |r: &Robot| {
+        let d = r.aim - r.heading - wheel;
+        d.sin().atan2(d.cos()).abs()
+    };
+    let command = |down| Action {
+        transform: Some(down), aim: Some(2.), pitch: -0.25,
+        yaw_rate: Some(3.), ..Action::default()
+    };
+    m.robots[0].pitch = 0.6;
+    for _ in 0..20 {
+        let r = sample(&mut m, command(true));
+        assert_eq!(r.transform_progress, 0.);
+    }
+    assert!(error(&m.robots[0]) < 1e-8 && m.robots[0].pitch > 0.);
+    for _ in 0..120 {
+        let r = sample(&mut m, command(true));
+        if r.transform_progress > 0. {
+            assert!(error(r) < 1e-8);
+            let stop = -3_f64.to_radians() * r.transform_progress;
+            assert!((r.pitch - stop.min(0.)).abs() < 1e-8);
+        }
+    }
+    let r = &m.robots[0];
+    assert!(r.crouched && r.heading.abs() > 0.1);
+    assert!((r.muzzle_height_m + 0.219326*r.pitch.sin() - 0.17953769613541667).abs() < 1e-8);
+    for _ in 0..100 {
+        let r = sample(&mut m, command(false));
+        if r.transform_progress == 0. { break; }
+        assert!(error(r) < 1e-8);
+    }
+    assert_eq!(m.robots[0].transform_progress, 0.);
+    for _ in 0..10 { sample(&mut m, command(false)); }
+    assert!(error(&m.robots[0]) > 0.01 && m.robots[0].pitch < -0.01);
+}
+
+#[test]
 fn airborne_chassis_cannot_steer_against_empty_space() {
     for model in [2733, 305, 2735] {
         let mut m = flat(model, 0.10, 0.);

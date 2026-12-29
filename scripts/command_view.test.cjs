@@ -196,6 +196,45 @@ test('cuts and fleet loss refresh immediately, map and deck bypass the video clo
   assert.equal(shots.length,14);
 });
 
+test('launcher cuts stay team-local and live during loading while keeping the flight monitor connected',()=>{
+  const court=require('../config/rules.json').maps.rmuc2027;
+  const scene=new THREE.Scene(),view=commandView(()=>0);
+  const teams=['red','blue'],bays={};
+  for(const team of teams){
+    const station=bays[team]=new THREE.Group();
+    station.name='DartStation_'+team;
+    station.rotation.set(-.026,team==='red'?0:-Math.PI,0,'YXZ');
+    station.position.set(team==='red'?-13:13,.23,team==='red'?-6:6);
+    scene.add(station);
+  }
+  let eye,frames=0,feeds=0;
+  const gl=renderer(scene,(lens,target)=>{assert.equal(target,null);eye=lens;frames++;});
+  gl.toneMappingExposure=1.03;
+  for(const team of teams){
+    const gimbal={mode:'launcher',yaw:.45,pitch:-.2,side:1,dartCamera:{draw(){feeds++}}};
+    const hangar={team,drones:[{state:'disabled'}]};
+    const draw=(gate,w,h)=>view.draw(gl,scene,{court,darts:{[team]:{gate,phase:'opening'}}},hangar,w,h,gimbal);
+    const station=bays[team];
+    draw(.25,1440,900);
+    assert.ok(station.worldToLocal(eye.position.clone()).x>1);
+    for(const [w,h] of [[1440,900],[896,414],[1024,768]]){
+      draw(1,w,h);
+      assert.equal(gl.toneMappingExposure,1.03);
+      eye.updateMatrixWorld();
+      const local=station.worldToLocal(eye.position.clone());
+      assert.ok(local.x<0&&local.z>0);
+      for(const point of [[-.276,.574,0],[-.267,.432,0],[-.123,.49,0],[-.38,.35,0]]){
+        const p=station.localToWorld(new THREE.Vector3(...point)).project(eye);
+        assert.ok(Math.abs(p.x)<.8&&Math.abs(p.y)<.8&&p.z>-1&&p.z<1,JSON.stringify(p));
+      }
+    }
+    assert.deepEqual([gimbal.yaw,gimbal.pitch,gimbal.side],[.45,-.2,1]);
+  }
+  assert.equal(frames,8);
+  assert.equal(feeds,frames);
+  assert.equal(gl.displays,0);
+});
+
 test('deck camera keeps each climbing rotor below the scoreboard',()=>{
   const rules=require('../config/rules.json'),court=rules.maps.rmuc2027;
   const scene=new THREE.Scene(),radius=rules.robot_designs[2761].drone.radius_m;

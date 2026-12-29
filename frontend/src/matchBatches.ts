@@ -1,37 +1,6 @@
 import * as THREE from 'three';
 import type {RenderItem} from 'three/src/renderers/webgl/WebGLRenderLists.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type {Frame} from './types';
-
-// STEP court zones are flat, unlit circles. Preserve the colour and capture
-// fraction of each pad independently in RGBA. No per-zone material uploads.
-export function floorPadBatch(pads:{id:string;x:number;y:number;elevation:number;radius:number}[],
-  palette:Record<'red'|'blue'|'neutral',THREE.Color>){
-  const discs=pads.map(p=>new THREE.CircleGeometry(p.radius-.1,48)
-    .rotateX(-Math.PI/2).translate(p.x-14,p.elevation+.016,p.y-7.5));
-  const geometry=mergeGeometries(discs);
-  const stride=discs[0].attributes.position.count;
-  for(const disc of discs)disc.dispose();
-  const rgba=new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count*4),4)
-    .setUsage(THREE.DynamicDrawUsage);
-  geometry.setAttribute('color',rgba);
-  const cache=pads.map(()=>({ink:palette.neutral,opacity:-1}));
-  function update(zones?:Frame['zones']){
-    let dirty=false;
-    for(let i=0;i<pads.length;i++){
-      const zone=zones?.[pads[i].id],last=cache[i];
-      const ink=palette[zone?.owner??'neutral'],opacity=zone?.progress===undefined?.05:.035+Math.abs(zone.progress)*.07;
-      if(last.ink===ink&&last.opacity===opacity)continue;
-      last.ink=ink;last.opacity=opacity;
-      for(let j=i*stride;j<(i+1)*stride;j++)rgba.setXYZW(j,ink.r,ink.g,ink.b,opacity);
-      dirty=true;
-    }
-    if(dirty)rgba.needsUpdate=true;
-  }
-  update();
-  return {geometry,update};
-}
-
 // The gauge rotates as one billboard. The tick marks have fixed relative
 // poses and a common animated colour, so they need only one draw.
 export function pickupGaugeTicks(){
@@ -81,7 +50,8 @@ function inheritWorld(this:THREE.Object3D,force?:boolean){
   }
   this.matrixWorld.copy(this.parent.matrixWorld);
   this.matrixWorldNeedsUpdate=false;
-  for(const child of this.children)child.updateMatrixWorld(true);
+  const children=this.children;
+  for(let i=0;i<children.length;i++)children[i].updateMatrixWorld(true);
 }
 function bindIdentityNodes(root:THREE.Object3D){
   const nodes:THREE.Object3D[]=[];
@@ -108,6 +78,13 @@ export function inHandsetView(lens:THREE.Frustum,box:THREE.Box3,matrix:THREE.Mat
     const d=x*e[12]+y*e[13]+z*e[14]+constant;
     if(d+a*(a<0?min.x:max.x)+b*(b<0?min.y:max.y)+c*(c<0?min.z:max.z)<-1e-6)return false;
   }
+  return true;
+}
+
+// The director reuses one frustum, including when switching cameras.
+// Test its values, not its identity, and never round the clipping planes.
+function sameLens(a:THREE.Frustum,b:THREE.Frustum){
+  for(let i=0;i<6;i++)if(!a.planes[i].equals(b.planes[i]))return false;
   return true;
 }
 
@@ -268,7 +245,7 @@ export function batchStationUnits(root:THREE.Object3D){
 // Merge rigid parts in their common parent's coordinates. The rotor also
 // changes detail level. Keep its baked vertex streams, and change only the
 // index buffer when the source meshes switch LOD.
-function rigidSurface(parent:THREE.Object3D,meshes:THREE.Mesh[],name:string,lod=false){
+export function rigidSurface(parent:THREE.Object3D,meshes:THREE.Mesh[],name:string,lod=false){
   const first=meshes[0];
   if(meshes.length<2||meshes.some(o=>o.material!==first.material||!o.geometry.index||
     o.castShadow!==first.castShadow||o.receiveShadow!==first.receiveShadow||
@@ -353,6 +330,40 @@ export function batchMeasuredFloor(root:THREE.Object3D){
 // Keep the original nodes for articulation, LOD selection and picking.
 // 32 mat4s leave room for the camera, shadows and lighting on WebGL2.
 const jointLimit=32;
+
+// Clipping a link often changes only the end of a long index buffer.
+// Keep each immutable stream already in its slot, including the wheels.
+class BatchIndices {
+  private slots:{stream:Uint16Array|Uint32Array;start:number}[]=[];
+  private used=0;
+  private first=Infinity;
+  private end=0;
+  append(index:THREE.BufferAttribute,stream:Uint16Array|Uint32Array,start:number){
+    const slot=this.slots[this.used++];
+    if(slot?.stream===stream&&slot.start===start)return;
+    index.array.set(stream,start);
+    if(slot){slot.stream=stream;slot.start=start;}
+    else this.slots.push({stream,start});
+    this.first=Math.min(this.first,start);
+    this.end=start+stream.length;
+  }
+  commit(index:THREE.BufferAttribute){
+    this.slots.length=this.used;
+    this.used=0;
+    if(!this.end)return;
+    // Offscreen draws can leave the previous upload pending. Never drop
+    // that range when a second visibility or LOD change arrives first.
+    for(const range of index.updateRanges){
+      this.first=Math.min(this.first,range.start);
+      this.end=Math.max(this.end,range.start+range.count);
+    }
+    index.clearUpdateRanges();
+    index.addUpdateRange(this.first,this.end-this.first);
+    index.needsUpdate=true;
+    this.first=Infinity;
+    this.end=0;
+  }
+}
 // Keep casters in the light pass even outside the camera. Group plain, untextured
 // hardware across vehicles and fixtures. Keep detector grids, HP masks,
 // decals and any other custom shaders on their original draw paths.
@@ -394,11 +405,14 @@ export function batchMobileHardware(scene:THREE.Scene,lens:THREE.Frustum,variabl
 }
 
 class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>{
+  private indices=new BatchIndices();
   private readonly poses=new Float32Array(jointLimit*16);
   private readonly ink=new Float32Array(jointLimit*8);
   private shadowCount=0;
   private mainStart=0;
-  private readonly parts:{mesh:Hardware;offset:number;geometry:THREE.BufferGeometry;shown:boolean;clipped:boolean;
+  private lastLens=new THREE.Frustum();
+  private readonly parts:{mesh:Hardware;offset:number;geometry:THREE.BufferGeometry;shown:boolean;clipped:boolean;world:THREE.Matrix4;
+    active:boolean;
     streams:WeakMap<THREE.BufferGeometry,Uint16Array|Uint32Array>}[];
   constructor(meshes:Hardware[],private lens:THREE.Frustum,casts:boolean){
     const first=meshes[0].material;
@@ -413,7 +427,7 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
       indices+=geometry.index?.count??geometry.attributes.position.count;
       // Leave visibility and transforms available to the lamp controllers.
       mesh.layers.disableAll();
-      return {mesh,geometry,offset,shown:false,clipped:false,streams:new WeakMap()};
+      return {mesh,geometry,offset,shown:false,clipped:false,world:new THREE.Matrix4(),active:false,streams:new WeakMap()};
     });
     const ids=new Uint8Array(vertices);
     for(const name of ['position','normal']){
@@ -479,20 +493,27 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
   }
   override updateMatrixWorld(force?:boolean){
     super.updateMatrixWorld(force);
+    const stationary=sameLens(this.lens,this.lastLens);
+    if(!stationary)this.lastLens.copy(this.lens);
     let changed=false;
     for(let i=0;i<this.parts.length;i++){
       const part=this.parts[i],{mesh}=part,m=mesh.material,g=mesh.geometry;
       let node:THREE.Object3D|null=mesh;
       while(node&&node!==this.parent&&node.visible)node=node.parent;
-      if(!g.boundingBox)g.computeBoundingBox();
       const active=node===this.parent&&m.visible;
-      const inView=active&&inHandsetView(this.lens,g.boundingBox!,mesh.matrixWorld);
+      const reuse=active&&stationary&&part.active&&part.geometry===g&&part.world.equals(mesh.matrixWorld);
+      part.active=active&&stationary;
+      if(active&&!reuse){
+        if(!g.boundingBox)g.computeBoundingBox();
+        if(stationary)part.world.copy(mesh.matrixWorld);
+      }
+      const inView=reuse?part.shown&&!part.clipped:active&&inHandsetView(this.lens,g.boundingBox!,mesh.matrixWorld);
       const clipped=this.castShadow&&active&&!inView;
       const shown=inView||clipped;
       if(shown!==part.shown||clipped!==part.clipped||part.geometry!==g)changed=true;
       part.shown=shown;part.clipped=clipped;part.geometry=g;
       if(!shown)continue;
-      mesh.matrixWorld.toArray(this.poses,i*16);
+      if(!reuse)mesh.matrixWorld.toArray(this.poses,i*16);
       if(clipped)continue;
       const j=i*8,k=m.emissiveIntensity;
       m.color.toArray(this.ink,j);this.ink[j+3]=m.roughness;
@@ -513,14 +534,14 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
         for(let i=0;i<length;i++)stream[i]=offset+(a?a[i]:i);
         streams.set(geometry,stream);
       }
-      index.array.set(stream,n);
+      this.indices.append(index,stream,n);
       n+=stream.length;
       if(pass===0)this.mainStart=n;
     }
     this.shadowCount=n;
+    this.visible=n>0;
     this.geometry.setDrawRange(this.mainStart,n-this.mainStart);
-    index.clearUpdateRanges();
-    if(n){index.addUpdateRange(0,n);index.needsUpdate=true;}
+    this.indices.commit(index);
   }
   override raycast(){}
   restore(){
@@ -531,14 +552,19 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
 }
 const poseAttributes='attribute float aJoint; uniform mat4 uPose['+jointLimit+'];\n';
 class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial> {
+  private indices=new BatchIndices();
   private inverse=new THREE.Matrix4();
   private relative=new THREE.Matrix4();
-  private bounds=new THREE.Sphere();
+  private lastWorld=new THREE.Matrix4();
+  private lastLens=new THREE.Frustum();
+  private initialized=false;
+  private tracked=false;
   private poses:Float32Array;
   private shadowCount=0;
   private mainStart=0;
   private mainCount=Infinity;
   private parts:{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;offset:number;shown:boolean;clipped:boolean;
+    world:THREE.Matrix4;bounds:THREE.Sphere;
     streams:WeakMap<THREE.BufferGeometry,Uint16Array|Uint32Array>}[];
 
   constructor(source:THREE.MeshStandardMaterial,meshes:THREE.Mesh[],private lens?:THREE.Frustum){
@@ -555,7 +581,7 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       first+=geometry.attributes.position.count;
       ids.fill(i,offset,first);
       mesh.visible=false;
-      return {mesh,geometry,offset,shown:true,clipped:false,streams:new WeakMap()};
+      return {mesh,geometry,offset,shown:true,clipped:false,world:new THREE.Matrix4(),bounds:new THREE.Sphere(),streams:new WeakMap()};
     });
     this.geometry.setAttribute('aJoint',new THREE.BufferAttribute(ids,1));
     this.geometry.boundingSphere=new THREE.Sphere();
@@ -588,7 +614,7 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
     this.material.onBeforeCompile=(shader,renderer)=>{
       source.onBeforeCompile(shader,renderer);
       shader.uniforms.uPose={value:this.poses};
-      shader.vertexShader=poseAttributes+shader.vertexShader
+      shader.vertexShader='#define ROBOT_JOINT\n'+poseAttributes+shader.vertexShader
         .replace('#include <beginnormal_vertex>',`
           #include <beginnormal_vertex>
           mat4 pose=uPose[int(aJoint)];
@@ -603,33 +629,55 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
   // This also runs before Three uploads geometry for the first camera.
   override updateMatrixWorld(force?:boolean){
     super.updateMatrixWorld(force);
-    this.inverse.copy(this.matrixWorld).invert();
-    const sphere=this.geometry.boundingSphere!.makeEmpty();
+    const moved=!this.initialized||!this.lastWorld.equals(this.matrixWorld);
+    if(moved)this.inverse.copy(this.lastWorld.copy(this.matrixWorld)).invert();
+    const stationary=!this.lens||sameLens(this.lens,this.lastLens);
+    if(this.lens&&!stationary)this.lastLens.copy(this.lens);
+    // While driving, all links need new relative poses. Fit the sphere
+    // in that same pass and avoid saving a world matrix per moving link.
+    const sphere=this.geometry.boundingSphere!;
+    const full=moved||!this.tracked;
+    if(full)sphere.makeEmpty();
+    let refit=false;
     let changed=false;
     for(let i=0;i<this.parts.length;i++){
       const part=this.parts[i],mesh=part.mesh;
       let parent=mesh.parent;
       while(parent&&parent!==this.parent&&parent.visible)parent=parent.parent;
       const shown=parent===this.parent;
-      if(shown!==part.shown||mesh.geometry!==part.geometry)changed=true;
+      const replaced=shown!==part.shown||mesh.geometry!==part.geometry;
+      if(replaced)changed=true;
       part.shown=shown;
       part.geometry=mesh.geometry;
       if(!shown)continue;
+      const reuse=!full&&!replaced&&part.world.equals(mesh.matrixWorld);
+      if(reuse&&stationary)continue;
+      if(!moved&&!reuse)part.world.copy(mesh.matrixWorld);
       // A camera inside its own rig can see the barrel while the wheels
       // and the entire feed mechanism are behind it. Preserve their
       // shadow indices, but do not run the colour pass on hidden links.
       if(this.lens){
         if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
         const clipped=!inHandsetView(this.lens,part.geometry.boundingBox!,mesh.matrixWorld);
+        const revealed=part.clipped&&!clipped&&!mesh.castShadow;
         if(clipped!==part.clipped)changed=true;
         part.clipped=clipped;
         // Neither pass references this transform. Recompute it on the first
         // frame in view, along with the draw range and the bounding sphere.
         if(clipped&&!mesh.castShadow)continue;
+        if(reuse&&!revealed)continue;
       }
       if(!part.geometry.boundingSphere)part.geometry.computeBoundingSphere();
       this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld).toArray(this.poses,i*16);
-      sphere.union(this.bounds.copy(part.geometry.boundingSphere!).applyMatrix4(this.relative));
+      part.bounds.copy(part.geometry.boundingSphere!).applyMatrix4(this.relative);
+      if(full)sphere.union(part.bounds);
+      else refit=true;
+    }
+    this.initialized=true;
+    this.tracked=!moved;
+    if(!full&&(refit||changed)){
+      sphere.makeEmpty();
+      for(const part of this.parts)if(part.shown&&(!part.clipped||part.mesh.castShadow))sphere.union(part.bounds);
     }
     // All LODs reference the very same vertex streams. Only repack indices
     // on a level/visibility change, never re-upload vertices during motion.
@@ -652,15 +700,14 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
           for(let i=0;i<size;i++)stream[i]=(src?src[i]:i)+part.offset;
           part.streams.set(part.geometry,stream);
         }
-        index.array.set(stream,count);
+        this.indices.append(index,stream,count);
         count+=stream.length;
         if(pass===0)this.mainStart=count;
         if(part.mesh.castShadow)this.shadowCount=count;
       }
       this.mainCount=count-this.mainStart;
       this.geometry.setDrawRange(this.mainStart,this.mainCount);
-      index.clearUpdateRanges();
-      if(count){index.addUpdateRange(0,count);index.needsUpdate=true;}
+      this.indices.commit(index);
     }
   }
 
@@ -701,17 +748,19 @@ export function batchMatchJoints(root:THREE.Object3D,dual=false,lens?:THREE.Frus
       !g.index||g.groups.length||!g.attributes.normal||!c||Object.keys(g.morphAttributes).length||
       g.drawRange.start!==0||g.drawRange.count!==Infinity)return;
     let material=m;
+    const baked=g.hasAttribute('aOcclusion'),suffix=baked?'-occlusion':'';
+    const attributes=Object.keys(g.attributes).length-(baked?1:0);
     // The per-link batches carry colour, roughness and metalness in vertex
     // attributes. Only the common power tint remains on the material.
-    if(dual&&!o.castShadow&&m.customProgramCacheKey()==='robot-finish-batch'&&m.color.getHex()===0xffffff&&
+    if(dual&&!o.castShadow&&m.customProgramCacheKey()==='robot-finish-batch'+suffix&&m.color.getHex()===0xffffff&&
       !m.map&&!m.emissive.getHex()&&g.hasAttribute('aFinish')&&g.hasAttribute('aSurface')&&
-      Object.keys(g.attributes).length===5){
+      attributes===5){
       material=surfaces.get(m.side)??m;
       surfaces.set(m.side,material);
     }else{
       if((m.name!=='RobotMatteGraphite'&&m.name!=='MachinedAlloy')||
-        c.itemSize!==4||!c.normalized||!(c.array instanceof Uint16Array)||Object.keys(g.attributes).length!==3)return;
-      if(m.customProgramCacheKey()==='rm27-cad-finish'&&m.color.getHex()===0xffffff&&
+        c.itemSize!==4||!c.normalized||!(c.array instanceof Uint16Array)||attributes!==3)return;
+      if(m.customProgramCacheKey()==='rm27-cad-finish'+suffix&&m.color.getHex()===0xffffff&&
         !m.map&&!m.emissive.getHex()&&!m.alphaTest&&!m.displacementMap&&!o.customDepthMaterial&&m.shadowSide===null){
         material=cad.get(m.side)??m;
         cad.set(m.side,material);
@@ -732,62 +781,4 @@ export function batchMatchJoints(root:THREE.Object3D,dual=false,lens?:THREE.Frus
   }
   const restoreLeaves=bindIdentityNodes(root);
   return ()=>{restoreLeaves();for(const batch of batches){batch.removeFromParent();batch.dispose();}};
-}
-
-// The STEP face has one rigid rotor. Its 36 light surfaces share the same
-// finish, but the animated arrows, rings and targets have independent colours.
-// Upload one vec4 per lamp instead of submitting a separate draw for each.
-const lightNames=new Set(['TeamRuneLogo','TeamRuneTarget','TeamRuneFrame','TeamRuneRing','TeamRuneArrow']);
-export function batchRuneLamps(rotor:THREE.Object3D){
-  const lamps:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>[]=[];
-  const metal:THREE.Mesh[]=[],plates:THREE.Mesh[]=[];
-  rotor.updateWorldMatrix(true,true);
-  rotor.traverseVisible(o=>{
-    if(o instanceof THREE.Mesh&&o.material instanceof THREE.MeshStandardMaterial&&
-      lightNames.has(o.material.name)&&!o.castShadow&&!o.children.length)lamps.push(o);
-    if(o instanceof THREE.Mesh&&!o.children.length){
-      if(o.material.name==='RuneCadMetal')metal.push(o);
-      if(o.material.name==='RuneScorePlate')plates.push(o);
-    }
-  });
-  if(lamps.length<2)return;
-  const inverse=rotor.matrixWorld.clone().invert();
-  const parts=lamps.map((lamp,i)=>{
-    const g=lamp.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse,lamp.matrixWorld));
-    g.setAttribute('aLamp',new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(i),1));
-    return g;
-  });
-  const geometry=mergeGeometries(parts);
-  for(const g of parts)g.dispose();
-  if(!geometry)return;
-  const values=lamps.map(()=>new THREE.Vector4());
-  const material=lamps[0].material.clone();
-  material.customProgramCacheKey=()=>'rune-lamps-'+values.length;
-  material.onBeforeCompile=shader=>{
-    shader.uniforms.uLamps={value:values};
-    shader.vertexShader='attribute float aLamp; uniform vec4 uLamps['+values.length+']; varying vec4 vLamp;\n'+
-      shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvLamp=uLamps[int(aLamp)];');
-    shader.fragmentShader='varying vec4 vLamp;\n'+shader.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\ndiffuseColor.rgb=vLamp.rgb; totalEmissiveRadiance=vLamp.rgb*vLamp.a;');
-  };
-  const batch=new THREE.Mesh(geometry,material);
-  batch.name='RuneLamps';
-  batch.receiveShadow=lamps[0].receiveShadow;
-  batch.onBeforeRender=()=>{
-    for(let i=0;i<lamps.length;i++){
-      const {color,emissiveIntensity}=lamps[i].material;
-      values[i].set(color.r,color.g,color.b,emissiveIntensity);
-    }
-  };
-  for(const lamp of lamps)lamp.visible=false;
-  rotor.add(batch);
-  const restoreMetal=rigidSurface(rotor,metal,'RuneMetalBatch',true);
-  const restorePlates=rigidSurface(rotor,plates,'RunePlateBatch');
-  return ()=>{
-    restoreMetal?.();restorePlates?.();
-    for(const lamp of lamps)lamp.visible=true;
-    batch.removeFromParent();
-    geometry.dispose();
-    material.dispose();
-  };
 }

@@ -1,3 +1,4 @@
+import {stripBatch} from './lightStrips';
 import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame,type ThreeEvent} from '@react-three/fiber';
 import * as THREE from 'three';
@@ -154,6 +155,7 @@ function buildDeck(team:TeamId,count:number){
     fixed(alloy,k,198,0,4,4,292);
     fixed(alloy,0,198,k,300,4,4);
   }
+  const guides=stripBatch(4);
   for(let i=0;i<4;i++){
     const yaw=i*Math.PI/2;
     const panel=(m:THREE.Material,x:number,y:number,w:number,h:number,z=149,d=1,tilt=0)=>{
@@ -168,6 +170,9 @@ function buildDeck(team:TeamId,count:number){
     panel(anodized,0,187,292,17,149,2);
     panel(black,0,166,270,14);
     panel(status,0,166,252,4,149.7,.5);
+    guides.add(new THREE.Matrix4().makeRotationY(yaw),
+      new THREE.Vector3(-.126,.166,.1502),new THREE.Vector3(.126,.166,.1502),
+      new THREE.Vector3(0,.002,0),status.emissive,.78);
     // Both side power drawers leave a recessed socket for the pan/tilt eye.
     for(const side of [-1,1]){
       fixed(graphite,side*86,44,137,116,64,24,4,yaw);
@@ -266,6 +271,8 @@ function buildDeck(team:TeamId,count:number){
   casing.traverse(o=>{
     if(o instanceof THREE.Mesh){geometries.add(o.geometry);materials.add(o.material);}
   });
+  guides.commit();
+  casing.add(guides.mesh);
   // Keep the real shell and its four side light strips at any distance.
   // The upper boards and small camera heads become subpixel from below.
   const fittings=root.children.filter(o=>o!==casing&&o.visible);
@@ -276,6 +283,7 @@ function buildDeck(team:TeamId,count:number){
     for(const o of fittings)o.visible=!next;
   }
   return {root,pads,cameras,upward,setShellOnly,dispose(){
+    guides.dispose();
     for(const g of geometries)g.dispose();
     for(const m of materials)m.dispose();
     for(const tex of maps)tex.dispose();

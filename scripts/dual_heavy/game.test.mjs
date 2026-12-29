@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {Box3,Color,Matrix4,Mesh,Quaternion} from 'three';
+import {Group,PerspectiveCamera,Box3,Color,Matrix4,Mesh,Quaternion} from 'three';
 import {MeshBVH} from 'three-mesh-bvh';
 import {stair} from './stair.mjs';
 import {dualFeedPath,deckFeed,feedPointAt,feedCapacity,spec} from './motion.mjs';
@@ -12,6 +12,7 @@ import {V,name,sides,upper,fore,coreFrame,exchange,timing,datum,demoPose} from '
 import {axis,blendArm,deploy,half,hub,solve,tool} from './motion.mjs';
 
 const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../frontend/src/',import.meta.url)),contents:[
+  "export {bindGroundOptics,rideLens} from './groundOptics'",
   "export {bindDualHeavy} from './dualHeavy'",
   "export {dualWorkshop} from './player/dualWorkshop'",
   "export {heavyDemoShot,poseHeavyShot} from './heavyConcept'",
@@ -166,10 +167,12 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
     near(at('Waist',deckFeed.getPointAt(0)).distanceTo(V(.117,.253,0)),0);
     near(at('DualPitchLink',V(.055,0,0)).distanceTo(at('DualPitchSeat',V(0,-.049,0))),0);
     near(at('ChestSeat').distanceTo(at('ChestModule')),0);
+    near(at('DualPitchBridge').distanceTo(at('DualPitchInput')),0);
+    near(at('DualPitchBridge',V(.055)).distanceTo(at('DualPitchSeat')),0);
     const fold=root.getObjectByName('SpinePitch').rotation.z;
     for(let j=0;j<feedCapacity;j++){
       const expected=j<2?at('ChestModule',V(.092-j*.048,0,0)):
-        at('Waist',feedPointAt(j,-.5-.092/.048,fold,V()));
+        at('Waist',feedPointAt(j,-.5-.092/.048,fold,V(),rig.module.rotation.z));
       near(at('DualBall_'+j).distanceTo(expected),0);
       if(j===0)continue;
       for(let k=0;k<=50;k++){
@@ -198,6 +201,38 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
     if(alpha<.5)near(at('DualBall_0').distanceTo(at('ChestModule',V(.092,0,0))),0);
     assert.equal(root.getObjectByName('DualBall_1').visible,false);
   }
+});
+
+test('sliding feed keeps the row continuous and indexes the rollers with the shot',()=>{
+  const bot=cloneForTeam(model,'red'),rig=bindDualHeavy(bot),matrix=new Matrix4();
+  const pins=bot.getObjectByName('DualFeedRollers');
+  const draw=(rise,pitch,age)=>{
+    const r={team:'red',alive:true,carried_units:0,ammo:10,launcher:'installed',
+      last_shot_time:1,dual_launcher:{rise,yaw:0,pitch,ready:rise===1,trigger:true}};
+    rig.live({time:1+age,court:{width:28,height:15}},null,r,r,1,0,0,true);
+    const row=Array.from({length:10},(_,i)=>bot.getObjectByName('DualBall_'+i).getWorldPosition(V()));
+    for(let i=1;i<row.length;i++){
+      const gap=row[i].distanceTo(row[i-1]);
+      assert.ok(gap>.0425&&gap<.04801,String(gap));
+    }
+    if(pins.count){
+      pins.getMatrixAt(0,matrix);
+      near(matrix.elements[12],rig.module.position.x);
+    }
+    return row;
+  };
+  for(let i=0;i<=60;i++)draw(i/60,0,1);
+  const angle=spec.pitch_limits_rad[0];
+  const start=draw(1,angle,0);
+  pins.getMatrixAt(2,matrix);
+  const x=matrix.elements[12];
+  draw(1,angle,.08);
+  pins.getMatrixAt(2,matrix);
+  assert.notEqual(matrix.elements[12],x);
+  for(let i=0;i<=40;i++)draw(1,angle,i/200);
+  const end=draw(1,angle,.2);
+  near(start[0].distanceTo(end[1]),0);
+  near(draw(1,angle,0)[0].distanceTo(start[0]),0);
 });
 
 test('2712 gallery indexes one pocket per shot and launches from the pitched muzzle on seek',()=>{
@@ -259,11 +294,15 @@ test('live chassis retains its joints, two handle frames, four team lamps and po
     }
     tick({...r,launcher:'installed'},6,.3,.14);
     near(pos('ChestModule').distanceTo(pos('ChestSeat')),0);
-    near(rig.module.rotation.z,0);
+    near(rig.module.rotation.z,-Math.PI/2);
+    assert.ok(robot.getObjectByName('DualFeedRollers').count>4);
+    assert.ok(robot.getObjectByName('DualFeedSlide').count>4);
+    near(rig.module.localToWorld(V(.304)).y,.373+.286*Math.cos(80*Math.PI/180)+.177*Math.sin(80*Math.PI/180)-.304*Math.sin(Math.PI/18));
     near(rig.waist.rotation.y,0);
     const armed={...r,launcher:'installed',dual_launcher:{rise:1,yaw:-.3,pitch:.14,trigger:true,ready:true}};
     tick(armed,6.1,-1.5,-.23);
     near(rig.module.rotation.z,.14);
+    assert.equal(robot.getObjectByName('DualFeedSlide').count,0);
     near(rig.waist.rotation.y,.3);
     near(robot.getObjectByName('SpinePitch').rotation.z,0);
     const muzzle=rig.module.localToWorld(V(.304,0,0));
@@ -623,5 +662,51 @@ test('dual jaws preserve the dispenser bore through axial withdrawal and bay han
     near(last.distanceTo(parked.localToWorld(V())),0);
     const held=a.unit.getObjectByName('HeavyEnergyUnit');
     near(held.getWorldQuaternion(new Quaternion()).angleTo(parked.getWorldQuaternion(new Quaternion())),0);
+  }
+});
+
+
+test('both team benches support the same launcher through FPV pickup, seek and cancellation',()=>{
+  const config=file=>JSON.parse(readFileSync(new URL('../../config/'+file,import.meta.url)));
+  for(const court of [config('rules.json').maps.rmuc2027,config('rmul2027.json')])for(const team of ['red','blue']){
+    const robot=cloneForTeam(model,team),body=new Group();
+    body.add(robot);
+    const rig=bindDualHeavy(robot),optic=api.bindGroundOptics(robot),camera=new PerspectiveCamera(64,1.7,.1,100);
+    const at=n=>robot.getObjectByName(n).getWorldPosition(V());
+    const bench=[...court.obstacles,...court.terrain].find(o=>o.id===team+'_workbench');
+    const zone=court.zones.find(o=>o.id===bench.id);
+    const top=bench.elevation??bench.bottom+bench.height;
+    const frame=(time,launcher='installing')=>{
+      const r={team,role:'heavy',alive:true,launcher,launcher_progress:time/6,ammo:0,carried_units:0};
+      rig.live({time,court},null,r,r,1,1,.3,true);
+      api.rideLens(camera,optic.sample(r,1,.3));
+      near(camera.position.distanceTo(at('OpticalCenter')),0);
+      assert.ok(rig.module.visible&&robot.visible);
+      return at('ChestModule');
+    };
+    const parked=frame(0,'locked');
+    near(parked.y,top+.165);
+    for(const side of sides){
+      const foot=rig.module.localToWorld(V(.143,-.165,.142*side));
+      const x=foot.x+court.width/2,y=foot.z+court.height/2;
+      assert.ok(x>=bench.x&&x<=bench.x+bench.w&&y>=bench.y&&y<=bench.y+bench.h);
+    }
+    body.position.set(zone.x-court.width/2,top-.4,zone.y-court.height/2);
+    body.rotation.y=.35;
+    for(const t of [0,.5,1,1.6,1.65])near(frame(t).distanceTo(parked),0);
+    for(let i=160;i<=415;i+=5){
+      frame(i/100);
+      camera.updateMatrixWorld();
+      for(const s of sides){
+        const handle=at(name(s)+'Handle');
+        near(at(name(s)+'TCP').distanceTo(handle),0);
+        const screen=handle.project(camera);
+        assert.ok(Math.abs(screen.x)<1&&Math.abs(screen.y)<1&&Math.abs(screen.z)<1);
+      }
+    }
+    near(frame(6,'fitted').distanceTo(at('ChestSeat')),0);
+    near(frame(1).distanceTo(parked),0);
+    frame(3);
+    near(frame(0,'locked').distanceTo(parked),0);
   }
 });

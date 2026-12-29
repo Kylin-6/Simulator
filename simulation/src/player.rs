@@ -51,7 +51,7 @@ fn requested_map(q: &V) -> Result<bool, String> {
     }
 }
 fn playable(league: bool, slot: &V) -> bool {
-    slot.is_u64() && if league { matches!(slot.as_u64(), Some(1 | 3)) }
+    slot.is_u64() && if league { matches!(slot.as_u64(), Some(1 | 3 | 7)) }
         else { rules()["roles"][slot.to_string()].is_string() }
 }
 fn uid() -> String {
@@ -67,7 +67,7 @@ fn legal(team: &str, slot: &str, model: &V) -> bool {
 // Rebuild the public display selection from preset IDs. Never retain client URLs,
 // arbitrary properties, or a claimed identity for the partner.
 fn set_crew(public: &mut V, value: &V) {
-    let portrait = |id: &V| matches!(id.as_str(), Some("mecha" | "pilot" | "engineer" | "console" | "signal" | "stand"));
+    let portrait = |id: &V| matches!(id.as_str(), Some("mecha" | "pilot" | "engineer" | "console" | "signal" | "stand" | "programmer"));
     if value["style"] != "portrait" || !portrait(&value["operator"]) {
         return;
     }
@@ -125,8 +125,6 @@ impl Seat {
 #[derive(Default)]
 struct Room {
     league: bool,
-    technical_pause: Option<(String, u64)>,
-    league_pauses: [u64; 2],
     cloud: cloud::Lobby,
     dedicated: bool,
     log: Vec<V>,
@@ -213,11 +211,6 @@ impl Room {
                     p.loaded = true;
                     p.paused = false
                 }
-                "technical_pause" if self.league && self.stage == 0 && self.sample < 165*20
-                    && self.technical_pause.is_none() && p.loaded && !p.skip
-                    && self.league_pauses[usize::from(p.team()=="blue")] < 2 => {
-                    self.technical_pause = Some((p.team().to_owned(),120*20));
-                }
                 "skip_prematch" if self.stage == 0 => p.skip = true,
                 "profile" if self.stage == 1 && profile_ok(&p.slot(), &q["profile"]) => {
                     p.profile = q["profile"].clone()
@@ -303,6 +296,7 @@ impl Room {
         let mut deployments = json!({});
         let mut teams = json!({});
         let user = &self.players[0];
+        let spectate = !self.lan && q["spectate"] == true;
         let mut seats = vec![];
         let mut orders = json!({"red":{},"blue":{}});
         for side in SIDES {
@@ -340,15 +334,15 @@ impl Room {
                 let human = self
                     .players
                     .iter()
-                    .find(|p| side == p.team() && slot == p.slot());
+                    .find(|p| !spectate && side == p.team() && slot == p.slot());
                 let mode = if human.is_some() {
                     "player"
                 } else {
                     q["modes"][side][&slot].as_str().unwrap_or("ai")
                 };
-                if self.league && ((s == 7 && !matches!(mode, "ai" | "off")) ||
+                if self.league && ((s == 7 && human.is_none() && !matches!(mode, "ai" | "off")) ||
                     (human.is_none() && mode == "player")) {
-                    return Err("RMUL 哨兵由系统自动操作，玩家仅可驾驶重装或步兵".into());
+                    return Err("RMUL 机位控制方式无效".into());
                 }
                 modes[side][&slot] = json!(mode);
                 if mode == "off" {
@@ -424,20 +418,18 @@ impl Room {
         let mut sched = navigation::Scheduler::default();
         sched.setup(&e, &json!({"interval":2,"orders":orders,"seats":seats}))?;
         self.id = uid();
-        self.players_at_start = json!(self.players.iter().map(|p| &p.public).collect::<Vec<_>>());
-        let driver = json!({"team":user.team(),"slot":user.public["slot"],"season":"2027","lineup":lineups[user.team()],"lineups":lineups,"modes":modes,"players":self.players_at_start});
+        self.players_at_start = json!(self.players.iter().filter(|_| !spectate).map(|p| &p.public).collect::<Vec<_>>());
+        let driver = json!({"spectate":spectate,"team":user.team(),"slot":user.public["slot"],"season":"2027","lineup":lineups[user.team()],"lineups":lineups,"modes":modes,"players":self.players_at_start});
         let init = e.dynamic_snapshot();
         let meta = json!({"season":"2027","map":self.map(),"match_id":self.id,"dt":0.05,"seed":42,"duration":duration,"api_version":3,"engine":"rust","rules":e.rules_profile(),"teams":teams,"player_terrain":true,"lineups":deployments,"skins":skins,"driver":driver,"engine_hash":init["engine_hash"],"rules_hash":init["rules_hash"],"sentry_modes":sentry});
         let mut meta = meta;
         if let Some(s) = series { meta["rmul_series"] = s.clone(); }
-        self.league_pauses = ["red","blue"].map(|side| series.and_then(|s|s["pauses"][side].as_u64()).unwrap_or(0));
         let credentials = json!({"ok":true,"match_id":self.id,"player_id":user.token});
         self.log.clear();
         self.orders.clear();
         self.sequence = 0;
         self.busy = true;
         self.stage = 0;
-        self.technical_pause = None;
         self.tick = 0;
         self.stop = false;
         self.sample = 0;
@@ -474,7 +466,6 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             "infantry_weapon":{"burst":{"max_heat":230,"cooling":14},"cooling":{"max_heat":88,"cooling":24}}
         })
     } else { DATA["profiles"].clone() };
-    let mut sight = navigation::pilot::Sight::new(&base["court"]);
     let mut log = Recording::new(&meta, &base, &frame)
         .map_err(|e| eprintln!("Replay: {e}"))
         .ok();
@@ -505,24 +496,20 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         }
         let mut paused = !room.lan && room.players[0].paused;
         let loaded = room.players.iter().all(|p| p.loaded);
-        let league = room.league;
         let stage_ticks = |stage| match stage {
-            0 if league => 180 * 20,
+            // Both modes use introSeconds: 14.3 s of cards + 2.4 s per robot at 20 Hz.
             0 => 286 + 48 * e.robots.len() as u64,
             1 => 300,
             _ => 100,
         };
         let duration = stage_ticks(room.stage);
-        let technical = room.stage == 0 && room.technical_pause.as_ref().is_some_and(|(_,left)| *left>0);
         if room.stage < 3 && loaded && !paused {
-            if technical {
-                if let Some((_,left)) = &mut room.technical_pause { *left -= 1; }
-            }
             if elapsed >= duration
                 || room.stage == 0 && room.players.iter().all(|p| p.skip)
                 || room.stage == 1 && room.players.iter().all(|p| p.confirmed)
             {
                 room.stage += 1;
+                if room.stage == 1 && meta["driver"]["spectate"] == true { room.stage = 2; }
                 elapsed = 0;
                 if room.stage == 3 {
                     for p in &mut room.players {
@@ -545,11 +532,6 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             let ticks = stage_ticks(stage);
             prematch["remaining"] = json!(ticks.saturating_sub(elapsed) as f64 / 20.);
             prematch["duration"] = json!(ticks as f64 / 20.);
-            if stage == 0 {
-                if let Some((team,ticks)) = &room.technical_pause {
-                    prematch["technical_pause"] = json!({"team":team,"remaining":*ticks as f64/20.});
-                }
-            }
         }
         let done = room.stop || e.status == "finished" || error.is_some();
         if done && e.status != "finished" {
@@ -586,7 +568,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                 return None;
             }
             let mut v = state.clone();
-            intel::project(&mut v, Some(SIDES[i]), &mut cache[i], &base["court"]);
+            if meta["driver"]["spectate"] == true { v["radar_side"] = json!("watch"); } else { intel::project(&mut v, Some(SIDES[i]), &mut cache[i], &base["court"]); }
             Some(recent[i].publish(v,room.rev))
         });
         let watch = if app.watchers.available_permits() < 4
@@ -637,7 +619,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             return;
         }
         if paused || !loaded || stage < 2 || room.league && stage == 2 {
-            if loaded && !paused && !(stage == 0 && technical) {
+            if loaded && !paused {
                 elapsed += 1
             }
             drop(room);
@@ -647,7 +629,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         let mut cmd = json!({"red":{},"blue":{}});
         let mut manual = cmd.clone();
         let mut has_input = false;
-        for p in &mut room.players {
+        for p in room.players.iter_mut().filter(|_| meta["driver"]["spectate"] != true) {
             let team = p.team().to_owned();
             let slot = p.slot();
             if rules()["roles"][&slot] == "aerial" {
@@ -664,8 +646,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             let (mut action, active) = p.input.sample(
                 &frame,
                 robot,
-                &base["court"],
-                &mut sight,
+                &e,
                 &e.robot_models[&robot["model_slot"].to_string()],
             );
             has_input |= active;

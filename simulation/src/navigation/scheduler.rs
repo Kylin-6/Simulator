@@ -25,6 +25,7 @@ pub(crate) struct Scheduler {
     fields: HashMap<(String, u64, u64, bool, bool), Field>,
     routes: HashMap<(String, bool), Nav>,
     traffic: Traffic,
+    rune: rmuc_sim::RunePlanner,
     deadline: Option<Instant>,
     interval: u64,
     last: Option<u64>,
@@ -237,6 +238,7 @@ impl Scheduler {
                         &self.court,
                         &self.rules,
                         design["muzzle_speed_mps"].as_f64().unwrap_or(25.),
+                        self.rune.goal(e, team, seat.slot),
                     ),
                     Controller::Heavy(h) => h.decide(
                         r,
@@ -299,6 +301,13 @@ impl Scheduler {
             }
         }
         if e.court.name != rmuc_sim::RMUL_MAP {
+            self.rune.apply(e, &mut commands, |r| {
+                let slot = r.slot.to_string();
+                q["commands"][&r.team].get(&slot).is_none()
+                    && q["manual"][&r.team].get(&slot).is_none()
+                    && self.seats.iter().any(|s| s.team == r.team && s.slot == r.slot
+                        && matches!(&s.controller, Controller::Ground(g) if g.available_for_rune(e.time())))
+            });
             self.traffic.apply(
                 e,
                 &mut commands,
@@ -386,6 +395,80 @@ impl Scheduler {
         );
         transit_controls(&r, e.time(), &mut motion);
         Ok(json!({"motion":motion,"cross":nav.crossing.is_some()}))
+    }
+}
+
+#[test]
+#[ignore = "runs a complete match"]
+fn rune_ai_full_match() {
+    let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    let seats: Vec<_> = e.robots.iter().filter(|r| r.role != "aerial").map(|r|
+        json!({"team":r.team,"slot":r.slot,"kind":if r.role=="heavy" {"heavy"} else {"ground"}})).collect();
+    let mut scheduler = Scheduler::default();
+    scheduler.setup(&e, &json!({"interval":2,"seats":seats,"orders":{}})).unwrap();
+    let modes = json!({"red":{"6":"ai"},"blue":{"6":"ai"}});
+    let mut active = [[0;2];2];
+    let mut max_angle = 0.0_f64;
+    let yaw = n(&e.court.rune["axis_yaw"]);
+    while e.status != "finished" {
+        let mut q = json!({"commands":{"red":{},"blue":{}},"manual":{},"patrols":[]});
+        if e.tick == 0 {
+            q["commands"] = json!({"red":{},"blue":{},"player_drive":true,"player_field":true,
+                "player_pickup_lift":true,"step_base_armor":true,"player_armor":"red"});
+        }
+        e.command_ai_hangars(&modes, &mut q["commands"]);
+        let (_, actions) = scheduler.step(&mut e, 1, &q).unwrap();
+        for (index, team) in ["red","blue"].iter().enumerate() {
+            let shooters = actions[*team].as_object().unwrap().iter().filter(|(_,a)|
+                a["rune_start"] == true || a.get("rune_target").is_some()).collect::<Vec<_>>();
+            assert!(shooters.len() <= 1);
+            if let Some((slot,action)) = shooters.first() {
+                let r = e.robots.iter().find(|r|r.team==*team && r.slot.to_string()==**slot).unwrap();
+                let dx=n(&e.court.rune["x"])-r.x;
+                let dy=n(&e.court.rune["y"])-r.y;
+                let sign=if *team=="red" {1.} else {-1.};
+                let angle=(dy*yaw.cos()-dx*yaw.sin()).abs().atan2(sign*(dx*yaw.cos()+dy*yaw.sin())).to_degrees();
+                max_angle = max_angle.max(angle);
+                assert!(angle<2.1, "{} {}°",r.id,angle);
+                if action["rune_start"]==true {
+                    println!("{} ({:.3},{:.3}) {:.2}°",r.id,r.x,r.y,angle);
+                }
+            }
+            for event in e.events.iter().filter(|v| v["team"] == *team) {
+                if event["type"] == "rune_activated" {
+                    active[index][usize::from(event["mode"] == "large")] += 1;
+                }
+                if matches!(event["type"].as_str(),Some("rune_start"|"rune_reset"|"rune_timeout"|"rune_activated")) {
+                    println!("{} {} {:?} {}", e.time(), team, shooters.first().map(|(s,_)|s), event);
+                }
+            }
+        }
+    }
+    println!("{}s {active:?}, worst angle {max_angle:.3}°",e.time());
+    assert!(active.iter().all(|side|side[0] > 0 && side[1] > 0));
+}
+
+#[test]
+fn paid_revive_is_not_requested_until_two_seconds_after_death() {
+    let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    let mut seats = Vec::new();
+    for r in e.robots.iter_mut().filter(|r| r.team == "red" && r.role != "aerial") {
+        seats.push(json!({"team":r.team,"slot":r.slot,"kind":if r.role=="heavy" {"heavy"} else {"ground"}}));
+        r.alive = false;
+        r.death_time = 120.;
+        r.respawn_required = 22.;
+        r.ammo = 30;
+        r.last_raw_zones.clear();
+    }
+    e.teams.get_mut("red").unwrap().resources = 800.;
+    let mut scheduler = Scheduler::default();
+    scheduler.setup(&e, &json!({"interval":2,"seats":seats,"orders":{}})).unwrap();
+    for (tick, ready) in [(2400, false), (2438, false), (2440, true)] {
+        e.tick = tick;
+        let plan = scheduler.plan(&e, 1).unwrap();
+        for slot in ["1", "3", "4", "7"] {
+            assert_eq!(plan["actions"]["red"][slot]["revive"], ready, "tick {tick}, slot {slot}");
+        }
     }
 }
 

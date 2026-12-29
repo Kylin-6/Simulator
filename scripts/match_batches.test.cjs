@@ -11,7 +11,10 @@ function load(name,extra=''){
   }}).outputText,scope);
   return scope.exports;
 }
-const {inHandsetView,batchMobileHardware,batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
+const {inHandsetView,batchMobileHardware,batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchSidePlates,sortMatchSurfaces,pickupGaugeTicks}=deps['./matchBatches']=load('matchBatches.ts');
+deps['./collisionFlashes']=load('collisionFlashes.ts');
+deps['./runeLights']=load('runeLights.ts');
+const {batchRuneLamps}=load('runeDisplay.ts');
 test('phone hardware shares a draw but tracks each mount, light, visibility and restoration',()=>{
   const scene=new T.Scene(),rig=new T.Group(),camera=new T.PerspectiveCamera(80,1,.1,30);
   scene.add(rig);
@@ -45,6 +48,43 @@ test('phone hardware shares a draw but tracks each mount, light, visibility and 
   restore();assert.ok(parts.every(m=>m.layers.mask===1));
   assert.equal(scene.getObjectByName('MobileHardware'),undefined);
 });
+test('camera turns upload only changed index spans and preserve uploads pending while offscreen',()=>{
+  const scene=new T.Scene(),lens=new T.Frustum();
+  const parts=Array.from({length:5},(_,i)=>{
+    const mesh=new T.Mesh(new T.PlaneGeometry(.1,.1),new T.MeshStandardMaterial({name:'TeamGlow'}));
+    mesh.position.set(i,0,-2);scene.add(mesh);return mesh;
+  });
+  const undo=batchMobileHardware(scene,lens,new Set());
+  const batch=scene.getObjectByName('MobileHardware'),index=batch.geometry.index;
+  const gpu=index.array.slice();
+  function draw(left,right){
+    lens.setFromProjectionMatrix(new T.Matrix4().makeOrthographic(left,right,1,-1,.1,10));
+    scene.updateMatrixWorld();
+    assert.equal(batch.visible,batch.geometry.drawRange.count>0);
+  }
+  function upload(ids){
+    for(const {start,count} of index.updateRanges)gpu.set(index.array.subarray(start,start+count),start);
+    index.clearUpdateRanges();
+    assert.equal(batch.geometry.drawRange.count,ids.length*6);
+    assert.deepEqual(Array.from(gpu.slice(0,ids.length*6)),
+      ids.flatMap(i=>Array.from(parts[i].geometry.index.array,n=>4*i+n)));
+  }
+  draw(-1,5);upload([0,1,2,3,4]);
+  const version=index.version;
+  draw(-1,2.5);upload([0,1,2]);
+  assert.equal(index.version,version);
+  draw(-1,3.5);
+  assert.deepEqual(index.updateRanges,[{start:18,count:6}]);
+  parts[2].visible=false;draw(-1,3.5);
+  assert.deepEqual(index.updateRanges,[{start:12,count:12}]);
+  upload([0,1,3]);
+  draw(6,7);upload([]);
+  parts[2].visible=true;draw(-1,5);upload([0,1,2,3,4]);
+  parts[0].material.emissive.setRGB(.5,0,0);scene.updateMatrixWorld();
+  assert.equal(uniform(batch,'uInk')[4],.5);
+  undo();
+});
+
 test('phone batches retain normalized vertex paint, neutral plain parts and live team tints',()=>{
   const scene=new T.Scene(),lens=new T.Frustum();
   const meshes=Array.from({length:5},(_,i)=>{
@@ -234,26 +274,9 @@ test('identity groups update animated, newly attached and manually positioned de
   assert.equal(mount.updateMatrixWorld,standard);
 });
 
-test('a single floor pad draw keeps the colour, progress and height of every zone',()=>{
-  const palette={red:new T.Color(1,0,0),blue:new T.Color(0,0,1),neutral:new T.Color(.1,.2,.3)};
-  const pads=[{id:'a',x:2,y:5,radius:.7,elevation:.12},{id:'b',x:15,y:7,radius:1.3,elevation:.33}];
-  const {geometry,update}=floorPadBatch(pads,palette),{color,position}=geometry.attributes;
-  const states={a:{owner:'red',progress:-1},b:{owner:'blue',progress:.5}};
-  update(states);
-  const stride=position.count/2;
-  assert.equal(geometry.index.count,2*48*3);
-  assert.equal(color.getX(0),1);
-  assert.equal(color.getZ(stride),1);
-  assert.ok(Math.abs(color.getW(stride)-.07)<1e-6);
-  assert.ok(Math.abs(color.getW(0)-.105)<1e-6);
-  assert.ok(Math.abs(position.getY(stride)-.346)<1e-6);
-  const version=color.version;
-  update(states);assert.equal(color.version,version);
-  states.a.owner=null;update(states);
-  assert.equal(color.version,version+1);
-  assert.ok(Math.abs(color.getX(0)-.1)<1e-6);
-  assert.equal(color.getZ(stride),1);
-  geometry.dispose();
+test('court renders no zone discs on desktop or handset',()=>{
+  const scene=fs.readFileSync(path.join(__dirname,'../frontend/src/CourtScene.tsx'),'utf8');
+  assert.doesNotMatch(scene,/floorPadBatch|<Zone\b|ZONE_TINTS/);
 });
 
 test('floor batch preserves the measured UV atlas and all triangles',async()=>{
@@ -513,6 +536,45 @@ test('a mobile lens clips individual joints without removing their shadows',asyn
   restore();
 });
 
+test('a clipped joint comes back with the current pose, sphere and LOD after the chassis stops',()=>{
+  const root=new T.Group(),lens=new T.Frustum(),pivot=new T.Group();
+  const material=new T.MeshStandardMaterial({name:'RobotMatteGraphite',vertexColors:true});
+  root.add(pivot);
+  const links=Array.from({length:4},(_,i)=>{
+    const g=new T.PlaneGeometry(.1,.1);
+    g.deleteAttribute('uv');
+    g.setAttribute('color',new T.BufferAttribute(new Uint16Array(16),4,true));
+    const m=new T.Mesh(g,material);
+    m.position.set(i,0,-2);m.receiveShadow=true;pivot.add(m);return m;
+  });
+  const restore=batchMatchJoints(root,false,lens),batch=root.getObjectByName('JointBatch');
+  const poses=uniform(batch,'uPose'),index=batch.geometry.index;
+  function view(x){
+    lens.setFromProjectionMatrix(new T.Matrix4().makeOrthographic(x-5,x+5,1,-1,.1,10));
+    for(let i=0;i<3;i++)root.updateMatrixWorld();
+  }
+  view(0);const original=index.array.slice();
+  view(-20);
+  assert.equal(batch.geometry.drawRange.count,0);
+  root.position.x=6;view(-20);
+  const last=links[3],full=last.geometry;
+  last.position.x=4;last.geometry=full.clone().setIndex([0,2,1]);view(-20);
+  view(6);
+  assert.equal(batch.geometry.drawRange.count,21);
+  assert.equal(poses[3*16+12],4);
+  assert.ok(batch.geometry.boundingSphere.containsPoint(last.position));
+  index.clearUpdateRanges();
+  last.geometry=full;view(6);
+  assert.deepEqual(index.array,original);
+  assert.deepEqual(index.updateRanges,[{start:18,count:6}]);
+  pivot.visible=false;view(6);
+  assert.equal(batch.geometry.drawRange.count,0);
+  last.position.x=3;pivot.visible=true;view(6);
+  assert.equal(poses[3*16+12],3);
+  assert.equal(batch.geometry.drawRange.count,24);
+  restore();
+});
+
 test('posed joint batches retain vertex positions, hide subtrees and switch LOD without replacing buffers',async()=>{
   const root=await model('rm27/balance.glb'),before=indices(root);
   const sources=[];
@@ -571,49 +633,60 @@ test('posed joint batches retain vertex positions, hide subtrees and switch LOD 
   assert.ok(sources.every(m=>m.visible));
 });
 
-test('one STEP rotor draw retains independent lamp colours, intensity and rotation',async()=>{
+test('one STEP lamp draw covers all ten-ring plates, strips, rims and logo and follows the rotor LOD',async()=>{
   const root=batchStaticStructure(await model('rune-rmuc2027.glb')),rotor=root.getObjectByName('RuneRotor');
   const before=indices(root),lamps=[];
-  rotor.traverse(o=>{
-    if(o.isMesh&&o.material.name.startsWith('TeamRune')){
-      o.material=o.material.clone();
-      lamps.push(o);
-    }
-  });
-  const restore=batchRuneLamps(rotor),batch=rotor.getObjectByName('RuneLamps');
+  rotor.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('TeamRune'))lamps.push(o);});
+  const display=batchRuneLamps(rotor,'#ff3b30'),batch=rotor.getObjectByName('RuneLamps');
+  const after=indices(root);
   assert.equal(lamps.length,36);
   assert.ok(lamps.every(o=>!o.visible));
-  assert.equal(indices(root),before);
-  const metal=rotor.getObjectByName('RuneMetalBatch'),plate=rotor.getObjectByName('RunePlateBatch');
-  assert.ok(metal&&plate);
+  assert.ok(rotor.getObjectByName('RuneMetalBatch'));
+  assert.ok(after<before);
   const arm=rotor.getObjectByName('RuneStructure_0'),original=arm.geometry;
   const far=original.clone();
   far.setIndex(new T.BufferAttribute(original.index.array.slice(0,-3),1));
   arm.geometry=far;
   root.updateMatrixWorld(true);
-  assert.equal(indices(root),before-3);
+  assert.equal(indices(root),after-3);
   arm.geometry=original;
   root.updateMatrixWorld(true);
-  assert.equal(indices(root),before);
+  assert.equal(indices(root),after);
   far.dispose();
-  const states=uniform(batch,'uLamps');
-  lamps[3].material.color.setRGB(.1,.4,.7);
-  lamps[3].material.emissiveIntensity=1.2;
-  lamps[4].material.emissiveIntensity=0;
-  batch.onBeforeRender();
-  assert.deepEqual(states[3].toArray(),[.1,.4,.7,1.2]);
-  assert.equal(states[4].w,0);
+  const states=uniform(batch,'uStates'),ids=[0,4,3,2,1];
+  const state={status:'activating',mode:'large',lit:[1,4],rounds:2};
+  display.update(state,2.125,ids);
+  assert.equal(uniform(batch,'uProgress'),.4);
+  assert.equal(uniform(batch,'uPhase'),.75);
+  assert.equal(uniform(batch,'uLogo'),1);
+  assert.deepEqual(Array.from(states,v=>v.x),[0,1,0,0,1]);
+  display.update({...state,relight_at:2.35},2.2,ids);
+  assert.equal(uniform(batch,'uProgress'),0);
+  assert.ok(states.every(v=>v.length()===0));
+  display.update({status:'active',active_until:49},10,ids);
+  assert.ok(states.every(v=>v.z===1));
+  display.update({status:'idle'},50,ids);
+  assert.equal(uniform(batch,'uLogo'),0);
+  assert.ok(states.every(v=>v.length()===0));
+  display.update(state,2.125,ids);
+  assert.equal(uniform(batch,'uPhase'),.75);
   rotor.rotation.x=.7;
   root.updateMatrixWorld(true);
-  let first=0;
-  for(const [k,lamp] of lamps.entries()){
-    const expected=new T.Vector3().fromBufferAttribute(lamp.geometry.attributes.position,0).applyMatrix4(lamp.matrixWorld);
-    const actual=new T.Vector3().fromBufferAttribute(batch.geometry.attributes.position,first).applyMatrix4(batch.matrixWorld);
-    assert.ok(expected.distanceTo(actual)<1e-5);
-    assert.equal(batch.geometry.attributes.aLamp.getX(first),k);
-    first+=lamp.geometry.attributes.position.count;
+  const {position,aPanel}=batch.geometry.attributes;
+  for(let k=0;k<5;k++){
+    const panel=rotor.getObjectByName('RuneTarget_'+k),center=new T.Vector3();
+    panel.getWorldPosition(center);
+    const radii=[],strips=[];
+    for(let i=0;i<aPanel.count;i++){
+      if(aPanel.getW(i)!==k)continue;
+      const v=new T.Vector3().fromBufferAttribute(position,i).applyMatrix4(batch.matrixWorld);
+      if(aPanel.getZ(i)===1)radii.push(v.distanceTo(center));
+      if(aPanel.getZ(i)===2)strips.push(aPanel.getX(i));
+    }
+    assert.ok(Math.min(...radii)<1e-6&&Math.abs(Math.max(...radii)-.154)<1e-6);
+    assert.ok(Math.abs(Math.min(...strips)-175)<1e-3&&Math.abs(Math.max(...strips)-505)<1e-3);
   }
-  restore();
+  display.dispose();
   assert.ok(lamps.every(o=>o.visible));
   assert.equal(indices(root),before);
 });
@@ -621,6 +694,7 @@ test('one STEP rotor draw retains independent lamp colours, intensity and rotati
 test('a slow frame shows the muzzle flash once and uploads only active particle data',()=>{
   for(const id of ['./types','./terrain','./ricochets','./world'])deps[id]={};
   deps['./player/options']={options:{effects:'high'}};
+  deps['./collisionFlashes']=load('collisionFlashes.ts');
   const {SpritePool,SparkPool}=load('effects.tsx','\nexport {SpritePool,SparkPool};');
   const glow=new SpritePool(2,0),sparks=new SparkPool(2,1);
   const p=new T.Vector3(1,2,3),v=new T.Vector3(4,5,6);

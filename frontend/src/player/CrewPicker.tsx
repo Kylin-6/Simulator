@@ -57,8 +57,8 @@ function PickerDialog({title,crew,disabled,apply,close}:Props&{title:string;clos
         <div className="crew-choice">
           {characters.map((id,index)=><button key={id} aria-pressed={selected===id} aria-label={characterName(id)}
             onClick={()=>setDraft({...draft,[role]:id})}>
-            <div className="crew-tile"><CrewArt character={id}/></div>
-            <span><small>0{index+1}</small>{characterName(id)}</span>{selected===id&&<Check size={19}/>}
+            <div className="crew-tile"><CrewArt character={id}/><small>0{index+1}</small></div>
+            <span>{characterName(id)}</span>{selected===id&&<Check size={19}/>}
           </button>)}
         </div>
         <div className="crew-note">

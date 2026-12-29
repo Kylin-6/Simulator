@@ -43,10 +43,14 @@ export const dualFeedPath=new T.CatmullRomCurve3([
   V(0,.22,0),V(.017,.264,0),V(.057,spine,0),V(dock,spine,0)
 ]);
 export const feedStep=.048,feedCapacity=Math.floor((dualFeedPath.getLength()+deckFeed.getLength())/feedStep);
+export const pitchTravel=(pitch:number)=>.090*Math.max(0,-sin(pitch));
 export function feedPointAt(index:number,shift:number,fold:number,out:T.Vector3,pitch=0){
   const fromSeat=(index+.5+shift)*feedStep;
-  if(fromSeat<0)return out.set(dock-fromSeat*cos(pitch),spine-fromSeat*sin(pitch),0).applyAxisAngle(axis[1],fold);
-  const d=fromSeat-dualFeedPath.getLength();
+  const slide=pitchTravel(pitch);
+  if(fromSeat<0)return out.set(dock+slide-fromSeat*cos(pitch),spine-fromSeat*sin(pitch),0).applyAxisAngle(axis[1],fold);
+  // The chain pays out through the linear carriage before the pivot pocket.
+  if(fromSeat<=slide)return out.set(dock+slide-fromSeat,spine,0).applyAxisAngle(axis[1],fold);
+  const d=fromSeat-slide-dualFeedPath.getLength();
   if(d>0)return deckFeed.getPointAt(Math.max(0,1-d/deckFeed.getLength()),out);
   return dualFeedPath.getPointAt(-d/dualFeedPath.getLength(),out).applyAxisAngle(axis[1],fold);
 }

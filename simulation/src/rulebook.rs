@@ -15,6 +15,8 @@ pub struct RuneState {
     pub active_until: f64,
     pub hit_deadline: f64,
     pub pair_deadline: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relight_at: Option<f64>,
     pub lit: Vec<usize>,
     pub activated_arms: Vec<usize>,
     pub rounds: u32,
@@ -39,6 +41,7 @@ impl RuneState {
             active_until: 0.0,
             hit_deadline: 0.0,
             pair_deadline: 0.0,
+            relight_at: None,
             lit: Vec::new(),
             activated_arms: Vec::new(),
             rounds: 0,
@@ -239,6 +242,8 @@ impl Engine {
             h.update(include_bytes!("lib.rs"));
             h.update(include_bytes!("rulebook.rs"));
             h.update(include_bytes!("physics.rs"));
+            h.update(include_bytes!("field_contact.rs"));
+            h.update(include_bytes!("field_envelopes.in"));
             h.update(include_bytes!("wheel_forces.rs"));
             h.update(include_bytes!("balance_legs.rs"));
             h.update(include_bytes!("passive_balance.rs"));
@@ -671,7 +676,9 @@ impl Engine {
         if rpc.get("revive").and_then(Value::as_bool) == Some(true) {
             if r.role != "aerial" && !r.alive {
                 let cost = (now / 60.0).ceil() * 80.0 + r.level as f64 * 20.0;
-                if self.teams[&team].resources >= cost {
+                if !paid_revive_ready(now, r.death_time) {
+                    self.event("revive_refused", json!({"robot":r.id,"reason":"阵亡满 2 秒后才能买活"}));
+                } else if self.teams[&team].resources >= cost {
                     self.teams.get_mut(&team).unwrap().resources -= cost;
                     self.respawn(i, true);
                 }
@@ -2064,6 +2071,7 @@ impl Engine {
         s.started = now;
         s.hit_deadline = now + 2.5;
         s.pair_deadline = 0.0;
+        s.relight_at = None;
         s.hit_count = 0;
         s.rounds = 0;
         s.activated_arms.clear();
@@ -2116,6 +2124,7 @@ impl Engine {
                     r.status = "idle".into();
                     r.activated_arms.clear();
                     r.lit.clear();
+                    r.relight_at = None;
                     if self.season == 2027 {
                         r.hit_count = 0;
                         r.rounds = 0;
@@ -2124,13 +2133,17 @@ impl Engine {
                         r.hit_deadline = 0.0;
                         self.event("rune_timeout", json!({"team":team,"mode":state.mode}));
                     }
+                } else if let Some(at) = state.relight_at {
+                    if now >= at {
+                        self.light_next_rune_targets(team);
+                    }
                 } else if state.mode == "large"
                     && state.pair_deadline > 0.0
                     && now >= state.pair_deadline
                 {
                     self.next_rune_pair(team);
                 } else if state.pair_deadline == 0.0 && now >= state.hit_deadline {
-                    self.reset_rune_pattern(team);
+                    self.reset_rune_pattern(team, "timeout");
                 }
             }
         }
@@ -2325,20 +2338,39 @@ impl Engine {
         }
         result
     }
-    fn reset_rune_pattern(&mut self, team: &str) {
-        let now = self.time();
-        let mode = self.runes[team].mode.clone();
-        let a = (self.random() * 5.0) as usize % 5;
-        let b = (a + 1 + (self.random() * 4.0) as usize) % 5;
+    fn reset_rune_pattern(&mut self, team: &str, reason: &str) {
         let r = self.runes.get_mut(team).unwrap();
         r.hit_count = 0;
         r.rounds = 0;
         r.activated_arms.clear();
         r.ring_sum = 0.0;
-        r.hit_deadline = now + 2.5;
+        self.switch_rune_targets(team);
+        self.event("rune_reset", json!({"team":team,"reason":reason}));
+    }
+    // Fig. 5-21. Align the blackout to the 50 ms referee clock, including
+    // contacts between ticks. Neither gunners nor bots get the next target early.
+    fn switch_rune_targets(&mut self, team: &str) {
+        let r = self.runes.get_mut(team).unwrap();
+        r.lit.clear();
         r.pair_deadline = 0.0;
-        r.lit = if mode == "small" { vec![a] } else { vec![a, b] };
-        self.event("rune_reset", json!({"team":team}));
+        r.hit_deadline = 0.0;
+        r.relight_at = Some(((self.tick as f64 * DT + 0.2) * 1e9).round() / 1e9);
+    }
+    fn light_next_rune_targets(&mut self, team: &str) {
+        let now = self.time();
+        let lit = if self.runes[team].mode == "small" {
+            let done = &self.runes[team].activated_arms;
+            let remaining: Vec<usize> = (0..5).filter(|i| !done.contains(i)).collect();
+            vec![remaining[(self.random() * remaining.len() as f64) as usize % remaining.len()]]
+        } else {
+            let a = (self.random() * 5.0) as usize % 5;
+            let b = (a + 1 + (self.random() * 4.0) as usize) % 5;
+            vec![a, b]
+        };
+        let r = self.runes.get_mut(team).unwrap();
+        r.lit = lit;
+        r.relight_at = None;
+        r.hit_deadline = now + 2.5;
     }
     fn next_rune_pair(&mut self, team: &str) {
         self.runes.get_mut(team).unwrap().rounds += 1;
@@ -2346,13 +2378,7 @@ impl Engine {
             self.activate_rune(team);
             return;
         }
-        let now = self.time();
-        let a = (self.random() * 5.0) as usize % 5;
-        let b = (a + 1 + (self.random() * 4.0) as usize) % 5;
-        let r = self.runes.get_mut(team).unwrap();
-        r.lit = vec![a, b];
-        r.hit_deadline = now + 2.5;
-        r.pair_deadline = 0.0;
+        self.switch_rune_targets(team);
     }
     /// World positions of a team's five rune targets at the current shaft angle.
     pub(super) fn rune_target_points(&self, team: &str) -> [[f64; 3]; 5] {
@@ -2471,15 +2497,22 @@ impl Engine {
             n(&self.rules["damage"], "rune_normal_speed_min_17_mps")
         } else { 12. };
         let fast = (vx * yaw.cos() + vy * yaw.sin()).abs() > threshold;
-        let valid = !is_42(&p.role) && fast && ring >= min_ring
-            && state.status == "activating" && state.lit.contains(&arm);
-        let feedback = self.runes.get_mut(&p.team).unwrap();
-        feedback.last_hit_at[arm] = Some(now);
-        feedback.last_hit_valid[arm] = valid;
+        // Table 5-1. Keep physical contacts in the replay, but only detected
+        // rounds can change the lamps or start a module's 50 ms dead time.
+        let detected = !is_42(&p.role) && fast && ring >= min_ring
+            && state.status == "activating" && state.relight_at.is_none()
+            && state.last_hit_at[arm].is_none_or(|at| now - at >= 0.05 - 1e-8);
+        let valid = detected && state.lit.contains(&arm);
+        let mode = state.mode.clone();
+        if detected {
+            let feedback = self.runes.get_mut(&p.team).unwrap();
+            feedback.last_hit_at[arm] = Some(now);
+            feedback.last_hit_valid[arm] = valid;
+        }
         self.event(
             "rune_hit",
             json!({"team":p.team,"robot":p.source,"arm":arm,"valid":valid,"x":x,"y":y,"z":z,
-                   "ring":ring,"min_ring":min_ring,"distance_m":distance}),
+                   "mode":mode,"detected":detected,"ring":ring,"min_ring":min_ring,"distance_m":distance}),
         );
         if is_42(&p.role) {
             self.event(
@@ -2488,16 +2521,12 @@ impl Engine {
             );
             return;
         }
-        if !fast || ring < min_ring {
+        if !detected {
             return;
         }
         let team = p.team.clone();
-        let state = self.runes[&team].clone();
-        if state.status != "activating" {
-            return;
-        }
-        if !state.lit.contains(&arm) {
-            self.reset_rune_pattern(&team);
+        if !valid {
+            self.reset_rune_pattern(&team, "unlit");
             return;
         }
         let r = self.runes.get_mut(&team).unwrap();
@@ -2505,20 +2534,14 @@ impl Engine {
         r.activated_arms.push(arm);
         r.ring_sum += ring;
         r.lit.retain(|i| *i != arm);
-        if state.mode == "small" {
+        if r.mode == "small" {
             if r.hit_count >= 5 {
                 self.activate_rune(&team);
             } else {
-                let done = self.runes[&team].activated_arms.clone();
-                let remaining: Vec<usize> = (0..5).filter(|i| !done.contains(i)).collect();
-                let selected =
-                    remaining[(self.random() * remaining.len() as f64) as usize % remaining.len()];
-                let r = self.runes.get_mut(&team).unwrap();
-                r.lit = vec![selected];
-                r.hit_deadline = now + 2.5;
+                self.switch_rune_targets(&team);
             }
-        } else if state.pair_deadline == 0.0 {
-            self.runes.get_mut(&team).unwrap().pair_deadline = now + 1.0;
+        } else if r.pair_deadline == 0.0 {
+            r.pair_deadline = now + 1.0;
         } else {
             self.next_rune_pair(&team);
         }
@@ -2551,6 +2574,8 @@ impl Engine {
         }
         let r = self.runes.get_mut(team).unwrap();
         r.status = "active".into();
+        r.pair_deadline = 0.0;
+        r.hit_deadline = 0.0;
         r.active_until = now + duration;
         r.attack = attack;
         r.defense = defense;
@@ -2729,4 +2754,24 @@ impl Engine {
         }
         json!({"source":self.rules["source"],"construction_source":self.rules["construction"]["source"],"physical_design_revision":"construction-2026-v1","physics_hz":120,"adaptations":self.rules["adaptations"],"match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],"full_rules_available":"sdk.RULES, sdk.DESIGNS and protected court.json"})
     }
+}
+
+#[test]
+fn paid_revive_2026_waits_two_seconds() {
+    let squad = vec![Deployment { slot: 3, model: 2733 }];
+    let teams = BTreeMap::from([("red".into(), squad.clone()), ("blue".into(), squad)]);
+    let mut m = Engine::new_with_lineups(42, 420., "rmuc2026", Some(teams)).unwrap();
+    let i = m.robots.iter().position(|r| r.id == "red-3").unwrap();
+    m.robots[i].alive = false;
+    m.robots[i].death_time = 10.;
+    m.teams.get_mut("red").unwrap().resources = 500.;
+    let buy = json!({"revive":true});
+    m.tick = 238;
+    m.rulebook_rpc(i, &buy);
+    assert!(!m.robots[i].alive);
+    assert_eq!(m.teams["red"].resources, 500.);
+    m.tick = 240;
+    m.rulebook_rpc(i, &buy);
+    assert!(m.robots[i].alive);
+    assert_eq!(m.teams["red"].resources, 400.);
 }

@@ -1,8 +1,11 @@
 import {driveCode,keyLabel,movement,tr} from './player/options';
 import {memo,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
-import {Coins,Layers,Sword,ShieldCheck,Swords,Shield,Move} from 'lucide-react';
-import {unitsOnBoard,frameSeason,isLeague,ROLE_NAMES,is42,type RenderFeed,type Court,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
-import {CoreConsole,DriveMenu,DriveStart,FoldStatus,RuneProgress} from './DriveHud';
+import {Coins,Layers,Sword,ShieldCheck} from 'lucide-react';
+import {POSTURE_NAMES,PostureWheel,touchWheelBounds,type Posture,type PostureWheelInput} from './SentryPosture';
+import {unitsOnBoard,frameSeason,isLeague,ROLE_NAMES,is42,type RenderFeed,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
+import {CoreConsole,DriveMenu,DriveStart,FoldStatus} from './DriveHud';
+import {heavyOreProgress,type OreProgress} from './mechanismProgress';
+import {OMNI_TUNNEL_YAW} from './rmCad';
 import type {GimbalSetting} from './GimbalSensitivity';
 import {RunePress,runeAvailability,runeHitReport,runeOperator} from './pilotRune';
 import {assemblyActive,canExtractCore,coreInput,jobActive,onAssemblyCard,pairDeadlines,coreName,type AssemblySnapshot,type CoreJob} from './pilotHud';
@@ -13,9 +16,8 @@ import {trainingAim} from './mobile/training';
 import {RespawnPanel} from './RespawnPanel';
 import {FPV_EYE_LIFT,liveAlpha} from './world';
 import {logisticsOf} from './logistics';
-import {ammoLimit,ammoPrices,assemblyExitLeft,disengageWait,impactSector,inSupply,respawnClock,supplyHint,pilotMask,postureWindow,remoteHealCostFor,reviveCostFor,type AmmoEconomy} from './pilotHud';
-import {groundSight,lobScope,pilotAim,tdtSight} from './scope';
-import {tdtLockOrigins} from './tdt';
+import {ammoLimit,ammoPrices,assemblyExitLeft,disengageWait,impactSector,inSupply,respawnClock,supplyHint,pilotMask,postureWindow,remoteHealCostFor,reviveCostFor,reviveWait,type AmmoEconomy} from './pilotHud';
+import {visionSight,groundSight,lobScope,pilotAim,tdtSight} from './scope';
 import {robotBuffs,type BuffChip} from './buffs';
 import {BuffChips} from './BuffChips';
 import {assemblyFailText,assemblyRefusedText} from './assemblyNotes';
@@ -36,9 +38,9 @@ function stickEdge(previous:[number,number]|undefined,x:number,y:number){
 }
 // The first-person lens is 64°, so one mouse pixel has to turn the gimbal further than it did on
 // the old 80° view for the same hand movement; keeping the ratio keeps the aim familiar.
-// The lobbed-fire sight magnifies only its aperture (2.5×), so the mouse is slowed by the same
+// The lobbed-fire sight magnifies only its aperture, so the mouse is slowed by the same
 // factor while it is on the eye; the field around it stays at the plain first-person scale.
-const LOB_SCALE=2.5;
+const LOB_SCALE=lobScope.zoom;
 // The 42 mm shell on its flat arc carries about 21 m; past that the crosshair cannot be the impact
 // point any more, so the cockpit says so instead of firing a round that falls short.
 const LOB_MAX_RANGE=20.5;
@@ -50,7 +52,7 @@ const PITCH_MIN=-.26,PITCH_MAX=.78;
 // Apply the limit before sensitivity and zoom, per sample, so a flick in one draw
 // still turns through its full angle, even if one sample was a cursor warp.
 const MAX_SAMPLE_TURN=FPV_DEGREES*Math.PI/360;
-function applyMouseMotion(aim:PilotView,event:MouseEvent,zoom:number,mouseScale=1){
+function applyMouseMotion(aim:PilotView,event:MouseEvent,zoom:number,mouseScale=1,minPitch=PITCH_MIN){
   const samples=(event as PointerEvent).getCoalescedEvents?.();
   const scale=zoom*mouseScale;
   const {yaw,pitch}=aim;
@@ -59,7 +61,7 @@ function applyMouseMotion(aim:PilotView,event:MouseEvent,zoom:number,mouseScale=
     const dx=sample.movementX*YAW_SENSITIVITY,dy=sample.movementY*PITCH_SENSITIVITY;
     if(!Number.isFinite(dx)||!Number.isFinite(dy)||Math.max(Math.abs(dx),Math.abs(dy))>MAX_SAMPLE_TURN)continue;
     aim.yaw+=dx*scale;
-    aim.pitch=Math.min(PITCH_MAX,Math.max(PITCH_MIN,aim.pitch-dy*scale));
+    aim.pitch=Math.min(PITCH_MAX,Math.max(minPitch,aim.pitch-dy*scale));
   }
   return aim.yaw!==yaw||aim.pitch!==pitch;
 }
@@ -94,44 +96,10 @@ function serialJumpKey(model:number|undefined,e:Pick<KeyboardEvent,'code'|'repea
   if(e.code==='KeyZ')return 'high';
 }
 const EXIT_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']);
-const HELD_KEYS=['Space','KeyF','KeyI','KeyJ','KeyW','KeyA','KeyS','KeyD','KeyX','KeyC','ShiftLeft','ShiftRight','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
+const CHASSIS_KEYS=['KeyW','KeyA','KeyS','KeyD','KeyC','ShiftLeft','ShiftRight'];
+const HELD_KEYS=['Space','KeyF','KeyI','KeyJ','KeyX',...CHASSIS_KEYS,'ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
 
-export type PilotAction={move:[number,number];aim:number;pitch:number;fire:boolean;track_launcher?:boolean;brake?:boolean;power?:number;yaw_rate?:number;yaw_boost?:number;heading?:number;heavy_follow?:true;leg_height?:number;jump?:number;climb?:number;rune_start?:boolean;rune_target?:RuneLock&{last_shot_time?:number};buy_ammo?:{remote:boolean;amount?:number};remote_heal?:boolean;revive?:boolean;install_launcher?:boolean;remove_launcher?:boolean;pick_unit?:boolean;return_unit?:number;assembly?:number;assembly_insert?:boolean;assembly_lift?:boolean;assembly_flip?:boolean;assembly_rotate?:number;assembly_confirm?:boolean;assembly_extract?:boolean;assembly_cancel?:boolean;aim_point?:[number,number,number];posture?:Posture;posture_enhanced?:boolean;confirm_revive?:boolean};
-// The 2027 sentry fights from one of three stances; the engine switches them through the same
-// per-robot action channel the rest of the pilot's commands use.
-export type Posture='attack'|'defense'|'move';
-export const POSTURE_NAMES:Record<Posture,string>={attack:'进攻',defense:'防御',move:'移动'};
-const POSTURE_OPTIONS=[
-  {id:'attack' as const,normal:'冷却 ×3',decayed:'冷却 ×2',enhanced:'射击无热量',Icon:Swords},
-  {id:'defense' as const,normal:'防御 50%',decayed:'防御 25%',enhanced:'防御 99%',Icon:Shield},
-  {id:'move' as const,normal:'功率 ×1.5',decayed:'功率 ×1.2',enhanced:'功率 200 W',Icon:Move},
-];
-
-export function PostureChoices({robot,time,choose,selected}:{robot:Robot;time:number;selected?:{posture:Posture;posture_enhanced:boolean};choose:(value:Posture,enhanced:boolean)=>void}){
-  const {cooldown}=postureWindow(robot,robot.posture??'move',time);
-  return <>
-    <div className="pilot-posture-options">
-      {POSTURE_OPTIONS.map(({id,normal,decayed,enhanced,Icon})=>{
-        const active=(selected??robot).posture===id,isEnhanced=(selected??robot).posture_enhanced;
-        const budget=postureWindow(robot,id,time);
-        const name=POSTURE_NAMES[id];
-        return <div key={id}>
-          <button aria-pressed={active&&!isEnhanced} disabled={cooldown>0} onClick={()=>choose(id,false)}>
-            <Icon size={17} aria-hidden="true"/>
-            <b>{name}</b><small>{budget.decayed?decayed:normal}</small>
-          </button>
-          <button className="enhanced" aria-pressed={active&&!!isEnhanced}
-            disabled={cooldown>0||budget.enhancedLeft===0} onClick={()=>choose(id,true)}>
-            <b>强化{name}</b><small>{enhanced}</small>
-            <span>{budget.enhancedLeft>0?`剩 ${budget.enhancedLeft.toFixed(1)} s`:'已用尽'}</span>
-          </button>
-        </div>;
-      })}
-    </div>
-    <p className="pilot-posture-foot">{cooldown>0?`切换冷却 ${cooldown.toFixed(1)} s`:'切换冷却 5 秒'} · 每种姿态可独立强化 15 秒</p>
-  </>;
-}
-
+export type PilotAction={move:[number,number];aim:number;pitch:number;fire:boolean;track_launcher?:boolean;brake?:boolean;power?:number;yaw_rate?:number;yaw_boost?:number;heading?:number;heavy_follow?:true;leg_height?:number;jump?:number;climb?:number;rune_start?:boolean;rune_target?:RuneLock&{last_shot_time?:number};buy_ammo?:{remote:boolean;amount?:number};remote_heal?:boolean;revive?:boolean;install_launcher?:boolean;remove_launcher?:boolean;pick_unit?:boolean;return_unit?:number;assembly?:number;assembly_insert?:boolean;assembly_lift?:boolean;assembly_flip?:boolean;assembly_rotate?:number;assembly_confirm?:boolean;assembly_extract?:boolean;assembly_cancel?:boolean;assist_face?:number;aim_point?:[number,number,number];posture?:Posture;posture_enhanced?:boolean;confirm_revive?:boolean};
 const wrap=(a:number)=>((a%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
 const pct=(value:number,max:number)=>`${Math.max(0,Math.min(1,max>0?value/max:0))*100}%`;
 
@@ -158,15 +126,18 @@ function steeringCadence(){
   };
 }
 
-function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?:[number,number];fire:boolean;boost:boolean;limit:number;legHeight?:number|null;jump?:number|null;climb?:boolean;twoWheels?:boolean;heavyFollow?:boolean}):PilotAction{
+function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?:[number,number];fire:boolean;boost:boolean;limit:number;legHeight?:number|null;jump?:number|null;climb?:boolean;minPitch?:number;twoWheels?:boolean;heavyFollow?:boolean;driveYaw?:number}):PilotAction{
+  // Keep the operator's aim independent. On an arm the VT03 can still be
+  // turning towards that aim or looking at the unit in the gripper.
+  const driveYaw=options.driveYaw??yaw;
   const forward=options.stick?.[1]??((keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0));
   // While spinning, A/D choose the rotation direction instead of strafing.
   const strafe=spin?0:options.stick?.[0]??((keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0));
   let mx=0,my=0;
   if(forward||strafe){
     // Engine axes: forward is (cos yaw, sin yaw), screen right is (-sin yaw, cos yaw).
-    const dx=Math.cos(yaw)*forward-Math.sin(yaw)*strafe;
-    const dy=Math.sin(yaw)*forward+Math.cos(yaw)*strafe;
+    const dx=Math.cos(driveYaw)*forward-Math.sin(driveYaw)*strafe;
+    const dy=Math.sin(driveYaw)*forward+Math.cos(driveYaw)*strafe;
     const length=options.stick?Math.max(1,Math.hypot(dx,dy)):Math.hypot(dx,dy);
     mx=dx/length;my=dy/length;
   }
@@ -175,12 +146,12 @@ function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?
   // backwards against the motion would (that route is limited by motor power and even overshoots
   // into reverse), and it cannot creep backwards once the robot has stopped.
   const driving=!!forward||!!strafe;
-  const action:PilotAction={move:[mx,my],aim:wrap(yaw),pitch:Math.min(PITCH_MAX,Math.max(PITCH_MIN,pitch)),fire:options.fire};
+  const action:PilotAction={move:[mx,my],aim:wrap(yaw),pitch:Math.min(PITCH_MAX,Math.max(options.minPitch??PITCH_MIN,pitch)),fire:options.fire};
   // Use the same absolute world bearing as the gimbal even at rest. A yaw
   // rate of zero would override the heading servo. Shift spins.
   if(spin)action.yaw_rate=spin;
   else{
-    action.heading=action.aim;
+    action.heading=wrap(driveYaw);
     // AI and a parked arm can also command an absolute heading. Record the
     // pilot's choice explicitly so replay and offline physics agree.
     if(options.heavyFollow)action.heavy_follow=true;
@@ -205,11 +176,12 @@ function command(yaw:number,pitch:number,keys:Set<string>,spin=0,options:{stick?
   return action;
 }
 
-// The assist itself lives in `aiming.ts` (pure geometry, tested without a browser); this only pins
-// the cockpit's own eye height to it.
+// The driver feed and the detector have independent optical frames.
 const pilotLens=(robot:Robot)=>groundSight.id===robot.id?groundSight:undefined;
-export const lockTarget=(robot:Robot,robots:Robot[],court:Court,view:{yaw:number;pitch:number},frame:Frame,keep?:string|null)=>
-  lockTargetAt(robot,robots,court,pilotLens(robot)??view,frame,keep,FPV_EYE_LIFT,pilotLens(robot)??tdtLockOrigins(robot));
+const armDriveYaw=(robot:Robot)=>robot.role==='heavy'&&(robot.launcher==='locked'||robot.launcher==='unlocked')
+  ?pilotLens(robot)?.yaw??robot.aim:undefined;
+const lockTarget=(robot:Robot,frame:Frame,keep?:string|null)=>
+  visionSight.id===robot.id?lockTargetAt(robot,frame.robots,frame.court,visionSight,frame,keep):null;
 
 // Lock readout: a structure has no slot number, and its colour follows the actual owner (an
 // outpost rebuilt by the other team is labelled with the team that holds it).
@@ -469,31 +441,33 @@ const launcherUnlockedFor=(frame:Frame,robot:Robot|null)=>
   !!robot&&(isLeague(frame)||(frame.teams[robot.team]?.completed_difficulties??[]).includes(3)
     || (frame.time??0)+1e-8>=(frame.teams[robot.team]?.launcher_unlock_s??0));
 
-// The two long jobs a heavy robot does with its hands — grabbing an energy unit and bolting the 42 mm
-// launcher on — both take a second or two of standing still. Neither published anything on screen
-// beyond a one-line hint, so a pilot could not tell a job that was running from one that had been
-// refused. This is the same instrument panel for both: a named bar with the percentage, and for the
-// grab the arm stage it is in.
-const PICK_STAGE:{[stage:string]:string}={approaching:'对准能量单元外壁',gripping:'夹爪侧向抱紧外壁',lifting:'沿对称轴取出',stowing:'收入弹仓'};
-function WorkProgress({robot,standing}:{robot:Robot;standing:boolean}){
-  const grab=robot.unit_pickup,installing=robot.launcher==='installing';
+function OreGauge({job}:{job:OreProgress}){
+  const percent=Math.round(job.progress*100);
+  return <div className={`pilot-work ore ${job.kind}`} role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+    <div className="pilot-work-head"><b>{job.label}</b><em>{percent}%</em></div>
+    <div className="pilot-work-track"><i style={{width:`${job.progress*100}%`}}/></div>
+    {job.detail&&<small>{job.detail}</small>}
+  </div>;
+}
+
+function LauncherProgress({robot,standing}:{robot:Robot;standing:boolean}){
+  const installing=robot.launcher==='installing';
   const gun=robot.dual_launcher;
-  if(gun&&gun.rise>0&&!gun.ready&&!grab&&!installing){
+  if(gun&&gun.rise>0&&!gun.ready&&!robot.unit_pickup&&!installing){
     const title=gun.trigger?(gun.rise<1?'胸炮起身':'胸炮对准中'):'胸炮复位';
     return <div className="pilot-work install" role="status">
       <div className="pilot-work-head"><b>{title}</b><em>{Math.round(gun.rise*100)}%</em></div>
       <div className="pilot-work-track"><i style={{width:gun.rise*100+'%'}}/></div>
-      <small>{!gun.trigger?'立杆回中后自动收纳':standing?'保持起身 · 按住开火才发射':'持续按住开火键 · 松开取消'}</small>
+      <small>{!gun.trigger?'立杆回中后自动收纳':standing?'对准后可开火':'收起中'}</small>
     </div>;
   }
-  if(robot.role!=='heavy'||(!grab&&!installing)||grab?.stage==='carrying')return null;
-  const share=grab?Math.max(0,Math.min(1,grab.progress??0)):Math.max(0,Math.min(1,robot.launcher_progress??0));
-  const title=grab?'取矿':`装配 42 mm 发射机构`;
-  const detail=grab?(PICK_STAGE[grab.stage]??grab.stage):'留在工位内按住 J 直到装配完成';
-  return <div className={`pilot-work ${grab?'pick':'install'}`} role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share*100)}>
+  if(robot.role!=='heavy'||!installing||robot.unit_pickup?.stage==='carrying')return null;
+  const share=Math.max(0,Math.min(1,robot.launcher_progress??0));
+  const title='装配 42 mm 发射机构';
+  return <div className="pilot-work install" role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share*100)}>
     <div className="pilot-work-head"><b>{title}</b><em>{Math.round(share*100)}%</em></div>
     <div className="pilot-work-track"><i style={{width:`${share*100}%`}}/></div>
-    <small>{touch&&!grab?'留在工位内按住「安装」直到装配完成':detail}</small>
+    <small>{touch?'留在工位内按住「安装」直到装配完成':'留在工位内按住 J 直到装配完成'}</small>
   </div>;
 }
 
@@ -579,8 +553,18 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const [locked,setLocked]=useState(false);
   const [boostOn,setBoostOn]=useState(false);
   const [standing,setStanding]=useState(false);
+  const minPitch=piloted?.dual_launcher?-25*Math.PI/180:PITCH_MIN;
+  function needsStand(){
+    if(!robotRef.current?.dual_launcher||standWanted.current)return false;
+    setNotice(touch?'请先点「起身」再开火':`请先按 ${keyLabel('KeyE')} 起身再开火`);
+    return true;
+  }
   const standWanted=useRef(false);
   function stand(on:boolean){
+    if(standWanted.current&&!on){
+      keys.current.delete('MouseLeft');keys.current.delete('Space');
+      tapFire.current=false;runeShot.current=null;
+    }
     standWanted.current=on;setStanding(on);
   }
   const [assistOn,setAssistOn]=useState(false);
@@ -604,11 +588,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     if(active!==seat)callbacks.current.onError('驾驶机位不符，本局无法切换机体');
   },[active,seat]);
   const [notice,setNotice]=useState(''),[lockInfo,setLockInfo]=useState<{id:string;distance:number;side?:TeamId}|null>(null);
-  // Y opens the sentry's stance switcher; the chosen stance rides the normal action channel.
-  const [posturePanel,setPosturePanel]=useState(false);
-  // Read by the pointer handlers, which live in an effect that must not re-subscribe on every stance.
-  const posturePanelRef=useRef(false);
-  posturePanelRef.current=posturePanel;
+  const [posturePanel,setPosturePanel]=useState<false|{anchor?:ReturnType<typeof touchWheelBounds>}>(false);
+  const postureWheel=useRef<PostureWheelInput>(null);
   const postureWanted=useRef<{posture:Posture;posture_enhanced:boolean}|null>(null);
   const [thresholds,setThresholds]=useState<number[]>([]);
   // Ammunition economy from the server, so the order the cockpit places always matches the
@@ -674,7 +655,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const returnUnit=useRef<number|null>(null);
   const heavyHold=useRef({pick:false,install:false});
   const pickNotice=useRef('');
-  // R flips the mechanical sight up on a heavy that has its 42 mm on: a 2.5× lens in the aperture,
+  // R flips the mechanical sight up on a heavy that has its 42 mm on: a lens in the aperture,
   // and the crosshair becomes the impact point the server drops the shell onto.
   const [lob,setLob]=useState(false);
   const lobRef=useRef(false);
@@ -685,12 +666,13 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   function setLobMode(next:boolean){
     lobRef.current=next;setLob(next);
     lobScope.active=next;
-    if(!next){lobScope.sight=0;lobShot.current=null;}
+    if(!next)lobShot.current=null;
     // Seed the shared sight line so the first frame of the sight is already where the pilot looks.
     if(next){lobScope.yaw=sent.current??0;lobScope.pitch=view.current?.pitch??0;}
-    setNotice(next?'吊射模式 · 机械瞄具已翻到眼前（2.5× 镜内放大）· 准星即落点':'瞄具翻回，退出吊射模式');
+    setNotice(next?`吊射模式 · 镜内放大 ${LOB_SCALE}× · 准星即落点`:'瞄具翻回，退出吊射模式');
   }
-  const modal=menu||store!==null||assembly||posturePanel;
+  // A wheel keeps the pilot's pointer capture and chassis controls alive.
+  const modal=menu||store!==null||assembly;
   openRef.current=modal;
   const runningRef=useRef(enabled);
   runningRef.current=enabled;
@@ -788,7 +770,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   // so a failure has to announce itself even with the assembly panel closed. Only transitions speak:
   // the panel keeps the reason and the core's salvage countdown on screen afterwards.
   useEffect(()=>{
-    const core=frame.assemblies?.[piloted?.team??'red'] as {stage?:string;fail_reason?:string;core_units?:number;recover_in_s?:number}|undefined;
+    if(piloted?.role!=='heavy')return;
+    const core:AssemblySnapshot|undefined=frame.assemblies?.[piloted.team];
     const stage=core?.stage??'';
     if(stage!==lastCoreStage.current){
       lastCoreStage.current=stage;
@@ -799,12 +782,10 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(stage==='failed'){
         const held=Number(core?.core_units??0);
         const salvage=Number(core?.recover_in_s??0);
-        setNotice(`${piloted?.role==='heavy'?'装配失败':'科技核心装配失败'} · ${assemblyFailText(core?.fail_reason)}${held>0&&salvage>0?' · 等待回收':''}`);
+        setNotice(`装配失败 · ${assemblyFailText(core?.fail_reason)}${held>0&&salvage>0?' · 等待回收':''}`);
       }
     }
   },[frame.assemblies,piloted?.team,piloted?.role]);
-  const robotsRef=useRef(frame.robots);
-  robotsRef.current=frame.robots;
   // The spin rate depends on the hardware table, which is static for a match.
   const frameRef=useRef(frame);
   frameRef.current=frame;
@@ -813,7 +794,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   useEffect(()=>{
     const r=robotRef.current;
     if(!enabled||!r||!r.alive)return;
-    const aim={yaw:r.aim??r.heading??0,pitch:Math.min(PITCH_MAX,Math.max(PITCH_MIN,r.pitch??0))};
+    const aim={yaw:r.aim??r.heading??0,pitch:Math.min(PITCH_MAX,Math.max(minPitch,r.pitch??0))};
     input.current={...aim};
     view.current={...aim};
     sent.current=wrap(aim.yaw);
@@ -848,8 +829,6 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       lastEventTick.current=Math.max(lastEventTick.current,event.tick);
       const e=event as MatchEvent&{amount?:number;remote?:boolean;difficulty?:number;first?:boolean;income_per_10s?:number;units?:number;gripper?:boolean};
       if(cardRef.current)continue;
-      // BroadcastHud owns the full referee cards, including their original
-      // emblem, team, title, reward chips and event-specific lifetime.
       if(e.robot===robot.id){
         if(e.type==='ammo_purchase'||e.type==='ammo_refused'){
           buyPending.current=0;
@@ -870,8 +849,13 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         if(e.type==='unit_pickup_restowed')setNotice('夹爪中的能量单元已归仓');
         if(e.type==='launcher_installed')setNotice('42 mm 发射机构已定装');
         if(e.type==='launcher_removed')setNotice('42 mm 发射机构已拆除');
+        if(e.type==='rune_hit'&&e.team===robot.team){
+          const hit=runeHitReport(e);
+          if(hit){setReport(hit);lastReport.current=time;}
+        }
       }
-      if(e.team===robot.team){
+      // The referee publishes core state per team. Only the heavy operates it.
+      if(robot.role==='heavy'&&e.team===robot.team&&(!e.robot||e.robot===robot.id)){
         if(e.type==='assembly_start'||e.type==='assembly_refused'){
           assemblyOrder.current=null;
           setNotice(e.type==='assembly_start'?`${e.difficulty} 级装配开始 · 就位后按步骤操作`:`装配未执行 · ${assemblyRefusedText(e.reason)}`);
@@ -879,12 +863,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         if(e.type==='assembly_units_recovered')setNotice(`科技核心已回收 ${e.units} 个能量单元`);
         if(e.type==='assembly_unit_extracted')setNotice('能量单元已取出 · 本次装配失败');
         if(e.type==='core_overload')setNotice('科技核心过载 · 运动路径受阻，请让出空间');
-        if(e.type==='rune_hit'&&e.robot===robot.id){
-          setReport(runeHitReport(e));lastReport.current=time;
-        }
-        if(e.type==='rune_reset')setNotice('能量机关进度重置 · 重新击打亮起的装甲');
-        if(e.type==='rune_timeout')setNotice('能量机关激活超时');
-        if(e.type==='rune_activated')setNotice('己方激活能量机关');
+        if(e.type==='assembly_success')setNotice(`${e.difficulty} 级装配完成`);
       }
       if(e.type==='destroy'&&e.killer===robot.id){
         setReport('击毁敌方机体');lastReport.current=time;
@@ -944,7 +923,6 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const pose=live.robots.find(r=>r.id===activeId);
       if(!pose||pose.team!==team||pose.slot!==slot||pose.alive!==seat.alive||pose.red_card!==seat.red_card)return;
       robotRef.current=pose;
-      robotsRef.current=live.robots;
       frameRef.current=live;
     }
     let flushTimer=0,edge=false,lastSample=0;
@@ -1009,7 +987,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       resumeRevive.current=false;
     }
     sent.current=null;
-    const startAim=()=>{const robot=robotRef.current;return {yaw:robot?.aim??robot?.heading??0,pitch:Math.min(PITCH_MAX,Math.max(PITCH_MIN,robot?.pitch??0))};};
+    const startAim=()=>{const robot=robotRef.current;return {yaw:robot?.aim??robot?.heading??0,pitch:Math.min(PITCH_MAX,Math.max(minPitch,robot?.pitch??0))};};
     if(!input.current)input.current=startAim();
     if(!view.current)view.current={...input.current};
     const send=async():Promise<void>=>{
@@ -1033,7 +1011,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         lastSample=now;
         jump.current={stage:'idle',at:0,seen:false};
         const leaseAction:PilotAction=assemblyExitLeft(pose,live.time)>0&&!frozenRef.current&&!openRef.current
-          ?command(heldAim.yaw,heldAim.pitch,keys.current,0,{fire:false,boost:false,limit:robot.power_limit})
+          ?command(heldAim.yaw,heldAim.pitch,keys.current,0,{minPitch,fire:false,boost:false,limit:robot.power_limit})
           :{move:[0,0],aim:wrap(heldAim.yaw),pitch:heldAim.pitch,fire:false,brake:true};
         // Immediate respawn: one paid order, then the engine revives at the next rules tick.
         if(revive.current){revive.current=false;if(!cardRef.current)leaseAction.revive=true;}
@@ -1047,32 +1025,30 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       dirty.current=false;
       // The aim itself is integrated by the cockpit's own animation frame (`steerAim` below), which
       // runs on every rendered frame instead of on this tick: the view must not wait for a send.
-      const pitch=Math.min(PITCH_MAX,Math.max(PITCH_MIN,view.current?.pitch??current.pitch));
+      const pitch=Math.min(PITCH_MAX,Math.max(minPitch,view.current?.pitch??current.pitch));
       // The frame loop owns the commanded angle; a send that beats it starts from the raw input so
       // the first command of an engagement is never a stale one.
       const aimNow=sent.current??wrap(current.yaw);
-      // Lock against the gun/camera pose the pilot is actually looking through, not the raw mouse
-      // target: while the turret slews the input can point at a plate that is still off screen.
-      const lockView=pilotLens(robot)??{yaw:robot.aim??robot.heading??current.yaw,pitch:Math.min(PITCH_MAX,Math.max(PITCH_MIN,robot.pitch??current.pitch))};
+      // Video loss masks the HUD. The detector remains on its physical mount.
       const videoAvailable=pilotMask(robot,frameRef.current.time)===null&&pilotMask(pose,live.time)===null;
       const runeAim=runeModeRef.current&&runeOperator(pose);
-      const tracking=videoAvailable&&assistTracking(keys.current,touch);
-      const target=runeAim&&tracking?lockRune(pose,live,lockView,runeLock.current,FPV_EYE_LIFT,pilotLens(robot)?.eye??tdtLockOrigins(pose)?.eye):null;
+      const tracking=visionSight.id===pose.id&&assistTracking(keys.current,touch);
+      const target=runeAim&&tracking?lockRune(pose,live,visionSight,runeLock.current):null;
       runeLock.current=target;
       const shot=runeShot.current;
       if(shot&&(!target||shot.arm!==target.arm||shot.hit_deadline!==target.hit_deadline||
           shot.pair_deadline!==target.pair_deadline||shot.last_shot_time!==pose.last_shot_time))runeShot.current=null;
-      let assisted=!runeAim&&tracking
-        ?lockTarget(robot,robotsRef.current,frameRef.current.court,lockView,frameRef.current,lockId.current)
+      const assisted=!runeAim&&tracking
+        ?lockTarget(pose,live,lockId.current)
         :null;
       // Warm the assist before the pilot reaches for it. The first right-click of a match used to
       // pay for the whole geometry chain compiling (10.8 ms on the first call, 1 ms warm, and the
       // browser is slower than the benchmark), which read as a hitch exactly once per match.
       // A dozen calls spread over a dozen send ticks costs a millisecond each and lands while
       // nobody is aiming yet.
-      if(!runeAim&&videoAvailable&&!tracking&&assistWarm.current<12&&frameRef.current){
+      if(!runeAim&&!tracking&&assistWarm.current<12&&frameRef.current){
         assistWarm.current++;
-        try{lockTarget(robot,robotsRef.current,frameRef.current.court,lockView,frameRef.current,lockId.current);}catch{/* prewarm only */}
+        try{lockTarget(pose,live,lockId.current);}catch{/* prewarm only */}
       }
       const next=assisted?{id:assisted.id,distance:assisted.distance,side:assisted.side}:null;
       lockId.current=next?.id??null;
@@ -1082,10 +1058,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       // snapping, so releasing the button never jumps the camera.
       if(assisted||target){
         const blend=Math.min(1,LOCK_FOLLOW*elapsed);
-        current.yaw=wrap(current.yaw+shortest(current.yaw,lockView.yaw)*blend);
-        // TDT's fixed camera cannot supply the gun elevation on assist release.
-        const followPitch=robot.model_slot===2774?robot.pitch:lockView.pitch;
-        current.pitch+=(Math.min(PITCH_MAX,Math.max(PITCH_MIN,followPitch))-current.pitch)*blend;
+        current.yaw=wrap(current.yaw+shortest(current.yaw,pose.aim)*blend);
+        current.pitch+=(Math.min(PITCH_MAX,Math.max(minPitch,pose.pitch))-current.pitch)*blend;
         sent.current=wrap(current.yaw);
       }
       const aim=sent.current??aimNow;
@@ -1153,8 +1127,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const heatFits=robot.overheated||robot.heat_permanent_lock
         ? false
         : (robot.max_heat||0)<=0||robot.heat+reserve<=robot.max_heat;
-      let action=command(aim,pitch,keys.current,spin,{stick:stick.current,fire:wantsFire&&heatFits,boost,limit:robot.power_limit||100,
-        heavyFollow:robot.role==='heavy'&&!openRef.current&&!assemblyOpen.current&&!keepRaised&&!(robot.dual_launcher&&wantsFire),
+      let action=command(aim,pitch,keys.current,spin,{minPitch,stick:stick.current,fire:wantsFire&&heatFits&&(!robot.dual_launcher||keepRaised),boost,limit:robot.power_limit||100,
+        driveYaw:armDriveYaw(pose),
+        heavyFollow:robot.role==='heavy'&&!openRef.current&&!assemblyOpen.current&&!keepRaised,
         legHeight,jump:leap,climb:stepClimbFor(live,pose)>0&&inBalanceStance(pose,foldWanted.current),twoWheels:!!legs});
       if(target){
         if(runeShot.current&&!heatFits){runeShot.current=null;setNotice('热量保护 · 本次未发射');}
@@ -1164,6 +1139,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       // A panel releases the controls; an assembly below pins its own pose.
       if(openRef.current)delete action.heading;
       if(pose.transform_allowed&&foldWanted.current!==null)Object.assign(action,{transform:foldWanted.current});
+      // With the head locked over a wheel, steer the chassis under it so W
+      // still follows the requested view. Leave manual spin in charge of yaw.
+      if(pose.model_slot===2733&&action.heading!==undefined&&(foldWanted.current===true||(pose.transform_progress??0)>0)){
+        action.heading=wrap(aim-OMNI_TUNNEL_YAW);
+      }
       // The pilot starts exactly one operation on a selected core. The engine
       // moves the joints and publishes when the next operation is available.
       if(robot.role==='heavy'){
@@ -1242,11 +1222,12 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           if(grab)setNotice(current=>current===waiting?'':current);
         }
       }
-      // Repeat a switch only until the referee confirms it. Both buttons
-      // select an explicit enhancement state, including returning to normal.
+      // Repeat a switch only until the referee confirms it.
       const stance=postureWanted.current;
       if(stance&&robot.role==='sentry'&&!cardRef.current){
-        if(robot.posture===stance.posture&&!!robot.posture_enhanced===stance.posture_enhanced)postureWanted.current=null;
+        const budget=postureWindow(pose,stance.posture,live.time);
+        if((pose.posture===stance.posture&&!!pose.posture_enhanced===stance.posture_enhanced)||
+          budget.cooldown>0||stance.posture_enhanced&&budget.enhancedLeft===0)postureWanted.current=null;
         else{action.posture=stance.posture;action.posture_enhanced=stance.posture_enhanced;}
       }
       // Hand the commanded angle to the camera; it is the single source both the eye and the gun use.
@@ -1271,16 +1252,13 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         // short, so the trigger is refused until the crosshair sits on a reachable point.
         else{lobShot.current=null;action.fire=false;}
       }
-      // Tracking never requests a round. A latched mount stays up between
-      // shots, while momentary fire still retracts on release.
-      if(keepRaised||(robot.dual_launcher&&heldFire&&!heatFits&&!assemblyOpen.current&&(!lobRef.current||action.aim_point))){
-        action.track_launcher=true;
-      }
+      if(keepRaised)action.track_launcher=true;
       if(offline){
         const point=action.aim_point??assisted?.plate?.point;
         if(point)Object.assign(action,trainingAim(live,robot,point));
         delete action.aim_point;
       }
+      if(!offline&&assisted?.plate)action.assist_face=assisted.plate.face;
       return dispatch(action,assisted?.id);
     };
     const interactive=(target:EventTarget|null)=>!!(target as HTMLElement|null)?.closest?.('button,select,input,textarea,a,[role="button"]');
@@ -1306,7 +1284,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(keys.current.has('ArrowRight'))aim.yaw+=KEY_YAW_RATE*ramp*dt;
       if(keys.current.has('ArrowUp'))aim.pitch+=KEY_PITCH_RATE*ramp*dt;
       if(keys.current.has('ArrowDown'))aim.pitch-=KEY_PITCH_RATE*ramp*dt;
-      aim.pitch=Math.min(PITCH_MAX,Math.max(PITCH_MIN,aim.pitch));
+      aim.pitch=Math.min(PITCH_MAX,Math.max(minPitch,aim.pitch));
       // Consume the entire sample. Rust limits the physical gun once; a second
       // rate limiter here used to keep the camera moving after the mouse stopped.
       sent.current=wrap(aim.yaw);
@@ -1333,7 +1311,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         const robot=current.robots.find(r=>r.id===activeId);
         const continuous=generation===live?.generation&&snapshot&&current.tick>snapshot.tick;
         if(continuous&&snapshot&&pose?.alive&&robot?.alive&&robot.hp<pose.hp&&!robot.red_card){
-          const angle=impactSector(live?.events??current.events,robot,view.current?.yaw??robot.aim,snapshot.tick);
+          const angle=impactSector(live?.events??current.events,robot,armDriveYaw(robot)??view.current?.yaw??robot.aim,snapshot.tick);
           impactPulse.current?.({tick:current.tick,angle});
         }
         pose=robot;
@@ -1343,7 +1321,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       }
       if(headingRef.current&&pose){
         const heading=baseHeading+turn*(turn&&live?liveAlpha(live):1);
-        const angle=Math.round((heading-(view.current?.yaw??pose.aim))*180/Math.PI);
+        const angle=Math.round(shortest(armDriveYaw(pose)??view.current?.yaw??pose.aim,heading)*180/Math.PI);
         if(drawn!==angle){
           headingRef.current.setAttribute('transform',`rotate(${angle} 48 48)`);
           drawn=angle;
@@ -1409,6 +1387,24 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       else setNotice('按住 I 取矿：机械臂对准能量单元后会自动夹取');
       nudgeNow(performance.now());
     };
+    const openPosture=(button?:HTMLElement)=>{
+      const robot=robotRef.current,live=frameRef.current;
+      if(!isLive()||openRef.current||postureWheel.current||!robot?.alive||robot.red_card||
+        robot.role!=='sentry'||frameSeason(live)!=='2027'||isLeague(live))return;
+      if(button&&!surface)return;
+      const anchor=button&&surface?touchWheelBounds(button.getBoundingClientRect(),surface.getBoundingClientRect()):undefined;
+      keys.current.delete('MouseLeft');keys.current.delete('Space');
+      if(!touch)keys.current.delete('MouseRight');
+      tapFire.current=false;runeShot.current=null;
+      nudgeNow(performance.now());
+      setPosturePanel({anchor});
+      interfaceAudio?.ui('open');
+    };
+    const finishPosture=()=>{
+      const pick=postureWheel.current?.selection;
+      if(pick&&isLive()&&!document.hidden)choosePosture(pick.id,pick.boost);
+      else setPosturePanel(false);
+    };
     const onKeyDown=(event:KeyboardEvent)=>{
       const code=driveCode(event);
       if(!isLive()||event.altKey||event.metaKey||event.ctrlKey||event.repeat||event.isComposing)return;
@@ -1416,6 +1412,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       const serialJump=serialJumpKey(robotRef.current?.model_slot,{code,repeat:event.repeat,ctrlKey:event.ctrlKey,altKey:event.altKey,metaKey:event.metaKey,isComposing:event.isComposing});
       if((event.target as HTMLElement|null)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
       if(openRef.current)return;
+      if(postureWheel.current&&!CHASSIS_KEYS.includes(code))return;
       if(interactive(event.target)&&(code==='Space'||serialJump))return;
       if(cardRef.current&&(frozenRef.current||code==='KeyY'||code==='KeyO'||code==='KeyH'||code==='KeyI'))return;
       if(isLeague(frameRef.current)){
@@ -1473,7 +1470,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
             }
           }
           stand(!standWanted.current);
-          setNotice(standWanted.current?'保持起身 · 按住开火才发射':'已关闭保持起身');
+          setNotice(standWanted.current?'正在起身 · 对准后可开火':'正在躺下');
           nudgeNow(performance.now());
           return;
         }
@@ -1521,7 +1518,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         nudgeNow(performance.now());
         return;
       }
-      // R controls the heavy's 2.5x mechanical sight.
+      // R controls the heavy's mechanical sight.
       if(code==='KeyR'&&!event.repeat&&robotRef.current){
         const robot=robotRef.current;
         if(!lobActive(robot)){
@@ -1553,13 +1550,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         setStore({mode:'remote',tab:canOrderAmmo(robot,frameRef.current)?'ammo':'heal',amount:0});
         return;
       }
-      // Y: the 2027 sentry picks its stance from a small board, so the three options are readable
-      // instead of a hidden hotkey pair the pilot has to memorise.
-      if(code==='KeyY'&&!event.repeat){
-        const robot=robotRef.current;
-        if(!robot||robot.role!=='sentry'||!robot.alive||frameSeason(frameRef.current)!=='2027')return;
-        openBoard(event);
-        setPosturePanel(true);
+      if(code==='KeyY'&&!touch&&robotRef.current?.role==='sentry'){
+        event.preventDefault();
+        openPosture();
         return;
       }
       // Space is the jump of a wheel-legged chassis; everywhere else it stays the trigger.
@@ -1574,6 +1567,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         return;
       }
       if(!HELD_KEYS.includes(code))return;
+      if(code==='Space'&&needsStand())return;
       // Integrate up to each transition using the *old* keys. A tap entirely
       // between two draws still turns for its actual held time.
       if(turnKeys.has(code))steerAim(performance.now());
@@ -1584,6 +1578,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     };
     const onKeyUp=(event:KeyboardEvent)=>{
       const code=driveCode(event);
+      if(code==='KeyY'&&!touch){finishPosture();return;}
       if(!HELD_KEYS.includes(code))return;
       if(turnKeys.has(code))steerAim(performance.now());
       keys.current.delete(code);
@@ -1600,9 +1595,12 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     const moveEvent=typeof PointerEvent==='undefined'?'mousemove':'pointermove';
     const onMove=(event:MouseEvent)=>{
       const current=input.current;
-      if(!surface||document.pointerLockElement!==surface||!canLook()||!current)return;
+      if(!surface||!canLook()||!current)return;
       if('pointerType' in event&&event.pointerType!=='mouse')return;
-      if(!applyMouseMotion(current,event,lobRef.current?1/LOB_SCALE:1,mouseScale))return;
+      const captured=document.pointerLockElement===surface;
+      if(postureWheel.current){if(!touch)postureWheel.current.move(event,captured);return;}
+      if(!captured)return;
+      if(!applyMouseMotion(current,event,lobRef.current?1/LOB_SCALE:1,mouseScale,minPitch))return;
       // Publish to the FPV eye before the next scene draw, even when its RAF runs
       // before the cockpit RAF. Only network delivery is coalesced.
       steerAim(performance.now());
@@ -1613,7 +1611,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       // The right button is the aim assist and the middle one would start autoscroll, so neither
       // may reach the browser — even when the pointer happens to sit over a HUD chip.
       if(event.button===1||event.button===2)event.preventDefault();
-      if(!canLook()||posturePanelRef.current||interactive(event.target))return;
+      if(!canLook()||postureWheel.current||interactive(event.target))return;
       if(document.pointerLockElement!==surface){
         // This trusted mouse gesture is exclusively for acquisition. A press that began
         // outside the lock must not fire after the asynchronous lock change.
@@ -1625,12 +1623,13 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     const press=(button:number)=>{
       if(deadRef.current||!canLook())return;
       if(button===0){
+        if(needsStand())return;
         if(runeModeRef.current){
           const live=feed.current.frame,robot=live?.robots.find(r=>r.id===activeId);
-          if(!live||!robot||pilotMask(robot,live.time)||countdownClock.current!==undefined)return;
+          if(!live||!robot||robot.red_card||visionSight.id!==robot.id||countdownClock.current!==undefined)return;
           if(!keys.current.has('MouseRight')){setNotice(touch?'先开启自瞄，再点开火追踪亮靶':'能量机关自瞄 · 按住右键追踪亮靶');return;}
-          const target=lockRune(robot,live,pilotLens(robot)??{yaw:robot.aim,pitch:robot.pitch},runeLock.current,FPV_EYE_LIFT,pilotLens(robot)?.eye??tdtLockOrigins(robot)?.eye);
-          if(!target||robot.last_shot_time===undefined){setNotice('未锁定己方亮靶');return;}
+          const target=lockRune(robot,live,visionSight,runeLock.current);
+          if(!target||robot.last_shot_time===undefined){if(!pilotMask(robot,live.time))setNotice('未锁定己方亮靶');return;}
           if(robot.ammo<=0&&!fortressReserve(live,robot)){setNotice('弹量为零 · 按 O 购买弹药');return;}
           if(touch)keys.current.add('MouseLeft');
           runeShot.current={...target,last_shot_time:robot.last_shot_time};
@@ -1698,7 +1697,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       hadLock=own;setLocked(own);
       if(own)setLockError(false);
       // Escape can be consumed by the browser. A deliberate release clears hadLock first.
-      if(lost&&canLook())requestMenu();
+      if(lost&&postureWheel.current)setPosturePanel(false);
+      else if(lost&&canLook())requestMenu();
     };
     function stop(){
       if(disposed)return;
@@ -1720,6 +1720,17 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     document.addEventListener(moveEvent,onMove);
     if(!touch)surface?.addEventListener('mousedown',onDown);
     if(touch)touchPilot.current={
+      posture(phase,event){
+        if(phase==='cancel'||!event){setPosturePanel(false);return;}
+        if(phase==='start'){
+          sampleTouchInput();
+          openPosture(event.currentTarget);
+          return;
+        }
+        // The release can be the last position of a fast swipe. Sample it before committing.
+        postureWheel.current?.move(event.nativeEvent,false);
+        if(phase==='end')finishPosture();
+      },
       arm(order){
         if(order==='release'){
           heavyHold.current.pick=false;
@@ -1745,19 +1756,19 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         setBoostOn(active);
         nudgeNow(performance.now());
       },
-      toggleAssist(){if(keys.current.has('MouseRight'))release(2);else press(2);},
+      toggleAssist(){if(postureWheel.current)return;if(keys.current.has('MouseRight'))release(2);else press(2);},
       move(x,y){
         const transition=stickEdge(stick.current,x,y);
         stick.current=x||y?[x,y]:undefined;
         if(transition&&canLook())nudgeNow(performance.now());
       },
-      trigger(button,down){if(down)press(button);else release(button);},
+      trigger(button,down){if(!down)release(button);else if(!postureWheel.current)press(button);},
       look(x,y){
         const current=input.current;
-        if(!current||!canLook())return;
+        if(!current||postureWheel.current||!canLook())return;
         const sensitivity=2.1*mouseScale/(lobRef.current?LOB_SCALE:1);
         current.yaw+=x*YAW_SENSITIVITY*sensitivity;
-        current.pitch=Math.min(PITCH_MAX,Math.max(PITCH_MIN,current.pitch-y*PITCH_SENSITIVITY*sensitivity));
+        current.pitch=Math.min(PITCH_MAX,Math.max(minPitch,current.pitch-y*PITCH_SENSITIVITY*sensitivity));
         steerAim(performance.now());dirty.current=true;flush();
       },
     };
@@ -1799,12 +1810,12 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(event.repeat||event.altKey||event.ctrlKey||event.metaKey||frame.status==='finished')return;
       if(!menu&&(event.target as HTMLElement|null)?.closest?.('input,textarea,select,[contenteditable="true"]'))return;
       const esc=event.code==='Escape';
-      if(!esc&&event.code!=='KeyP'&&!(event.code==='KeyY'&&posturePanel)&&!(event.code==='KeyI'&&assembly))return;
+      if(!esc&&event.code!=='KeyP'&&!(event.code==='KeyI'&&assembly))return;
       event.preventDefault();
       if(event.isTrusted)interfaceAudio?.ui(confirming||menu||(event.code!=='KeyP'&&(store||assembly||posturePanel))?'back':'open');
       if(confirming){setConfirming(false);return;}
       if(menu){resume(false);return;}
-      if((esc||event.code==='KeyY'||event.code==='KeyI')&&(store||assembly||posturePanel)){closeBoards();return;}
+      if((esc||event.code==='KeyI')&&(store||assembly||posturePanel)){closeBoards();return;}
       requestMenu();
     };
     window.addEventListener('keydown',onKey);
@@ -1847,7 +1858,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const validAmount=storeAmount>0&&storeAmount<=storeMax&&storeAmount%batch===0;
   const healCost=remoteHealCostFor(frame);
   const disengage=disengageWait(frame,piloted);
-  const reviveCost=reviveCostFor(frame,piloted);
+  const reviveCost=reviveCostFor(frame,piloted),buyWait=reviveWait(frame,piloted);
   // 2027 assembly orders: the rulebook unlocks one more level per minute of match time, each level
   // needs the previous one finished, level 4 only ever completes once, and the arm must carry a
   // core (two for the borrowed-core level).
@@ -1984,7 +1995,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   }
 
   function buyRevive(){
-    if(!enabled||!piloted||piloted.alive||card)return;
+    if(!enabled||!piloted||piloted.alive||card||buyWait>0)return;
     if(gold<reviveCost){setNotice(`金币不足：立即复活需 ${reviveCost} 金币（现有 ${Math.round(gold)}）`);return;}
     revive.current=true;
     setNotice(`正在申请立即复活 · ${reviveCost} 金币`);
@@ -2004,14 +2015,18 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     setFreePicked(true);
   }
 
-  // The board closes on a choice and hands the pointer back, so a stance switch is one keypress and
-  // one click instead of a trip through the mouse look.
+  // The key listener outlives individual HUD frames. Validate at release, including
+  // cooldowns that expired (or started) while the wheel was open.
   function choosePosture(value:Posture,enhanced:boolean){
-    if(!enabled||!piloted||!sentry||dead||card)return;
-    const budget=postureWindow(piloted,value,frame.time);
-    if(budget.cooldown>0||enhanced&&budget.enhancedLeft===0)return;
-    postureWanted.current={posture:value,posture_enhanced:enhanced};
     setPosturePanel(false);
+    const live=feed.current.frame,robot=live?.robots.find(r=>r.id===activeId);
+    if(!runningRef.current||!live||!robot?.alive||robot.role!=='sentry'||robot.red_card||isLeague(live))return;
+    const budget=postureWindow(robot,value,live.time);
+    if(budget.cooldown>0){setNotice(`姿态切换冷却 · ${budget.cooldown.toFixed(1)} s`);return;}
+    if(enhanced&&budget.enhancedLeft===0){setNotice(`强化${POSTURE_NAMES[value]}时间已用尽`);return;}
+    if(robot.posture===value&&!!robot.posture_enhanced===enhanced)return;
+    postureWanted.current={posture:value,posture_enhanced:enhanced};
+    nudge.current?.(performance.now());
     setNotice(`已选择${enhanced?'强化':''}${POSTURE_NAMES[value]}姿态`);
   }
 
@@ -2032,6 +2047,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       {confirming&&<><button onClick={()=>setConfirming(false)}>返回</button><button onClick={exitMatch}>{lan?'确认退出驾驶':'确认结束比赛'}</button></>}
     </div>
   </div>;
+  // Only the occupied seat gets this instrument. A spectator riding the same lens has no pilot lease.
+  const ore=heavyOreProgress(frame,piloted);
+  const oreGauge=ore&&<OreGauge job={ore}/>;
   const deadlines=assembling&&coreState?coreState.cores.flatMap(c=>pairDeadlines(coreState,c.core,frame.time)
     .map(d=>`${coreName(c.core)} 步骤 ${d.step} · ${d.left.toFixed(1)} s`)):[];
   const guide=assembling&&coreState?`${atAssembly?'按 I 操作科技核心':`返回装配区 · 还剩 ${Math.max(0,coreState.buffer_until+15-frame.time).toFixed(1)} s`}${deadlines.length?' · '+deadlines.join(' / '):''}`
@@ -2041,7 +2059,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   // reserve first. The on-board count is unchanged until the reserve runs out.
   const reserve=ammoKind(piloted)?Math.floor(fortressReserve(frame,piloted)/(is42(piloted.role)?10:1)):0;
   return <>
-    {touch&&!modal&&<TouchControls league={league} boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing}/>}
+    {touch&&!modal&&<TouchControls league={league} boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing} choosingPosture={!!posturePanel}/>}
     {preparing&&!broadcastCountdown&&!card&&<DriveStart robot={piloted} countdown={countdown} legs={!!legsFor} climb={climbMode}
       armed={!!ammoKind(piloted)&&(piloted.role!=='heavy'||piloted.launcher==='installed'||piloted.launcher==='fitted'&&teamLauncherUnlocked)}/>}
     {card&&<div className="pilot-penalty red" role="status">
@@ -2053,7 +2071,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
     </div>}
     {(!preparing||countdown!==null)&&!card&&<>
       {!preparing&&lob&&!dead&&<div className="pilot-scope" aria-label="吊射机械瞄具">
-        {/* The tube is modelled in 3D and the lens pass in `sight.tsx` magnifies its bore; the cross
+        {/* The glass is modelled in 3D and the lens pass in `sight.tsx` magnifies its bore; the cross
             itself is UI, so it stays a one-pixel hairline at any resolution and any magnification. */}
         <div className="pilot-lob-cross" aria-hidden="true">
           <svg viewBox="0 0 200 200">
@@ -2074,11 +2092,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         </div>
       </div>}
       {!dead&&<>
-        {!lob&&!modal&&<RoleInstruments robot={piloted} frame={frame} legs={!!legsFor} climb={climbMode} standing={standing}
+        {!lob&&!modal&&<RoleInstruments robot={piloted} frame={frame} legs={!!legsFor} climb={climbMode} standing={standing} choosingPosture={!!posturePanel}
           spinning={spinning} climbing={climbing} boost={boostActive} jumping={jumping} landing={jump.current.stage==='land'}
           high={jump.current.mode==='high'} marks={!!jumpMarks?.current} units={unitsOnBoard(piloted)} canBuy={canBuy} assembly={!!assembling}/>}
-        {!preparing&&<AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
-          {!league&&runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
+        {!preparing&&!posturePanel&&<AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
+          {!mask&&!league&&runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
             {!touch&&<kbd>{keyLabel('KeyQ')}</kbd>}{runeMode?tr('能量机关自瞄','能量機關自瞄','Rune aim','ルーン照準'):tr('装甲板自瞄','裝甲板自瞄','Armor aim','装甲照準')}
             {runeMode&&<em>{!spinKeys.has('MouseRight')?(touch?'开启自瞄 · 点按开火':'右键追踪 · 左键单发'):touch&&!triggerHeld?'自瞄待命 · 点按开火':runeLock.current?'预测追踪中':'等待亮靶'}</em>}
           </div>}
@@ -2099,12 +2117,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         {jumping&&<div className="pilot-jump"><i/>{jump.current.stage==='crouch'?'下蹲蓄力':piloted.grounded===false?'腾空'
           :jump.current.stage==='land'?'腿部缓冲':jump.current.seen?'落地缓冲':'等待起跳'}</div>}
         {climbing&&!jumping&&<div className="pilot-jump"><i/>{stepActive?'正在登阶':'登阶模式 · 抵住台阶自动抬腿上台阶'}</div>}
-        {lob&&!dead&&<div className="pilot-scope-label">吊射 2.5×{lobReach}{lobShot.current?' · 抬炮中':''}{touch?' · 再点吊射收镜':' · R 收镜'}</div>}
+        {lob&&!dead&&<div className="pilot-scope-label">吊射 {LOB_SCALE}×{lobReach}{lobShot.current?' · 抬炮中':''}{touch?' · 再点吊射收镜':' · R 收镜'}</div>}
         {heatBlocked&&!heatLocked&&!dead&&triggerHeld&&<div className="pilot-heatlock">热量保护 · 暂停射击</div>}
       </div>
-      {!dead&&!modal&&<div className="pilot-prompts">
-        <WorkProgress robot={piloted} standing={standing}/>
-        {!league&&<RuneProgress frame={frame} robot={piloted} hold={runePress.current.progress(performance.now())}/>}
+      {!dead&&!modal&&!posturePanel&&<div className="pilot-prompts">
+        {oreGauge??<LauncherProgress robot={piloted} standing={standing}/>}
         {report&&<div className="pilot-notice" role="status">{report}</div>}
         {notice?<div className="pilot-notice" role="status"><i/>{pilotPrompt(notice)}</div>
           :report?null
@@ -2117,27 +2134,21 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       {clearing&&<div className="pilot-evacuate" role="status">
         <strong>装配中战亡 · 脱离科技核心 {Math.ceil(exitLeft)} s</strong>
         <span>{touch?'摇杆移动 · 滑动转向':movement()+' 移动 · 鼠标转向'} · 发射机构已断电</span>
-        <span>{freePicked?'已选择免费复活':touch?'免费复活':'Y 免费复活'} {respawnLeft} s · {touch?'点暂停购买复活':'P 购买复活'}</span>
+        <span>{freePicked?'已选择免费复活':touch?'免费复活':'Y 免费复活'} {respawnLeft} s · {buyWait>0?`${buyWait} 秒后可买活`:touch?'点暂停购买复活':'P 购买复活'}</span>
       </div>}
       {frozen&&!menu&&<RespawnPanel league={league} touch={touch} robot={piloted} respawnLeft={respawnLeft} respawnShare={respawnShare}
-        gold={gold} reviveCost={reviveCost} freePicked={freePicked} onBuy={buyRevive} onFree={pickFreeRevive}
+        gold={gold} reviveCost={reviveCost} buyWait={buyWait} freePicked={freePicked} onBuy={buyRevive} onFree={pickFreeRevive}
         fast={fastRespawn} notice={notice}/>}
     </>}
     {menu&&<DriveMenu league={league} portrait={portrait} lan={lan} robot={piloted} sensitivity={sensitivity} paused={paused} canBuy={canBuy} atSupply={inSupply(piloted,frame)} masked={card} legs={!!legsFor}
-      climb={climbMode} sentry={sentry} clearing={clearing} gold={gold} reviveCost={reviveCost}
+      climb={climbMode} sentry={sentry} clearing={clearing} gold={gold} reviveCost={reviveCost} buyWait={buyWait}
       fullscreen={fullscreen} onFullscreen={onFullscreen} sound={sound} onSound={onSound}
       onResume={resume} onWatch={onWatch} confirming={confirming} onConfirm={setConfirming} onExit={exitMatch}/>}
-    {enabled&&posturePanel&&sentry&&!card&&!dead&&<>
-      <div className="pilot-backdrop" onClick={()=>setPosturePanel(false)}/>
-      <div className="pilot-panel pilot-posture" role="dialog" aria-label="更换哨兵姿态">
-        <div className="pilot-heading"><ShieldCheck size={14}/><span>哨兵姿态</span><em>当前 {POSTURE_NAMES[piloted.posture??'move']}{piloted.posture_enhanced?' · 强化':''}{!touch&&' · Y 关闭'}</em>
-          <button className="pilot-x" onClick={()=>setPosturePanel(false)} aria-label="关闭姿态面板">✕</button></div>
-        <PostureChoices robot={piloted} time={frame.time} choose={choosePosture}/>
-      </div>
-    </>}
+    {enabled&&posturePanel&&sentry&&!card&&!dead&&
+      <PostureWheel ref={postureWheel} robot={piloted} time={frame.time} anchor={posturePanel.anchor}/>}
     {enabled&&assembly&&heavy&&!card&&!dead&&assembling&&coreState&&<>
       <div className="pilot-backdrop drive-core-shade" onClick={closeAssembly}/>
-      <CoreConsole robot={piloted} s={coreState} time={frame.time} selected={selectedCore.current} work={coreJob.current}
+      <CoreConsole robot={piloted} s={coreState} progress={oreGauge} time={frame.time} selected={selectedCore.current} work={coreJob.current}
         onSelect={side=>operateCore(null,side)} onWork={job=>operateCore(job)}
         onExtract={orderExtract} onClose={closeAssembly} notice={pilotPrompt(notice)}/>
     </>}

@@ -1,4 +1,5 @@
 import {terrainHeight} from '../terrain';
+import {balanceInfantry,inBalanceStance} from '../pilotHud';
 import type {Court,Frame,Robot,RobotHardware,TeamId} from '../types';
 
 // Coordinates and crossing clearances for local navigation.
@@ -10,7 +11,7 @@ type Field=Court&{
   forbidden:(Wall&{kind:string;owner:TeamId|null})[];
   outposts:Record<TeamId,Point>;
 };
-type Link='tunnel'|'steps'|'road'|'drop';
+type Link='tunnel'|'steps'|'road'|'drop'|'highland'|'farRoof';
 type Leg={to:Point;link?:Link};
 type Edge=Leg&{weight:number};
 type Crossing={a:Point;b:Point;kind:Link;reverse?:boolean;jumped?:number};
@@ -25,7 +26,15 @@ const turns:Point[]=[
   [12.05,13.55],[12.15,11.85],[12.1,10.45],[12.35,4.8],[10.85,6],[10.85,9.5],[13.7,4.85],[14.9,4.85],
 ];
 const tunnels=[['road_tunnel',.93,.44],['near_tunnel',1.75,.66],['far_tunnel',1.65,1.55]] as const;
-const canClimb=(r:Robot)=>r.model_slot===305||r.model_slot===2771||(r.step_climb_m??0)>=.2;
+// Distance to the face in metres, time to contact in seconds and minimum
+// clearance for the front plate. Keep these in sync with Nav::traverse.
+const jumps={
+  steps:{face:1.05,seconds:.39,minimum:.40},
+  road:{face:1.09,seconds:.39,minimum:.37},
+  highland:{face:1.40,seconds:.47,minimum:.55},
+  farRoof:{face:2.05,seconds:.41,minimum:.50},
+} as const;
+const canClimb=(r:Robot)=>balanceInfantry(r.model_slot)||r.model_slot===2771||(r.step_climb_m??0)>=.2;
 export const rm26=(r:Robot)=>[2736,2737,2738,2775,2776].includes(r.model_slot??r.slot);
 
 // The worker sends dimensions and field limits once, with the initial frame.
@@ -104,22 +113,43 @@ export class Course{
     const nodes=[...a.navigation.nodes];
     const add=(p:Point,q:Point,kind:Link)=>{
       nodes.push(p,q);
-      this.links.push({a:p,b:q,kind},{a:q,b:p,kind:kind==='tunnel'?'tunnel':'drop'});
+      this.links.push({a:p,b:q,kind});
+      if(kind!=='highland')this.links.push({a:q,b:p,kind:kind==='tunnel'||kind==='farRoof'?kind:'drop'});
     };
     for(const side of ['red','blue'] as const){
       const point=(p:Point)=>local(a,side,p);
       nodes.push(...turns.map(point));
+      const jumper=balanceInfantry(r.model_slot);
       if(canClimb(r)){
-        const y=r.model_slot===305?7.65:7.08;
+        const y=jumper?7.72:7.08;
         add(point([8.13,y]),point([10.76,y]),'steps');
         // A tracked chassis hits the step on the road with no clear run-up.
         // Only a jumper may enter there. A loaded carrier can take the end ramp.
-        if(r.model_slot===305)add(point([8.25,11.82]),point([8.25,13.65]),'road');
+        if(jumper)add(point([8.25,11.82]),point([8.25,13.65]),'road');
       }
-      if(canPass)for(const [name,before,after] of tunnels){
+      if(jumper){
+        // The equal kerb sections share an inward normal. Cross the middle
+        // of the straight side, clear of the two treads and the end ramp.
+        const walls=a.obstacles.filter(w=>w.id==='central_'+side+'_kerb_upper');
+        const angle=walls[0]?.rotation;
+        if(angle!==undefined){
+          const x=walls.reduce((s,w)=>s+(w.x+w.w/2)/walls.length,0);
+          const y=walls.reduce((s,w)=>s+(w.y+w.h/2)/walls.length,0);
+          const at=(d:number):Point=>[x-Math.sin(angle)*(d-walls[0].h/2),y+Math.cos(angle)*(d-walls[0].h/2)];
+          add(at(-jumps.highland.face),at(1.1),'highland');
+        }
+      }
+      if(canPass||jumper)for(const [name,before,after] of tunnels){
+        const over=jumper&&name==='far_tunnel';
+        if(!over&&!canPass)continue;
         const start=zone(a,side+'_'+name+'_0'),end=zone(a,side+'_'+name+'_2');
         const length=dist(start,end),ux=(end[0]-start[0])/length,uy=(end[1]-start[1])/length;
-        add([start[0]-ux*before,start[1]-uy*before],[end[0]+ux*after,end[1]+uy*after],'tunnel');
+        if(over){
+          const roof=a.obstacles.find(w=>w.id===side+'_far_tunnel_roof');
+          if(!roof)continue;
+          const mid=roof.x+roof.w/2,run=jumps.farRoof.face+roof.w/2;
+          add([mid-ux*run,start[1]],[mid+ux*run,start[1]],'farRoof');
+        }else add([start[0]-ux*before,start[1]-uy*before],[end[0]+ux*after,end[1]+uy*after],'tunnel');
         if(name==='far_tunnel'){
           const ramp=a.terrain.find(t=>t.id===other(side)+'_trapezoid_23')!;
           nodes.push(point([point(ramp.ramp_end as Point)[0]+2*r.radius,point(end)[1]]));
@@ -196,7 +226,8 @@ export class Course{
     for(const link of this.links){
       const {a,b,kind}=link,d=dist(a,b),ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
       const x=start[0]-a[0],y=start[1]-a[1],along=x*ux+y*uy;
-      if(along>.38&&along<d-.38&&Math.abs(x*uy-y*ux)<(kind==='tunnel'?.23:.76)&&(!best||dist(b,goal)<dist(best.b,goal)))best=link;
+      const margin=kind==='tunnel'||kind==='farRoof'?.23:kind==='highland'?.4:.76;
+      if(along>.38&&along<d-.38&&Math.abs(x*uy-y*ux)<margin&&(!best||dist(b,goal)<dist(best.b,goal)))best=link;
     }
     return best&&{...best};
   }
@@ -298,7 +329,7 @@ export class Navigator{
     // ORIGIN has two driven wheels. Steer its heading to correct drift
     // and brake before leaving the tunnel, as in terrain_routes._cross.
     const balance=tunnel&&r.model_slot===2735;
-    const heading=Math.atan2(uy,ux)-(balance?(c.reverse?-1:1)*Math.atan2(drift,Math.max(.5,d-along)):0);
+    const heading=Math.atan2(uy,ux)-(balance||kind==='farRoof'?(c.reverse?-1:1)*Math.atan2(drift,Math.max(.5,d-along)):0);
     const angle=heading-r.heading,error=Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle)));
     const motion:Motion={heading,power:200,move:[0,0]};
     if(tunnel)motion.transform=true;
@@ -322,13 +353,31 @@ export class Navigator{
         if(gap<span+Math.max(0,v*v-lead*lead)/6+.08)return {...motion,brake:true};
       }
     }
-    if(!c.reverse&&(kind==='steps'||kind==='road')){
-      const lead=(kind==='steps'?1.05:1.09)-along;
-      if(r.model_slot===305&&lead>=.48&&lead<=.82&&r.vx*ux+r.vy*uy>1.35&&error<.12&&r.grounded&&!c.jumped){
-        motion.jump=1;c.jumped=now;
-      }else if(now-(c.jumped??-10)>.95)motion.climb=1;
-    }
     let speed=c.reverse?-.45:tunnel?.76:kind==='drop'?.54:.85;
+    const high=kind==='highland'||kind==='farRoof';
+    if(!c.reverse&&(kind==='steps'||kind==='road'||high)){
+      if(balanceInfantry(r.model_slot)){
+        if(!inBalanceStance(r))return {...motion,transform:false};
+        // Match the native run-up. Keep the short stance until both tyres
+        // can push, then climb only the remaining lip after touchdown.
+        speed=Math.min(speed,(high?1.8:1.55)/r.speed_reference_mps!);
+        const v=r.vx*ux+r.vy*uy;
+        const {face,seconds,minimum}=jumps[kind];
+        const lead=face-along;
+        const ready=high?v>=1.35&&v<=1.95:v>=1.1&&v<=1.5;
+        if(c.jumped===undefined&&ready&&lead>=minimum&&lead<=v*seconds&&error<.12&&
+          r.grounded&&r.powered&&(r.wheel_loads_n?.[0]??0)>0&&(r.wheel_loads_n?.[1]??0)>0){
+          motion.jump=high ? .5 : .25;c.jumped=now;
+        }else if((high||kind==='steps')&&c.jumped===undefined&&lead<minimum&&lead>0){
+          c.reverse=true;
+          return motion;
+        }else if(!high&&r.grounded&&(
+          (kind==='steps'&&lead<=-.25&&lead>-.80)||
+          (lead>=0&&lead<minimum&&(c.jumped===undefined||now-c.jumped>=.95)))){
+          motion.climb=1;
+        }
+      }else motion.climb=1;
+    }
     if(balance&&!c.reverse){
       const gap=d-along,v=r.vx*ux+r.vy*uy;
       if(v>.45&&gap<v*v/6+.08)return motion;
@@ -363,7 +412,7 @@ export class Navigator{
         this.back=edge??[.6*Math.cos(angle),.6*Math.sin(angle)];
         this.path=[];this.backUntil=now+.9;
         return {move:this.back,heading:Math.atan2(this.back[1],this.back[0]),power:200,
-          ...(edge&&r.model_slot===305?{jump:1}:{})};
+          ...(edge&&r.model_slot===305?{jump:.25}:{})};
       }
     }
     const change=!this.path.length||!this.goal||dist(goal,this.goal)>.001;
@@ -396,7 +445,7 @@ export class Navigator{
     while(this.path.length>1){
       const a=this.path[0].to,{to:b,link}=this.path[1],gap=dist(start,a);
       if(link){
-        this.approaching=link==='tunnel'&&gap<1.1;
+        this.approaching=(link==='tunnel'||link==='highland'||link==='farRoof')&&gap<1.1;
         if(gap<.85&&occupied(r,a,b,near,link==='tunnel')){
           // Wait briefly for moving traffic, then exclude that crossing for
           // a full detour. Never trade two blocked entrances back and forth.

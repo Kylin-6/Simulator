@@ -4,11 +4,16 @@ const fs=require('node:fs'),path=require('node:path');
 const {Vector3,Matrix4,Raycaster}=require('three');
 const {MeshBVH}=require('three-mesh-bvh');
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
-const {bindFoldingOmni,bindOmniInspection,omniGuide,omniFeedAngle,OMNI_CAD}=require('../frontend/src/rmCad.ts');
+const {bindFoldingOmni,bindOmniInspection,omniGuide,omniFeedAngle,omniTransition,OMNI_CAD}=require('../frontend/src/rmCad.ts');
 const model=require('../player/catalog.json')['drive/models'].models[2733];
-async function load(){
+async function load(fitted=false){
   const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public',OMNI_CAD));
-  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  let {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  if(fitted){
+    const {prepareRobotScene}=require('../frontend/src/customModels.ts');
+    const {cloneForTeam}=require('../frontend/src/teamMaterials.ts');
+    scene=cloneForTeam(prepareRobotScene(scene,OMNI_CAD,false),'red');
+  }
   const get=name=>{const o=scene.getObjectByName(name);assert.ok(o,name);return o;};
   const arm=get('FoldArm'),pitch=get('GunPitch'),yaw=get('Turret'),fold=bindFoldingOmni(scene);
   return {scene,get,arm,pitch,yaw,fold};
@@ -26,6 +31,50 @@ function surfaces(get,names){
   return list;
 }
 
+test('2733 slews at full height before moving the arm in either direction',()=>{
+  for(const yaw of [-.9,0,.9,2*Math.PI-.5])for(const pitch of model.pitch_limits_rad){
+    const first=omniTransition(yaw,pitch,1,0);
+    assert.deepEqual(first,{yaw,pitch,fold:0});
+    let previous=0;
+    for(let i=1;i<=100;i++){
+      const pose=omniTransition(yaw,pitch,1,i/100);
+      assert.ok(pose.fold>=previous);
+      if(pose.fold>0){
+        assert.ok(Math.abs(Math.sin((pose.yaw-34.70903170169262*Math.PI/180)/2))<1e-9);
+        assert.equal(Math.abs(pose.pitch),0);
+      }
+      previous=pose.fold;
+    }
+    assert.ok(Math.abs(previous-1)<1e-9);
+  }
+});
+
+test('2733 clears the four fitted plates, loaded wheels and frame throughout folding',async()=>{
+  const {scene:rig,get,arm,pitch,yaw,fold}=await load(true);
+  const wheelNames=[0,1,2,3].map(i=>'Wheel_'+i);
+  const loaded=model.wheel_radius_m+model.suspension_static_compression_m;
+  assert.ok(Number.isFinite(loaded));
+  for(const w of wheelNames)get(w).position.y=loaded;
+  const fixed=surfaces(get,['Chassis_CAD','OmniYawMotor','OmniYawBelt','OmniYawCover',...wheelNames,...[0,1,2,3].map(i=>'ArmorMount_'+i)]);
+  const moving=surfaces(get,['GunPitch','FoldArm_CAD','PitchCrank','PitchCoupler','AntennaCarrier','AntennaLink']);
+  for(const surface of fixed)surface.bvh.geometry.boundsTree=surface.bvh;
+  const relative=new Matrix4();
+  for(let i=0;i<=194;i++){
+    yaw.rotation.y=i?-.8:34.70903170169262*Math.PI/180;
+    pitch.rotation.z=i?model.pitch_limits_rad[i%2]:0;
+    fold(i/194);rig.updateMatrixWorld(true);
+    assert.ok(Math.abs(yaw.rotation.y-34.70903170169262*Math.PI/180)<1e-9);
+    assert.ok(Math.abs(arm.rotation.z+i/194*97*Math.PI/180)<1e-9);
+    for(const a of moving){
+      a.xf.copy(a.o.matrixWorld).invert();
+      for(const b of fixed){
+        relative.multiplyMatrices(a.xf,b.o.matrixWorld);
+        assert.ok(!a.bvh.intersectsGeometry(b.bvh.geometry,relative),[i,a.name,b.name].join(' '));
+      }
+    }
+  }
+});
+
 test('2733 feed advances on the complete vehicle without changing part visibility',async()=>{
   const {scene,get,arm,pitch,fold,yaw}=await load();
   const parts=new Map();
@@ -40,6 +89,17 @@ test('2733 feed advances on the complete vehicle without changing part visibilit
   assert.equal(rotor.parent,yaw);
   assert.equal(get('OmniFeedStand').parent,yaw);
   assert.equal(get('OmniYawInput').parent,get('Chassis'));
+  for(const name of ['OmniYawMotor','OmniYawBelt']){
+    const part=get(name);
+    assert.equal(part.parent,get('Chassis'));
+    assert.ok(part.geometry.index.count>0);
+  }
+  const belt=get('OmniYawBelt').geometry;
+  belt.computeBoundingBox();
+  const {min,max}=belt.boundingBox;
+  assert.ok(min.x<-.039&&max.x>.199&&min.z<-.039&&max.z>.057);
+  assert.ok(min.y>.05794&&max.y<.06581);
+  assert.ok(get('OmniYawInput').position.distanceTo(v().set(.159426915,.0578,.0175))<1e-7);
   assert.equal(get('OmniYawOutput').parent,yaw);
   assert.equal(get('GunPitch_CAD').parent,pitch);
   assert.equal(pitch.parent,arm);
@@ -118,12 +178,12 @@ test('2733 shortcuts complete full cycles and allow scrubbing from the displayed
 });
 
 
-test('2733 VT03 and adjacent CS016UC have separate unobstructed windows throughout folding',async()=>{
+test('2733 VT03 and adjacent MV-CS004 have separate unobstructed windows throughout folding',async()=>{
   const {scene,get,pitch,fold}=await load();
   const head=get('GunPitch_CAD'),ray=new Raycaster();
   for(const q of [...model.pitch_limits_rad,0])for(const t of [0,.5,1]){
     pitch.rotation.z=q;fold(t);scene.updateMatrixWorld(true);
-    for(const [y,z,x] of [[32.6504,-.99934,149.5365],[33,-65,140.025],[33,-57,139.9],[33,-73,139.9]]){
+    for(const [y,z,x] of [[41.1004,-8.325,149.5365],[41.65,-65,177.6128],[41.65,-57,177.6128],[41.65,-73,177.6128]]){
       ray.set(head.localToWorld(v().set(200,y,z).multiplyScalar(.001)),v().set(-1,0,0).transformDirection(head.matrixWorld));
       const hit=ray.intersectObject(scene)[0];
       assert.ok(hit&&Math.abs(200-hit.distance*1000-x)<.015,[q,t,z,hit?.object.name].join());
@@ -151,6 +211,40 @@ test('2733 round centres clear both elbows and cross the actual pitch bores',asy
   }
 });
 
+test('R4P crank, head and UW01 match the two assemblies and keep their pin distances',async()=>{
+  const {scene,get,arm,pitch,yaw,fold}=await load();
+  const head=get('GunPitch_CAD'),carrier=get('AntennaCarrier'),link=get('AntennaLink');
+  const crank=get('PitchCrank'),rod=get('PitchCoupler'),lead=get('OmniVideoLead');
+  assert.equal(lead.parent.parent,head);
+  const [motor,joint,lug,B,C,A]=arm.userData.pins;
+  const pt=(pair)=>v().set(...pair,0);
+  const check=(a,b)=>assert.ok(a.distanceTo(b)<2e-7,[a.toArray(),b.toArray()].join(' vs '));
+  const end=(obj,at,pin)=>pt(pin).sub(pt(at)).applyMatrix4(obj.matrix);
+  const hinge=arm.position.clone(),height=pitch.position.y;
+  const samples=[];
+  for(const step of [...Array(195).keys(),...Array(195).keys()].map((n,i)=>i<195?n:194-n)){
+    pitch.rotation.z=0;yaw.rotation.y=34.70903170169262*Math.PI/180;
+    fold(step/194);scene.updateMatrixWorld(true);
+    const upper=pitch.position.clone().applyMatrix4(arm.matrix);
+    check(crank.position,pt(motor).applyMatrix4(arm.matrix));
+    check(rod.position,end(crank,motor,joint));
+    check(end(rod,joint,lug),pt(lug).sub(v().set(0,height,0)).applyAxisAngle(v().set(0,0,1),-3*Math.PI/180*step/194).add(upper));
+    check(carrier.position,pt(B).applyMatrix4(arm.matrix));
+    check(end(carrier,B,C),end(link,A,C));
+    check(link.position,pt(A).add(hinge));
+    assert.ok(Math.abs(carrier.rotation.z)<1e-7);
+    const snapshot=[...head.matrixWorld.elements,...lead.matrixWorld.elements,...rod.matrixWorld.elements];
+    if(samples[step])assert.deepEqual(snapshot,samples[step]);
+    else samples[step]=snapshot;
+    if(step===194){
+      check(upper,v().set(.124268269,.191016332,0));
+      check(carrier.position,v().set(.094169262,.172047986,0));
+      check(rod.position,v().set(.092045289,.184590280,0));
+      assert.ok(Math.abs(arm.rotation.z+head.rotation.z+3*Math.PI/180)<1e-8);
+    }
+  }
+});
+
 test('2733 pitch leaves the lower pair untouched and preserves pending uploads',async()=>{
   const {get,pitch,fold}=await load();
   const {position,normal}=get('OmniLinkHarness').geometry.attributes;
@@ -173,7 +267,7 @@ test('2733 cable lengths, clearance and repeatability through the full pitch and
   const pos=get('OmniLinkHarness').geometry.attributes.position;
   const solids=surfaces(get,['Turret_CAD','OmniFeedStand','FoldArm_CAD','GunPitch_CAD','PitchCrank_CAD','PitchCoupler_CAD',
     'Chassis_CAD','AntennaCarrier_CAD','AntennaLink_CAD','OmniFeedHousing','OmniFeedRotor']);
-  const lengths=[.135,.135,.126,.126,.121,.121];
+  const lengths=[.057,.057,.068,.068,.121,.121];
   assert.equal(pos.count,lengths.length*37*8);
   const upper=get('OmniCrossHarness'),lower=get('OmniBaseHarness');
   assert.equal(upper.parent,arm);
@@ -189,9 +283,9 @@ test('2733 cable lengths, clearance and repeatability through the full pitch and
   const pitched=new Set(['GunPitch_CAD','PitchCrank_CAD','PitchCoupler_CAD']);
   const p=v(),q=v(),last=v(),[low,high]=model.pitch_limits_rad;
   fold(0);const neutral=pos.array.slice();
-  for(let i=0;i<=8;i++)for(let j=0;j<=24;j++){
+  for(let i=0;i<=8;i++)for(let j=0;j<=(i===4?194:24);j++){
     pitch.rotation.z=low+(high-low)*i/8;
-    fold(j/24);scene.updateMatrixWorld(true);
+    fold(j/(i===4?194:24));scene.updateMatrixWorld(true);
     for(const {xf,o} of solids)xf.copy(o.matrixWorld).invert().multiply(arm.matrixWorld);
     for(const {mesh,g} of bridges){
       for(const {name,o,bvh} of solids){
@@ -200,7 +294,7 @@ test('2733 cable lengths, clearance and repeatability through the full pitch and
         // End blocks and clips seat on these two supports.
         if(name===(mesh===upper?'FoldArm_CAD':'OmniFeedStand'))continue;
         relative.copy(o.matrixWorld).invert().multiply(mesh.matrixWorld);
-        assert.ok(!bvh.intersectsGeometry(g,relative),mesh.name+' '+[name,i,j]);
+        if(bvh.intersectsGeometry(g,relative))assert.fail(mesh.name+' '+name+' '+i+' '+j);
       }
     }
     relative.copy(upper.matrixWorld).invert().multiply(lower.matrixWorld);
@@ -218,11 +312,25 @@ test('2733 cable lengths, clearance and repeatability through the full pitch and
           q.copy(p).applyMatrix4(xf);
           if(box.distanceToPoint(q)>radius)continue;
           const hit=bvh.closestPointToPoint(q,{},0,radius);
-          assert.ok(!hit||hit.distance>=radius,o.name+' '+[i,j,cable,k]);
+          if(hit&&hit.distance<radius)assert.fail('loop '+cable+' '+o.name+' '+k+' '+i+' '+j);
         }
       }
       assert.ok(Math.abs(length-lengths[cable])<.00002);
     }
   }
   pitch.rotation.z=0;fold(0);assert.deepEqual(pos.array,neutral);
+});
+
+
+test('2733 drive cover is solid by default and stays off while orbiting the inspection view',async()=>{
+  const {createStage}=require('../frontend/src/player/hangarView.ts');
+  const stage=createStage(false),{get}=await load();
+  const cover=get('OmniYawCover');
+  assert.ok(cover.visible&&!cover.material.transparent&&!stage.coverOff);
+  stage.select('拆盖');
+  assert.ok(stage.coverOff&&stage.pitch<-1&&stage.zoom>1);
+  stage.orbit(30,60,480);
+  assert.ok(stage.coverOff);
+  stage.select('立体');
+  assert.ok(!stage.coverOff&&stage.zoom===1);
 });

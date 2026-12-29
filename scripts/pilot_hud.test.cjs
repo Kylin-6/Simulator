@@ -18,7 +18,10 @@ imports['./types']=load('types.ts');
 imports['./assemblyNotes']=load('assemblyNotes.ts');
 imports['./logistics']=load('logistics.ts');
 imports['./RespawnPanel']=load('RespawnPanel.tsx');
+imports['./scope']=load('scope.ts');
 imports['./pilotHud']=load('pilotHud.ts');
+imports['./rmCad']=load('rmCad.ts');
+imports['./mechanismProgress']=load('mechanismProgress.ts');
 test('touch assist stays armed between shots without taking over the gimbal',()=>{
   const {assistTracking}=imports['./pilotHud'];
   const keys=new Set(['MouseRight']);
@@ -101,12 +104,15 @@ imports['./radarIntel']=load('radarIntel.ts');
 imports['./leagueField']=load('leagueField.ts');
 imports['./MiniMap']=load('MiniMap.tsx');
 imports['./pilotRune']=load('pilotRune.ts');
-test('rune hit reports distinguish scored shots, outer grazes, low rings and older replays',()=>{
+test('only detected hits report, and small lamps carry no ring credit',()=>{
   const {runeHitReport}=imports['./pilotRune'];
-  assert.equal(runeHitReport({valid:true,ring:8,min_ring:7}),'能量机关 · 命中 8 环');
-  assert.equal(runeHitReport({valid:false,ring:3,min_ring:4}),'能量机关 · 3 环，未达到 4 环');
-  assert.equal(runeHitReport({valid:false,ring:0,min_ring:1}),'能量机关 · 环外，未计分');
-  assert.equal(runeHitReport({valid:false,ring:9}),'能量机关 · 9 环，未计分');
+  for(let ring=1;ring<=10;ring++){
+    assert.equal(runeHitReport({valid:true,detected:true,ring,mode:'large'}),`能量机关 · 命中 ${ring} 环`);
+    assert.equal(runeHitReport({valid:true,ring,mode:'small'}),'小能量机关 · 灯臂已点亮');
+  }
+  for(const ring of [0,3,9])assert.equal(runeHitReport({valid:false,ring}),null);
+  assert.equal(runeHitReport({valid:false,ring:3,detected:false}),null);
+  assert.equal(runeHitReport({valid:false,detected:true}),'击中非目标装甲 · 进度重置');
   assert.equal(runeHitReport({valid:true}),'能量机关 · 有效命中');
 });
 imports['./GimbalSensitivity']=load('GimbalSensitivity.tsx');
@@ -115,19 +121,27 @@ imports['../broadcast']=imports['./broadcast']={TeamCrest:({team})=>React.create
 imports['./options']=imports['./player/options'];
 imports['./player/PerformanceSettings']=load('player/PerformanceSettings.tsx');
 imports['./DriveHud']=load('DriveHud.tsx');
-test('rune HUD shows the active pair clock, shrink threshold and team score',()=>{
-  const {RuneProgress}=imports['./DriveHud'];
-  const robot={role:'sentry',team:'blue'};
-  const blue={status:'activating',mode:'large',started:255,rounds:2,hit_count:4,ring_sum:34,min_ring:4,
-    pair_deadline:260.5,hit_deadline:262};
-  const frame={time:260,runes:{blue}};
-  const hud=renderToStaticMarkup(React.createElement(RuneProgress,{frame,robot,hold:null}));
-  for(const text of ['3/5 组','可补射 0.5 s','均环 8.5','至少 4 环','剩余 15.0 s'])assert.ok(hud.includes(text),hud);
+test('2733 pending fold identifies the wheel alignment phase',()=>{
+  const pending=model_slot=>renderToStaticMarkup(React.createElement(imports['./DriveHud'].FoldStatus,
+    {robot:{model_slot,transform_progress:0},wanted:true}));
+  assert.match(pending(2733),/正在对准过洞轮位/);
+  assert.match(pending(2773),/请求折叠云台/);
+});
+test('rune activation leaves the lower sight clear for both ground roles',()=>{
+  for(const role of ['sentry','infantry'])for(const mode of ['small','large']){
+    const red={status:'activating',mode,started:9,rounds:2,hit_count:4,ring_sum:34,min_ring:4,
+      pair_deadline:10.5,hit_deadline:12};
+    const hud=render({role},false,{},{runes:{red}});
+    assert.doesNotMatch(hud,/pilot-rune|pilot-work-track|击打亮靶|可补射|正在激活能量机关/);
+  }
 });
 const {impactSector,ammoLimit,assemblyExitLeft,postureWindow}=imports['./pilotHud'];
 imports['./OperatorHud']=load('OperatorHud.tsx');
+imports['./sentryPosture.css']={};
+imports['./SentryPosture']=load('SentryPosture.tsx');
 imports['./pilot']=load('pilot.tsx');
-const {PlayerCockpit,PostureChoices}=imports['./pilot'];
+const {PlayerCockpit}=imports['./pilot'];
+const {PostureChoices,PostureWheel,nearestPosture,touchWheelBounds}=imports['./SentryPosture'];
 imports['./sentryOrders']=load('sentryOrders.ts');
 imports['./sentryCommand.css']={};
 imports['./broadcast']={MiniMap:({team,selected})=>React.createElement('svg',{'data-team':team,'data-player':selected})};
@@ -146,6 +160,26 @@ function render(patch={},open=false,props={},world={}){
   return renderToStaticMarkup(React.createElement(PlayerCockpit,{frame,active:robot.id,view:{current:null},
     open,paused:open,matchId:'test',countdown:null,sensitivity:{percent:100,scale:1,change(){}},...props}));
 }
+
+test('only the UC heavy driver sees their own ore gauge through a cockpit lens',()=>{
+  const heavy={...player,id:'red-1',slot:1,role:'heavy',model_slot:2711,unit_pickup:{stage:'lifting',progress:.61}};
+  const world={court:{name:'rmuc2027',zones:[]},robots:[player,heavy],teams:{red:{resources:0},blue:{resources:0}},
+    time:10,season:'2027',assemblies:{blue:{stage:'moving',difficulty:3,operation_progress:.8}}};
+  const html=render(heavy,false,{},world);
+  assert.match(html,/class="pilot-work ore pick".*aria-label="取矿".*aria-valuenow="61"/);
+  assert.match(html,/沿对称轴取出/);
+  assert.doesNotMatch(html,/兑矿/);
+  assert.doesNotMatch(render(player,false,{},world),/pilot-work ore/);
+  const spectator=renderToStaticMarkup(React.createElement(imports['./pilot'].SpectatorCockpit,{frame:world,robot:heavy,thresholds:[]}));
+  assert.doesNotMatch(spectator,/pilot-work ore/);
+  delete heavy.unit_pickup;
+  world.assemblies.red={stage:'inserting',difficulty:4,progress:.64,cores:[
+    {core:0,operation:'lifting'},{core:1,operation:'flipping'}]};
+  const exchange=render(heavy,false,{},world);
+  assert.match(exchange,/aria-label="4级兑矿".*aria-valuenow="64"/);
+  assert.match(exchange,/己方 抬升 · 借用 上翻/);
+  assert.doesNotMatch(render(player,false,{},world),/pilot-work ore/);
+});
 
 test('the P menu shows the mouse-only gimbal setting and a reset action',()=>{
   const html=render({},true,{sensitivity:{percent:65,scale:.65,change(){}}});
@@ -179,10 +213,10 @@ test('the cockpit uses the active hardware, posture timers and inventory',()=>{
   assert.doesNotMatch(fold,/terrain-modes|大跳|HEAVY MODE/);
   const heavy=render({role:'heavy',model_slot:2712,arm_count:2,carried_units:2,launcher:'locked'});
   assert.match(heavy,/能量单元<\/span><b>2 \/ 3<\/b>.*双臂/);
-  assert.doesNotMatch(heavy,/装甲板自瞄|起跳线|姿态强化/);
+  assert.doesNotMatch(heavy,/装甲板自瞄|起跳线|姿态轮盘/);
   const sentry=render({role:'sentry',model_slot:2771,posture:'attack',posture_enhanced_time:[3,4,5]});
   assert.match(sentry,/进攻 <b>12.0 s.*防御 <b>11.0 s.*移动 <b>10.0 s/);
-  assert.match(sentry,/<kbd>Y<\/kbd>姿态强化/);
+  assert.match(sentry,/<kbd>按住 Y<\/kbd>姿态轮盘/);
   assert.doesNotMatch(sentry,/取矿|大跳|折叠云台/);
 });
 
@@ -205,6 +239,19 @@ test('the journal filters purchases, merges damage bursts and preserves interven
   journal.receive([hit(11)],frame);
   assert.equal(journal.unit.length,4);
   assert.equal(journal.unit[0].text,'满血复活');
+});
+
+test('the operator log leaves team announcements and unrelated combat to the broadcast',()=>{
+  const journal=new imports['./OperatorHud'].OperatorJournal('red',3);
+  const ally={...player,id:'red-4',slot:4},enemy={...player,id:'blue-3',team:'blue'};
+  const frame={robots:[player,ally,enemy],time:10,duration:420};
+  journal.receive([{type:'income',team:'red',coins:50},{type:'radar_double',team:'red'},{type:'radar_wave',team:'red'},
+    {type:'ammo_purchase',robot:ally.id,amount:50,cost:50},{type:'destroy',robot:enemy.id,killer:ally.id}],frame);
+  assert.equal(journal.system.length+journal.unit.length,0);
+  journal.receive([{type:'destroy',robot:enemy.id,killer:player.id},{type:'destroy',robot:player.id,killer:enemy.id}],frame);
+  assert.equal(journal.unit.length,2);
+  assert.match(journal.unit[0].text,/红3 号 击毁 蓝3 号/);
+  assert.match(journal.unit[1].text,/蓝3 号 击毁 红3 号/);
 });
 
 test('the sight shows reserve shots separately and never credits another holder',()=>{
@@ -395,6 +442,19 @@ test('red cards still disqualify the seat even during a video interruption',()=>
   assert.match(render({alive:false}),/respawn-buy/);
 });
 
+test('paid revival unlocks on the match clock for the pilot, evacuating heavy and commander',()=>{
+  const dead={alive:false,death_time:8.05,respawn_progress:7.8,last_raw_zones:['red_supply']};
+  const html=render(dead);
+  assert.match(html,/class="respawn-buy" disabled="" aria-label="0\.1 秒后可买活"/);
+  assert.doesNotMatch(html,/class="respawn-free" disabled/);
+  assert.match(render({...dead,role:'heavy',assembly_clear_until:23},true),/class="pilot-clear-revive" disabled=""/);
+  assert.match(quote({revive:true},dead).reason,/0\.1 秒后可买活/);
+  const ready={...dead,death_time:8};
+  assert.match(render(ready),/class="respawn-buy" aria-label="花费 100 金币立即复活"/);
+  assert.doesNotMatch(render({...ready,role:'heavy',assembly_clear_until:23},true),/class="pilot-clear-revive" disabled/);
+  assert.equal(quote({revive:true},ready).reason,'');
+});
+
 test('only a fallen heavy inside its assembly exit window retains chassis and gimbal control',()=>{
   const heavy={...player,role:'heavy',alive:false,assembly_clear_until:25};
   assert.equal(assemblyExitLeft(heavy,10),15);
@@ -444,7 +504,44 @@ test('the sentry keeps three independent allowances, but shares its 5 s posture 
   assert.equal((panel(11).match(/disabled=""/g)||[]).length,1);
   assert.match(panel(11),/冷却 ×2.*强化进攻.*已用尽/);
   assert.match(panel(11),/aria-pressed="true"><b>强化防御.*剩 12.5 s/);
-  assert.match(render(sentry,true),/防御姿态 · 强化 12.5 s.*姿态选择与强化/);
+  assert.match(render(sentry,true),/防御姿态 · 强化 12.5 s.*按住 Y.*鼠标选姿态，松开确认/);
+  const wheel=time=>renderToStaticMarkup(React.createElement(PostureWheel,{robot:sentry,time}));
+  assert.equal((wheel(10).match(/aria-disabled="true"/g)||[]).length,6);
+  assert.equal((wheel(11).match(/aria-disabled="true"/g)||[]).length,1);
+  assert.match(wheel(11),/aria-label="强化防御" aria-selected="false" aria-current="true"/);
+  assert.match(wheel(11),/冷却 ×2.*强化进攻.*已用尽.*剩 12.5 s/);
+});
+
+test('Y wheel mirrors all three stances, tracks the nearest label beyond the rim and cancels at center',()=>{
+  for(const [x,y,id] of [[-130,-75,'attack'],[0,-150,'defense'],[130,-75,'move']]){
+    for(const boost of [false,true])for(const scale of [.25,1,4]){
+      const pick=nearestPosture(x*scale,(boost?-y:y)*scale);
+      assert.equal(pick.id,id);
+      assert.equal(pick.boost,boost);
+    }
+  }
+  assert.equal(nearestPosture(-60,-100).id,'attack');
+  assert.equal(nearestPosture(-55,-100).id,'defense');
+  assert.equal(nearestPosture(0,0),null);
+  assert.equal(nearestPosture(-6,8),null);
+});
+
+test('touch wheel centres on the posture key and the entire hub cancels a swipe',()=>{
+  const anchor=touchWheelBounds({left:675,top:171,width:46,height:42},
+    {left:10,top:15,right:854,bottom:405,width:844,height:390});
+  const {style}=anchor;
+  assert.equal(style.left+style.width/2,anchor.x-10);
+  assert.equal(style.top+style.height/2,anchor.y-15);
+  assert.ok(style.left>=0&&style.top>=0&&style.left+style.width<=844&&style.top+style.height<=390);
+  assert.equal(nearestPosture(60,50,true),null);
+  assert.equal(nearestPosture(60,50).label,'强化移动');
+  for(const [x,y,label] of [[-130,-75,'进攻'],[0,-150,'防御'],[130,-75,'移动']]){
+    assert.equal(nearestPosture(x,y,true).label,label);
+    assert.equal(nearestPosture(x,-y,true).label,'强化'+label);
+  }
+  const html=renderToStaticMarkup(React.createElement(PostureWheel,{anchor,robot:{posture:'move'},time:0}));
+  assert.match(html,/滑动选择.*松手取消/);
+  assert.doesNotMatch(html,/鼠标|松开 Y/);
 });
 
 const sentry={...player,id:'red-7',slot:7,role:'sentry',posture:'move',posture_enhanced:false,
@@ -638,7 +735,7 @@ test('RMUL tactical map preserves the 12:8 scale and card ownership without show
 });
 
 test('both report perspectives read opponents only through the side relay for all seats',()=>{
-  for(const name of ['types','pilotHud','media','radarIntel'])imports['../'+name]=imports['./'+name];
+  for(const name of ['types','pilotHud','media','radarIntel','logistics'])imports['../'+name]=imports['./'+name];
   imports['./battleReport.css']={};
   imports['./controlScore.css']={};
   imports['../ControlScore']=load('ControlScore.tsx');

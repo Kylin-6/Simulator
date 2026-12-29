@@ -1,3 +1,4 @@
+import {lineupNames} from './lineupNames';
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
 import {Check,ChevronDown,ChevronLeft,ChevronRight,Layers} from 'lucide-react';
 import {robotImage} from '../thumbnails';
@@ -44,7 +45,6 @@ export function ModelStrip({team,slot,catalog,squad,variants,choose,stepSeat,pre
   const caption=(item:RobotHardware)=>item.name+(command?' · '+item.drone_count+tr(' 架',' 架',' UAVs',' 機'):'');
   const next=(step:number)=>variants[((index+step)%count+count)%count].slot;
   const hoverTimer=useRef<number>(undefined);
-  const wheel=useRef({amount:0,at:0,last:0});
   const swipe=useRef<{x:number;id:number;step:number;width:number}>(undefined);
   const moved=useRef(false);
   function clear(){
@@ -79,22 +79,8 @@ export function ModelStrip({team,slot,catalog,squad,variants,choose,stepSeat,pre
         }
       }else if(!e.repeat)stepSeat(step);
     };
-    const scroll=(e:WheelEvent)=>{
-      if(e.ctrlKey||e.metaKey||e.altKey||!(e.target instanceof Element)||
-        !e.target.closest('.bay-prepare .bay-stage,.bay-picker')||count<2)return;
-      e.preventDefault();
-      const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY;
-      const state=wheel.current,now=performance.now();
-      if(now-state.at>160||delta*state.amount<0)state.amount=0;
-      state.at=now;
-      state.amount+=e.deltaMode?delta*40:delta;
-      if(Math.abs(state.amount)<36||now-state.last<95)return;
-      select(next(Math.sign(state.amount)),e.isTrusted);
-      state.last=now;state.amount=0;
-    };
     window.addEventListener('keydown',key);
-    window.addEventListener('wheel',scroll,{passive:false});
-    return()=>{window.removeEventListener('keydown',key);window.removeEventListener('wheel',scroll);};
+    return()=>window.removeEventListener('keydown',key);
   });
   function hover(e:PointerEvent,id:number){
     if(pending||e.pointerType!=='mouse'||e.buttons!==0||swipe.current)return;
@@ -127,7 +113,7 @@ export function ModelStrip({team,slot,catalog,squad,variants,choose,stepSeat,pre
           {variants.map(item=><option key={item.slot} value={item.slot}>{caption(item)}</option>)}
         </select>
       </label>
-      <small>{tr('滚轮或 ← → 换车','滾輪或 ← → 換車','Wheel or ← → for models','ホイール・← → で機種変更')}</small>
+      <small>{tr('滚轮缩放　← → 换车','滾輪縮放　← → 換車','Wheel zoom · ← → models','ホイールで拡大縮小　← → 機種変更')}</small>
       <small>{tr('↑ ↓ 切换机位','↑ ↓ 切換機位','↑ ↓ for slots','↑ ↓ で機体切替')}</small>
     </div>
     <div className="bay-picker">
@@ -144,10 +130,10 @@ export function ModelStrip({team,slot,catalog,squad,variants,choose,stepSeat,pre
         onPointerLeave={()=>{if(!swipe.current||!moved.current){swipe.current=undefined;clear();}}}
         onClickCapture={e=>{if(moved.current&&e.detail){e.preventDefault();e.stopPropagation();}}}>
         {variants.map(item=><button key={item.slot} data-model={item.slot} data-sound-model={item.slot}
-          aria-label={caption(item)} aria-pressed={current===item.slot} data-preview={preview===item.slot}
+          aria-label={caption(item)} title={caption(item)} aria-pressed={current===item.slot} data-preview={preview===item.slot}
           onPointerEnter={e=>hover(e,item.slot)} onClick={()=>select(item.slot)}>
           <UnitArt asset={portraitAsset(catalog,squad,item)} team={team} slot={slot}/>
-          <span>{caption(item)}</span>
+          <span>{lineupNames.get(item.name)?.join('\n')??caption(item)}</span>
           {current===item.slot&&<Check size={15} strokeWidth={3} aria-hidden/>}
         </button>)}
       </div>

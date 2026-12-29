@@ -1,7 +1,8 @@
 import {touch} from '../mobile/device';
 import {createStage,orbitCamera,type Stage} from './hangarView';
-import {StageControls} from './StageControls';
+import {StageControls,stageHint} from './StageControls';
 import {HangarLights} from './HangarLights';
+import {HangarShadow} from './HangarShadow';
 import './hangarLights.css';
 import {clipsFor,legMotion} from './showMotion';
 import {bindStagePointer,partPicker} from './partDrag';
@@ -56,17 +57,20 @@ function Lens({wide,reduced,model,gallery,stage}:{
     const unbind=bindStagePointer(canvas,camera,stage,span,(dx,dy)=>{
       if(stage.preset){stage.yaw=eye.yaw;stage.pitch=eye.pitch;}
       stage.orbit(dx,dy,span());
-    },gallery,reduced);
+    },{wide,gallery,reduced});
+    const picker=wide?null:canvas.closest('.bay-prepare')?.querySelector<HTMLElement>('.bay-picker');
     const wheel=(e:WheelEvent)=>{
-      if(e.ctrlKey||e.metaKey||e.altKey)return;
+      if(e.ctrlKey||e.metaKey||e.altKey||!e.deltaY)return;
       e.preventDefault();
       const delta=e.deltaY*(e.deltaMode?30:1);
       stage.magnify(stage.zoom*Math.exp(-delta*.0018));
     };
-    if(gallery)canvas.addEventListener('wheel',wheel,{passive:false});
+    if(gallery||!wide)canvas.addEventListener('wheel',wheel,{passive:false});
+    picker?.addEventListener('wheel',wheel,{passive:false});
     return()=>{
       unbind();
       canvas.removeEventListener('wheel',wheel);
+      picker?.removeEventListener('wheel',wheel);
     };
   },[stage,wide,gallery,eye,gl,camera,invalidate,reduced]);
 
@@ -154,25 +158,23 @@ function Studio({team}:{team:TeamId}){
     const lighting=generator.fromScene(room,.035,.1,100,{size:touch?64:256});
     room.dispose();generator.dispose();
     scene.environment=lighting.texture;
-    scene.environmentIntensity=.65;
+    scene.environmentIntensity=.78;
     return()=>{scene.environment=null;lighting.dispose();};
   },[gl,scene]);
   useEffect(()=>()=>deck.dispose(),[deck]);
   return <>
-    <hemisphereLight args={['#d7e6fb','#7042bc',1.35]}/>
-    <directionalLight color="#fff5eb" position={[-2,4,3]} intensity={2.7} castShadow
+    <hemisphereLight args={['#d7e6fb','#7042bc',.86]}/>
+    <directionalLight color="#fff5eb" position={[-2,4,3]} intensity={5.25} castShadow
       shadow-mapSize={[1024,1024]} shadow-camera-left={-1.65} shadow-camera-right={1.65}
-      shadow-camera-top={1.9} shadow-camera-bottom={-1.9} shadow-bias={-.0003}/>
-    <directionalLight color="#cebaff" position={[2.2,2,-3]} intensity={9}/>
-    <directionalLight color="#d3e4ff" position={[1,-3,2]} intensity={1.45}/>
-    <pointLight position={[-1.25,1.5,-1]} color="#966aff" intensity={14} distance={6}/>
-    <pointLight position={[1.25,.3,.35]} color={team==='red'?'#ff4a49':'#339aff'} intensity={2.7} distance={4}/>
+      shadow-camera-top={2.1} shadow-camera-bottom={-1.6} shadow-camera-near={2} shadow-camera-far={9}
+      shadow-bias={-.00012} shadow-normalBias={.002}/>
+    <directionalLight color="#cebaff" position={[2.2,1.6,-3]} intensity={4.4}/>
+    <directionalLight color="#d3e4ff" position={[1,-3,2]} intensity={.52}/>
+    <pointLight position={[-1.25,1.5,-1]} color="#966aff" intensity={5.5} distance={6}/>
+    <pointLight position={[1.65,.54,.35]} color={team==='red'?'#ff4a49':'#339aff'} intensity={1.5} distance={4}/>
     <mesh rotation={[-Math.PI/2,0,0]}>
       <planeGeometry args={[3.55,3.55]}/>
       <meshBasicMaterial map={deck} transparent toneMapped={false} depthWrite={false}/>
-    </mesh>
-    <mesh rotation={[-Math.PI/2,0,0]} position={[0,.002,0]} receiveShadow renderOrder={1}>
-      <planeGeometry args={[4,4]}/><shadowMaterial transparent opacity={.65} depthWrite={false}/>
     </mesh>
   </>;
 }
@@ -196,10 +198,10 @@ function Machine({model,team,slot,reduced,onInspect,stage}:{
     rig.current.rotation.y=stage.rotation-.18*enter;
     if(enter)invalidate();
   },-1);
-  return <group ref={rig} rotation={[0,stage.rotation,0]} position={[0,.006,0]}>
+  return <><group ref={rig} rotation={[0,stage.rotation,0]} position={[0,.006,0]}>
     {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo playing={false} clock={clock} playhead={clock} onStage={()=>{}}/>:
       <PreviewModel model={model} team={team} slot={slot} clock={clock} stage={stage} reduced={reduced} demo/>}
-  </group>;
+  </group><HangarShadow rig={rig} model={model}/></>;
 }
 
 export function Hangar({model,slot,team,wide,onInspect,gallery=false,children}:{
@@ -210,11 +212,11 @@ export function Hangar({model,slot,team,wide,onInspect,gallery=false,children}:{
   const heads=gimbals[model.slot];
   const chassis=heads&&model.asset===heads.alternate?heads.base:model.asset;
   const stage=useMemo(()=>createStage(!!model.drone_count,
-    (wide&&!gallery)||isCustomAsset(model.asset)?[]:clipsFor(model)),[chassis,model.slot,model.drone_count,team,slot,wide,gallery,attempt]);
+    isCustomAsset(model.asset)?[]:clipsFor(model)),[chassis,model.slot,model.drone_count,team,slot,wide,gallery,attempt]);
   useLayoutEffect(()=>{
     if(stage.detail){stage.detail=undefined;stage.magnify(1);}
   },[model.asset,stage]);
-  const scene=<div className="bay-stage" aria-label={model.name+(stage.clips.length?' · 拖动部件，拖空白转视角':' · 拖动旋转和俯仰')}>
+  const scene=<div className="bay-stage" aria-label={model.name+' · '+stageHint(!!stage.clips.length&&(!touch||!wide||gallery))}>
     {(!wide||gallery)&&<div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>}
     <PreviewBoundary key={attempt} onRetry={()=>{useGLTF.clear(model.asset);setAttempt(a=>a+1);}}>
       <Canvas frameloop="demand" shadows dpr={touch?1:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch,alpha:true}}>

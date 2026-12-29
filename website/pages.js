@@ -4,20 +4,22 @@ function select(buttons,figures,index){
  figures.forEach((f,i)=>f.hidden=i!==index);
 }
 let current=0;
-const machines=all('[data-index]');
-function show(n){
- current=(n+machines.length)%machines.length;
- select(machines,all('.bay figure'),current);
-}
-machines.forEach(b=>b.onclick=()=>show(+b.dataset.index));
-all('[data-dir]').forEach(b=>b.onclick=()=>show(current+Number(b.dataset.dir)));
 const bay=document.querySelector('.bay');
 if(bay){
+const machines=all('.bay figure');
+const picker=bay.querySelector('select');
+function show(n){
+ current=(n+machines.length)%machines.length;
+ machines.forEach((figure,i)=>figure.hidden=i!==current);
+ picker.value='';
+}
+picker.onchange=()=>{if(picker.value!=='')show(Number(picker.value))};
+all('[data-dir]').forEach(b=>b.onclick=()=>show(current+Number(b.dataset.dir)));
 bay.onkeydown=e=>{
  if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
  e.preventDefault();
  show(current+(e.key==='ArrowLeft'?-1:1));
- if(e.target.hasAttribute('data-index')) machines[current].focus();
+
 };
 let x;
 bay.ontouchstart=e=>x=e.touches[0].clientX;

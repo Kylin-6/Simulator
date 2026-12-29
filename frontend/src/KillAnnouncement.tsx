@@ -6,7 +6,7 @@ import type {Frame} from './types';
 import {ROLE_NAMES} from './types';
 import './killAnnouncement.css';
 
-export function KillAnnouncement({director,frame,images,paused}:{director:BroadcastDirector;frame:Frame;images:Record<string,string>;paused:boolean}){
+export function KillAnnouncement({director,frame,images,paused,fpvId}:{fpvId?:string;director:BroadcastDirector;frame:Frame;images:Record<string,string>;paused:boolean}){
   const [highlight,setHighlight]=useState<KillHighlight|null>(null),pausedRef=useRef(paused);pausedRef.current=paused;
   useEffect(()=>{
     let id:number,last=performance.now(),key:string|undefined=highlight?.key;
@@ -16,7 +16,7 @@ export function KillAnnouncement({director,frame,images,paused}:{director:Broadc
       id=requestAnimationFrame(animate);};
     id=requestAnimationFrame(animate);return()=>cancelAnimationFrame(id);
   },[director]);
-  if(!highlight)return null;
+  if(!highlight||(fpvId&&highlight.killer!==fpvId&&highlight.victim!==fpvId))return null;
   const cue=KILL_CUES[highlight.cue],killer=frame.robots.find(r=>r.id===highlight.killer),image=killer?images[`${killer.model_asset}|${killer.team}`]:undefined;
   const name=killer?`${highlight.team==='red'?'红':'蓝'}方 ${killer.slot}号 · ${ROLE_NAMES[killer.role]}`:highlight.killer;
   const style={'--kill-life':`${highlight.life}ms`,'--kill-rank':cue.rank,animationPlayState:paused?'paused':'running'} as CSSProperties;

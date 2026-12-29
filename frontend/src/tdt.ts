@@ -83,13 +83,15 @@ export function tdtLockOrigins(r:Robot){
   return {eye:court(eye),muzzle:court(muzzle)};
 }
 
-// One half-width of GroundSight (22 px in a 900 px, 64 degree view).
+// At 900 px height and 64° vertical FOV, clear a 30 px radius around
+// the view centre and feather the TDT body back in out to 60 px.
 // Only self fragments which approach the crosshair are masked. A stationary
 // screen-space pattern gives overlapping parts the same feather and no shimmer.
-export const tdtClearRadius=22*Math.tan(32*deg)/450;
+export const tdtClearRadius=30*Math.tan(32*deg)/450;
 export function bindTdtSightMask(asset:Object3D,enabled:{value:number}){
   const materials=new Set<MeshStandardMaterial>();
   asset.traverse(o=>{
+    if(o.parent?.name==='MuzzleSpeedModule')return;
     if(o instanceof Mesh&&o.material instanceof MeshStandardMaterial)materials.add(o.material);
   });
   const undo:Array<()=>void>=[];

@@ -85,7 +85,8 @@ impl PhysicsWorld {
                 let bounds = link.compute_aabb(pose);
                 self.queries.colliders_with_aabb_intersecting_aabb(&bounds, |handle| {
                     let other = &self.colliders[*handle];
-                    if other.parent() == Some(body) || other.is_sensor() || !other.is_enabled() {
+                    if other.parent() == Some(body) || other.is_sensor() || !other.is_enabled()
+                        || !other.collision_groups().test(InteractionGroups::default()) {
                         return true;
                     }
                     let depth = |shape: &Capsule| {

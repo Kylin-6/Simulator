@@ -200,7 +200,7 @@ export class DartCamera {
     if(!this.screens.size)return;
     const darts=frame.darts?.[this.team];
     const blocked=hangar.team!==this.team||hangar.red_card||!darts||darts.phase==='disabled'||
-      Math.max(darts.blind_until,hangar.fpv_blocked_until??0)>frame.time;
+      (hangar.fpv_blocked_until??0)>frame.time;
     for(const [fired,screen] of this.screens){
       const {ctx,eye}=screen,{canvas}=ctx;
       if(blocked||!screen.ready){

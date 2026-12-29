@@ -3,7 +3,7 @@ import {createPose,type Clip} from './showMotion';
 import type {Handle,partPicker} from './partDrag';
 import type {bindHeadSwap} from './headSwap';
 
-export type ViewName='立体'|'正面'|'侧面'|'俯视'|'工位';
+export type ViewName='立体'|'正面'|'侧面'|'俯视'|'工位'|'拆盖';
 export const views:ViewName[]=['立体','正面','侧面','俯视'];
 const limit=Math.PI/2-.001;
 
@@ -17,16 +17,18 @@ export function createStage(air:boolean,clips:Clip[]=[]){
     hover:undefined as Handle|undefined,
     inspect:()=>{},
     swap:undefined as ReturnType<typeof bindHeadSwap>|undefined,
-    pulse:0,
+    pulse:0,coverOff:false,
     detail:undefined as {node:Object3D;point:Vector3}|undefined,
     invalidate:()=>{},changed:()=>{},readout:()=>{},
     select(name:ViewName){
       this.pulse++;
       this.preset=name;
-      const yaw=name==='工位'?front+2.42:name==='立体'?0:name==='侧面'?front+Math.PI/2:front;
+      this.coverOff=name==='拆盖';
+      if(this.coverOff){this.detail=undefined;this.zoom=1.65;}
+      const yaw=this.coverOff?front-Math.PI/2:name==='工位'?front+2.42:name==='立体'?0:name==='侧面'?front+Math.PI/2:front;
       const delta=yaw-this.yaw;
       this.yaw+=Math.atan2(Math.sin(delta),Math.cos(delta));
-      this.pitch=name==='工位'?.58:name==='立体'?pitch:name==='俯视'?limit:0;
+      this.pitch=this.coverOff?-1.17:name==='工位'?.58:name==='立体'?pitch:name==='俯视'?limit:0;
       if(name==='立体'||name==='工位'){this.detail=undefined;this.zoom=1;}
       this.changed();this.invalidate();
     },

@@ -136,6 +136,15 @@ async function guides(page,fit,width,snap){
       assert.match(await page.locator('.bay figure:not([hidden]) figcaption').innerText(),/主动悬挂步兵/);
       await page.keyboard.press('ArrowRight');
       assert.match(await page.locator('.bay figure:not([hidden]) figcaption').innerText(),/串联腿平衡步兵/);
+      const fleet=require('../player/catalog.json')['drive/models'].seasons['2027'].legal_models;
+      const gallery=page.locator('.bay figure:not([hidden]) img');
+      const images=new Set();
+      for(let i=0;i<fleet.length;i++){
+        await page.locator('.bay select').selectOption(String(i));
+        await gallery.evaluate(img=>img.decode());
+        images.add(await gallery.getAttribute('src'));
+      }
+      assert.deepEqual(images,new Set(fleet.map(id=>id+'.webp')));
       await click('下一台机体');
       if(width<=800)await click('导航菜单');
       await page.getByRole('link',{name:'玩法介绍'}).click();

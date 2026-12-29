@@ -56,6 +56,20 @@ html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins)
 .operator-board .bc-card.player .bc-card-meta{color:#ffeb98}
 .operator-board .bc-card.bc-pinned .bc-card-id{border:2px solid #ffda82;background:#402a0cea;color:#ffda82}
 .operator-board .bc-tickers{top:243px}
+/* The board and message log use the same reference pixels. Grow up from the log. */
+.operator-ground{--log-bottom:255px;--log-height:255px;--sidebar-left:14px;--sidebar-width:460px}
+.operator-ground .operator-board .bc-team-timers{
+  position:absolute;left:var(--sidebar-left);width:var(--sidebar-width);bottom:calc(var(--log-bottom) + var(--log-height) + 10px);
+  display:flex;flex-direction:column;gap:6px
+}
+.operator-ground .operator-board .bc-tickers{position:static;align-items:stretch}
+.operator-ground .operator-board .bc-tickers:empty{display:none}
+.operator-ground .operator-board .bc-ticker{
+  flex-direction:row;min-width:0;clip-path:none;border-radius:3px;animation-name:bc-slide-l;
+  background:linear-gradient(90deg,#801824ed,#09121de6);border-left:4px solid var(--r)
+}
+.operator-ground .operator-board .blue .bc-ticker{background:linear-gradient(90deg,#134f9aed,#09121de6);border-left-color:var(--b)}
+.operator-ground .operator-board .bc-ticker::before{content:attr(data-team-label);font-weight:700;white-space:nowrap}
 .viewport.pilot-active .operator-board .bc-mini{width:400px;height:215px;bottom:94px;right:60px;border:1px solid #cfebf598;background:#09111cf2;box-shadow:0 1px 10px #0008}
 .operator-board .bc-minimap>[fill="#0d1218"]{fill:#071019}
 .operator-board .bc-minimap>[fill="#3a4350"]{fill:#172733;stroke:#657683}
@@ -63,8 +77,10 @@ html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins)
 .operator-board .mm-contacts{position:absolute;inset:0;will-change:transform;text-shadow:none}
 .operator-board .mm-bot.sel circle{stroke:#ffde60;stroke-width:2}
 .operator-ground .operator-board .bc-killfeed{display:none}
-.viewport.operator-ground .operator-board.bc-stage .bc-notices{inset:0 auto auto 25px;width:466px;display:flex;flex-direction:column;align-items:start;top:300px}
-.operator-ground .operator-board .bc-toasts{zoom:.62;max-width:100%;justify-content:start}
+/* Keep one centred row of referee messages between the role strip and the aim mode. */
+.operator-ground .operator-board .bc-notices{inset:24.5% 0 auto;display:flex;align-items:center;justify-content:center;gap:8px}
+.operator-ground .operator-board .bc-toasts{zoom:.62;padding-bottom:0}
+.operator-ground .operator-board .bc-toasts:empty{display:none}
 .operator-ground .operator-board .bc-banner{padding:6px 30px;font-size:24px}
 
 /* Ground instruments. The commander keeps independent optics and view controls. */
@@ -72,7 +88,7 @@ html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins)
   position:absolute;z-index:9;pointer-events:none;zoom:var(--operator-scale);
   font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000,0 0 4px #031019;
 }
-.viewport.operator-ground :is(.pilot-reticle,.pilot-aim-mode,.pilot-readout,.pilot-status,.pilot-prompts,.pilot-drive,.operator-task){zoom:var(--instrument-scale)}
+.viewport.operator-ground :is(.pilot-reticle,.pilot-aim-mode,.pilot-readout,.pilot-status,.pilot-prompts,.pilot-drive,.operator-task:not(.fold)){zoom:var(--instrument-scale)}
 .operator-ground kbd{font-family:Bahnschrift,system-ui,sans-serif}
 .operator-ground :is(.operator-rune,.pilot-aim-mode,.pilot-drive,.operator-keys) kbd{
   display:inline-grid;place-items:center;width:36px;height:36px;line-height:1;color:#fff;
@@ -105,18 +121,24 @@ html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins)
 .operator-ground .pilot-status>div{font-size:15px}
 .operator-ground .pilot-prompts{bottom:234px;width:460px}
 .operator-critical{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse,transparent 46%,#a80c0c57)}
-.operator-rune{left:24px;top:195px;display:flex;gap:22px;align-items:center;font-size:17px;font-weight:bold;color:white}
-/* Keep all four symbols and the moving marker in one strip below the scoreboard. */
+.operator-rune{left:24px;top:243px;display:flex;gap:22px;align-items:center;font-size:17px;font-weight:bold;color:white}
+.operator-ground :is(.terrain-modes,.operator-task:not(.fold)){top:17.25%;left:50%;transform:translateX(-50%)}
 .operator-ground .terrain-modes{
-  width:388px;height:70px;padding:7px 12px;top:19.5%;left:50%;transform:translateX(-50%);
+  width:388px;height:70px;padding:7px 12px;
   color:#90e5df;background:#071119ce;border-radius:3px;stroke-linecap:round
 }
-.operator-task{top:23%;left:50%;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#03131ae6 12%,#03131ae6 88%,transparent);padding:12px 55px;white-space:nowrap;color:#f4faff;display:flex;gap:24px;align-items:center;font-size:19px;font-weight:600}
+.operator-task{background:linear-gradient(90deg,transparent,#03131ae6 12%,#03131ae6 88%,transparent);padding:12px 55px;white-space:nowrap;color:#f4faff;display:flex;gap:24px;align-items:center;font-size:19px;font-weight:600}
 .operator-task i{height:19px;width:1px;background:#b0d6df7d}
 .operator-task b{color:#54ffee;font-size:23px}
 .operator-task meter{width:190px;height:16px}
 .operator-task meter::-webkit-meter-bar{background:#2c4652;border:none}
 .operator-task meter::-webkit-meter-optimum-value{background:#57ffe9}
+.operator-task.fold{
+  top:288px;left:var(--sidebar-left);width:var(--sidebar-width);padding:8px 14px;
+  background:#071119db;border-left:3px solid #54ffee;border-radius:3px
+}
+.operator-task.fold meter{flex:1;min-width:0}
+.operator-task.fold b{min-width:3em;text-align:right}
 .operator-task.stance span{padding:3px 10px;color:#c1cdd5}
 .operator-task.stance span b{display:inline-block;color:inherit;font-size:19px;min-width:55px}
 .operator-task.stance .current{color:#58ffee;box-shadow:inset 0 -3px currentColor}
@@ -144,7 +166,7 @@ html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins)
 .operator-ground .operator-keys span:last-child kbd{width:39px}
 .operator-input{right:60px;bottom:14px;width:400px;display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center;font-size:14px;font-weight:bold;color:#fff}
 .operator-input small{padding:2px 10px;border:1px solid #a9c1c788;background:#07121ac7;border-radius:3px;font-size:14px}
-.operator-log{bottom:255px;left:47px;width:427px;color:#f3fbff;font-size:15px;font-weight:600;white-space:nowrap}
+.operator-log{bottom:var(--log-bottom);left:calc(var(--sidebar-left) + 33px);width:calc(var(--sidebar-width) - 33px);height:var(--log-height);color:#f3fbff;font-size:15px;font-weight:600;white-space:nowrap}
 .operator-log section{position:relative;display:flex;flex-direction:column;justify-content:flex-start;gap:5px;padding:7px 9px;height:124px;background:#0c141d4f;border:1px solid #d3f6ff70;border-radius:4px;box-shadow:0 1px 5px #0004;line-height:23px}
 .operator-log section+section{margin-top:7px}
 .operator-log strong{position:absolute;top:-1px;right:100%;height:81px;width:33px;display:grid;place-items:center;writing-mode:vertical-lr;letter-spacing:6px;background:#041219b5;border:1px solid #b7e1e994;border-radius:6px 0 0 6px}

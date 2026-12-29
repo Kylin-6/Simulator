@@ -267,8 +267,8 @@ function headGuards(yaw,head,m){
     disc(shell,silver,0,0,s*54,4,2,'z',12)
     for(const x of [-69,-26])disc(shell,steel,x,16,s*53,2,2,'z',8)
     // Twin rear struts clear the electronics hatch when the lift bottoms.
-    profile(shell,silver,0,0,s*18,[[-49,6],[-59,10],[-78,49],[-138,53],[-152,60],
-      [-129,58],[-73,54],[-51,22]],3,[],1)
+    profile(shell,silver,0,0,s*18,[[-49,6],[-59,10],[-78,49],[-116,49],[-131,24],[-159,24],
+      [-159,28.5],[-134,28.5],[-119,54],[-73,54],[-51,22]],3,[],.6)
     box(shell,edge,-56,15,s*34,12,10,34,2)
     disc(shell,steel,-56,15,s*53,2,2,'z',8)
     // The cheek and roof above the rollers pivot with the camera.
@@ -277,9 +277,7 @@ function headGuards(yaw,head,m){
     for(const x of [-17,80])disc(crown,steel,x,54,s*41,1.8,1.8,'z',10)
     box(crown,edge,47,31,s*38,54,5,7,1)
   }
-  box(shell,silver,-146,60,0,44,2.5,44,1)
-  box(shell,black,-148,63,0,32,4,34,2)
-  for(const z of [-16,16])disc(shell,edge,-129,62,z,2,2,'y',10)
+  box(shell,silver,-146,29.75,0,44,2.5,44,1)
   rearCovers(shell,crown,vents)
   const lid=group(crown,'',0,63.7,0);lid.rotation.x=PI/2
   profile(lid,carbon,0,0,0,[[-18,-40],[78,-40],[88,-30],[88,30],[78,40],[-18,40]],
@@ -446,10 +444,18 @@ function muzzleWell(deck,rearFrame,center,low){
   const skin=[...outline.slice(0,4),[-136,-154],[-136,-112],[-86,-112],[-86,112],[-136,112],[-136,154],...outline.slice(4)]
   const vents=holes(136,384,(u,v)=>{
     const x=u-222,z=Math.abs(v-192)
-    return x<-105&&z<Math.min(178,354+x,46-x)&&
+    return !(x>-181&&x<-109&&z<32)&&x<-105&&z<Math.min(178,354+x,46-x)&&
       (z<100||x<-146)&&!(x<-185&&z<42)&&Math.abs(z-110)>6&&Math.abs(x+157)>6
   }).map(loop=>loop.map(([x,z])=>[x-222,z-192]))
+  // Pocket between the two electronics packs. Preserve the side heat sinks
+  // and the rear service hatch while the UW01 tray descends with the head.
+  vents.push([[-177,-27],[-113,-27],[-113,27],[-177,27]])
   profile(lid,carbon,0,0,0,skin,2.5,vents,1)
+  box(lid,carbon,-145,0,23,67,57,2)
+  for(const s of sides){
+    box(lid,carbon,-145,28*s,11.5,66,2,21)
+    box(lid,carbon,-145+33*s,0,11.5,2,54,21)
+  }
   profile(lid,carbon,0,0,65,outline,3,[],2)
   for(const i of [0,1,2,4,5,6]){
     const [x,z]=outline[i],[a,b]=outline[i+1],w=Math.hypot(a-x,b-z)

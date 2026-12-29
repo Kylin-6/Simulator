@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 
 // Exercise the same private cockpit functions without a renderer or room.
 const source=fs.readFileSync(path.join(__dirname,'../frontend/src/pilot.tsx'),'utf8');
-const code=ts.transpileModule(source+'\nexport {command,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion,stickEdge};',{
+const code=ts.transpileModule(source+'\nexport {command,armDriveYaw,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion,stickEdge};',{
   fileName:'pilot.tsx',compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
 const imports={};
@@ -16,6 +16,7 @@ function load(file){
   return context.exports;
 }
 imports['./types']=load('types.ts');
+imports['./scope']=load('scope.ts');
 imports['./pilotHud']=load('pilotHud.ts');
 const scope={exports:{},require:id=>imports[id]??(id.startsWith('.')?{}:require(id))};
 vm.runInNewContext(code,scope);
@@ -156,6 +157,30 @@ test('heavy follow survives throttle release and refresh, but never overrides sp
   assert.equal(send(drive,undefined,false,0).canPipeline,true);
   assert.equal(send(drive,undefined,false,1),null);
   assert.equal(send(release,undefined,false,2).canPipeline,true);
+});
+
+test('heavy arm steering, strafe and stick use the displayed VT03 while aim keeps its own target',()=>{
+  const {groundSight}=imports['./scope'],{armDriveYaw}=scope.exports;
+  const r={role:'heavy',id:'red-1',aim:.3,launcher:'locked'};
+  groundSight.id=r.id;groundSight.yaw=-Math.PI/2;
+  const drive=(keys,stick,spin=0)=>command(1,.17,new Set(keys),spin,
+    {stick,fire:false,boost:false,limit:50,heavyFollow:true,driveYaw:armDriveYaw(r)});
+  for(r.launcher of ['locked','unlocked']){
+    const forward=drive(['KeyW']),right=drive(['KeyD']),stick=drive([],[.3,.4]);
+    assert.equal(forward.aim,1);
+    assert.equal(forward.pitch,.17);
+    assert.equal(forward.heading,1.5*Math.PI);
+    assert.equal(drive([]).heading,forward.heading);
+    assert.ok(Math.abs(forward.move[0])<1e-9&&forward.move[1]===-1);
+    assert.ok(Math.abs(right.move[1])<1e-9&&right.move[0]===1);
+    assert.ok(Math.hypot(stick.move[0]-.3,stick.move[1]+.4)<1e-9);
+    assert.equal(drive([],undefined,4).heading,undefined);
+  }
+  groundSight.id='blue-1';
+  assert.equal(armDriveYaw(r),r.aim);
+  groundSight.id='';
+  for(r.launcher of ['installing','fitted','installed'])assert.equal(drive([]).heading,1);
+  assert.equal(armDriveYaw({...r,launcher:'locked',role:'infantry'}),undefined);
 });
 
 test('a held dual launcher cooling between rounds sends a distinct release even while fire stays off',()=>{

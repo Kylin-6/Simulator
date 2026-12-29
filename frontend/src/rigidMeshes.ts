@@ -64,7 +64,7 @@ function mergeByColour(source: THREE.Object3D, keep?: (node: THREE.Object3D) => 
     // The RM27 exporter already groups vertex colours by surface and joint.
     // Repainting such a batch with its white base colour erases the palette.
     if (material.vertexColors && node.geometry.hasAttribute('color') &&
-        (material.name==='RobotMatteGraphite'||material.name==='MachinedAlloy')) return;
+        (material.name==='RobotMatteGraphite'||material.name==='MachinedAlloy'||material.name==='FI02Housing')) return;
     if (material.emissive && material.emissive.getHex() !== 0) return;
     // A surface that genuinely blends — glass, a glowing panel, a decal — cannot share a draw with its
     // neighbours, because the transparent pass has to sort it against them every frame. A solid part

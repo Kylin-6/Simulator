@@ -36,7 +36,13 @@ export function useInterfaceFeedback(audio:SoulAudio){
     const click=(e:MouseEvent)=>{
       if(!e.isTrusted||e.button!==0||(repeating&&!e.detail))return;
       if(e.target instanceof HTMLDialogElement){dialog(e);return;}
-      const el=target(e);if(!available(el))return;
+      const el=target(e);
+      // A tap can start and finish between two paints. Keep its release visible
+      // even for silent menu controls, without waiting to run the action.
+      if(!reduced.matches&&el?.matches('button:enabled')&&el.closest('.bay,.crew-dialog,.soul-archive')){
+        el.animate([{filter:'brightness(1.27)'},{}],{duration:160,easing:'ease-out'});
+      }
+      if(!available(el))return;
       audio.ui(clickCue(el));
       if(reduced.matches||!el.closest('#viewport'))return;
       el.animate([{filter:'brightness(1.45)'},{filter:'brightness(1)'}],{duration:220});

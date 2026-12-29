@@ -83,6 +83,19 @@
 .bc-mode{position:absolute;right:4px;top:3px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-style:normal;font-weight:700;background:#f4f6f8;color:#c4161d;border:2px solid var(--r)}.blue .bc-mode{color:#0b5bc4;border-color:var(--b)}
 .bc-respawn{position:absolute;left:0;right:0;top:6px;text-align:center;font-size:26px;font-weight:700;text-shadow:0 0 6px #000}
 .bc-card.selected .bc-card-art{border-color:var(--gold);box-shadow:inset 0 0 0 2px var(--gold)}
+/* Spectator cards share one grid row. Wrapped buffs extend it below the readout. */
+.bc-stage:not(.operator-board):has(>.bc-team-timers){
+  display:grid;grid-template-columns:100%;align-content:start;
+  &>.bc-cards{position:relative;grid-area:1/1;top:auto;margin-top:136px;align-items:flex-start}
+  &>.bc-cards.red{justify-self:end}
+  &>.bc-cards.blue{justify-self:start}
+  & .bc-card{display:flex;flex-direction:column;height:auto;padding-top:104px;box-sizing:border-box}
+  & .bc-card-art{bottom:auto;height:70px}
+  & .bc-card-buffs{position:static;width:100%}
+  &>.bc-team-timers{grid-area:2/1;display:flex;justify-content:space-between;margin:8px 12px 0}
+  & .bc-tickers{position:static}
+  &>.bc-killfeed{grid-area:3/1;position:relative;top:auto;justify-self:end;margin-top:8px}
+}
 /* ---- tickers, banners, kill feed, toast */
 .bc-tickers{position:absolute;top:232px;display:flex;flex-direction:column;gap:6px}.bc-tickers.red{left:12px}.bc-tickers.blue{right:12px;align-items:flex-end}
 .bc-ticker{display:flex;align-items:center;gap:10px;min-width:380px;height:32px;padding:0 14px;font-size:17px;background:linear-gradient(90deg,rgba(150,20,28,.85),rgba(20,8,10,.55));clip-path:polygon(0 0,97% 0,100% 100%,0 100%);animation:bc-slide-l .35s ease-out}
@@ -132,14 +145,6 @@
 .rune-board-side{display:flex;align-items:baseline;gap:6px;padding:2px 9px;background:rgba(8,12,18,.88);border:1px solid rgba(255,255,255,.18);color:#fff;white-space:nowrap}
 .rune-board-side.red{border-left:4px solid #ec3239}.rune-board-side.blue{border-right:4px solid #2296f3;flex-direction:row-reverse}
 .rune-board-side b{font-size:16px}.rune-board-side small{font-size:11px;color:#c9d2d9}.rune-board-side i{font-style:normal;font-size:12px;color:#ffd36b}
-.rune-burst{display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;animation:rune-burst 3.2s ease-out both;transform:translateY(-60px)}
-.rune-burst svg{width:190px;height:190px;filter:drop-shadow(0 0 16px currentColor)}.rune-burst.red{color:#ff4b40}.rune-burst.blue{color:#3aa2ff}
-.rune-burst .arm{fill:rgba(255,255,255,.92);stroke:currentColor;stroke-width:5}.rune-burst .lamp{fill:currentColor}.rune-burst .hub{fill:#fff;stroke:currentColor;stroke-width:6}.rune-burst .core{fill:currentColor}
-.rune-burst svg>g{animation:rune-spin 3.2s ease-out both;transform-origin:center}
-.rune-burst b{font:700 30px "DIN Alternate","Bahnschrift",system-ui;color:#fff;text-shadow:0 0 8px currentColor}
-.rune-burst span{font:800 30px "PingFang SC",system-ui;color:#fff;white-space:nowrap;text-shadow:0 0 10px currentColor,0 2px 3px #000}
-@keyframes rune-burst{0%{opacity:0;transform:translateY(-60px) scale(.3)}12%{opacity:1;transform:translateY(-60px) scale(1.15)}22%{transform:translateY(-60px) scale(1)}85%{opacity:1}100%{opacity:0;transform:translateY(-80px) scale(.95)}}
-@keyframes rune-spin{from{transform:rotate(-90deg)}to{transform:rotate(36deg)}}
 
 /* ---- ceremonies */
 .cer-skip{position:absolute;right:36px;bottom:30px;font-size:18px;padding:10px 22px;background:rgba(10,14,20,.7);border:1px solid rgba(255,255,255,.3);color:#e8edf1;border-radius:4px}

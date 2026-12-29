@@ -83,3 +83,53 @@ test('ORIGIN independent left aim lens and counter-rotating rollers stay on pitc
  const spin=bindLauncherRollers(scene)
  for(const a of [0,.72,1.8,0]){spin(a);assert.equal(l.rotation.y,a);assert.equal(r.rotation.y,-a)}
 })
+
+test('305 TB48 stays behind both rear guards and the 4310 flange follows yaw on both heads',async()=>{
+ const {bindBalanceDrive}=require('../frontend/src/balancePitch.ts')
+ const {Raycaster,DoubleSide}=require('three')
+ for(const name of ['balance','balance-three']){
+  const bytes=readFileSync('frontend/public/assets/rm27/'+name+'.glb')
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
+  const get=n=>scene.getObjectByName(n),drive=bindBalanceDrive(scene)
+  const battery=get('BalanceTB48'),input=get('BalanceYawInput'),output=get('BalanceYawOutput')
+  const yaw=get('Turret'),neck=get('BalanceNeck')
+  assert.equal(battery.parent,get('Chassis'))
+  assert.equal(input.parent,battery.parent)
+  assert.equal(output.parent,yaw)
+  assert.equal(neck.parent,yaw)
+  const {position,color}=battery.geometry.attributes
+  let top=0
+  for(let i=0;i<position.count;i++){
+   if(position.getY(i)<.345)continue
+   assert.ok(color.getX(i)<.02&&color.getY(i)<.02&&color.getZ(i)<.02)
+   top++
+  }
+  assert.ok(top>10)
+  scene.updateMatrixWorld(true)
+  neck.material.side=output.material.side=DoubleSide
+  for(const sign of [-1,1]){
+   const ray=new Raycaster(new Vector3(-.145,.302,sign*.1),new Vector3(0,0,-sign),0,.008)
+   const hit=ray.intersectObject(get('Chassis_CAD'),true)[0]
+   assert.ok(hit&&Math.abs(hit.distance-.006)<.00001)
+   for(const x of [-.023,.023]){
+    // The bore must go through both solids. Probe the mating faces
+    // 3.5 mm above the bore, allowing 0.05 mm for mesh simplification.
+    const probe=new Raycaster(new Vector3(x,.3645,sign*.025),new Vector3(0,0,-sign),0,.019)
+    assert.equal(probe.intersectObjects([neck,output]).length,0)
+    probe.ray.origin.y=.368
+    const inner=probe.intersectObject(neck).at(-1),outer=probe.intersectObject(output)[0]
+    assert.ok(Math.abs(inner.distance-outer.distance)<.00005)
+   }
+  }
+  for(let i=0;i<=36;i++){
+   yaw.rotation.y=i*Math.PI/18
+   drive(.15)
+   scene.updateMatrixWorld(true)
+   assert.equal(input.rotation.y,yaw.rotation.y)
+   for(const x of [-.023,.023])for(const z of [-.0148,.0148]){
+    const p=new Vector3(x,.3645,z)
+    assert.ok(neck.localToWorld(p.clone()).distanceTo(output.localToWorld(p.clone()))<1e-7)
+   }
+  }
+ }
+})

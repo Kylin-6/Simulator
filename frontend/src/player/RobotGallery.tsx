@@ -6,6 +6,7 @@ import {Backdrop} from './Identity';
 import {Hangar} from './Hangar';
 import {roleTitle,type Catalog,type Squad} from './formation';
 import {robotNotes} from './robotNotes';
+import {lineupPortrait} from './lineupPortrait';
 import './robotGallery.css';
 
 export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
@@ -22,13 +23,17 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   const model=useMemo(()=>skin?{...base,asset:skin.asset}:base,[base,skin]);
   const [title,history,guide,source]=robotNotes[id];
   const positions=rules.slots.filter(s=>rules.roles[s]===model.role);
-  const slot=positions.find(s=>squad.lineup[s]===id)??positions[0];
+  function displaySlot(n:number){
+    return rules.slots.find(s=>squad.lineup[s]===n)??rules.slots.find(s=>rules.roles[s]===catalog.models[n].role)!;
+  }
   const selected=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{selected.current?.focus({preventScroll:true});},[]);
   function move(step:number){
     const next=ids[(index+step+ids.length)%ids.length];sound(next);setId(next);
   }
   useEffect(()=>{
     const reveal=()=>selected.current?.scrollIntoView({block:'nearest',inline:'nearest'});
+    if(document.activeElement?.closest('.atlas nav'))selected.current?.focus({preventScroll:true});
     reveal();window.addEventListener('resize',reveal);
     return()=>window.removeEventListener('resize',reveal);
   },[id]);
@@ -48,14 +53,15 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
     </header>
     <nav aria-label="全部机体">{ids.map((n,i)=>{
       const m=catalog.models[n];
+      const art=lineupPortrait(team,displaySlot(n),catalog.builtin_skins?.find(s=>s.base_model===n&&s.id===variants[n])?.asset??m.asset);
       return <div key={n}>
         {(!i||catalog.models[ids[i-1]].role!==m.role)&&<h3>{roleTitle(m)}</h3>}
         <button ref={id===n?selected:undefined} aria-pressed={id===n} data-sound-model={n} onClick={()=>setId(n)}>
-          <small>{n}</small>{m.drone_count?robotNotes[n][0]:m.name}</button>
+          <i aria-hidden style={art}/><span><small>{n}</small>{m.drone_count?robotNotes[n][0]:m.name}</span></button>
       </div>;
     })}</nav>
     <main>
-      <Hangar wide gallery team={team} model={model} slot={slot} onInspect={()=>sound(id)}>
+      <Hangar wide gallery team={team} model={model} slot={displaySlot(id)} onInspect={()=>sound(id)}>
         <button aria-label="上一台机体" onClick={()=>move(-1)}><ChevronLeft/></button>
         <button aria-label="下一台机体" onClick={()=>move(1)}><ChevronRight/></button>
       </Hangar>

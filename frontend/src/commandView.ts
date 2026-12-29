@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type {Frame,Robot} from './types';
 
-export type StationCamera='hangar'|'wall'|'map'|'deck';
+export type StationCamera='hangar'|'wall'|'map'|'deck'|'launcher';
 export type HangarGimbal={yaw:number;pitch:number;mode:StationCamera;team?:Robot['team'];side?:number;views?:{yaw:number;pitch:number}[];indicator?:SVGGElement|null;dartCamera?:import('./dartCamera').DartCamera};
 export const sideNames=['进攻侧','外场侧','防守侧'] as const;
 export function sideAngles(side:number,g?:HangarGimbal){
@@ -92,6 +92,8 @@ export class CommandView{
   private eyes=commandChannels.map(()=>new THREE.PerspectiveCamera(78,1,.01,160));
   private lens=new THREE.PerspectiveCamera(78,1,.01,160);
   private deck=new THREE.PerspectiveCamera(52,1,.006,160);
+  private launcher=new THREE.PerspectiveCamera(76,1,.006,160);
+  private aim=new THREE.Vector3();
   private deckWide=0;
   private bearings=new Map<string,number>();
   private last=0;
@@ -111,6 +113,33 @@ export class CommandView{
     // Sample before the map masks enemy bodies and before the main view clears the buffer.
     const now=performance.now();
     gimbal?.dartCamera?.draw(gl,scene,frame,hangar,now);
+    const darts=frame.darts?.[hangar.team];
+    const station=mode==='launcher'&&darts&&darts.phase!=='disabled'&&!hangar.red_card
+      ?this.object(scene,'DartStation_'+hangar.team):undefined;
+    if(station&&darts){
+      // Cut between two clear sightlines. Flying a lens through the gate
+      // would put it inside the housing during the opening sequence.
+      this.source='';
+      const inside=darts.gate>=.5;
+      const cam=this.launcher;
+      if(inside){
+        cam.position.set(-.206,.41,.421);
+        this.aim.set(-.24,.467,0);
+      }else{
+        cam.position.set(3.12,1.17,.34);
+        this.aim.set(.3,.85,0);
+      }
+      station.localToWorld(cam.position);
+      cam.lookAt(station.localToWorld(this.aim));
+      cam.aspect=Math.max(1,w)/Math.max(1,h);
+      const half=(inside?44.5:25)*Math.PI/180;
+      cam.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(half)*Math.max(1,1.45/cam.aspect)));
+      cam.updateProjectionMatrix();
+      const exposure=gl.toneMappingExposure;
+      if(inside)gl.toneMappingExposure=exposure*1.35;
+      try{gl.render(scene,cam);}finally{gl.toneMappingExposure=exposure;}
+      return;
+    }
     const video=map||(mode==='deck'&&frame.court.hangars?.[hangar.team])?null:(this.video??=createVideo(gl));
     if(video){
       const source=hangar.team+':'+(wall?'wall':gimbal?.side??0);

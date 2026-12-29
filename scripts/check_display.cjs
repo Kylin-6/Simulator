@@ -4,8 +4,8 @@ const {createHash}=require('node:crypto');
 
 // Only reviewed display exports may enter the packaged client.
 const approved=new Map([
-  ['robot-heavy-concept.glb',['ee5a88c8366a','f2fb12b8ddb8','961c67894cc0']],
-  ['rm27/A234.glb',['78e1dcec8c9e','f7a680fc2b25']],
+  ['robot-heavy-concept.glb',['ee5a88c8366a','f2fb12b8ddb8','961c67894cc0','9f1425ab4bd3','e876144b0c13','31784de305fd','0894449614a6']],
+  ['rm27/A234.glb',['78e1dcec8c9e','f7a680fc2b25','bf9835066911','7290993f808c']],
 ]);
 function check(dir){
   function inspect(file,text){

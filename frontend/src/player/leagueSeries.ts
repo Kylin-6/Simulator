@@ -6,7 +6,6 @@ type Bans=Record<TeamId,number[]>;
 export type LeagueSeries={
   format:Exclude<SeriesFormat,'single'>;
   rounds:(TeamId|null)[];
-  pauses:Record<TeamId,number>;
   banned:Bans;
   suspended:Bans;
   initial:{slot:number;modes:Formation['modes']};
@@ -20,7 +19,7 @@ const other=(side:TeamId)=>side==='red'?'blue':'red';
 // into the player's saved formation, nor carry them to a new opponent.
 export function startSeries(config:Formation,format:SeriesFormat):Formation{
   if(config.players||config.map!==RMUL_MAP||format==='single')return config;
-  return {...config,rmul_series:{format,rounds:[],pauses:{red:0,blue:0},banned:empty(),suspended:empty(),
+  return {...config,rmul_series:{format,rounds:[],banned:empty(),suspended:empty(),
     initial:{slot:config.slot,modes:config.modes}}};
 }
 export function seriesScore(s:LeagueSeries){
@@ -34,17 +33,11 @@ export function liveRound(s:LeagueSeries){
   const {red,blue,extra}=seriesScore(s);
   return (extra?'加赛':s.format==='bo2'?'BO2':'BO3')+'  '+red+' – '+blue;
 }
-export function chargePause(s:LeagueSeries,pause?:TeamId):LeagueSeries{
-  if(!pause||s.pauses[pause]>=2)return s;
-  const pauses={...s.pauses};
-  pauses[pause]++;
-  return {...s,pauses};
-}
-export function finishRound(s:LeagueSeries,frame:Pick<Frame,'winner'|'reason'|'status'>,pause?:TeamId):LeagueSeries{
+export function finishRound(s:LeagueSeries,frame:Pick<Frame,'winner'|'reason'|'status'>):LeagueSeries{
   if(seriesScore(s).over||frame.status!=='finished'||frame.reason==='stopped')return s;
   // §3.3.7. A tied knockout round adds no win. Count each extra game
   // independently, including another tie, until one side has two wins.
-  return {...chargePause(s,pause),rounds:[...s.rounds,frame.winner],suspended:empty()};
+  return {...s,rounds:[...s.rounds,frame.winner],suspended:empty()};
 }
 export function confirmRulings(s:LeagueSeries,decisions:Decision[],loss?:TeamId):LeagueSeries{
   if(loss){
@@ -67,8 +60,8 @@ export function nextFormation(config:Formation,s:LeagueSeries):Formation|undefin
     for(const slot of [...s.banned[team],...s.suspended[team]])modes[team][slot]='off';
     if([1,3,7].every(n=>modes[team][n]==='off'))return;
   }
-  const slot=[s.initial.slot,1,3].find(n=>modes[side][n]!=='off');
+  const slot=[s.initial.slot,1,3,7].find(n=>modes[side][n]!=='off');
   if(!slot)return;
-  delete modes[side][slot];
+  if(!config.spectate)delete modes[side][slot];
   return {...config,slot,modes,rmul_series:s};
 }

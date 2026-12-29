@@ -17,11 +17,12 @@ const home = 'https://snowstain.github.io/Simulator/';
 const play = './play/';
 const room = 'https://111.170.46.186:62719/';
 const official = 'https://space.bilibili.com/zh-Hans/645940972';
-const models = [
-  ['2774','四轴越隧哨兵','东北大学 · TDT','折展云台，穿过隧道'],
-  ['2734','主动悬挂步兵','南京理工大学','轮组外展，降低车身'],
-  ['2735','串联腿平衡步兵','华东理工大学 · ORIGIN','双轮平衡，起跳越阶'],
-];
+import catalog from '../player/catalog.json';
+const drive = catalog['drive/models'];
+const ids = drive.seasons['2027'].legal_models;
+const first = [2774,2734,2735];
+const models = [...first.filter(id=>ids.includes(id)),...ids.filter(id=>!first.includes(id))]
+  .map(id=>drive.models[String(id) as keyof typeof drive.models]);
 const guide = [
   ['驾驶视角','用第一视角开车','点击场地锁定鼠标，WASD 移动，鼠标转向，左键开火，O 购弹。手机横屏后，左手推摇杆，右手滑动瞄准。'],
   ['单人训练','选边、选车，和 AI 打一局','点「开始游戏」，选 RMUC 5V5 或 RMUL 3V3。第一次玩 5V5 可以试试 7 号哨兵。3V3 可驾驶 1 号重装或 3 号步兵，7 号哨兵自动行动。'],
@@ -109,14 +110,17 @@ function Page(){return <html lang="zh-CN"><head>
       </div>
       <div className="bay" role="region" aria-label="机体展示">
         <Orbit/><div className="base"/><div className="shadow"/>
-        <div aria-live="polite">{models.map(([id,title,school,focus],i)=>
+        <div aria-live="polite">{models.map(({slot:id,name,focus},i)=>
           <figure key={id} hidden={i!==0}>
-            <img src={id+'.webp'} width="1300" height="1050" alt={school+' '+title+'，'+focus} fetchPriority={i?'low':'high'}/>
-            <figcaption><div><small>{school}</small><strong>{title}</strong><em>GPT6.3 Astra 识图生成</em></div></figcaption>
+            <img src={id+'.webp'} width="1300" height="1050" alt={name+'，'+focus} fetchPriority={i?'low':'high'}/>
+            <figcaption><div><small>{i+1} / {models.length}</small><strong>{name}</strong><em>GPT6.3 Astra 识图生成</em></div></figcaption>
           </figure>)}</div>
         <div className="switch">
           <button data-dir="-1" aria-label="上一台机体"><ChevronLeft/></button>
-          <div className="ticks">{models.map(([id,title],idx)=><button key={id} data-index={idx} aria-label={title} aria-pressed={!idx}/>)}</div>
+          <select aria-label="选择机体" defaultValue="">
+            <option value="">全部机体</option>
+            {models.map(({slot,name},idx)=><option key={slot} value={idx}>{name}</option>)}
+          </select>
           <button data-dir="1" aria-label="下一台机体"><ChevronRight/></button>
         </div>
       </div>
@@ -173,7 +177,7 @@ fs.writeFileSync(out+'index.html','<!doctype html>'+renderToStaticMarkup(<Page/>
 for(const ext of ['js','css']) fs.copyFileSync('website/pages.'+ext,out+'site.'+ext);
 fs.copyFileSync('frontend/public/favicon.svg',out+'favicon.svg');
 fs.copyFileSync('THIRD_PARTY_NOTICES.md',out+'notices.txt');
-for(const file of [...models.map(([id])=>id+'.webp'),...guide.map((_,i)=>'game'+i+'.png'),'gameplay.mp4','menu.png','ready.png','drive.png','touch.png','overview.png']) fs.copyFileSync('website/media/'+file,out+file);
+for(const file of [...models.map(({slot:id})=>id+'.webp'),...guide.map((_,i)=>'game'+i+'.png'),'gameplay.mp4','menu.png','ready.png','drive.png','touch.png','overview.png']) fs.copyFileSync('website/media/'+file,out+file);
 fs.writeFileSync(out+'files.json',JSON.stringify(Object.fromEntries(packages.map((pkg,i)=>[pkg[3],assets[i].hash]))));
 Handbook(out,home);
 for(const [name,info] of [['android',mobile],['desktop',desktop]] as const){

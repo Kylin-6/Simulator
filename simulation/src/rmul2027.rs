@@ -30,7 +30,7 @@ pub(super) fn rules() -> Value {
         "source":"RoboMaster 2027 机甲大师高校联盟赛比赛规则手册 V1.0.0（20261015）",
         "url":"https://bbs.robomaster.com/wiki/20204847/1969150",
         "season":"2027","physics_hz":120,
-        "match":{"duration_s":RMUL_SECONDS,"slots":RMUL_SLOTS,"preparation_s":180,"self_check_s":15,"countdown_s":5},
+        "match":{"duration_s":RMUL_SECONDS,"slots":RMUL_SLOTS,"preparation_s":0,"self_check_s":15,"countdown_s":5},
         "initial_ammo":{"heavy":0,"infantry":0,"sentry":750},
         "profiles":{
             "defaults":{"infantry_chassis":"hp","infantry_weapon":"cooling"},

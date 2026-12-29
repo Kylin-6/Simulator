@@ -49,7 +49,7 @@ export class Mission{
   private retreat=0;
   private centering=false;
 
-  decide(f:Frame,r:Robot,resupply=false){
+  decide(f:Frame,r:Robot,resupply=false,runeGoal?:Point){
     const a=f.court,team=r.team,enemy=other(team),now=f.time;
     this.servicing=false;
     if(r.role==='sentry'&&r.commander_marker){
@@ -101,6 +101,11 @@ export class Mission{
     let goal:Point;
     if(r.weak||resupply)goal=choose('recover',guard?[[2.1,12.48]]:[[1.65,13.45]]);
     else if((guard||r!==lead)&&(base.controller!==team||base.active.includes(enemy)))goal=choose('base',[[6.571,7.5],[4.15,6],[4.15,9]]);
+    else if(runeGoal){
+      this.job='rune';
+      this.goal=goal=runeGoal;
+      if(dist(xy(r),goal)<=.30)this.nav=new Navigator();
+    }
     else if(guard&&rm26(r)&&tunnel&&!contest&&covered&&attack.active.includes(team))
       goal=captured&&f.bases[enemy].armor_open?choose('siege',siege):choose('support',support);
     else if(guard)goal=choose('defend',home);

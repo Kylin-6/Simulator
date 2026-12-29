@@ -711,6 +711,9 @@ impl Engine {
         if self.robots[i].alive {
             return Err("哨兵尚未战亡".into());
         }
+        if !paid_revive_ready(self.time(), self.robots[i].death_time) {
+            return Err("阵亡满 2 秒后才能买活".into());
+        }
         let total = self.instant_revive_price_2027(i) + fee;
         self.charge_order_2027(i, total)?;
         self.respawn_2027(i, true);

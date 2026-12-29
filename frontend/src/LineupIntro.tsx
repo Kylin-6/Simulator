@@ -70,7 +70,7 @@ function TeamCard({frame,metadata,team,images}:{frame:Frame;metadata:Metadata|nu
     <div className="li-team-word">{team==='red'?'RED':'BLUE'}</div>
     <div className="li-team-body">
       <div className="li-team-crest"><TeamCrest team={team} size={250}/></div>
-      <div><span className="li-kicker">{TEAM_LABEL[team]} · {metadata?.driver?(metadata.driver.team===team?'本地驾驶':'自动控制'):metadata?MODE_LABELS[metadata.teams[team].mode]:''} · {robots.length} 台机器人</span><h2>{shownName(metadata,team)}</h2>
+      <div><span className="li-kicker">{[TEAM_LABEL[team],metadata?.driver?(!metadata.driver.spectate&&metadata.driver.team===team?'本地驾驶':'自动控制'):metadata?MODE_LABELS[metadata.teams[team].mode]:'',robots.length].filter(value=>value!=='').join(' · ')} 台机器人</span><h2>{shownName(metadata,team)}</h2>
         <div className="li-team-agents">{metadata?.driver?<span><b>{robots.map(r=>r.slot+' 号 '+ROLE_NAMES[r.role]).join('　')}</b></span>:agents.length?agents.map((a,i)=><span key={i} style={{'--i':i,'--brand':PROVIDERS[providerOf(a)].color} as CSSProperties}><AgentLogo provider={providerOf(a)} size={34}/><b>{agentLabel(a)}</b>{agents.length>1&&<small>×{count(a)}</small>}</span>):<span><b>未标注策略来源</b></span>}</div></div>
     </div>
     <div className="li-team-strip">{robots.map((r,i)=><span key={r.id} style={{'--i':i} as CSSProperties}>{images[`${r.model_asset}|${team}`]&&<img src={images[`${r.model_asset}|${team}`]} alt=""/>}<b>{r.slot}</b></span>)}</div>
@@ -82,12 +82,14 @@ function Opening({frame,metadata,standings,free}:{frame:Frame;metadata:Metadata|
   return <div className="li-open">
     <div className="li-open-bg red"/><div className="li-open-bg blue"/><div className="li-open-grid"/>
     <svg className="li-open-bolt" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden><polyline points="960,0 900,300 1010,420 930,640 1040,760 960,1080"/></svg>
-    <div className="li-open-title"><span>RMUC {frameSeason(frame)} · {metadata?.driver?'SINGLE PLAYER':'ROBOT STRATEGY LEAGUE'}</span><h1>{free?'自由对战':'RM 对战'}</h1><small>{free?`${count('red')} V ${count('blue')} · 阵容由 Agent 决定`:`标准 ${count('red')} V ${count('blue')} · 镜像阵容`}</small></div>
-    {TEAMS.map(team=>{const s=record(standings,metadata,team),agents=teamAgents(metadata,team);return <div key={team} className={`li-open-team ${team}`}>
+    <div className="li-open-title"><span>RMUC {frameSeason(frame)} · {metadata?.driver?.spectate?'AI VS AI':metadata?.driver?'SINGLE PLAYER':'ROBOT STRATEGY LEAGUE'}</span><h1>{free?'自由对战':'RM 对战'}</h1><small>{free?`${count('red')} V ${count('blue')} · 阵容由 Agent 决定`:`标准 ${count('red')} V ${count('blue')} · 镜像阵容`}</small></div>
+    {TEAMS.map(team=>{const s=record(standings,metadata,team),agents=teamAgents(metadata,team);
+        const subtitle=metadata?.driver?TEAM_LABEL[team]:agents.length===1?agentLabel(agents[0]):agents.length>1?`${agents.length} 个 Agent 联合`:metadata?MODE_LABELS[metadata.teams[team].mode]:'';
+        return <div key={team} className={`li-open-team ${team}`}>
       <TeamCrest team={team} size={210}/>
       <h2>{shownName(metadata,team)}</h2>
-      <p>{metadata?.driver?TEAM_LABEL[team]:agents.length===1?agentLabel(agents[0]):agents.length>1?`${agents.length} 个 Agent 联合`:metadata?MODE_LABELS[metadata.teams[team].mode]:''}</p>
-      <div className="li-open-rate">{metadata?.driver?<><b className="new">{metadata.driver.team===team?metadata.driver.slot+' 号':'AUTO'}</b><span>{metadata.driver.team===team?'本地驾驶':'自动控制'}</span></>:s&&s.games?<><b>{Math.round(s.wins/s.games*100)}<i>%</i></b><span>Elo {Math.round(s.rating)} · {s.wins}胜 {s.losses}负 {s.draws}平</span></>:<><b className="new">NEW</b><span>首次登场</span></>}</div>
+      {subtitle&&<p>{subtitle}</p>}
+      <div className="li-open-rate">{metadata?.driver?<><b className="new">{!metadata.driver.spectate&&metadata.driver.team===team?metadata.driver.slot+' 号':'AUTO'}</b><span>{!metadata.driver.spectate&&metadata.driver.team===team?'本地驾驶':'自动控制'}</span></>:s&&s.games?<><b>{Math.round(s.wins/s.games*100)}<i>%</i></b><span>Elo {Math.round(s.rating)} · {s.wins}胜 {s.losses}负 {s.draws}平</span></>:<><b className="new">NEW</b><span>首次登场</span></>}</div>
     </div>;})}
     <div className="li-open-vs">VS</div>
   </div>;

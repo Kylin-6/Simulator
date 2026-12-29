@@ -43,10 +43,11 @@ function key(code:string,down:boolean){
 type ButtonProps={
   label:string;code?:string;children?:ReactNode;action?:(pressed:boolean)=>void;className?:string;
   tap?:()=>void;expanded?:boolean;pressed?:boolean;drag?:(dx:number,dy:number)=>void;
+  slide?:TouchPilot['posture'];
 };
-const toggles=new Set(['KeyP','KeyE','KeyO','KeyY','KeyH','KeyU','KeyR','KeyQ']);
+const toggles=new Set(['KeyP','KeyE','KeyO','KeyH','KeyU','KeyR','KeyQ']);
 
-export function Hold({label,code,action,children,className,tap,expanded,pressed,drag}:ButtonProps){
+export function Hold({label,code,action,children,className,tap,expanded,pressed,drag,slide}:ButtonProps){
   const held=useRef<Drag|null>(null),button=useRef<HTMLButtonElement>(null);
   const update=useRef(action);
   update.current=action;
@@ -57,7 +58,8 @@ export function Hold({label,code,action,children,className,tap,expanded,pressed,
     const p=held.current;
     if(!p||e&&p.id!==e.pointerId)return;
     held.current=null;button.current?.classList.remove('pressed');
-    if(!discrete)change(false);
+    if(slide)slide(commit?'end':'cancel',e);
+    else if(!discrete)change(false);
     else if(commit&&e){
       const b=e.currentTarget.getBoundingClientRect();
       if(e.clientX>=b.left-8&&e.clientX<=b.right+8&&e.clientY>=b.top-8&&e.clientY<=b.bottom+8)click();
@@ -70,9 +72,10 @@ export function Hold({label,code,action,children,className,tap,expanded,pressed,
     const node=button.current;
     const suppress=(e:TouchEvent)=>{if(e.cancelable)e.preventDefault();};
     node?.addEventListener('touchstart',suppress,{passive:false});
+    if(slide)window.addEventListener('resize',cancel);
     window.addEventListener('blur',cancel);
     document.addEventListener('visibilitychange',cancel);
-    return()=>{cancel();node?.removeEventListener('touchstart',suppress);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};
+    return()=>{cancel();node?.removeEventListener('touchstart',suppress);window.removeEventListener('resize',cancel);window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',cancel);};
   },[code,discrete]);
   // WebView can omit compatibility clicks for non-primary fingers. Every
   // control owns its pointer until up or cancel, including single taps.
@@ -81,10 +84,13 @@ export function Hold({label,code,action,children,className,tap,expanded,pressed,
       if(held.current||e.button!==0||!capture(e))return;
       held.current={id:e.pointerId,x:e.clientX,y:e.clientY};
       e.currentTarget.classList.add('pressed');
-      if(!discrete)change(true);
+      if(slide)slide('start',e);
+      else if(!discrete)change(true);
     }} onPointerMove={e=>{
       const p=held.current;
-      if(!drag||!p||p.id!==e.pointerId)return;
+      if(!p||p.id!==e.pointerId)return;
+      if(slide){slide('move',e);return;}
+      if(!drag)return;
       const dx=e.clientX-p.x,dy=e.clientY-p.y;
       p.x=e.clientX;p.y=e.clientY;
       drag(dx,dy);
@@ -93,6 +99,7 @@ export function Hold({label,code,action,children,className,tap,expanded,pressed,
 }
 
 export type TouchPilot={
+  posture:(phase:'start'|'move'|'end'|'cancel',event?:Pointer)=>void;
   toggleBoost:()=>void;toggleAssist:()=>void;look:(x:number,y:number)=>void;
   trigger:(button:number,pressed:boolean)=>void;move:(x:number,y:number)=>void;
   arm:(order:'pick'|'release'|'return'|'assembly')=>void;
@@ -137,7 +144,7 @@ function foldLabel(robot:Robot){
   return '折展';
 }
 
-type ControlProps={league?:boolean;boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean};
+type ControlProps={league?:boolean;boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean;choosingPosture:boolean};
 export function TouchControls({robot,...props}:ControlProps){
   // The driver callbacks are read through the live pilot ref. Changing pose,
   // heat and HP must not rebuild the stick, icons and pointer handlers.
@@ -145,14 +152,14 @@ export function TouchControls({robot,...props}:ControlProps){
     dualLauncher={!!robot.dual_launcher} dualCargo={!!robot.dual_cargo} launcher={robot.launcher}
     fold={directFold(robot)?foldLabel(robot):null} rune={runeOperator(robot)}/>;
 }
-const TouchPad=memo(function TouchPad({league,boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,
+const TouchPad=memo(function TouchPad({league,boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,choosingPosture,
   balance,role,dualLauncher,dualCargo,launcher,fold,rune}:Omit<ControlProps,'robot'>&{
     balance:boolean;role:Robot['role'];dualLauncher:boolean;dualCargo:boolean;
     launcher:Robot['launcher'];fold:string|null;rune:boolean
   }){
   const [extra,setExtra]=useState(false);
   const heavy=role==='heavy',infantry=role==='infantry',sentry=role==='sentry';
-  return <div className="touch-controls touch-drive" onContextMenu={e=>e.preventDefault()}>
+  return <div className="touch-controls touch-drive" data-posture-open={choosingPosture} onContextMenu={e=>e.preventDefault()}>
     {!dead&&<LookPad look={(x,y)=>pilot.current?.look(x,y)}/>}
     <div className="touch-top">
       {!preparing&&<Hold label="战况" code="Tab"/>}
@@ -176,9 +183,10 @@ const TouchPad=memo(function TouchPad({league,boostOn,assistOn,standing,pilot,le
           </Hold>
           <Hold className="touch-shoot" label="开火" drag={(dx,dy)=>pilot.current?.look(dx,dy)} action={down=>pilot.current?.trigger(0,down)}><Crosshair size={26}/>开火</Hold>
         </div>
-        <div className="touch-tools">
+        <div className={'touch-tools'+(sentry&&!league?' sentry':'')}>
+          {sentry&&!league&&<Hold label="姿态" className="touch-posture" expanded={choosingPosture}
+            slide={(phase,event)=>pilot.current?.posture(phase,event)}/>}
           <Hold label="自旋" code="ShiftLeft"/>
-          {sentry&&<Hold label="姿态" code="KeyY"/>}
           {heavy&&<>
             {!league&&<><Hold label="取矿" action={down=>pilot.current?.arm(down?'pick':'release')}/>
             <Hold label="装配" tap={()=>pilot.current?.arm('assembly')}/></>}
@@ -204,10 +212,11 @@ const TouchPad=memo(function TouchPad({league,boostOn,assistOn,standing,pilot,le
   </div>;
 });
 
-export function TouchHelp({air,heavy,league}:{air:boolean;heavy:boolean;league?:boolean}){
+export function TouchHelp({air,heavy,league,sentry}:{air:boolean;heavy:boolean;league?:boolean;sentry?:boolean}){
   return <div className="touch-help">
-    {air?<><p>滑动转动云台，点「换侧」切换画面。</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。</p></>:
+    {air?<><p>滑动转动云台，点「换侧」切换画面。</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。点「飞镖架近景」查看落镖和发射，点「返回原视角」退出。</p></>:
       <><p>左手推摇杆移动，松手制动。右手滑动转向，按住「开火」也能拖动瞄准。</p><p>点「自瞄」进入待命，再点关闭。按住「开火」才追踪，松开后自由瞄准。「加速」也可点按切换。右侧切换姿态、加速和跳跃，左侧查看战况、购弹和补给。</p></>}
+    {sentry&&!league&&<p>按住「姿态」，滑向普通或强化姿态，松手确认。滑回轮盘中心松手取消。</p>}
     {heavy&&league&&<p>停在工作台前，按住「安装」，购弹后发射一枚 42 mm 弹丸完成定装。在工作台点「更多」里的「拆除」可拆下发射机构。</p>}
     {heavy&&!league&&<p>在己方矿区按住「取矿」，到装配区点「装配」选级，按提示操作并确认。关掉面板后再点「装配」可继续。在工位按住「安装」，装好后点「吊射」切换瞄具。双臂重装可在矿区点「更多」里的「归还」。发射机构解锁后，点「起身」保持展开，按住「开火」发射，点「收起」复位。</p>}
     <p>长按战况查看双方信息，点暂停可退出驾驶。</p>

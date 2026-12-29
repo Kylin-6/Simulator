@@ -6,6 +6,13 @@ import {tr} from './options';
 import {views,type Stage} from './hangarView';
 import {shortcuts,travel,oreSteps,type Clip} from './showMotion';
 
+export function stageHint(parts:boolean){
+  if(touch)return parts?tr('拖动部件 · 拖空白转视角','拖動部件 · 拖空白轉視角','Drag parts · Orbit on empty space','部品をドラッグ · 余白で視点回転')
+    :tr('拖动旋转与俯仰','拖曳旋轉與俯仰','Drag to orbit','ドラッグで視点移動');
+  return parts?tr('左键点选部件 · 右键拖动视角','左鍵點選部件 · 右鍵拖曳視角','Left-click parts · Right-drag to orbit','左クリックで部品選択 · 右ドラッグで視点回転')
+    :tr('右键拖动视角','右鍵拖曳視角','Right-drag to orbit','右ドラッグで視点回転');
+}
+
 function quickLabel(label:string){
   const names:Record<string,[string,string,string]>={
     '展臂':['展臂','Unfold','展開'],'双臂取矿':['雙臂取礦','Pick up','採取'],'安装模块':['安裝模組','Mount','装着'],
@@ -88,39 +95,40 @@ export function StageControls({model,stage,reduced,gallery,children}:{
     const reset=tr('重置视角和姿态','重設視角與姿態','Reset view and pose','視点と姿勢をリセット');
     const actions=tr('机体动作','機體動作','Mechanisms','機構操作');
     const compact=!touch&&model.role!=='heavy';
-    const feedTip=hover?.x?.label==='弹链传动'&&!reduced
-      ?pose.playing&&pose.active===hover.x?tr('单击暂停','點擊暫停','Click to pause','クリックで停止')
+    const clickTip=hover&&!reduced
+      ?pose.playing&&pose.active===(hover.x??hover.y)?tr('单击暂停','點擊暫停','Click to pause','クリックで停止')
         :tr('单击播放','點擊播放','Click to play','クリックで再生'):'';
     return <div className="bay-quick" role="group" aria-label={actions}>
         {!!clips.length&&compact&&<button className="bay-toggle" title={actions} aria-label={actions} aria-expanded={expanded}
           onClick={()=>expand(!expanded)}><SlidersHorizontal size={16}/></button>}
         {!compact||expanded?shortcuts(clips).map(button):!!clips.length&&
           <span className="bay-drag-hint" data-active={!!hover||!!pose.active}>{hint||(pose.active?quickLabel(pose.active.label):
-            tr('拖动部件　·　拖空白转视角','拖動部件　·　拖空白轉視角','Drag parts · Orbit on empty space','部品をドラッグ　·　余白で視点回転'))}{feedTip&&'　·　'+feedTip}</span>}
+            stageHint(true))}{clickTip&&'　·　'+clickTip}</span>}
         <button title={reset} aria-label={reset} onClick={()=>{choose();stage.select('立体');}}><RotateCcw size={16}/></button>
       </div>;
   }
   return <>
+    <div className="atlas-tools">
+      <div role="group" aria-label="观察角度">{views.map(name=>
+        <button key={name} aria-pressed={stage.preset===name} onClick={()=>stage.select(name)}>
+          {name==='立体'&&<Box size={15}/>}{name}</button>)}
+        {model.slot===2733&&<button aria-pressed={stage.coverOff} onClick={()=>stage.select(stage.coverOff?'立体':'拆盖')}>{stage.coverOff?'装回护盖':'拆盖查看'}</button>}
+        {model.role==='heavy'&&<button aria-pressed={stage.preset==='工位'} onClick={()=>stage.select('工位')}>工位</button>}
+      </div>
+      <div role="group" aria-label="模型缩放">
+        <button aria-label="缩小" disabled={stage.zoom<=.7} onClick={()=>stage.magnify(stage.zoom-.2)}>−</button>
+        <button aria-label="还原大小" title="还原大小" onClick={()=>{stage.detail=undefined;stage.magnify(1);}}>{Math.round(stage.zoom*100)}%</button>
+        <button aria-label="放大" disabled={stage.zoom>=3} onClick={()=>stage.magnify(stage.zoom+.2)}>＋</button>
+      </div>
+    </div>
     <section className="atlas-view">
       {children}
-      <div className="atlas-tools">
-        <div role="group" aria-label="观察角度">{views.map(name=>
-          <button key={name} aria-pressed={stage.preset===name} onClick={()=>stage.select(name)}>
-            {name==='立体'&&<Box size={15}/>}{name}</button>)}
-          {model.role==='heavy'&&<button aria-pressed={stage.preset==='工位'} onClick={()=>stage.select('工位')}>工位</button>}
-        </div>
-        <div role="group" aria-label="模型缩放">
-          <button aria-label="缩小" disabled={stage.zoom<=.7} onClick={()=>stage.magnify(stage.zoom-.2)}>−</button>
-          <button aria-label="还原大小" onClick={()=>{stage.detail=undefined;stage.magnify(1);}}>{Math.round(stage.zoom*100)}%</button>
-          <button aria-label="放大" disabled={stage.zoom>=3} onClick={()=>stage.magnify(stage.zoom+.2)}>＋</button>
-        </div>
-      </div>
       {operation?<div ref={steps} className="atlas-steps" role="group" aria-label="装配步骤">
         {operation.map(([name,end])=><button key={name} onClick={()=>{
           const clip=pose.active!;
           pose.set(clip,end/clip.duration,false);stage.readout();stage.invalidate();
         }}>{name}</button>)}
-      </div>:<small>{hint||'拖动部件　·　拖空白转视角'}{!touch&&'　·　滚轮缩放'}　·　{stage.detail?'点倍率回到整车':'双击零件看特写'}</small>}
+      </div>:<small>{hint||stageHint(!!clips.length)}{!touch&&'　·　滚轮缩放'}　·　{stage.detail?'点倍率回到整车':'双击零件看特写'}</small>}
     </section>
     <section className="atlas-pose" aria-label="机构操控">
       <div className="pose-tools">

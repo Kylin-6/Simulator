@@ -1,4 +1,4 @@
-import {frameSeason} from './types';
+import {frameSeason,isLeague} from './types';
 import type {TeamId} from './types';
 
 // 5.6.1 table 5-19: λ = 1 − lost base HP / 20000. The divisor is published in the season's
@@ -9,7 +9,7 @@ interface LogisticsFrame{season?:string;court?:{name:string};bases?:Record<strin
 
 /** The team's logistics coefficient λ, or 1 outside 2027 or before the base has any damage. */
 export function logisticsOf(frame:LogisticsFrame|null|undefined,team:TeamId){
-  if(!frame||frameSeason(frame)!=='2027')return 1;
+  if(!frame||frameSeason(frame)!=='2027'||isLeague(frame))return 1;
   const base=frame.bases?.[team];
   if(!base||!(base.max_hp>0)||!Number.isFinite(base.hp))return 1;
   const published=Number(frame.rulebook_rules?.logistics?.base_loss_divisor_hp);

@@ -3,7 +3,7 @@
     "lan": false,
     "local_hosting": false,
     "local_discovery": false,
-    "version": "0.8.10",
+    "version": "0.8.11",
     "rules": "rmuc-2027-v1.0.0-soul-v1",
     "season": "2027",
     "roster": [
@@ -132,7 +132,7 @@
         "slot": 305,
         "role": "infantry",
         "friction_wheels": 2,
-        "name": "In_Bal_01",
+        "name": "南方科技大学ARTINX 27 平衡步兵",
         "focus": "平衡步兵，双轮足跳跃、登阶与自行翻正",
         "revision": "construction-2026-model-v2",
         "asset": "/assets/rm27/balance.glb",
@@ -396,7 +396,7 @@
         "slot": 2711,
         "role": "heavy",
         "friction_wheels": 3,
-        "name": "H_01_test",
+        "name": "南方科技大学ARTINX 27 六轴快换重装",
         "focus": "六轴快换重装，搬运能量单元、科技装配与 42 mm 火力支援",
         "revision": "construction-2027-v1",
         "asset": "/assets/robot-heavy-concept.glb",
@@ -802,7 +802,7 @@
         "turret_yaw_rate_rad_s": 4.5,
         "turret_pitch_rate_rad_s": 2.2,
         "pitch_limits_rad": [
-          -0.2617993878,
+          -0.4363323129985824,
           0.7853981634
         ],
         "muzzle_z_m": 0.64,
@@ -1141,7 +1141,7 @@
         "slot": 2771,
         "role": "sentry",
         "friction_wheels": 2,
-        "name": "Sen_DL_01",
+        "name": "南方科技大学ARTINX 27 狗腿哨兵",
         "focus": "狗腿哨兵，双侧四连杆登阶、双 MID360",
         "revision": "construction-2027-v1",
         "asset": "/assets/rm27/robot-2771-spec2027.glb",
@@ -1715,7 +1715,7 @@
       "2761": {
         "slot": 2761,
         "role": "aerial",
-        "name": "UAV_4_01",
+        "name": "南方科技大学ARTINX 27 四机机库",
         "focus": "四机机库，轻型无人机，速度快",
         "name_en": "AS-4 Four-drone Hangar",
         "focus_en": "Four light 141 mm drones; fast but fragile",
@@ -1890,7 +1890,7 @@
       "2762": {
         "slot": 2762,
         "role": "aerial",
-        "name": "UAV_2_01",
+        "name": "南方科技大学ARTINX 27 双机机库",
         "focus": "双机机库，加固护罩，续航短",
         "name_en": "AS-2 Twin Heavy-guard Hangar",
         "focus_en": "Two compact reinforced drones survive more strikes",
@@ -2065,7 +2065,7 @@
       "2763": {
         "slot": 2763,
         "role": "aerial",
-        "name": "UAV_3_01",
+        "name": "南方科技大学ARTINX 27 三机机库",
         "focus": "三机机库，兼顾速度与耐撞性",
         "name_en": "AS-3 Balanced Three-drone Hangar",
         "focus_en": "Three mid-size drones balance speed and robustness",
@@ -3498,7 +3498,7 @@
         "slot": 2733,
         "role": "infantry",
         "friction_wheels": 2,
-        "name": "In_Cro_01",
+        "name": "南方科技大学ARTINX 27 过洞步兵",
         "focus": "过洞步兵，全向轮底盘与折叠云台",
         "revision": "construction-2027-v1",
         "asset": "/assets/robot-2733-spec2027.glb",
@@ -3563,7 +3563,7 @@
         "armor_count": 4,
         "armor_width_m": 0.135,
         "armor_height_m": 0.125,
-        "armor_center_z_m": 0.121035,
+        "armor_center_z_m": 0.12920835,
         "armor_inset_m": 0,
         "armor_normal_to_up_deg": 75,
         "armor_mount_offset_m": 0.0058495,
@@ -3574,16 +3574,16 @@
           -0.2617993878,
           0.7853981634
         ],
-        "muzzle_z_m": 0.32695460936564846,
-        "muzzle_reach_m": 0.190988,
+        "muzzle_z_m": 0.33125,
+        "muzzle_reach_m": 0.219526,
         "trigger_interval_s": 0.05,
         "finish_gloss_gs": 20,
         "contact_restitution": 0.08,
         "source_status": "chosen engineering parameters within construction limits; not rulebook speed or tire specification",
         "coast_friction": 0.22,
         "transform_allowed": true,
-        "folded_muzzle_z_m": 0.16019154828552123,
-        "folded_height_m": 0.249917,
+        "folded_muzzle_z_m": 0.17953769613541667,
+        "folded_height_m": 0.249025,
         "transform_time_s": 0.8,
         "name_en": "I27-O Folding Omni Infantry",
         "focus_en": "Omni wheels and folding gimbal",
@@ -3625,7 +3625,7 @@
               "center_m": [
                 0.2558495,
                 0.0,
-                0.121035
+                0.12920835
               ],
               "normal": [
                 0.9659258262890683,
@@ -3644,7 +3644,7 @@
               "center_m": [
                 1.6324847994334003e-17,
                 0.266605,
-                0.121035
+                0.12920835
               ],
               "normal": [
                 5.914589856893349e-17,
@@ -3663,7 +3663,7 @@
               "center_m": [
                 -0.2558495,
                 3.133252712384507e-17,
-                0.121035
+                0.12920835
               ],
               "normal": [
                 -0.9659258262890683,
@@ -3682,7 +3682,7 @@
               "center_m": [
                 -4.897454398300201e-17,
                 -0.266605,
-                0.121035
+                0.12920835
               ],
               "normal": [
                 -1.7743769570680046e-16,
@@ -3811,7 +3811,7 @@
     "builtin_skins": [
       {
         "id": "dogleg-three",
-        "name": "Sen_DL_01 · 三摩擦",
+        "name": "南方科技大学ARTINX 27 狗腿哨兵 · 三摩擦",
         "base_model": 2771,
         "forward": "+x",
         "asset": "/assets/rm27/robot-2771-three.glb",
@@ -3820,7 +3820,7 @@
       },
       {
         "id": "dogleg",
-        "name": "Sen_DL_01",
+        "name": "南方科技大学ARTINX 27 狗腿哨兵",
         "base_model": 2771,
         "forward": "+x",
         "asset": "/assets/rm27/robot-2771-spec2027.glb",
@@ -3828,7 +3828,7 @@
       },
       {
         "id": "balance",
-        "name": "In_Bal_01",
+        "name": "南方科技大学ARTINX 27 平衡步兵",
         "base_model": 305,
         "forward": "+x",
         "asset": "/assets/rm27/balance.glb",
@@ -3836,7 +3836,7 @@
       },
       {
         "id": "balance-three",
-        "name": "In_Bal_01 · 三摩擦",
+        "name": "南方科技大学ARTINX 27 平衡步兵 · 三摩擦",
         "base_model": 305,
         "forward": "+x",
         "asset": "/assets/rm27/balance-three.glb",
@@ -3845,7 +3845,7 @@
       },
       {
         "id": "heavy-concept",
-        "name": "H_01_test",
+        "name": "南方科技大学ARTINX 27 六轴快换重装",
         "base_model": 2711,
         "forward": "+x",
         "asset": "/assets/robot-heavy-concept.glb",

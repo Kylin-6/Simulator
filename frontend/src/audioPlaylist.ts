@@ -1,4 +1,4 @@
-import type {Frame,MatchEvent} from './types';
+import type {Frame,MatchEvent,Robot} from './types';
 export type BgmCue='home'|'setup'|'lobby'|'hangar'|'self_check_free'|'pick'|'countdown'|'match'|'match_alt'|'victory'|'results'|'mvp'|'highlight';
 // Use the existing MP3 master for dual-format themes. Local overrides still accept both formats.
 const themeMp3=(cue:string)=>`/assets/audio/${cue}-theme.mp3`;
@@ -71,6 +71,17 @@ export function ownDeaths(events:MatchEvent[],self:string|null,last:Map<string,n
     last.set(self,event.tick);own.push(event);
   }
   return own;
+}
+// Keep spatial sounds from the field. Referee prompts belong to the occupied seat.
+export function cockpitSound(e:MatchEvent,robot:Robot){
+  switch(e.type){
+    case 'shot':case 'hit':case 'impact':case 'collision':case 'explosion':
+    case 'base_hit':case 'outpost_hit':case 'finish':return true;
+    case 'destroy':return e.robot===robot.id||e.killer===robot.id;
+    case 'assembly_start':case 'assembly_success':case 'assembly_first_core':case 'assembly_failed':
+      return robot.role==='heavy'&&e.team===robot.team&&(!e.robot||e.robot===robot.id);
+    default:return e.robot===robot.id;
+  }
 }
 export function audibleEvents(events:MatchEvent[],previous?:Frame|null,frame?:Frame){
   // The killing blow on a base lands in the same batch as the finish. The recorded explosion owns that

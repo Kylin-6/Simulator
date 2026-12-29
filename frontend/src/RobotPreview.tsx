@@ -1,3 +1,5 @@
+import {studioStrips} from './robotStrips';
+import {bindLobSight} from './lobSight';
 import {bindA234Drive} from './a234';
 import {installFeedLight} from './feedLight';
 import {bindBalanceDrive} from './balancePitch';
@@ -10,7 +12,7 @@ import {gimbals} from './player/formation';
 import {bindDogleg} from './dogleg';
 import {bindFoldingOmni} from './foldingOmni';
 import {sentryTrack} from './sentryYaw';
-import {bindOmniInspection} from './rmCad';
+import {bindOmniInspection,omniTransition} from './rmCad';
 import {Component,Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Canvas,useFrame,useThree} from '@react-three/fiber';
 import {Html,OrbitControls,useGLTF} from '@react-three/drei';
@@ -60,8 +62,11 @@ function SwappablePreview(props:PreviewProps){
 
 function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:PreviewProps&{alternate?:THREE.Object3D}){
   const scene=useRobotScene(alternate?gimbals[model.slot].base:model.asset),body=useRef<THREE.Group>(null);
-  const asset=useMemo(()=>{const robot=cloneForTeam(scene,team);installFeedLight(robot);return robot;},[scene,team]);
+  const asset=useMemo(()=>{const robot=cloneForTeam(scene,team,true);installFeedLight(robot);return robot;},[scene,team]);
+  const studio=useThree(state=>state.scene);
+  useLayoutEffect(()=>isCustomAsset(model.asset)?undefined:studioStrips(studio,asset,model.asset),[studio,asset,model.asset]);
   const dual=useMemo(()=>model.asset===HEAVY_DUAL?bindDualHeavy(asset,true):null,[asset,model.asset]);
+  const sight=useMemo(()=>dual?bindLobSight(asset,false):null,[asset,dual]);
   const workshop=useMemo(()=>dual&&clock?dualWorkshop(dual,team):null,[dual,clock,team]);
   useEffect(()=>workshop?.dispose,[workshop]);
   const baseBounds=useMemo(()=>{
@@ -81,6 +86,13 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
   },[baseBounds,model,demo,asset]);
   const initialScale=useRef(sizing.scale);
   const foldOmni=useMemo(()=>bindFoldingOmni(asset),[asset]);
+  const yawCover=useMemo(()=>{
+    const cover=asset.getObjectByName('OmniYawCover');
+    if(!cover)return;
+    // The FI02 underneath obscures the driven pulley from the service view.
+    const reader=asset.getObjectByName('FI02');
+    return (open:boolean)=>{cover.visible=!open;if(reader)reader.visible=!open;};
+  },[asset]);
   const inspectOmni=useMemo(()=>bindOmniInspection(asset),[asset]);
   useEffect(()=>()=>{
     if(!inspectOmni)return;
@@ -107,7 +119,7 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
   const three=!!alternate&&model.asset===gimbals[model.slot].alternate;
   const exchange=useMemo(()=>{
     if(!alternate)return;
-    const donor=cloneForTeam(alternate,team);
+    const donor=cloneForTeam(alternate,team,true);
     const swap=bindHeadSwap(asset,donor,three);
     return {donor,swap};
   },[asset,alternate,team]);
@@ -135,14 +147,16 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
     if(workshop?.update(action,p)){/* Both wrists follow the active fixture. */}
     else if(dual&&axis>=0)dual.demonstrateAxis(axis,cycle);
     else if(dual&&action==='发射')shotAge=dual.preview(12.5,{yaw:0,...heavyDemoShot(t)});
-    else if(action==='模块俯仰'||action==='腰部偏航'||action==='摩擦轮'){
+    else if(action==='模块俯仰'||action==='腰部偏航'||action==='摩擦轮'||action==='吊射瞄具'){
       dual?.preview(12.5,{yaw:action==='腰部偏航'?.08*wave:0,pitch:action==='模块俯仰'?.18*cycle:0});
     }else if(dual)shotAge=dual.preview(drive||action==='舵轮转向'?0:t);
+    sight?.(action==='吊射瞄具'?cycle:0);
     if(dual&&shot.current)poseHeavyShot(shot.current,dual.module,body.current!,shotAge);
     if(clock){
       const roll=held?.['底盘行驶']??(drive?p:0);
       for(const [i,wheel] of rig.wheels.entries())wheel.rotation.z=rig.channels[i].forward*8*Math.PI*roll;
     }
+    yawCover?.(!!stage?.coverOff);
     const feed=held?.['弹链传动'];
     inspectOmni?.(action==='弹链传动'||feed!==undefined,action==='发射',feed??p);
     const trim=action==='小轴微调',aim=action==='云台瞄准';
@@ -158,7 +172,13 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
       (held?.['摩擦轮']??(action==='摩擦轮'||action==='发射'?p:0))*Math.PI*16;
     rig.rollers(spin);
     if(rig.pitch)rig.pitch.rotation.z=clock?(aim?cycle*.36:angle):model.slot===2774?-19*Math.PI/180:demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
-    const folded=clock?held?.['过洞收展']??(action==='过洞收展'?cycle:0):model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
+    let folded=clock?held?.['过洞收展']??(action==='过洞收展'?cycle:0):model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
+    if(model.slot===2733&&folded>0&&rig.turret&&rig.pitch){
+      const pose=omniTransition(yaw,rig.pitch.rotation.z,1,folded);
+      rig.turret.rotation.y=pose.yaw;
+      rig.pitch.rotation.z=pose.pitch;
+      folded=pose.fold;
+    }
     const motion=clock&&model.leg_type?legMotion(model,clock):null;
     const elevation=rig.pitch?.rotation.z??0;
     rig.drivePitch(elevation);
@@ -174,7 +194,7 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
       rig.roll.rotation.x=-Math.PI/2*(held?.['云台横滚']??(action==='云台横滚'?cycle:0));
       rig.rollInput.rotation.x=rig.roll.rotation.x*rig.rollInput.userData.rollRatio;
     }
-    rig.optics.steer(yaw,elevation);
+    rig.optics.steer(model.slot===2733&&rig.turret?rig.turret.rotation.y:yaw,elevation);
     dogleg?.demo(clock?held?.['四连杆悬挂']??(action==='登阶'||action==='四连杆悬挂'?cycle:0):demo?(1-Math.cos(t*.9))/2:0);
     if(rig.lift)rig.lift.position.y=-(model.muzzle_z_m-(model.folded_muzzle_z_m??model.muzzle_z_m))*folded;
     for(const mast of rig.masts){const rest=mast.userData.rest_height_m,height=rest+(mast.userData.folded_height_m-rest)*folded;mast.scale.y=height/rest;mast.position.y=mast.userData.base_z_m+height/2;}
@@ -254,8 +274,11 @@ export function RobotPreview({model,slot,framing=1}:{model:RobotHardware;slot:nu
   return <section className="hangar-preview" aria-label={`${model.name}动态3D展示`}>
     <div className="hangar-preview-top"><span><i/> LIVE MODEL <b>{String(model.slot).padStart(3,'0')}</b></span><div className="hangar-team-switch">{(['red','blue'] as const).map(t=><button key={t} className={team===t?'active':''} aria-label={`${t==='red'?'红':'蓝'}方模型配色`} aria-pressed={team===t} onClick={()=>setTeam(t)} style={{'--team-led':LED_COLORS[t]} as React.CSSProperties}>{t==='red'?'RED':'BLUE'}</button>)}</div></div>
     <PreviewBoundary key={model.asset+attempt} onRetry={()=>{useGLTF.clear(robotAssetUrl(model.asset));setAttempt(n=>n+1);}}><Canvas shadows dpr={[1,1.5]} camera={{fov:33,near:.01,far:40}} gl={{antialias:true,alpha:true}}>
-      <ambientLight intensity={.65}/><hemisphereLight args={['#f3f4ff','#aea59b',1.1]}/>
-      <directionalLight position={[3,5,4]} intensity={3.5} castShadow shadow-mapSize={[1024,1024]}/><directionalLight position={[-3,2,-2]} intensity={2.2} color="#d8e4ff"/>
+      <hemisphereLight args={['#f3f4ff','#aea59b',1.28]}/>
+      <directionalLight position={[3,5,4]} intensity={4.4} castShadow shadow-mapSize={[1024,1024]}
+        shadow-camera-left={-1.65} shadow-camera-right={1.65} shadow-camera-top={2.1} shadow-camera-bottom={-1.6}
+        shadow-camera-near={3} shadow-camera-far={11} shadow-bias={-.00012} shadow-normalBias={.002}/>
+      <directionalLight position={[-3,2,-2]} intensity={2.2} color="#d8e4ff"/>
       <pointLight position={[0,.35,-1]} color={LED_COLORS[team]} intensity={.45}/>
       <mesh position={[0,-.065,0]} receiveShadow><cylinderGeometry args={[1.12,1.18,.12,64]}/><meshStandardMaterial color="#162735" metalness={.6} roughness={.42}/></mesh>
       <mesh rotation={[-Math.PI/2,0,0]} position={[0,.001,0]}><ringGeometry args={[1.01,1.018,96]}/><meshBasicMaterial color="#80dced" transparent opacity={.55}/></mesh>

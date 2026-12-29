@@ -44,6 +44,7 @@ export function clipsFor(m:RobotHardware){
     if(m.step_climb_m||m.slot===2771)add('登阶',4);
     if(m.capabilities.self_righting)add('自行翻正',5);
   }
+  if(m.asset===HEAVY_CONCEPT||m.asset===HEAVY_DUAL)add('吊射瞄具',4);
   add('底盘行驶',4);
   return clips.sort((a,b)=>Number(!!oreSteps[b.label])-Number(!!oreSteps[a.label]));
 }
@@ -72,7 +73,7 @@ export function travel(clip:Clip){
     return {min:-1,stop:1,phase:(x:number)=>x<0?1+Math.asin(x)/(2*Math.PI):Math.asin(x)/(2*Math.PI),
       position:(p:number)=>Math.sin(p*2*Math.PI)};
   }
-  if([...dualAxes,...heavyAxes,'悬挂压缩','云台俯仰','云台横滚','模块俯仰','过洞收展','四连杆悬挂','轮腿伸缩','平台升降'].includes(label)){
+  if([...dualAxes,...heavyAxes,'吊射瞄具','悬挂压缩','云台俯仰','云台横滚','模块俯仰','过洞收展','四连杆悬挂','轮腿伸缩','平台升降'].includes(label)){
     return {min:0,stop:1,phase:(x:number)=>Math.acos(1-2*x)/(2*Math.PI),
       position:(p:number)=>(1-Math.cos(p*2*Math.PI))/2};
   }

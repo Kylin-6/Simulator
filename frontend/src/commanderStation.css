@@ -148,6 +148,16 @@
 .command-channel{position:absolute;left:var(--inset);top:calc(50% - 98px);z-index:2;line-height:1.65;letter-spacing:.05em;padding:10px 14px;background:#08111fee;border:1px solid #a9c3df45;border-left:3px solid var(--signal);border-radius:7px;font-weight:600;pointer-events:none}
 .command-channel b{font:700 14px ui-monospace,monospace;color:var(--signal);margin-right:12px}
 .command-channel small,.command-health small{font-size:.88em;color:var(--muted)}
+.command-launcher{position:absolute;inset:0;pointer-events:none}
+.command-launcher .command-channel{top:auto;bottom:6%;min-width:148px;display:grid;gap:4px}
+.command-launcher .command-channel progress{width:100%;height:4px;accent-color:var(--side)}
+.command-launcher .command-channel button,.command-ordnance .command-lens-action{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:5px;border:1px solid var(--line);background:#ffffff0a;border-radius:5px;color:var(--signal);font:inherit;padding:6px 8px;cursor:pointer}
+.command-launcher .command-channel button:hover,.command-ordnance .command-lens-action:hover{background:#ffffff1e}
+.command-station:has(.command-launcher) .command-dart-monitor{top:50%;transform:translateY(-50%);max-width:30cqw}
+@container(max-height:500px){
+  .command-launcher .command-channel{bottom:3%;padding:6px 8px;font-size:11px;min-width:115px;gap:2px}
+  .command-launcher .command-channel button,.command-ordnance .command-lens-action{min-height:36px}
+}
 .command-units{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px}
 .command-units button{flex-direction:column;font-size:14px;gap:2px;padding:7px 0;background:#ffffff09;border-color:var(--line)}
 .command-units small{font-size:11px;font-weight:400;opacity:.88}

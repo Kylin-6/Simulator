@@ -230,7 +230,7 @@ fn tilted_robot_screen_coordinates_follow_all_four_faces() {
         let point = Vector3::new(r.x, r.y, r.z) + rotation * (center + right * 0.021 - up * 0.032);
         let normal = rotation * out;
         let (_, actual_face) =
-            physics::armor_hit(r, (point + normal * 0.1).into(), (-normal * 0.2).into()).unwrap();
+            physics::armor_hit(r, (point + normal * 0.1).into(), (-normal * 0.2).into(), 0.).unwrap();
         assert_eq!(actual_face, face);
         let [x, y] = physics::armor_point_mm(r, face, point.into());
         assert!((x - 88.5).abs() < 1e-9 && (y - 30.5).abs() < 1e-9);

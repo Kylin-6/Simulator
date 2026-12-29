@@ -7,6 +7,7 @@ import {SentryCommander} from './SentryCommand';
 import {DartCommander} from './DartCommand';
 import {ControlScore} from './ControlScore';
 import {DartMonitor} from './DartMonitor';
+import {dartLoad} from './dartScene';
 import {VideoInterruption,PITCH_SENSITIVITY,YAW_SENSITIVITY} from './pilot';
 import {commandChannels,cycleSide,sideNames,sideAngles,fleetDown,type HangarGimbal,type StationCamera} from './commandView';
 import {mapRobots} from './MiniMap';
@@ -111,6 +112,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
   const opponent=team==='red'?'blue':'red';
   const enemy=frame.darts?.[opponent];
   const [camera,setCamera]=useState(gimbal.mode);
+  const returnView=useRef<StationCamera>('hangar');
   const [cyclingWall,setCyclingWall]=useState(false);
   const [side,setSide]=useState(gimbal.side??0);
   const [unit,setUnit]=useState(0);
@@ -122,17 +124,25 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
   useLayoutEffect(()=>{gimbal.team=team;},[team,gimbal]);
   const lost=fleetDown(hangar);
   const map=camera==='map',wall=camera==='wall'&&!lost,deck=camera==='deck',base=!wall&&!map;
+  const canWatch=!!d&&d.phase!=='disabled'&&!hangar.red_card;
+  const launcher=camera==='launcher'&&canWatch;
+  const load=launcher?dartLoad(d,frame.time):1;
+  const stage=!launcher?'':d.phase==='closed'?'舱门已关闭':d.phase==='closing'?'正在关舱':
+    d.phase==='cooldown'?'冷却中':!d.remaining?'余镖已用完':
+    d.phase==='opening'?'正在开舱':load<.05?'已发射':load<.31?'发射块后退':
+    load<.51?'装填架下降':load<.56?'发射块接镖':load<.71?'送镖上膛':load<.88?'装填架回升':
+    load<1&&d.remaining>1?'备镖补位':'已上膛';
   const heading=useRef<SVGGElement|null>(null);
   const maxHP=hangar.model_slot?frame.robot_models?.[hangar.model_slot]?.drone?.impact_integrity:undefined;
   const capacity=useRef(0);
   capacity.current=Math.max(capacity.current,maxHP??0,...(hangar.drones??[]).map(d=>d.integrity));
   useEffect(()=>{
-    if(camera==='wall'&&lost){gimbal.mode='hangar';setCamera('hangar');}
-  },[lost,camera,gimbal]);
+    if((camera==='wall'&&lost)||(camera==='launcher'&&!canWatch)){gimbal.mode='hangar';setCamera('hangar');}
+  },[lost,camera,gimbal,canWatch]);
   useLayoutEffect(()=>{
     gimbal.indicator=heading.current;
     return ()=>{gimbal.indicator=null;};
-  },[base,deck,gimbal,hangar.red_card]);
+  },[base,deck,launcher,gimbal,hangar.red_card]);
   const [pending,setPending]=useState<{id:string;start:number}>();
   const [error,setError]=useState('');
   const [intercepted,setIntercepted]=useState({until:-1,text:""});
@@ -173,11 +183,11 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
     gimbal.yaw= Math.max(-1.38-home,Math.min(1.38-home,gimbal.yaw+x));
     gimbal.pitch=Math.max(-1.18,Math.min(1.18,gimbal.pitch+y));
   };
-  const blind=Math.max(d?.blind_until??0,hangar.fpv_blocked_until??0)-frame.time;
+  const blind=(hangar.fpv_blocked_until??0)-frame.time;
   // Q/E is a continuous camera cycle. Never exit and request pointer lock
   // between adjacent views. A direct N shortcut still opens a cursor view.
   const pointer=useGimbalPointer((base||(wall&&cyclingWall))&&!paused&&!hangar.red_card&&panel!=='sentry');
-  const canLook=base&&!deck&&!paused&&!hangar.red_card&&!panel;
+  const canLook=base&&!deck&&!launcher&&!paused&&!hangar.red_card&&!panel;
   const nextSide=(step:number)=>setSide(cycleSide(gimbal,step));
   const quick=panel==='orders'||panel==='dart';
   const travel=useRef(0);
@@ -215,10 +225,17 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
   const close=()=>{setPanel(null);setDestination(undefined);};
   const toggle=(next:Panel)=>{setDestination(undefined);setPanel(panel===next?null:next);};
   const switchView=(view:StationCamera)=>{
-    if(view==='wall'&&lost)return;
+    if((view==='wall'&&lost)||(view==='launcher'&&!canWatch))return;
     close();
-    setCyclingWall(false);
-    gimbal.mode=camera===view?'hangar':view;
+    if(view==='launcher'){
+      const active=gimbal.mode==='launcher';
+      if(!active)returnView.current=gimbal.mode;
+      const back=returnView.current;
+      gimbal.mode=active?(back==='wall'&&lost?'hangar':back):'launcher';
+    }else{
+      setCyclingWall(false);
+      gimbal.mode=gimbal.mode===view?'hangar':view;
+    }
     setCamera(gimbal.mode);
   };
   function cycleView(step:number){
@@ -236,7 +253,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
     void changeMode(index===3?'dock':modes[index][0]);
     if(!unit)close();
   };
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     function key(e:KeyboardEvent){
       if(e.ctrlKey||e.altKey||e.metaKey)return;
       if(canLook&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
@@ -276,6 +293,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
         case 'KeyE':play('select');cycleView(1);break;
         case 'KeyM':play('select');switchView('map');break;
         case 'KeyH':play('select');switchView('deck');break;
+        case 'KeyK':if(!canWatch||e.isComposing)return;play('select');switchView('launcher');break;
         case 'BracketLeft':if(canLook){play('select');nextSide(-1);}break;
         case 'BracketRight':if(canLook){play('select');nextSide(1);}break;
         case 'KeyN':if(!lost)play('select');switchView('wall');break;
@@ -330,6 +348,13 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
           {enemy?.flights.map((f,k)=><em key={k} className="command-incoming" style={position(f.position[0],f.position[1])}>◆</em>)}
           {destination&&<i className="pending" style={position(...destination)}/>}
         </div>
+      </div>:launcher?<div className="command-launcher" role="region" aria-label="飞镖架近景">
+        {!panel&&<div className="command-channel">
+          <div><b>飞镖架</b>{d.gate<.5?'正面':'后侧'}</div>
+          <div>{stage}{d.gate>0&&d.gate<1&&'　'+Math.round(d.gate*100)+'%'}</div>
+          <progress aria-label="舱门开度" max={1} value={d.gate}/>
+          <button onClick={()=>switchView('launcher')}><kbd>K</kbd>返回原视角</button>
+        </div>}
       </div>:base?<div className="command-gimbal" role="region" aria-label="机库二轴云台"
         onClick={canLook&&!touch?pointer.request:undefined}>
         {touch&&canLook&&<LookPad look={(x,y)=>turn(x*YAW_SENSITIVITY*2.1*mouseScale,-y*PITCH_SENSITIVITY*2.1*mouseScale)}/>}
@@ -344,6 +369,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
           <span><kbd>Tab</kbd>按住查看战况</span>
           <span><kbd>M</kbd>战术地图</span>{!lost&&<span><kbd>N</kbd>四分屏</span>}
           {!!sentries.length&&<span><kbd>J</kbd>哨兵指挥</span>}{d&&<span><kbd>I</kbd>飞镖控制</span>}
+          {canWatch&&<span><kbd>K</kbd>飞镖架</span>}
         </aside>}
         <GimbalInstruments frame={frame} hangar={hangar} gimbal={gimbal} side={side} deck={deck}
           heading={heading} fleetTask={fleetTask} maxHP={capacity.current}/>
@@ -388,8 +414,9 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
       <div className="command-list">
         {d&&<button data-command onClick={()=>toggle('dart')}><Rocket/>飞镖控制<span>余 {d.remaining} 枚</span><kbd>I</kbd><ChevronRight/></button>}
         <button data-command onClick={()=>toggle('sentry')} disabled={!sentries.length}><Radio/>哨兵指挥<span>{!sentries.length?'未部署':''}</span><kbd>J</kbd><ChevronRight/></button>
-        <button data-command onClick={()=>switchView('hangar')} aria-pressed={base&&!deck}><Video/>机库云台<span/>{base&&!deck?'当前':''}</button>
+        <button data-command onClick={()=>switchView('hangar')} aria-pressed={base&&!deck&&!launcher}><Video/>机库云台<span/>{base&&!deck&&!launcher?'当前':''}</button>
         <button data-command onClick={()=>switchView('deck')} aria-pressed={deck}><Grid2X2/>甲板近景<span/><kbd>H</kbd></button>
+        {canWatch&&<button data-command onClick={()=>switchView('launcher')} aria-pressed={launcher}><Video/>飞镖架近景<span>{launcher?'返回原视角':'后侧落镖'}</span><kbd>K</kbd></button>}
         <button data-command onClick={()=>switchView('map')} aria-pressed={map}><Map/>战术地图<span/><kbd>M</kbd></button>
         <button data-command onClick={()=>switchView('wall')} aria-pressed={wall} disabled={lost}><Grid2X2/>四分屏<span/><kbd>N</kbd></button>
       </div>
@@ -399,7 +426,9 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
       </div>
       <footer>{touch?'点选机号和任务，点右上角关闭':pointer.locked?'滚轮选择　左键确认　V / 右键收起':'按快捷键或点击选择　·　V 收起'}</footer>
     </section>}
-    {d&&!hangar.red_card&&<DartCommander {...common} feedback={feedback} station={{team,envelope,open:panel==='dart',focusTarget:setFocus,toggle:()=>toggle('dart'),locked:pointer.locked,back:()=>toggle('orders')}}/>}
+    {d&&!hangar.red_card&&<DartCommander {...common} feedback={feedback} station={{team,envelope,open:panel==='dart',
+      focusTarget:setFocus,toggle:()=>toggle('dart'),locked:pointer.locked,back:()=>toggle('orders'),
+      watching:launcher,watch:()=>switchView('launcher')}}/>}
     <SentryCommander {...common} station={{team,envelope,open:panel==='sentry',close,destination}}/>
   </div>
   </>;

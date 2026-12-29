@@ -1,12 +1,14 @@
+import {studioStrips} from './robotStrips';
 import {installFeedLight} from './feedLight';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type {TeamId} from './types';
 import {cloneForTeam} from './teamMaterials';
-import {prepareRobotScene} from './customModels';
-import {HEAVY_CONCEPT,robotAssetUrl} from './heavyConcept';
+import {isCustomAsset,prepareRobotScene} from './customModels';
+import {HEAVY_CONCEPT,fitForearmPlate,robotAssetUrl} from './heavyConcept';
 import {applyArmorNumber} from './robotRig';
 import {finishHeavyLights} from './robotFinish';
+import {attachRobotOcclusion,preloadRobotOcclusion} from './robotOcclusion';
 
 // Studio renders of the robot GLBs for broadcast cards and the MVP screen, from one shared offscreen renderer.
 const SIZES={card:[360,240],showcase:[1100,900]} as const;
@@ -14,14 +16,27 @@ export type ImageSize=keyof typeof SIZES;
 const images=new Map<string,Promise<string>>(),models=new Map<string,Promise<THREE.Object3D>>(),loader=new GLTFLoader();
 let renderer:THREE.WebGLRenderer|null=null,queue:Promise<unknown>=Promise.resolve();
 
-const model=(url:string)=>{let m=models.get(url);if(!m){m=loader.loadAsync(robotAssetUrl(url)).then(g=>url===HEAVY_CONCEPT?finishHeavyLights(g.scene):prepareRobotScene(g.scene,url,g.animations.length>0));models.set(url,m);}return m;};
+function model(url:string){
+  let m=models.get(url);
+  if(!m){
+    m=Promise.all([loader.loadAsync(robotAssetUrl(url)),preloadRobotOcclusion()]).then(([g,links])=>{
+      const template=url===HEAVY_CONCEPT?finishHeavyLights(g.scene):prepareRobotScene(g.scene,url,g.animations.length>0);
+      return attachRobotOcclusion(template,links);
+    });
+    models.set(url,m);
+  }
+  return m;
+}
 
 async function render(url:string,team:TeamId,size:ImageSize,slot?:number){
   const [w,h]=SIZES[size],source=await model(url);
   if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.outputColorSpace=THREE.SRGBColorSpace;}
   renderer.setPixelRatio(1);renderer.setSize(w,h,false);renderer.setClearColor(0x000000,0);
   const scene=new THREE.Scene(),robot=cloneForTeam(source,team);installFeedLight(robot);scene.add(robot);
-  if(url===HEAVY_CONCEPT)robot.getObjectByName('HCLauncher')!.visible=false;
+  if(url===HEAVY_CONCEPT){
+    robot.getObjectByName('HCLauncher')!.visible=false;
+    fitForearmPlate(robot.getObjectByName('HCInputRoll')!);
+  }
   scene.add(new THREE.HemisphereLight('#eff1ff','#aba29b',1.35));
   const key=new THREE.DirectionalLight('#ffffff',3.2);key.position.set(3,5,4);scene.add(key);
   const rim=new THREE.DirectionalLight('#d8e4ff',2.25);rim.position.set(-4,2.5,-3);scene.add(rim);
@@ -34,11 +49,12 @@ async function render(url:string,team:TeamId,size:ImageSize,slot?:number){
     :new THREE.Vector3(.95,.55,.85).normalize();
   camera.position.copy(center).add(view.multiplyScalar(distance));camera.lookAt(center.x,center.y-extent.y*.04,center.z);
   const release=slot!==undefined&&robot.userData.whiteArmorDigits===true?applyArmorNumber(robot,String(slot)):undefined;
+  const clearLights=isCustomAsset(url)?undefined:studioStrips(scene,robot,url);
   try{
     renderer.render(scene,camera);
     return renderer.domElement.toDataURL('image/png');
   }finally{
-    release?.();
+    clearLights?.();release?.();
     const materials=new Set<THREE.Material>();
     robot.traverse(o=>{if(o instanceof THREE.Mesh)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>materials.add(m));});
     materials.forEach(m=>m.dispose());

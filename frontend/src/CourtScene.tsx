@@ -4,12 +4,12 @@ import {options} from './player/options';
 import {touch,webBuild} from './mobile/device';
 import {handsetDpr,MobileFrames} from './mobile/frameBudget';
 import {bindBalanceDrive} from './balancePitch';
-import {bindLauncherRollers,wheelChannels} from './robotRig';
+import {bindFoldSuspension,bindLauncherRollers,wheelChannels} from './robotRig';
 import {bindDogleg} from './dogleg';
-import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchMobileHardware,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces} from './matchBatches';
+import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchMobileHardware,batchSidePlates,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
 import {sentryFine} from './sentryYaw';
-import {omniFeedAngle} from './rmCad';
+import {omniFeedAngle,omniTransition} from './rmCad';
 import {bindStockMotion} from './stockMotion';
 import {stockMast} from './stockGripper';
 import {ResourceStation} from './ResourceStation';
@@ -19,37 +19,40 @@ import {GhostCamera} from './ghostCamera';
 import {DroneWake} from './droneWake';
 import {HangarDeck,belowDeck,droneEnvelope,droneSeatOffset} from './HangarDeck';
 import {FortressWarning} from './FortressWarning';
-import {Component,Suspense,memo,useEffect,useLayoutEffect,useMemo,useRef,type MutableRefObject,type ReactNode} from 'react';
+import {Component,Suspense,memo,use,useEffect,useLayoutEffect,useMemo,useRef,type MutableRefObject,type ReactNode} from 'react';
 import {Canvas,useFrame,useThree,type ThreeEvent} from '@react-three/fiber';
-import {OrbitControls,useGLTF,useTexture,Html} from '@react-three/drei';
+import {OrbitControls,useGLTF,useTexture} from '@react-three/drei';
 import * as THREE from 'three';
 import type {CameraMode,Drone,Frame,RenderFeed,Robot,TeamId} from './types';
 import {frameSeason,is42,isLeague} from './types';
 import {createLeagueField} from './leagueField';
 import type {IntroSegment} from './intro';
 import {TEAM_COLORS} from './types';
-import {terrainHeight} from './terrain';
 import {isJumpView,JumpApproach} from './jumpApproach';
 import {Effects,pulse,shieldSurfaceFor} from './effects';
-import {CombatText,MechanismHud,PickupHud,RobotHud,RuneBoard,RuneBurst,StructureHud,alignBillboards} from './hud';
+import {CombatText,MechanismHud,OrePlate,PickupHud,RobotHud,RuneBoard,StructureHud,alignBillboards} from './hud';
 import {chassisLighting,cloneForTeam,LED_COLORS,SHELL} from './teamMaterials';
 import {Venue} from './venue';
 import {LeagueVenue} from './leagueVenue';
 import type {SoulAudio} from './media';
 import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld,chassisOrientation} from './world';
 import {fpvResolutionScale} from './logistics';
-import {bindGroundOptics,groundNear,rideLens,type GroundPose} from './groundOptics';
+import {bindGroundOptics,groundNear,rideLens,visionObstacles,type GroundPose} from './groundOptics';
 import {bindLensClearance} from './lensClearance';
-import {lobScope,pilotAim,tdtSight,groundSight} from './scope';
+import {lobScope,pilotAim,tdtSight,groundSight,visionSight} from './scope';
 import {bindTdtSightMask,tdtClearRadius} from './tdt';
-import {useSightRenderer,SightRig} from './sight';
+import {useSightRenderer,advanceSight} from './sight';
+import {bindLobSight} from './lobSight';
 import {legRig,poseLegs,applyArmorNumber} from './robotRig';
 import {bindBalanceFall} from './balanceFall';
-import {plateLamp,mountReader} from './robotSignals';
+import {robotStrips} from './robotStrips';
+import {plateLamp,readerPower} from './robotSignals';
 import {bindHeavyConcept,HEAVY_CONCEPT,HEAVY_DUAL,heavyUnit,poseHeavyFrame} from './heavyConcept';
 import {bindDualHeavy} from './dualHeavy';
-import {runeActive,runeArmLight} from './runeLights';
+import {runeArmLight} from './runeLights';
+import {batchRuneLamps} from './runeDisplay';
 import {useRobotScene,isCustomAsset} from './customModels';
+import {robotSurface} from './robotFinish';
 import {batchStaticStructure} from './rigidMeshes';
 import {bindRobotLod,fieldDetailNodes,preloadRobotLod,STEP_FIELD,STEP_OUTPOST} from './robotLod';
 import {DART_ASSET,STATION_ASSET,createDartFleet,createDartStation,removeStaticDartStations} from './dartStations';
@@ -58,7 +61,8 @@ import {BASE_STICKER,DETECTOR_STICKER,installBaseStickers} from './baseStickers'
 import {dartShaderVariants,disposeDartFades,updateDartFlights} from './dartScene';
 import {MapDetails,StructureDetails} from './fieldDetails';
 import {createTechCore} from './techCore';
-import {fieldFinish} from './fieldSurfaces';
+import {bindStepFloorPaint,fieldFinish} from './fieldSurfaces';
+import {bindFieldBake,preloadFieldBake} from './fieldBake';
 import {CourtLighting,ArmourHalos,fieldLighting} from './courtLighting';
 
 type Controls=React.ElementRef<typeof OrbitControls>;
@@ -104,7 +108,6 @@ function droneOnField(frame:Frame,id:string){
   }
   return null;
 }
-const workEyeAt=new THREE.Vector3();
 // Shared up axis for `setFromUnitVectors`, which only reads its arguments: the rune rigs rebuild
 // their beams every frame, so allocating a fresh one there was pure garbage.
 const Y_UP=new THREE.Vector3(0,1,0);
@@ -113,17 +116,20 @@ const Y_UP=new THREE.Vector3(0,1,0);
 const TRANSITION_S=.5;
 // Pose of the selected rig, scoped to one scene and one draw.
 const groundLenses=new WeakMap<MutableRefObject<RenderFeed>,GroundPose>();
+const sightRigs=new WeakMap<MutableRefObject<RenderFeed>,Map<string,THREE.Object3D>>();
+function sightRigMap(feed:MutableRefObject<RenderFeed>){
+  let rigs=sightRigs.get(feed);
+  if(!rigs)sightRigs.set(feed,rigs=new Map());
+  return rigs;
+}
 const lensClearances=new WeakMap<MutableRefObject<RenderFeed>,ReturnType<typeof bindLensClearance>>();
 // Stable tuples: a fresh array on every React render would make R3F resize the renderer each frame.
 const BROADCAST_DPR:[number,number]=[1,1.2],FPV_DPR:[number,number]=[.8,1];
 const SLOW_FRAME_S=1/45,FPV_TARGET=144;
-// Zone tints are read every frame; parsing the palette strings there would be pure churn.
-const ZONE_TINTS={red:new THREE.Color(TEAM_COLORS.red),blue:new THREE.Color(TEAM_COLORS.blue),neutral:new THREE.Color('#d4b57c')};
 const point=(r:{x:number;y:number;z?:number},h=0,width=28,height=15)=>new THREE.Vector3(r.x-width/2,(r.z||0)+h,r.y-height/2);
 const lastEyeRaw={y:0};
 const yawDelta=(from:number,to:number)=>{const d=(to-from+Math.PI)%(Math.PI*2);return (d<0?d+Math.PI*2:d)-Math.PI;};
 const colors={red:new THREE.Color(LED_COLORS.red),blue:new THREE.Color(LED_COLORS.blue)};
-const toHeight=(frame:Frame,x:number,y:number)=>terrainHeight(frame.court,x,y);
 // The diagnostics record republished every frame (see the `soulMotion` publisher in the director).
 const soulMotion={alpha:1,alphaRaw:1,age:0,pace:null as number|null,aimYaw:0,aimPitch:0,corrYaw:0,cmdYaw:0,mode:'',eyeY:0,eyeRawY:0,  steerRuns:0,steerStep:0,frameNo:0,frame:null as import('./types').Frame|null};
 
@@ -214,7 +220,12 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     return ()=>{clearPlates?.();clearNumbers();};
   },[asset,id,url,lens]);
   const optics=useMemo(()=>bindGroundOptics(asset),[asset]);
-  const lift=asset.getObjectByName('GunElevator'),shoulder=asset.getObjectByName('ArmShoulder'),forearm=asset.getObjectByName('ArmForearm');
+  useEffect(()=>{
+    const rigs=sightRigMap(feed);
+    rigs.set(id,asset);
+    return ()=>{rigs.delete(id);};
+  },[feed,id,asset]);
+  const gunElevator=asset.getObjectByName('GunElevator'),shoulder=asset.getObjectByName('ArmShoulder'),forearm=asset.getObjectByName('ArmForearm');
   const arms=useMemo(()=>['','Aux_'].map(prefix=>{const get=(n:string)=>asset.getObjectByName(prefix+n);const slew=get('ArmSlew');return slew?{slew,lift:get('ArmLift')!,stage:get('ArmMastStage')!,reach:get('ArmReach')!,yaw:get('ArmWristYaw')!,pitch:get('ArmWristPitch')!,roll:get('ArmWristRoll')!,jaws:[get('GripperJaw_0'),get('GripperJaw_1')],liftRest:get('ArmLift')!.position.y}:null;}),[asset]);
   const steering=useMemo(()=>[0,1,2,3].map(k=>asset.getObjectByName('SteerModule_'+k)),[asset]);
   const foldMasts=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(o.name.startsWith('FoldMast_'))nodes.push(o);});return nodes;},[asset]);
@@ -234,6 +245,7 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
   const rotorNodes=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(o.name.startsWith('Rotor_')&&!(o instanceof THREE.Mesh))nodes.push(o);});return nodes;},[asset]);
   const wheelNodes=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(/^Wheel_\d+$/.test(o.name)&&!(o instanceof THREE.Mesh))nodes.push(o);});return nodes.sort((a,b)=>Number(a.name.slice(6))-Number(b.name.slice(6)));},[asset]);
   const channels=useMemo(()=>wheelChannels(asset,wheelNodes),[asset,wheelNodes]);
+  const foldSuspension=useMemo(()=>bindFoldSuspension(asset,wheelNodes),[asset,wheelNodes]);
   useEffect(()=>{
     const plates:THREE.Mesh[]=[];
     asset.traverse(o=>{
@@ -242,20 +254,34 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
         plates.push(o);
       }
     });
+    if(!isCustomAsset(url))bounce.strips.set(id,robotStrips(asset,url));
     bounce.windows.set(id,lighting);
     bounce.plates.set(id,plates);
     bounce.axles.set(id,concept?.wheels??wheelNodes);
-    const bracket=body&&role!=='aerial'?mountReader(body,url):undefined;
-    if(group.current&&role!=='aerial')bounce.rigs.set(id,bracket??group.current);
-    return ()=>{bracket?.removeFromParent();bounce.windows.delete(id);bounce.axles.delete(id);bounce.plates.delete(id);bounce.rigs.delete(id);};
-  },[asset,id,bounce,wheelNodes,concept,role,body,url,lighting]);
+    return ()=>{bounce.windows.delete(id);bounce.strips.delete(id);bounce.axles.delete(id);bounce.plates.delete(id);};
+  },[asset,id,bounce,wheelNodes,concept,url,lighting]);
   const ring=useRef<THREE.Mesh>(null),shield=useRef<THREE.Mesh>(null);const lastPosition=useRef(new THREE.Vector3());
   const shieldSurface=useMemo(()=>shieldSurfaceFor(team),[team]);
   const balanceFall=useMemo(()=>bindBalanceFall(url,asset,legs,wheelNodes),[url,asset,legs,wheelNodes]);
-  const updateDetail=useMemo(()=>bindRobotLod(asset,!!mobile&&!!lens,isCustomAsset(url)?undefined:()=>options.robotDetail),[asset,mobile,lens,url]);
+  const handsetLens=!!mobile&&!!lens;
+  const finals=!!feed.current.frame&&!isLeague(feed.current.frame);
+  const updateDetail=useMemo(()=>bindRobotLod(asset,handsetLens,isCustomAsset(url)?undefined:()=>options.robotDetail),[asset,handsetLens,url]);
   useLayoutEffect(()=>{
-    if(!isCustomAsset(url))return batchMatchJoints(asset,url===HEAVY_DUAL,lens);
-  },[asset,url,lens]);
+    if(isCustomAsset(url))return;
+    const unbatch=batchMatchJoints(asset,url===HEAVY_DUAL,lens);
+    // StandardMaterial.clone resets its defines, so include the newly
+    // assembled joint batches as well as the standalone metal surfaces.
+    asset.traverse(o=>{
+      if(o instanceof THREE.Mesh&&robotSurface(o)){
+        const m=o.material as THREE.MeshStandardMaterial & {defines:Record<string,number|string>};
+        if(!!m.defines.FINALS_RIBBON===finals)return;
+        if(finals)m.defines.FINALS_RIBBON=1;
+        else delete m.defines.FINALS_RIBBON;
+        m.needsUpdate=true;
+      }
+    });
+    return ()=>{unbatch();updateDetail.reset();};
+  },[asset,url,lens,updateDetail,finals]);
   const clearSight=useMemo(()=>({value:0}),[]);
   useLayoutEffect(()=>{
     if(body?.userData.rm27==='TDT')return bindTdtSightMask(asset,clearSight);
@@ -264,6 +290,7 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
   const gunRest=useMemo(()=>pitch?.position.clone(),[pitch]);
   // RMUC 2027 heavy robots: the modular 42 mm launcher appears once it is fitted at the workbench.
   const launcherModule=asset.getObjectByName('LauncherModule');
+  const sight=useMemo(()=>concept||dual?bindLobSight(asset,!!concept):null,[asset,concept,dual]);
   useFrame(({clock,camera,gl},dt)=>{
     // Keep the local optical pose current for controls, but never animate
     // all eight chassis for an image the compositor cannot display.
@@ -291,11 +318,20 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     // and the barrel hold an identical yaw and pitch on every rendered frame.
     const aimNow=(old.aim??r.aim??0)+yawDelta(old.aim??r.aim??0,r.aim??0)*alpha;
     const headingNow=(old.heading??r.heading??0)+yawDelta(old.heading??r.heading??0,r.heading??0)*alpha;
-    if(turret)turret.rotation.y=-(aimNow-headingNow);
-    const elevation=THREE.MathUtils.lerp(old.pitch??0,r.pitch??0,alpha);
+    let yaw=headingNow-aimNow;
+    let elevation=THREE.MathUtils.lerp(old.pitch??0,r.pitch??0,alpha);
+    const from=old.transform_progress??0,to=r.transform_progress??0;
+    let fold=THREE.MathUtils.clamp(THREE.MathUtils.lerp(from,to,alpha),0,1);
+    if(r.model_slot===2733&&(from===0)!==(to===0)){
+      const up=from===0?old:r;
+      const pose=omniTransition((up.heading??0)-(up.aim??0),up.pitch??0,Math.max(from,to),from===0?alpha:1-alpha);
+      yaw=pose.yaw;
+      elevation=pose.pitch;
+      fold=pose.fold;
+    }
+    if(turret)turret.rotation.y=yaw;
     if(pitch)pitch.rotation.z=elevation;
     drivePitch(elevation);
-    const fold=THREE.MathUtils.clamp(THREE.MathUtils.lerp(old.transform_progress??0,r.transform_progress??0,alpha),0,1);
     if(r.model_slot===2734||r.model_slot===2735){
       const lengths=r.model_slot===2735?r.legs?.map((l,k)=>l+((old.legs?.[k]??l)-l)*(1-alpha)):undefined;
       const hip=r.hip_angle??0,was=old.hip_angle??hip;
@@ -307,19 +343,20 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     // Visual phase only. A complete number of turns ends at the rest pose.
     const shotAge=THREE.MathUtils.lerp(feed.current.previous?.time??f.time,f.time,alpha)-(r.last_shot_time??-Infinity);
     rollers(r.alive&&r.last_shot_time&&shotAge>=0&&shotAge<.5?shotAge*Math.PI*16:0);
-    optics.steer(headingNow-aimNow,elevation);
+    optics.steer(yaw,elevation);
     // A rigid dual-pivot feed has no linear recoil joint. Index the discs
     // from the interpolated ammo count so replay seeks never accumulate drift.
     if(feedRotor)feedRotor.rotation.y=omniFeedAngle(-THREE.MathUtils.lerp(old.ammo,r.ammo,alpha));
     else if(pitch&&gunRest)pitch.position.x=gunRest.x-pulse('shot:'+id,is42(r.role)?.22:.08)*(is42(r.role)?.06:.015);
     if(launcherModule)launcherModule.visible=r.launcher==='fitted'||r.launcher==='installed';
+    const lobLift=hidden&&r.alive&&(r.launcher==='fitted'||r.launcher==='installed')?lobScope.sight:0;
     if(concept)poseHeavyFrame(concept,f,feed.current.previous,r,old,alpha,headingNow-aimNow,
-      old.pitch+(r.pitch-old.pitch)*alpha,!!hidden&&r.alive,displayedSeats.get(feed));
+      old.pitch+(r.pitch-old.pitch)*alpha,!!hidden&&r.alive,displayedSeats.get(feed),lobLift);
     if(feedLight)feedLight.visible=r.alive&&r.powered!==false&&r.ammo>0;
     lighting.power(physicalAlive,r.hp,r.max_hp,r.invulnerable);
     lighting.heat(r);
     const previousTime=feed.current.previous?.time??f.time;
-    lighting.flash(previousTime+(f.time-previousTime)*alpha,pulse(id,.18));
+    lighting.flash(previousTime+(f.time-previousTime)*alpha,pulse(id,.18),readerPower(r,f.time));
     dual?.live(f,feed.current.previous,r,old,alpha,headingNow-aimNow,
       old.pitch+(r.pitch-old.pitch)*alpha,!!hidden&&r.alive,displayedSeats.get(feed));
     // Mirrored model: engine wheel index k sits at model index k^1 (four wheels) or 1-k (two).
@@ -329,6 +366,7 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     // travel 20 times a second — a shake that no other part of the body had.
     const steerAt=(k:number)=>r.steering_angles?(old.steering_angles?old.steering_angles[k]+yawDelta(old.steering_angles[k],r.steering_angles[k])*alpha:r.steering_angles[k]):0;
     const suspAt=(k:number)=>r.suspension?(old.suspension?old.suspension[k]+(r.suspension[k]-old.suspension[k])*alpha:r.suspension[k]):0;
+    if(hardware&&r.suspension)foldSuspension?.(hardware.suspension_rest_m,suspAt);
     steering.forEach((node,i)=>{if(node&&r.steering_angles)node.rotation.y=-steerAt(i^1);});
     const travel=lastPosition.current.distanceTo(posePos);
     if(travel<1)for(const [i,node] of wheelNodes.entries()){
@@ -366,9 +404,9 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     for(const node of rotorNodes)node.rotation.y+=dt*((r.motor_power_w??(r.z>.5?1000:0))>100?90:0);
     // Older replays omit the body quaternion. Sampled rigs already carry their deck height and tilt.
     if(body&&!sampledWheelPose&&!r.quaternion){body.rotation.z=physicalAlive?Math.sin(clock.elapsedTime*8+r.slot)*.006:-.08;body.position.y=physicalAlive?Math.min(.025,r.vx*r.vx*.001):-.08;}
-    if(lift){
+    if(gunElevator){
       const travel=(state:Robot)=>state.transform_allowed?(state.muzzle_height_m??hardware?.muzzle_z_m??0)-(hardware?.muzzle_z_m??0):state.crouched?-.265:0;
-      lift.position.y=THREE.MathUtils.lerp(travel(old),travel(r),alpha);
+      gunElevator.position.y=THREE.MathUtils.lerp(travel(old),travel(r),alpha);
     }
     for(const node of foldMasts){const rest=node.userData.rest_height_m??.30,height=rest+((node.userData.folded_height_m??.08)-rest)*fold;node.scale.y=height/rest;node.position.y=(node.userData.base_z_m??.10)+height/2;}
     if(shoulder)shoulder.rotation.z=ext*.72;
@@ -386,14 +424,16 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     balanceFall?.(group.current,feed.current,r,old,alpha);
     clearSight.value=hidden&&lowCockpit?tdtClearRadius:0;
     group.current.visible=true;
-    if(hidden&&role!=='aerial')groundLenses.set(feed,optics.sample(r,headingNow-aimNow,elevation));
+    sight?.(lobLift,lobScope.active?lobScope:undefined);
+    if(hidden&&role!=='aerial')groundLenses.set(feed,optics.sample(r,yaw,elevation));
   },-.5);
   const select=(e:ThreeEvent<PointerEvent>)=>{e.stopPropagation();onSelect(id);};
   return <group ref={group} name={'robot:'+id} onPointerDown={select}>
     <primitive object={asset}/>
-    {(role==='engineer'||role==='heavy')&&<>{!concept&&!mast&&!dual&&<group ref={heldUnit} visible={false}>
+    {(role==='engineer'||role==='heavy')&&!concept&&!mast&&!dual&&<group ref={heldUnit} visible={false}>
       <primitive object={unitAsset} rotation={[0,0,-Math.PI/2]}/>
-    </group>}<PickupHud id={id} feed={feed} hidden={hidden}/></>}
+    </group>}
+    {role==='engineer'&&<PickupHud id={id} feed={feed} hidden={hidden}/>}
     <mesh ref={ring} rotation={[-Math.PI/2,0,0]} position={[0,.024,0]} visible={selected===id}><ringGeometry args={[.75,.79,48]}/><meshBasicMaterial color="#edc27a" transparent opacity={.9} side={THREE.DoubleSide}/></mesh>
     <mesh ref={shield} position={[0,.47,0]} visible={false}><sphereGeometry args={[.82,20,12]}/><shaderMaterial {...shieldSurface}/></mesh>
   </group>;
@@ -521,13 +561,11 @@ function OutpostModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFeed>
 
 
 const RUNE_OFF=new THREE.Color('#1b2126');
-const RUNE_HIT=new THREE.Color('#ffc247'),RUNE_IMPACT=new THREE.Color('#ffffff');
 function lamp(m:THREE.MeshStandardMaterial,on:boolean,color:THREE.Color,intensity=2){m.color.copy(on?color:RUNE_OFF);m.emissive.copy(color);m.emissiveIntensity=on?intensity:0;}
 
 const STEP_RUNE='/assets/rune-rmuc2027.glb';
 function runeAsset(frame:Frame){
-  return frame.court.structure_assets?.rune==='/assets/rune-ch4v2.glb'
-    ?STEP_RUNE:frame.court.structure_assets?.rune;
+  return frame.court.rune?STEP_RUNE:undefined;
 }
 
 // One coaxial lamp face per team (5.5.2): red faces the red half, blue the blue half.
@@ -538,23 +576,15 @@ function RuneFace({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>
     const sphere=new THREE.Box3().setFromObject(asset).getBoundingSphere(new THREE.Sphere());
     return {select:bindRobotLod(asset,touch),radius:sphere.radius};
   },[asset,url]);
-  const arms=useMemo(()=>{
-    const list=[0,1,2,3,4].map(()=>({frame:[] as THREE.MeshStandardMaterial[],target:[] as THREE.MeshStandardMaterial[],ring:[] as THREE.MeshStandardMaterial[],arrows:[[],[],[],[]] as THREE.MeshStandardMaterial[][]}));
-    const logo:THREE.MeshStandardMaterial[]=[];
-    asset.traverse(o=>{if(!(o instanceof THREE.Mesh))return;let m=o.material as THREE.MeshStandardMaterial;
-      let node:THREE.Object3D|null=o,arm=-1,arrow=-1;while(node){const a=/^RuneArm_(\d)$/.exec(node.name),b=/^RuneArrow_\d_(\d)$/.exec(node.name);if(a&&arm<0)arm=+a[1];if(b&&arrow<0)arrow=+b[1];node=node.parent;}
-      // GLB material instances are shared across arms. A trailing unlit arm must
-      // never overwrite the lit target or an independently animated arrow.
-      if(m.name.startsWith('TeamRuneLogo'))logo.push(m);
-      if(arm<0)return;const slot=list[arm];
-      if(m.name.startsWith('TeamRune'))m=o.material=m.clone();
-      if(m.name.startsWith('TeamRuneArrow')&&arrow>=0)slot.arrows[arrow].push(m);else if(m.name.startsWith('TeamRuneTarget'))slot.target.push(m);else if(m.name.startsWith('TeamRuneRing'))slot.ring.push(m);else if(m.name.startsWith('TeamRuneFrame'))slot.frame.push(m);});
-    return {list,logo};
-  },[asset]);
+  const lamps=useRef<ReturnType<typeof batchRuneLamps>|null>(null);
   useLayoutEffect(()=>{
-    if(url===STEP_RUNE&&rotor)return batchRuneLamps(rotor);
-  },[rotor,url]);
-  const color=useMemo(()=>new THREE.Color(team==='red'?'#ff3424':'#2f86ff'),[team]),local=useMemo(()=>new THREE.Vector3(),[]),inverse=useMemo(()=>new THREE.Matrix4(),[]);
+    if(!rotor)return;
+    const display=batchRuneLamps(rotor,LED_COLORS[team]);
+    lamps.current=display;
+    return ()=>{lamps.current=null;display.dispose();};
+  },[rotor,team]);
+  const armIds=useMemo(()=>[0,1,2,3,4],[]);
+  const local=useMemo(()=>new THREE.Vector3(),[]),inverse=useMemo(()=>new THREE.Matrix4(),[]);
   useFrame(({camera,gl})=>{const f=feed.current.frame,rune=f?.court.rune,state=f?.runes?.[team];if(!f||!rune||!state||!group.current||!rotor)return;
     const yaw=rune.axis_yaw||0,sign=team==='red'?-1:1,offset=rune.face_offset_m??.35;
     group.current.position.set(rune.x+sign*offset*Math.cos(yaw)-f.court.width/2,rune.z,rune.y+sign*offset*Math.sin(yaw)-f.court.height/2);
@@ -568,23 +598,17 @@ function RuneFace({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>
       local.set(px-f.court.width/2,pz,py-f.court.height/2).applyMatrix4(inverse);return Math.atan2(local.z,local.y);});
     if(angles.length)rotor.rotation.x=angles[0];
     // Map each modelled arm to the engine arm it covers after the rotation.
-    const active=runeActive(state,f.time),activating=state.status==='activating';
-    arms.list.forEach((slot,node)=>{
-      let engineArm=node;
-      if(angles.length){const want=angles[0]+node*Math.PI*2/5;let best=1e9;angles.forEach((a,k)=>{const d=Math.abs(Math.atan2(Math.sin(a-want),Math.cos(a-want)));if(d<best){best=d;engineArm=targets[k].arm??k;}});}
-      const light=runeArmLight(state,engineArm,f.time),held=light==='active'||light==='hit'||light==='impact',target=light==='target';
-      const tint=light==='hit'?RUNE_HIT:light==='impact'?RUNE_IMPACT:color;
-      slot.frame.forEach(m=>lamp(m,held,tint,1.1));slot.ring.forEach(m=>lamp(m,held,tint,1.3));
-      slot.target.forEach(m=>lamp(m,held||target,tint,held?1.4:1.4+Math.sin(f.time*14)*.4));
-      // Four intermediate group markers along each arm. The fifth group
-      // switches the whole face on. Keep the moving cue brighter than progress.
-      const completed=activating&&state.mode==='large'?state.rounds:0;
-      slot.arrows.forEach((list,k)=>{
-        const on=held||(target&&((f.time*6-k)%4+4)%4<1.6);
-        list.forEach(m=>lamp(m,on||k<completed,on?tint:RUNE_HIT,on?1.4:0.55));
-      });
-    });
-    arms.logo.forEach(m=>lamp(m,true,color,active?1.4:activating?1:.5));
+    for(let node=0;node<5;node++){
+      const want=angles[0]+node*Math.PI*2/5;
+      let best=Infinity;
+      armIds[node]=node;
+      for(let k=0;k<angles.length;k++){
+        const diff=angles[k]-want,d=Math.abs(Math.atan2(Math.sin(diff),Math.cos(diff)));
+        if(d<best){best=d;armIds[node]=targets[k].arm;}
+      }
+    }
+    const prior=feed.current.previous?.time??f.time;
+    lamps.current?.update(state,f.time,armIds,prior+(f.time-prior)*blend);
   });
   return <group ref={group}><primitive object={asset}/></group>;
 }
@@ -659,13 +683,13 @@ function LegacyRuneModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFe
     const blend=liveAlpha(feed.current),previous=feed.current.previous?.runes?.[team]?.targets||[];
     targets.forEach((t:any,i:number)=>{const old=previous.find((o:{arm:number})=>o.arm===t.arm)||t;const x=old.x+(t.x-old.x)*blend,y=old.y+(t.y-old.y)*blend,z=old.z+(t.z-old.z)*blend,target=beamTarget.set(x-f.court.width/2,z,y-f.court.height/2),head=heads.current[i],card=cards.current[i];
       if(head){head.position.copy(target);head.rotation.y=Math.PI/2-yaw;}
-      const light=runeArmLight(state,t.arm??i,f.time),tint=light==='hit'?RUNE_HIT:light==='impact'?RUNE_IMPACT:colors[team];
+      const light=runeArmLight(state,t.arm??i,f.time),tint=colors[team];
       if(card)lamp(card.material as THREE.MeshStandardMaterial,light!=='off',tint,1.4);
       const beam=beams.current[i];if(beam){direction.copy(target).sub(center);beam.position.copy(center).add(target).multiplyScalar(.5);beam.scale.y=direction.length();beam.quaternion.setFromUnitVectors(Y_UP,direction.normalize());}
-      if(beam)lamp(beam.material as THREE.MeshStandardMaterial,['active','hit','impact'].includes(light),tint,1.1);
+      if(beam)lamp(beam.material as THREE.MeshStandardMaterial,light==='active'||light==='hit',tint,1.1);
     });
   });
-  return <group>{[0,1,2,3,4].map(i=><group key={i}><group ref={e=>{heads.current[i]=e;}}><mesh><boxGeometry args={[.35,.35,.045]}/><meshStandardMaterial color="#172027" metalness={.65} roughness={.4}/></mesh><mesh ref={e=>{cards.current[i]=e;}} position={[0,0,.027]}><circleGeometry args={[.15,32]}/><meshStandardMaterial color={TEAM_COLORS[team]} emissive={TEAM_COLORS[team]} side={THREE.DoubleSide} metalness={.35} roughness={.55}/></mesh>{[.05,.10,.146].map(radius=><mesh key={radius} position={[0,0,.029]}><ringGeometry args={[radius-.003,radius,32]}/><meshBasicMaterial color="#283039" side={THREE.DoubleSide}/></mesh>)}</group><mesh ref={e=>{beams.current[i]=e;}}><boxGeometry args={[.065,1,.04]}/><meshStandardMaterial color="#364149" metalness={.7} roughness={.45}/></mesh></group>)}</group>;
+  return <group>{[0,1,2,3,4].map(i=><group key={i}><group ref={e=>{heads.current[i]=e;}}><mesh><boxGeometry args={[.35,.35,.045]}/><meshStandardMaterial color="#172027" metalness={.65} roughness={.4}/></mesh><mesh ref={e=>{cards.current[i]=e;}} position={[0,0,.027]}><circleGeometry args={[.15,32]}/><meshStandardMaterial color={TEAM_COLORS[team]} emissive={TEAM_COLORS[team]} side={THREE.DoubleSide} metalness={.35} roughness={.55}/></mesh>{Array.from({length:10},(_,k)=>(k+1)*.015).map(radius=><mesh key={radius} position={[0,0,.029]}><ringGeometry args={[radius-.003,radius,32]}/><meshBasicMaterial color="#283039" side={THREE.DoubleSide}/></mesh>)}</group><mesh ref={e=>{beams.current[i]=e;}}><boxGeometry args={[.065,1,.04]}/><meshStandardMaterial color="#364149" metalness={.7} roughness={.45}/></mesh></group>)}</group>;
 }
 
 
@@ -674,15 +698,21 @@ function DartStations({feed,court}:{feed:MutableRefObject<RenderFeed>;court:Fram
   const bays=useMemo(()=>(['red','blue'] as const).map(team=>{
     const bay=createDartStation(team,station.scene,launcher.scene,court);
     const bounds=new THREE.Box3().setFromObject(bay.root).getBoundingSphere(new THREE.Sphere());
-    return {...bay,bounds,select:bindRobotLod(bay.root,touch)};
+    const bound={...bay,team,bounds,select:bindRobotLod(bay.root,touch),ready:false};
+    void preloadRobotLod().then(()=>{bound.ready=true;});
+    return bound;
   }),[station.scene,launcher.scene,court.height,court.floor_slope_deg]);
   useFrame(({camera,gl})=>{
     const {frame,previous,prematch}=feed.current;
     if(!frame)return;
     const alpha=liveAlpha(feed.current);
     for(const bay of bays){
-      bay.update(frame,previous,alpha,prematch);
-      bay.select(camera,bay.bounds.center,gl.domElement.height,false,bay.bounds.radius);
+      // The command director parks the spectator camera above the field.
+      // Only the selected team's close-up should request the original index.
+      const lens=feed.current.hangarGimbal;
+      bay.select(camera,bay.bounds.center,gl.domElement.height,
+        lens?.mode==='launcher'&&lens.team===bay.team,bay.bounds.radius);
+      bay.update(frame,previous,alpha,prematch,bay.ready);
     }
   });
   return <>{bays.map(bay=><primitive key={bay.root.name} object={bay.root}/>)}</>;
@@ -713,9 +743,16 @@ function CourtMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:Mutabl
   // A replay's asset URL, its terrain flag and the teams' station snapshots
   // are never inputs to map selection. Use one terrain for the whole match.
   const asset=useAsset(STEP_FIELD);
+  const bake=use(preloadFieldBake());
   const finish=useMemo(()=>fieldFinish(asset,frame.court.width,frame.court.height),
     [asset,frame.court.width,frame.court.height]);
   useEffect(()=>()=>{finish?.relief.map.dispose();finish?.grain.dispose();},[finish]);
+  useLayoutEffect(()=>finish?.stepFloor?bindStepFloorPaint(asset):undefined,[asset,finish?.stepFloor]);
+  // Bind before the static batch copies the secondary texture coordinates.
+  useLayoutEffect(()=>{
+    const map=bindFieldBake(asset,bake);
+    return ()=>map?.dispose();
+  },[asset,bake]);
   useLayoutEffect(()=>{
     if(!finish)return;
     for(const [material,kind] of finish.surfaces){
@@ -747,27 +784,12 @@ function CourtMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:Mutabl
   useFrame(({camera,gl})=>{
     for(const {bounds,select} of fieldDetail)select(camera,bounds.center,gl.domElement.height,false,bounds.radius);
   });
-  const pads=useMemo(()=>frame.court.zones.filter(z=>!z.id.includes('_road_')&&!z.id.includes('_highland_')&&!z.id.includes('_tunnel_')&&!z.id.includes('_fly_'))
-    .map(z=>({...z,elevation:toHeight(frame,z.x,z.y)})),[frame.court]);
-  const floor=useMemo(()=>touch&&frame.court.layout_revision&&pads.length?floorPadBatch(pads,ZONE_TINTS):null,[pads,frame.court.layout_revision]);
-  useEffect(()=>()=>floor?.geometry.dispose(),[floor]);
-  useFrame(()=>floor?.update(feed.current.frame?.zones));
   return <group><primitive object={asset}/>
     <DartStations court={frame.court} feed={feed}/>
     <SupplyTags court={frame.court} asset={asset}/>
     <ResourceStation team="red" frame={frame} feed={feed}/>
     <ResourceStation team="blue" frame={frame} feed={feed}/>
-    <MapDetails court={frame.court}/>{floor?<mesh geometry={floor.geometry}>
-      <meshBasicMaterial vertexColors transparent depthWrite={false}/>
-    </mesh>:pads.map(z=><Zone key={z.id} {...z} feed={feed} floorOnly={!!frame.court.layout_revision}/>)}</group>;
-}
-function Zone({id,x,y,radius,elevation,feed,floorOnly}:{id:string;x:number;y:number;radius:number;elevation:number;feed:MutableRefObject<RenderFeed>;floorOnly:boolean}){
-  const ring=useRef<THREE.Mesh>(null),pad=useRef<THREE.Mesh>(null),beacon=useRef<THREE.Mesh>(null),tint=useMemo(()=>new THREE.Color(),[]);
-  useFrame(({clock})=>{const zone=feed.current.frame?.zones[id];if(!zone)return;const color=tint.copy(zone.owner?ZONE_TINTS[zone.owner]:ZONE_TINTS.neutral);
-    if(ring.current)(ring.current.material as THREE.MeshBasicMaterial).color.copy(color);if(pad.current){const m=pad.current.material as THREE.MeshBasicMaterial;m.color.copy(color);m.opacity=.035+Math.abs(zone.progress)*.07;}
-    if(beacon.current){const m=beacon.current.material as THREE.MeshStandardMaterial;m.color.copy(color);m.emissive.copy(color);m.emissiveIntensity=zone.contested?1+Math.sin(clock.elapsedTime*12)*.7:.7;}
-  });
-  return <group position={[x-14,elevation+.016,y-7.5]}><mesh ref={ring} visible={!floorOnly} rotation={[-Math.PI/2,0,0]}><ringGeometry args={[radius-.06,radius,64]}/><meshBasicMaterial color="#d4b57c" transparent opacity={.7} side={THREE.DoubleSide}/></mesh><mesh ref={pad} rotation={[-Math.PI/2,0,0]}><circleGeometry args={[radius-.1,48]}/><meshBasicMaterial color="#d4b57c" transparent opacity={.05} depthWrite={false}/></mesh>{!floorOnly&&<><mesh position={[0,.19,0]}><cylinderGeometry args={[.19,.25,.38,12]}/><meshStandardMaterial color="#71848b" metalness={.7} roughness={.4}/></mesh><mesh ref={beacon} position={[0,.54,0]}><cylinderGeometry args={[.085,.085,.35,12]}/><meshStandardMaterial color="#d4b57c" emissive="#d4b57c"/></mesh></>}</group>;
+    <MapDetails court={frame.court}/></group>;
 }
 
 // A lineup-intro camera cut: the overlay names the segment, the camera frames it for `length` seconds.
@@ -816,9 +838,14 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
   useEffect(()=>()=>station?.dispose(),[station]);
   useFrame(({gl},dt)=>{
     mobile?.plan(gl.getContext(),dt,document.hidden);
+    if(pilot)advanceSight(dt);
     beginSceneFrame(feed.current);groundLenses.delete(feed);
   },-100);
-  useEffect(()=>()=>{if(pilot&&groundSight.id===pilot)groundSight.id='';},[pilot]);
+  const visionBlockers=useMemo(()=>visionObstacles(sightRigMap(feed),pilot??''),[feed,pilot]);
+  useEffect(()=>()=>{if(pilot){
+    if(groundSight.id===pilot)groundSight.id='';
+    if(visionSight.id===pilot){visionSight.id='';visionSight.blocked=undefined;}
+  }},[pilot]);
   useEffect(()=>endSceneFrame,[]);
   const shadow=useRef({slot:-1,frame:null as Frame|null,generation:'',paused:false,shown:0,meshes:0,casters:0,geometries:-1});
   // Time the frame independently from the chosen rendering resolution.
@@ -828,7 +855,6 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
   const ear=useMemo(()=>new THREE.Vector3(),[]),ahead=useMemo(()=>new THREE.Vector3(),[]),up=useMemo(()=>new THREE.Vector3(),[]),origin=useMemo(()=>new THREE.Vector3(),[]);
   const sightRay=useMemo(()=>new THREE.Vector3(),[]);
   // Third-person work camera for the heavy's arm, eased so entering and leaving the work view glides.
-  const workEye=useRef({id:'',eye:new THREE.Vector3(),look:null as THREE.Vector3|null});
   // Camera-mode change: the pose the old mode left behind, eased into the new mode's pose.
   const blend=useRef({fromPos:new THREE.Vector3(),fromQuat:new THREE.Quaternion(),t:1});
   const blendTo=useMemo(()=>new THREE.Quaternion(),[]);
@@ -863,10 +889,22 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
     // Restore the normal depth range even on a cut to the intro or commander view.
     const driving=mode==='fpv'&&!station&&!shot?feed.current.frame:null;
     const driver=driving?.robots.find(r=>r.id===selected);
-    const concept=driver?.model_asset===HEAVY_CONCEPT||driver?.model_asset===HEAVY_DUAL;
-    const workCamera=driving&&driver?.alive&&concept&&driver.launcher==='installing';
     const cam=camera as THREE.PerspectiveCamera;
-    const lens=driver&&!workCamera?groundLenses.get(feed):undefined;
+    const lens=driver?groundLenses.get(feed):undefined;
+    // Publish the detector before the video camera is leveled or scoped.
+    if(pilot){
+      visionSight.id='';
+      if(lens&&driving&&driver?.id===pilot&&driver.alive){
+        const dx=driving.court.width/2,dz=driving.court.height/2;
+        const {eye,forward,up,muzzle}=visionSight;
+        eye[0]=lens.vision.x+dx;eye[1]=lens.vision.z+dz;eye[2]=lens.vision.y;
+        forward[0]=lens.visionForward.x;forward[1]=lens.visionForward.z;forward[2]=lens.visionForward.y;
+        up[0]=lens.visionUp.x;up[1]=lens.visionUp.z;up[2]=lens.visionUp.y;
+        muzzle[0]=lens.muzzle.x+dx;muzzle[1]=lens.muzzle.z+dz;muzzle[2]=lens.muzzle.y;
+        visionSight.blocked=visionBlockers(lens,dx,dz);
+        visionSight.id=pilot;
+      }
+    }
     const maxNear=mode==='ghost' ? .025 : groundNear(driver);
     const clearance=lensClearances.get(feed);
     if(!lens)clearance?.reset();
@@ -964,26 +1002,6 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
       // Wrecks still move. Keep riding the posed lens through the entire fall.
       const own=pilot&&pilot===r.id;
       const was=feed.current.previous?.robots.find(o=>o.id===r.id)||r,alpha=liveAlpha(feed.current);
-      const hd=(was.heading??r.heading??0)+yawDelta(was.heading??r.heading??0,r.heading??0)*alpha;
-      // Only the bench swap detaches the view. Picking and feeding the core
-      // stay on the posed VT03, including the handoff back to manual aim.
-      if(workCamera){
-        const view=workEye.current;
-        if(view.id!==r.id){restart();view.id=r.id;view.look=null;view.eye.copy(camera.position);}
-        const focus=point(r,.40,f.court.width,f.court.height);
-        if(!view.look)view.look=focus.clone();
-        else view.look.lerp(focus,dampFactor(6,dt));
-        const bearing=hd+.75,back=1.65;
-        workEyeAt.set(view.look.x-Math.cos(bearing)*back,view.look.y+1.15,view.look.z-Math.sin(bearing)*back);
-        workEyeAt.x=THREE.MathUtils.clamp(workEyeAt.x,-f.court.width/2+.6,f.court.width/2+.6);
-        workEyeAt.z=THREE.MathUtils.clamp(workEyeAt.z,-f.court.height/2+.6,f.court.height/2+.6);
-        view.eye.lerp(workEyeAt,dampFactor(3,dt));
-        camera.position.copy(view.eye);
-        camera.up.set(0,1,0);camera.lookAt(view.look);
-        settle();
-        return;
-      }
-      workEye.current.id='';
       firstPerson.current=true;
       if(driverLight&&f.status!=='finished')driverLight.value=1;
       if(lens){
@@ -1098,7 +1116,9 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
     const link=mode==='fpv'&&firstPerson.current&&fpvTeam?fpvResolutionScale(fpvFrame,fpvTeam):1;
     if(mobile&&!mobile.drawing)return;
     if(mobile)dt=mobile.drawDelta;
-    p.ratio=touch?handsetDpr(window.devicePixelRatio,options.quality):
+    // Keep the live base resolution through the verdict. A resize here stalls
+    // the GPU behind the final cockpit frame. The signal penalty still clears.
+    if(!(shot&&'kind' in shot&&shot.kind==='finish'))p.ratio=touch?handsetDpr(window.devicePixelRatio,options.quality):
       options.quality==='performance'?.8:mode==='fpv'?FPV_DPR[1]:options.quality==='balanced'?1.0625:BROADCAST_DPR[1];
     const applied=p.ratio*link;
     // Limit reallocations while the base takes damage. A healthy feed is exact.
@@ -1339,16 +1359,27 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
   const bodies=frame.robots;
   // A single ground camera can cull independent links without changing LOD.
   // Keep the commander's multiple lenses and desktop spectator picking intact.
-  const driverLens=!commander&&(mobile||pilot)?frustum:undefined;
+  // Keep the last live batching layout through the victory shot and reel.
+  // Director updates this frustum from the actual camera before each draw.
+  const liveLens=!commander&&(mobile||pilot)?frustum:undefined;
+  const lastLens=useRef(liveLens);
+  useLayoutEffect(()=>{if(!post)lastLens.current=liveLens;},[post,liveLens]);
+  const driverLens=post?lastLens.current:liveLens;
   const bounce=useMemo(()=>fieldLighting(frame.robots.length),[frame.robots.length]);
+  // RMUL uses its own venue lighting. Only the strip shader needs its driver cue.
+  const stripView=useMemo(()=>league?{value:0}:bounce.cues.uDriverView,[league,bounce]);
   function retry(){useGLTF.clear([STATION_ASSET,DART_ASSET]);for(const url of new Set([STEP_FIELD,STEP_OUTPOST,BASE_RECEIVER,runeAsset(frame)??STEP_RUNE,...Object.values(frame.court.structure_assets||{}),...frame.robots.map(r=>r.model_asset||`/assets/robot-${r.role}.glb`),...frame.robots.filter(r=>r.drones?.length&&r.model_asset).map(r=>r.model_asset!.replace('/robot-','/drone-'))]))useGLTF.clear(url);}
-  // Keep R3F's shadow type identical across the ceremony / pilot switch.
-  // The boolean default reapplies PCFSoft on configure, invalidating the
-  // PCF programs warmed at mount when off-screen chassis enter the view.
-  const dpr=touch?handsetDpr(window.devicePixelRatio,options.quality):mode==='fpv'?FPV_DPR:BROADCAST_DPR;
+  // Select once per quality preset. A camera cut must keep the shadow
+  // program compiled during warm-up, including when a new caster appears.
+  const antialias=options.quality==='high'||(!touch&&options.quality==='balanced');
+  const shadows=options.effects!=='low'&&(antialias?'soft':'percentage');
+  // Director owns resolution changes after mount. Changing Canvas.dpr as
+  // well would resize the drawing buffer twice on the same camera cut.
+  const initialDpr=useRef(mode==='fpv'?FPV_DPR:BROADCAST_DPR);
+  const dpr=touch?handsetDpr(window.devicePixelRatio,options.quality):initialDpr.current;
   // The court always fills its canvas. Only the DOM instruments above it
   // need alpha. Allow an opaque surface on the mobile compositor.
-  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows={options.effects!=='low'&&'percentage'} dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{alpha:!touch,antialias:options.quality==='high',powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
+  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows={shadows} dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{alpha:!touch,antialias,powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
     // Where the draw calls come from, on demand: the render tree is deeply nested, so a flat mesh
     // count says nothing about which subtree to attack. Bucketing by the nearest named ancestor (or the
     // top-level child) is what turns "1175 calls" into "the venue is 400 of them", and the name-stem
@@ -1375,11 +1406,11 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
     };}}>
     <CourtLighting season={frameSeason(frame)} feed={feed} cues={bounce.cues}
       segment={shot&&'segment' in shot?shot.segment:undefined} finishStart={post?.kind==='finish'?post.start:undefined}/>
-    <ArmourHalos lighting={bounce} feed={feed}/>
+    <ArmourHalos lighting={bounce} feed={feed} driver={stripView}/>
     {league?<LeagueVenue feed={feed}/>:<Venue season={frameSeason(frame)} court={frame.court} cues={bounce.cues}/>}
     {!shot&&jumpMarks&&isJumpView(frame,mode,selected,pilot)&&
       <JumpApproach court={frame.court} feed={feed} pilot={selected} enabled={jumpMarks}/>}
-    <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/>
+    <Suspense fallback={null}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/>
       {league?<LeagueMap frame={frame} feed={feed} bounce={bounce}/>:<>
         <CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}
       </>}
@@ -1396,15 +1427,18 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
         broadcast readouts a pilot must not see. */}
     {hud&&<group visible={!shot}>{frame.robots.map(r=><RobotHud key={r.id} id={r.id} team={r.team} feed={feed} focus={selected===r.id} onSelect={onSelect}/>)}
     {!league&&(['red','blue'] as const).map(team=><group key={team}><StructureHud team={team} kind="base" feed={feed}/>{frame.outposts&&<StructureHud team={team} kind="outpost" feed={feed}/>}</group>)}</group>}
-    {(hud||post?.kind==='reel')&&<CombatText feed={feed}/>}{hud&&!league&&frame.runes&&<><RuneBoard feed={feed}/><RuneBurst feed={feed}/></>}
+    {(hud||post?.kind==='reel')&&<CombatText feed={feed}/>}{hud&&!league&&frame.runes&&<RuneBoard feed={feed}/>}
+    {/* Replay FPV has no pilot. Gate on the lens itself so nobody else's progress reaches that view. */}
+    {mode!=='fpv'&&!commander&&(!shot||post?.kind==='reel')&&frame.court.name==='rmuc2027'&&
+      bodies.map(r=>r.role==='heavy'&&<OrePlate key={r.id} id={r.id} feed={feed}/>)}
     {hud&&!league&&(['red','blue'] as const).map(team=><MechanismHud key={team} team={team} kind="outpost" feed={feed}/>)}
     {/* The capture plate belongs to the world rather than the broadcast furniture: a pilot in a
         third-person view still sees the base-armour countdown on the enemy plateau, and the first
         person lens (or an intro shot) hides it. */}
     {!league&&(!mobile||mode!=='fpv')&&(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
-    <SightRig/><group name="command-effects"><Effects feed={feed}/></group>
+    <group name="command-effects"><Effects feed={feed}/></group>
     <Director mobile={mobile} driverLens={driverLens} mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}
-      driverLight={league?undefined:bounce.cues.uDriverView}/>
+      driverLight={stripView}/>
   </Canvas></SceneBoundary>;
 }
 // The scene only needs a new React pass when its structure changes (match, lineup, camera mode);

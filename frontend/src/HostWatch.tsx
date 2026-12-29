@@ -17,7 +17,26 @@ import './operatorHud.css';
 import './watch.css';
 
 const noop=()=>{};
-const views:[CameraMode,string][]=[['ghost','幽灵'],['orbit','环绕'],['top','俯视'],['follow','跟随'],['fpv','第一视角']];
+export function GhostControls({ready,ghost}:{ready:boolean;ghost:()=>ReturnType<typeof GhostCamera.forCanvas>}){
+  return <>
+      {touch&&ready&&<div className="touch-controls">
+        <LookPad label="滑动转动视角" look={(x,y)=>ghost()?.turn(x,y)}/>
+        <Stick move={(x,y)=>ghost()?.move(x,y)}/>
+        <div className="touch-motion">
+          <Hold label="加速" action={down=>ghost()?.hold('ShiftLeft',down)}/>
+          <Hold label="复位" tap={()=>ghost()?.center()}/>
+        </div>
+        <div className="touch-tools">
+          <Hold label="上升" action={down=>ghost()?.hold('KeyE',down)}/>
+          <Hold label="下降" action={down=>ghost()?.hold('KeyQ',down)}/>
+        </div>
+      </div>}
+      {!touch&&<div className="ghost-guide">
+        <b>点击画面</b> 鼠标转向　<b>WASD</b> 穿行　<b>E / Q</b> 升降　<b>Shift</b> 加速　<b>R</b> 复位　<b>Esc</b> 释放鼠标
+      </div>}
+  </>;
+}
+export const views:[CameraMode,string][]=[['ghost','幽灵'],['orbit','环绕'],['top','俯视'],['follow','跟随'],['fpv','第一视角']];
 export default function HostWatch({match,onExit,thresholds}:{match:string;onExit?:()=>void;thresholds?:number[]}){
   const [mode,setMode]=useState<CameraMode>('ghost'),[focus,setFocus]=useState('');
   const [frame,setFrame]=useState<Frame>(),[online,setOnline]=useState(false),[ready,setReady]=useState(false);
@@ -104,21 +123,7 @@ export default function HostWatch({match,onExit,thresholds}:{match:string;onExit
             maxHP={frame.robot_models?.[fpv.model_slot??fpv.slot]?.drone?.impact_integrity??Math.max(0,...(fpv.drones??[]).map(d=>d.integrity))}/>
         </div></div>:
         <SpectatorCockpit frame={frame} robot={fpv} thresholds={thresholds??levels} portrait={portrait}/>)}
-      {mode==='ghost'&&touch&&ready&&<div className="touch-controls">
-        <LookPad label="滑动转动视角" look={(x,y)=>ghost()?.turn(x,y)}/>
-        <Stick move={(x,y)=>ghost()?.move(x,y)}/>
-        <div className="touch-motion">
-          <Hold label="加速" action={down=>ghost()?.hold('ShiftLeft',down)}/>
-          <Hold label="复位" tap={()=>ghost()?.center()}/>
-        </div>
-        <div className="touch-tools">
-          <Hold label="上升" action={down=>ghost()?.hold('KeyE',down)}/>
-          <Hold label="下降" action={down=>ghost()?.hold('KeyQ',down)}/>
-        </div>
-      </div>}
-      {mode==='ghost'&&!touch&&<div className="ghost-guide">
-        <b>点击画面</b> 鼠标转向　<b>WASD</b> 穿行　<b>E / Q</b> 升降　<b>Shift</b> 加速　<b>R</b> 复位　<b>Esc</b> 释放鼠标
-      </div>}
+      {mode==='ghost'&&<GhostControls ready={ready} ghost={ghost}/>}
     </div>
   </section>;
 }

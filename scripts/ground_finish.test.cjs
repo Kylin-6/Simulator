@@ -17,7 +17,7 @@ for(const [file,x,y,z] of [
   ['rm27/balance.glb',50.06,33.6,0],
   ['rm27/robot-2771-spec2027.glb',50.06,33.6,0],
   ['rm27/robot-2771-three.glb',50.06,33.6,0],
-  ['robot-2733-spec2027.glb',75.9225,18.7,-.99934],
+  ['robot-2733-spec2027.glb',75.9225,27.15,-8.325],
 ]){
   test('VT03 mounting plane, envelope and lens on pitch: '+file,async()=>{
     const b=fs.readFileSync(path.join(__dirname,'../frontend/public/assets',file));
@@ -43,7 +43,7 @@ for(const [file,x,y,z] of [
         // On 2733 the CAD guard is outside the VT03. Check its outer
         // wall too, then measure the sensor side from the gap inside it.
         const guard=file==='robot-2733-spec2027.glb'&&side===-1;
-        if(guard)probe([x+63,y+.8,z-34],[0,0,1],34-(34.7+z));
+        if(guard)probe([x+63,y+.8,z-34],[0,0,1],34-(42.27+z));
         const start=guard?31:34;
         probe([x+63,y+.8,z+side*start],[0,0,-side],start-30.212);
         probe([x+63,y-1,z+side*27],[0,1,0],1);
@@ -109,6 +109,14 @@ for(const [file,faces,vertices] of budgets){
       assert.ok(shellFaces<=181000&&shellPoints<=229000);
       driveFaces+=shellFaces-16076;
       drivePoints+=shellPoints-21928;
+      // The TB48 cradle and both yaw shafts have independent local transforms.
+      for(const [name,faces,vertices] of [['BalanceTB48',4600,7400],
+        ['BalanceYawInput',1900,2600],['BalanceYawOutput',4050,5400]]){
+        const g=root.getObjectByName(name).geometry;
+        assert.ok(g.index.count/3<=faces&&g.attributes.position.count<=vertices,name);
+        driveFaces+=g.index.count/3;
+        drivePoints+=g.attributes.position.count;
+      }
     }
     // Seven panels and the Orin enclosure replace the low-poly shell and box.
     const bay=file.startsWith('rm27/');

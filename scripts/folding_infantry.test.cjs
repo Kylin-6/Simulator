@@ -5,9 +5,33 @@ const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const {prepareRobotScene}=require('../frontend/src/customModels.ts');
 const {cloneForTeam}=require('../frontend/src/teamMaterials.ts');
 const {bindFoldingOmni}=require('../frontend/src/foldingOmni.ts');
+const {bindFoldSuspension,wheelChannels}=require('../frontend/src/robotRig.ts');
+const {robot_designs}=require('../config/rules.json');
 const {build}=require('./tunnel_trio/models.mjs');
 const {buildOrigin}=require('./tunnel_trio/origin.mjs');
 const refs={ORIGIN:buildOrigin,NJUST:()=>build(2)};
+test('sampled four-wheel rigs follow each suspension stroke without accumulating offsets',async()=>{
+ for(const model of [2734,2736,2737,2738,2775,2776]){
+  const d=robot_designs[model],url=d.asset,data=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
+  const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+  const asset=cloneForTeam(prepareRobotScene(scene,url,false),'red'),fold=bindFoldingOmni(asset);
+  const wheels=[0,1,2,3].map(i=>asset.getObjectByName('Wheel_'+i));
+  const apply=bindFoldSuspension(asset,wheels),channels=wheelChannels(asset,wheels);
+  for(const p of [0,.5,1,.5,0]){
+   for(const rise of [[.018,.018,.018,.018],[.004,.012,-.008,.021]]){
+    fold(p);
+    apply(d.suspension_rest_m,k=>d.suspension_rest_m-rise[k]);
+    asset.position.y=-.018;
+    asset.updateMatrixWorld(true);
+    wheels.forEach((wheel,i)=>{
+      const height=new T.Box3().setFromObject(wheel,true).min.y;
+      const expected=rise[channels[i].channel]-.018;
+      assert(Math.abs(height-expected)<.0002,model+' fold '+p+' wheel '+i+' bottom '+height+' vs '+expected);
+    });
+   }
+  }
+ }
+},{timeout:60000});
 test('ORIGIN keeps both rendered tyres on their own tread while preserving jump clearance',async()=>{
  const url='/assets/rm27/ORIGIN.glb',data=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
  const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');

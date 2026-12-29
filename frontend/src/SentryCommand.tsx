@@ -3,7 +3,7 @@ import {Radio,X} from 'lucide-react';
 import {gameUrl} from './mobile/device';
 import type {Frame,MatchEvent,Robot,TeamId} from './types';
 import {MiniMap} from './broadcast';
-import {POSTURE_NAMES,PostureChoices} from './pilot';
+import {POSTURE_NAMES,PostureChoices} from './SentryPosture';
 import {ammoLimit,ammoPrices,disengageWait,type AmmoEconomy} from './pilotHud';
 import {logisticsOf} from './logistics';
 import {commandFee,makeOrder,mapPoint,orderReceipt,postOrder,quoteOrder,type SentryAction,type SentryOrder,type SentrySetup} from './sentryOrders';

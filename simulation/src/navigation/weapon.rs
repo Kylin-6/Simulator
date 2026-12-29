@@ -90,7 +90,8 @@ pub(super) fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> 
 }
 pub(super) fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
     let q = &r["quaternion"];
-    let (origin, base, reach) = if !r["dual_launcher"].is_null() {
+    let dual = !r["dual_launcher"].is_null();
+    let (origin, base, reach) = if dual {
         let [dx, dy, dz] = rotate(q, [0.117, 0., 0.373 + 0.286]);
         let pivot = plus(xy(r), 1., [dx, dy]);
         let [nx, ny, nz] = rotate(q, [0., 0., 1.]);
@@ -125,7 +126,7 @@ pub(super) fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
     let reaches = |angle: f64| {
         let (s, c) = angle.sin_cos();
         let (mut x, mut h, mut vx, mut vz) = (
-            reach * c,
+            reach * c + if dual { 0.090 * (-s).max(0.) } else { 0. },
             base + reach * s,
             speed * c + inherited,
             speed * s + n(&r["vz"]),
@@ -149,7 +150,7 @@ pub(super) fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
         }
         false
     };
-    let (mut low, mut high) = (-PI / 12., PI / 4.);
+    let (mut low, mut high) = (if dual { -25_f64.to_radians() } else { -PI / 12. }, PI / 4.);
     if !reaches(high) {
         return (aim, high, false);
     }

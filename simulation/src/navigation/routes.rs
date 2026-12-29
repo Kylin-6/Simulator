@@ -113,11 +113,32 @@ pub(super) enum Leg {
     Drop,
     Road,
     Steps,
+    Highland,
+    FarRoof,
     Tunnel,
     Drive,
 }
 use Leg::*;
 type Path = Vec<(P, Leg)>;
+
+// Run-up distances are measured from the first vertical face.
+const HIGH_RUN: f64 = 1.40;
+const ROOF_RUN: f64 = 2.05;
+
+// The straight sloping side of the central deck is split into equal
+// colliders. Approach their midpoint along the inward wall normal.
+fn highland_jump(a: &V, side: &str) -> Option<(P, P)> {
+    let id = format!("central_{side}_kerb_upper");
+    let walls: Vec<_> = list(&a["obstacles"]).iter().filter(|w| w["id"] == id).collect();
+    let first = walls.first()?;
+    let (s, c) = first["rotation"].as_f64()?.sin_cos();
+    let axis = [-s, c];
+    let mid = walls.iter().fold([0.; 2], |sum, w| {
+        plus(sum, 1. / walls.len() as f64, plus(xy(w), 0.5, [n(&w["w"]), n(&w["h"])]))
+    });
+    let face = plus(mid, -0.5 * n(&first["h"]), axis);
+    Some((plus(face, -HIGH_RUN, axis), plus(face, 1.1, axis)))
+}
 
 // The rules describe a range of lintel heights. Plan for the lowest one,
 // using the width with the chassis aligned, including the side armour.
@@ -259,27 +280,47 @@ impl Field {
                 nodes.extend(TURNS.map(|[x, y]| p(x, y)));
                 let mut link = |x, y, k| {
                     links.push((x, y, k));
-                    links.push((y, x, if k == Tunnel { Tunnel } else { Drop }));
+                    if k != Highland {
+                        links.push((y, x, if matches!(k, Tunnel | FarRoof) { k } else { Drop }));
+                    }
                 };
-                if r["model_slot"] == 305
+                let jumper = super::pilot::balance_pilot(&r["model_slot"]);
+                if jumper
                     || r["model_slot"] == 2771
                     || r["model_slot"] == 2711
                     || n(&r["step_climb_m"]) >= 0.2
                 {
-                    let y = if r["model_slot"] == 305 { 7.65 } else { 7.08 };
+                    let y = if jumper { 7.72 } else { 7.08 };
                     link(p(8.13, y), p(10.76, y), Steps);
                     link(p(8.25, 11.82), p(8.25, 13.65), Road);
                 }
-                if tunnel.is_some() {
+                if jumper {
+                    if let Some((start, end)) = highland_jump(a, side) {
+                        link(start, end, Highland);
+                    }
+                }
+                if tunnel.is_some() || jumper {
                     for (name, before, after) in [
                         ("road_tunnel", 0.93, 0.44),
                         ("near_tunnel", 1.75, 0.66),
                         ("far_tunnel", 1.65, 1.55),
                     ] {
+                        let over = jumper && name == "far_tunnel";
+                        if !over && tunnel.is_none() {
+                            continue;
+                        }
                         let start = zone(a, &format!("{side}_{name}_0"));
                         let end = zone(a, &format!("{side}_{name}_2"));
                         let axis = unit(start, end);
-                        link(plus(start, -before, axis), plus(end, after, axis), Tunnel);
+                        if over {
+                            let id = format!("{side}_far_tunnel_roof");
+                            let Some(roof) = list(&a["obstacles"]).iter().find(|w| w["id"] == id) else { continue };
+                            let mid = [n(&roof["x"]) + n(&roof["w"]) / 2., start[1]];
+                            let run = ROOF_RUN + n(&roof["w"]) / 2.;
+                            link(plus(mid, -run, axis), plus(mid, run, axis), FarRoof);
+                        } else {
+                            link(plus(start, -before, axis), plus(end, after, axis), Tunnel);
+                        }
                         if name == "far_tunnel" {
                             let ramp = if side == "red" {
                                 "blue_trapezoid_23"
@@ -294,7 +335,7 @@ impl Field {
                 }
             }
         }
-        nodes.extend(links.iter().map(|l| l.0));
+        nodes.extend(links.iter().flat_map(|l| [l.0, l.1]));
         let mut unique = vec![];
         for p in nodes {
             if !unique.contains(&p) {
@@ -446,7 +487,7 @@ impl Field {
                 let along = dot(delta, axis);
                 (along > 0.38
                     && along < dist(a, b) - 0.38
-                    && cross(delta, axis).abs() < if k == Tunnel { 0.23 } else { 0.4 })
+                    && cross(delta, axis).abs() < if matches!(k, Tunnel | FarRoof) { 0.23 } else { 0.4 })
                 .then_some((dist(b, goal), k, a, b))
             })
             .min_by(|a, b| a.partial_cmp(b).unwrap())
@@ -657,7 +698,7 @@ impl Nav {
         let sign = if self.reverse { -1. } else { 1. };
         let balance = k == Tunnel && r["model_slot"] == 2735;
         let mut heading = u[1].atan2(u[0]);
-        if balance {
+        if balance || k == FarRoof {
             heading -= sign * drift.atan2(gap.max(0.5));
         }
         let error = wrap(heading - n(&r["heading"])).abs();
@@ -709,21 +750,6 @@ impl Nav {
                 }
             }
         }
-        if matches!(k, Steps | Road) && !self.reverse {
-            let lead = if k == Steps { 1.05 } else { 1.09 } - along;
-            if r["model_slot"] == 305
-                && (0.48..=0.82).contains(&lead)
-                && speed > 1.35
-                && error < 0.12
-                && grounded
-                && self.jumped.is_none()
-            {
-                out["jump"] = json!(1.);
-                self.jumped = Some(t);
-            } else if t - self.jumped.unwrap_or(-10.) > 0.95 {
-                out["climb"] = json!(1.);
-            }
-        }
         let mut pace: f64 = if self.reverse {
             0.45
         } else if k == Tunnel {
@@ -733,6 +759,52 @@ impl Nav {
         } else {
             0.85
         };
+        if matches!(k, Steps | Road | Highland | FarRoof) && !self.reverse {
+            if super::pilot::balance_pilot(&r["model_slot"]) {
+                if n(&r["transform_progress"]) > 0. {
+                    out["transform"] = json!(false);
+                    return Some(out);
+                }
+                // Approach on short legs. Holding climb here raises the hips
+                // and consumes the stroke needed for a level running jump.
+                let high = matches!(k, Highland | FarRoof);
+                let target = if high { 1.8 } else { 1.55 };
+                pace = pace.min(target / n(&r["speed_reference_mps"]));
+                // A 20 cm first step takes the Space pulse. Reserve Z for
+                // the direct deck entry and the roof between the side rails.
+                let (face, seconds, minimum) = match k {
+                    // The highland kerb is taller than the tunnel roof.
+                    // Clear it with the front plate before the wheels arrive.
+                    Highland => (HIGH_RUN, 0.47, 0.55),
+                    FarRoof => (ROOF_RUN, 0.41, 0.50),
+                    Steps => (1.05, 0.39, 0.40),
+                    _ => (1.09, 0.39, 0.37),
+                };
+                let lead = face - along;
+                let speeds = if high { 1.35..=1.95 } else { 1.1..=1.5 };
+                if self.jumped.is_none() && speeds.contains(&speed)
+                    && (minimum..=speed * seconds).contains(&lead)
+                    && error < 0.12 && grounded && yes(&r["powered"])
+                    && n(&r["wheel_loads_n"][0]) > 0. && n(&r["wheel_loads_n"][1]) > 0.
+                {
+                    out["jump"] = json!(if high { 0.5 } else { 0.25 });
+                    self.jumped = Some(t);
+                } else if (high || k == Steps) && self.jumped.is_none() && lead < minimum && lead > 0. {
+                    // Too close to clear the front plate. Back out for a fresh run.
+                    self.reverse = true;
+                    return Some(out);
+                } else if !high && grounded
+                    && ((k == Steps && lead <= -0.25 && lead > -0.80)
+                        || (0.0..minimum).contains(&lead) && self.jumped.is_none_or(|at| t - at >= 0.95))
+                {
+                    // Settle 25 cm onto the tread before extending the legs
+                    // for the upper lip. Recover a missed first jump in place.
+                    out["climb"] = json!(1.);
+                }
+            } else {
+                out["climb"] = json!(1.);
+            }
+        }
         if balance && !self.reverse {
             pace = pace.min((4. * gap.max(0.)).sqrt() / n(&r["speed_reference_mps"]));
             if speed > 0.45 && gap < speed * speed / 6. + 0.08 {
@@ -798,7 +870,7 @@ impl Nav {
             let (next, k) = self.path[1];
             let gap = dist(start, target);
             if k != Drive {
-                self.approaching = k == Tunnel && gap < 1.1;
+                self.approaching = matches!(k, Tunnel | Highland | FarRoof) && gap < 1.1;
                 if gap < 0.85 && occupied(r, target, next, near, k == Tunnel) {
                     if k == Tunnel && t - *self.blocked.get_or_insert(t) >= 2.4 {
                         self.avoid = Some((next, t + 18.));
@@ -874,6 +946,110 @@ impl Nav {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jump_needs_both_tyres_and_fires_once_per_crossing() {
+        for model in [305, 2735] {
+            for (leg, face, speed, lead, strength) in [
+                (Steps, 1.05, 1.35, 0.45, 0.25),
+                (Road, 1.09, 1.35, 0.45, 0.25),
+                (Highland, HIGH_RUN, 1.55, 0.67, 0.5),
+                (FarRoof, ROOF_RUN, 1.55, 0.60, 0.5),
+            ] {
+                let mut nav = Nav::default();
+                nav.enter((leg, [0., 0.], [face + 1., 0.]), 0.);
+                let mut r = json!({"model_slot":model, "grounded":true, "powered":true,
+                    "vx":speed, "speed_reference_mps":3.5, "wheel_loads_n":[110.,0.]});
+                let approach = nav.traverse(&r, 0., None, &[]).unwrap();
+                assert!(approach["jump"].is_null() && approach["climb"].is_null());
+                r["x"] = json!(face - lead);
+                assert!(nav.traverse(&r, 0.1, None, &[]).unwrap()["jump"].is_null());
+                r["wheel_loads_n"][1] = json!(110.);
+                let takeoff = nav.traverse(&r, 0.2, None, &[]).unwrap();
+                assert_eq!(takeoff["jump"], strength);
+                assert!(takeoff["climb"].is_null() && takeoff["transform"].is_null());
+                assert!(nav.traverse(&r, 0.3, None, &[]).unwrap()["jump"].is_null());
+                r["x"] = json!(face + 0.35);
+                assert_eq!(nav.traverse(&r, 0.7, None, &[]).unwrap()["climb"] == 1., leg == Steps);
+                if leg != Road {
+                    nav.enter((leg, [0., 0.], [face + 1., 0.]), 1.);
+                    r["x"] = json!(face - 0.39);
+                    let late = nav.traverse(&r, 1.1, None, &[]).unwrap();
+                    assert!(nav.reverse && late["jump"].is_null() && late["climb"].is_null());
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "full measured-field physics, run with --release")]
+    fn balance_jump_routes_reach_the_deck_on_both_sides() {
+        use super::super::Scheduler;
+        use rmuc_sim::{Deployment, Engine};
+
+        // Use the measured terrain and the normal two-tick AI input hold.
+        // Only the stairs have a second riser. A direct jump misses the
+        // stair RFID cards, so check its actual landing on the deck.
+        for (leg, start, goal) in [
+            (Steps, None, [10.76, 7.72]),
+            (Highland, Some([8.4, 5.3]), [12.1, 4.65]),
+            (FarRoof, Some([11.5, 14.43]), [16.35, 14.43]),
+            (FarRoof, Some([16.65, 14.43]), [11.5, 14.43]),
+        ] {
+            for model in [305, 2735] {
+                let teams = ["red", "blue"].map(|team| {
+                    (team.to_owned(), vec![Deployment { slot: 4, model }])
+                });
+                let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams.into()), None, true).unwrap();
+                if let Some([x, y]) = start {
+                    e.apply_training_scenario(&json!({"robots":{
+                        "red-4":{"x":x,"y":y,"heading":0.},
+                        "blue-4":{"x":28.-x,"y":15.-y,"heading":PI}
+                    }})).unwrap();
+                }
+                let mut scheduler = Scheduler::default();
+                scheduler.setup(&e, &json!({"interval":2,"seats":[],"orders":{}})).unwrap();
+                let mut events = vec![];
+                let targets = [goal, [28. - goal[0], 15. - goal[1]]];
+                for _ in 0..90 {
+                    let mut cmd = json!({"player_drive":true,"player_field":true});
+                    for (team, target) in ["red", "blue"].into_iter().zip(targets) {
+                        let route = scheduler.route(&e, &json!({"id":format!("{team}-4"),"goal":target})).unwrap();
+                        cmd[team]["4"] = route["motion"].clone();
+                    }
+                    for _ in 0..2 {
+                        e.advance(&cmd);
+                        events.extend(e.events.iter().filter(|ev| matches!(ev["type"].as_str(),
+                            Some("jump" | "step_climb" | "terrain_buff"))).cloned());
+                    }
+                    if e.robots.iter().all(|r| r.grounded && r.upright > 0.97 &&
+                        dist([r.x, r.y], targets[usize::from(r.team == "blue")]) < 0.3) {
+                        break;
+                    }
+                }
+                for r in &e.robots {
+                    let target = targets[usize::from(r.team == "blue")];
+                    let log: Vec<_> = events.iter().filter(|ev| ev["robot"] == r.id).collect();
+                    let info = format!("{model} {} {leg:?} {target:?} at ({:.2},{:.2},{:.2}) {log:?}", r.id, r.x, r.y, r.z);
+                    assert!(r.grounded && r.upright > 0.97 && dist([r.x, r.y], target) < 0.3, "{info}");
+                    let jumps: Vec<_> = log.iter().filter(|ev| ev["type"] == "jump").map(|ev| n(&ev["strength"])).collect();
+                    assert_eq!(jumps, [if leg == Steps { 0.25 } else { 0.5 }], "{info}");
+                    let rises: Vec<_> = log.iter().filter(|ev| ev["type"] == "step_climb").map(|ev| n(&ev["rise"])).collect();
+                    if leg == Steps {
+                        assert!(rises.len() == 1 && (rises[0] - 0.15).abs() < 0.001, "{info}");
+                        assert!(log.iter().any(|ev| ev["kind"] == "highland"), "{info}");
+                    } else {
+                        assert!(rises.is_empty(), "{info}");
+                        if leg == FarRoof {
+                            assert!(log.iter().any(|ev| ev["kind"] == "tunnel_over"), "{info}");
+                        } else {
+                            assert!(r.z > 0.30, "{info}");
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn tunnel_fit_uses_the_lowest_roof_and_full_width() {

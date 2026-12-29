@@ -8,7 +8,8 @@ const phases={closed:'已关闭',opening:'开启中',open:'完全开启',closing
 const choices=Object.entries(dartTargets) as [DartTarget,string][];
 type Props={matchId:string;frame:Frame;events:MatchEvent[];paused:boolean;piloting:boolean;
   feedback?:Pick<import('./media').SoulAudio,'ui'>;
-  station:{envelope:import('./sentryOrders').CommandEnvelope;team:TeamId;open:boolean;toggle:()=>void;locked:boolean;focusTarget:(i:number)=>void;back:()=>void}};
+  station:{envelope:import('./sentryOrders').CommandEnvelope;team:TeamId;open:boolean;toggle:()=>void;locked:boolean;
+    focusTarget:(i:number)=>void;back:()=>void;watching:boolean;watch:()=>void}};
 
 export function DartCommander({matchId,frame,events,paused,piloting,station,feedback}:Props){
   const {team}=station;
@@ -80,7 +81,7 @@ export function DartCommander({matchId,frame,events,paused,piloting,station,feed
     if(openable)void send({dart_open:target});
     else if(draft)void send({dart_switch:draft});
     else void send({dart_fire:true});
-    if(openable||draft)station.toggle();
+    if(openable||draft||(station.watching&&station.open))station.toggle();
   }
   useEffect(()=>{
     function key(e:KeyboardEvent){
@@ -113,7 +114,11 @@ export function DartCommander({matchId,frame,events,paused,piloting,station,feed
       <div className="command-rounds">
         {[0,1,2,3].map(i=><i key={i} className={i<d.remaining?'loaded':''}/>)}<span>{d.remaining} 枚</span>
       </div>
-      <div><kbd>L</kbd>{action}<strong>{timer}</strong></div>
+      {station.watching&&!station.open&&!station.locked&&ready?
+        <button className="command-lens-action" onClick={()=>execute()}><kbd>L</kbd>{action}<strong>{timer}</strong></button>:
+        <div><kbd>L</kbd>{action}<strong>{timer}</strong></div>}
+      {!station.watching&&!station.open&&d.phase!=='disabled'&&
+        <button className="command-lens-action" onClick={station.watch}><kbd>K</kbd>飞镖架近景</button>}
       {message&&<output>{message}</output>}
     </aside>
     {station.open&&<section className="command-drawer command-darts" role="dialog" aria-label="飞镖目标">

@@ -1,9 +1,11 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {Frame,Robot,TeamId} from './types';
 import {dualLights} from './dualLights';
 import {heavyRound} from './heavyFeed';
-import {blendArm,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin,jawAngle} from './dualKinematics';
-import {armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
+import {blendArm,pitchTravel,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin,jawAngle} from './dualKinematics';
+import {terrainHeight} from './terrain';
+import {workbench,armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
 import {axis,bay,bayCentre,bayFold,bayLift,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
 
 const {lerp,clamp,degToRad}=T.MathUtils;
@@ -19,6 +21,105 @@ const fit=(r:Robot)=>r.launcher==='installed'||r.launcher==='fitted';
 const install=(r:Robot)=>fit(r)?1:r.launcher==='installing'?r.launcher_progress??0:0;
 const xyz=([x,y,z]:number[])=>V(x,z,y);
 type Seats=Partial<Record<TeamId,T.Object3D>>;
+
+// Non-rotating bearing bridge. Both 34 mm journals move together on
+// the slide. Keep the cheeks inboard of the crank faces at |Z|=77.5 mm.
+function pitchBridge(chest:T.Object3D){
+  const existing=chest.getObjectByName('DualPitchBridge');
+  if(existing)return existing;
+  const bridge=new T.Group();
+  bridge.name='DualPitchBridge';
+  chest.add(bridge);
+  const frame=new T.Shape();
+  frame.moveTo(-.021,-.010);
+  for(const [x,y] of [[-.010,-.022],[.058,-.022],[.076,-.011],[.076,.011],
+    [.064,.022],[.014,.043],[-.012,.043],[-.021,.032]])frame.lineTo(x,y);
+  frame.closePath();
+  const bore=(x:number,y:number,r:number)=>{
+    const hole=new T.Path();
+    hole.absarc(x,y,r,0,Math.PI*2,true);
+    frame.holes.push(hole);
+  };
+  for(const x of [0,.055])bore(x,0,.0172);
+  for(const x of [-.008,.009])bore(x,.035,.003);
+  const window=new T.Path();
+  window.moveTo(.022,-.011);window.lineTo(.033,-.011);
+  window.lineTo(.033,.011);window.lineTo(.042,.023);
+  window.lineTo(.017,.033);window.lineTo(.017,.019);window.lineTo(.022,.011);
+  window.closePath();frame.holes.push(window);
+  const web=new T.ExtrudeGeometry(frame,{depth:.005,bevelEnabled:false,curveSegments:16});
+  const steel:T.BufferGeometry[]=[],plates:T.BufferGeometry[]=[];
+  for(const side of sides){
+    plates.push(web.clone().translate(0,0,side*.0725-.0025));
+    for(const x of [0,.055]){
+      const collar=new T.RingGeometry(.0172,.020,32);
+      if(side<0)collar.rotateY(Math.PI);
+      steel.push(collar.translate(x,0,side*.0751).toNonIndexed());
+    }
+    for(const x of [-.008,.009]){
+      steel.push(new T.CylinderGeometry(.0045,.0045,.002,6).rotateX(Math.PI/2)
+        .translate(x,.035,side*.076).toNonIndexed());
+    }
+  }
+  for(const x of [-.008,.009])steel.push(new T.CylinderGeometry(.005,.005,.14,16)
+    .rotateX(Math.PI/2).translate(x,.035,0).toNonIndexed());
+  const add=(parts:T.BufferGeometry[],color:number)=>{
+    const mesh=new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({color,metalness:.58,roughness:.41}));
+    mesh.receiveShadow=true;
+    bridge.add(mesh);
+  };
+  add(plates,0x596171);add(steel,0xb5bfce);
+  return bridge;
+}
+
+// Continue the four 4.8 mm guides and the paired 24 mm links of DualFeed
+// to the sliding seat. The last roller turns at the bore, independent of
+// the chest angle. Clip the entering links at the two ends of the slide.
+function bindFeedSlide(chest:T.Object3D){
+  const metal=new T.MeshStandardMaterial({metalness:.62,roughness:.42});
+  const bars=new T.InstancedMesh(new T.BoxGeometry(),metal,32);
+  const pins=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,12).rotateX(Math.PI/2),metal,32);
+  bars.name='DualFeedSlide';pins.name='DualFeedRollers';
+  for(const mesh of [bars,pins]){
+    mesh.frustumCulled=false;
+    mesh.count=0;
+    chest.add(mesh);
+  }
+  const pose=new T.Matrix4(),colour=new T.Color();
+  const paint=(mesh:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,hex:number)=>{
+    pose.makeScale(w,h,d).setPosition(x,y,z);
+    mesh.setMatrixAt(mesh.count,pose);
+    mesh.setColorAt(mesh.count++,colour.setHex(hex));
+  };
+  const step=feedStep/2;
+  return (travel:number,phase:number)=>{
+    bars.count=pins.count=0;
+    bars.visible=pins.visible=travel>1e-6;
+    if(!bars.visible)return;
+    const end=dock+travel;
+    for(const side of sides){
+      for(const sign of sides){
+        paint(bars,dock+travel/2,sign*.018,side*.018,travel,.0048,.0048,0x858d96);
+      }
+      // Pivot cheeks, roller and outboard cap on the moving pitch shaft.
+      const z=side*.028;
+      paint(pins,end,0,z,.014,.014,.008,0x353c47);
+      paint(pins,end,0,side*.033,.006,.006,.004,0xa7afbd);
+      for(let x=end-((phase%step+step)%step);x>dock-step;x-=step){
+        const left=Math.max(dock,x),right=Math.min(end,x+step);
+        if(right>left)paint(bars,(left+right)/2,0,z,right-left,.010,.003,0x424958);
+        if(x<dock+.004||x>end-.009)continue;
+        paint(pins,x,0,z,.006,.006,.009,0x20232d);
+        paint(pins,x,0,side*.034,.003,.003,.003,0xb8c1ca);
+        paint(bars,x,0,side*.025,.007,.047,.003,0x353943);
+      }
+    }
+    for(const mesh of [bars,pins]){
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.instanceColor!.needsUpdate=true;
+    }
+  };
+}
 
 // +Z is the robot's right side. Arm 0 is the left arm in 2712's chassis
 // coordinates. It always works on the home core, even if the pilot selects 1.
@@ -63,6 +164,17 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   }
   driveYaw(0);
   const pitchInput=get('DualPitchInput'),pitchLink=get('DualPitchLink'),carrier=get('DualPitchSeat');
+  // Pair of telescoping guides between the chest and the moving input shaft.
+  const rail=new T.BoxGeometry(1,.012,.009);
+  const alloy=new T.MeshStandardMaterial({color:0x68717c,metalness:.64,roughness:.4});
+  const guides=sides.map(s=>{
+    const guide=new T.Mesh(rail,alloy);
+    guide.position.z=s*.069;
+    carrier.parent!.add(guide);
+    return guide;
+  });
+  const bridge=pitchBridge(carrier.parent!);
+  const extensionChain=bindFeedSlide(carrier.parent!);
   const rounds=Array.from({length:feedCapacity},(_,i)=>get('DualBall_'+i));
   // The GLB stops half a pitch short of the socket. Extend the same row
   // through the two extra pockets in the fitted launcher, counting ammo once.
@@ -91,6 +203,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const shift=engaged?1-heavyFeedTravel(age)-extension:0;
     if(count===previousCount&&shift===previousShift&&fold===previousFold&&pitch===previousPitch)return;
     previousCount=count;previousShift=shift;previousFold=fold;previousPitch=pitch;
+    extensionChain(pitchTravel(pitch),shift*feedStep);
     feedBalls.count=0;
     rounds.forEach((ball,i)=>{
       ball.visible=i<count&&i+shift<=feedCapacity-.65;
@@ -101,6 +214,15 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     feedBalls.instanceMatrix.needsUpdate=true;
   }
   function elevate(angle:number){
+    // Slide both pitch bearings together so the folded head clears the feed.
+    const travel=pitchTravel(angle);
+    carrier.position.x=module.position.x=dock+travel;
+    bridge.position.x=pitchInput.position.x=.032+travel;
+    for(const guide of guides){
+      guide.visible=travel>0;
+      guide.scale.x=travel;
+      guide.position.x=.032+travel/2;
+    }
     module.rotation.z=carrier.rotation.z=pitchInput.rotation.z=angle;
     pitchLink.rotation.z=-angle;
   }
@@ -147,13 +269,43 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     elevate(0);
     waist.rotation.y=yaw;spine.rotation.z=fold;yoke.rotation.z=-fold;
   }
-  function attach(t:number,fold=0){
+  // The underside of both carry handles is 65 mm below the module axis.
+  // Keep the cradle in the field frame even as the chassis aligns with it.
+  const cradle=new T.Group(),steel=new T.MeshStandardMaterial({color:0x475868,metalness:.65,roughness:.4});
+  const block=new T.BoxGeometry();
+  function support(x:number,y:number,z:number,w:number,h:number,d:number){
+    const part=new T.Mesh(block,steel);
+    part.scale.set(w,h,d);part.position.set(x,y,z);part.castShadow=true;cradle.add(part);
+  }
+  const pickup=mount(0).origin;
+  const stand=pickup.y-.4;
+  support(.15,-stand+.006,0,.19,.012,.34);
+  for(const side of sides)support(.143,-(stand+.065)/2,side*.142,.018,stand-.065,.024);
+  if(studio)for(const side of sides)support(.15,-stand-.2,side*.129,.18,.4,.022);
+  cradle.visible=false;root.add(cradle);
+  function benchPose({court}:Frame,team:TeamId){
+    const table=workbench(court,team);
+    if(!table)return;
+    const {point:[x,y],yaw,size_m:[length],top_m}=table;
+    const top=terrainHeight(court,x,y)+top_m;
+    const rotation=new T.Quaternion().setFromAxisAngle(UP,Math.PI-yaw);
+    const point=V(x-court.width/2,top+stand,y-court.height/2)
+      .addScaledVector(X.clone().applyQuaternion(rotation),-length/2-.067);
+    return {point,rotation};
+  }
+  function park(node:T.Object3D,bench:{point:T.Vector3;rotation:T.Quaternion}){
+    const parent=node.parent!;
+    node.visible=true;
+    node.position.copy(parent.worldToLocal(bench.point.clone()));
+    node.quaternion.copy(parent.getWorldQuaternion(new T.Quaternion())).invert().multiply(bench.rotation);
+  }
+  function attach(t:number,fold=0,align=1){
     const state=mount(t,fold);
     module.visible=true;module.position.copy(state.origin).sub(hub());module.quaternion.identity();
-    arms.forEach((a,i)=>a.set(state.arms[i].q,state.arms[i].gap));
+    arms.forEach((a,i)=>a.set(blendArm(stowed[i],state.arms[i].q,align),lerp(.009,state.arms[i].gap,align),true));
   }
   function workshopPose(fold:number,time:number){
-    module.visible=false;posture(fold);feed();light(time,true,0);
+    cradle.visible=module.visible=false;posture(fold);feed();light(time,true,0);
   }
   // Use the match wrist solver and the two independent storage positions.
   function transfer(progress:number,unload:boolean){
@@ -182,7 +334,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     }
   }
   function demonstrateAxis(index:number,cycle:number){
-    module.visible=false;
+    cradle.visible=module.visible=false;
     posture(0);feed();light(0,true,0);
     for(const arm of arms){
       arm.unit.visible=arm.parked.visible=false;
@@ -200,6 +352,8 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const t=seconds%16;
     light(t,true,t<13.25?clamp((t-5.8)/6,0,1):0);
     module.visible=false;
+    cradle.visible=studio&&!isolated&&t>=5.8&&t<=11.8;
+    cradle.position.copy(pickup);
     const unfold=clamp(Math.min(t-.35,15.65-t),0,2.4);
     posture(folded*(1-ease(unfold,.66,1.96)));
     if(t>=5.8&&t<11.8){attach(t-5.8);feed();return Infinity;}
@@ -231,13 +385,38 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     grip:undefined as Grip|undefined,withdraw:undefined as Grip|undefined}));
   let releaseTime=-Infinity,releasePitch=0;
   const lastGrip:(T.Quaternion|undefined)[]=[];
-  function live(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,_yaw:number,_pitch:number,hidden:boolean,seats?:Seats){
+  const mastYaw=get('MastYaw'),mastPitch=get('MastPitch');
+  function live(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,yaw:number,pitch:number,_hidden:boolean,seats?:Seats){
     sampleTime=lerp(previous?.time??f.time,f.time,clamp(phase,0,1));
     continuousSample=!!previous;
-    try{draw(f,previous,r,old,phase,_yaw,_pitch,hidden,seats);}
+    const bench=benchPose(f,r.team);
+    const seconds=6*lerp(install(old),install(r),clamp(phase,0,1));
+    const swapping=r.launcher==='installing';
+    const align=swapping&&bench?ease(seconds,0,.95)-ease(seconds,5.14,6):0;
+    if(bench){
+      // As on the single arm, align only the display rig, leaving physics untouched.
+      root.position.setScalar(0);root.quaternion.identity();
+      if(align){
+        const target=root.worldToLocal(bench.point.clone());
+        const rotation=root.getWorldQuaternion(new T.Quaternion()).invert().multiply(bench.rotation);
+        root.position.copy(target.sub(pickup.clone().applyQuaternion(rotation))).multiplyScalar(align);
+        root.quaternion.slerp(rotation,align);
+      }
+    }
+    try{
+      // Keep the rear VT03 on the two grips during the automatic exchange.
+      mastYaw.rotation.y=lerp(yaw,0,align);
+      mastPitch.rotation.z=lerp(pitch,Math.atan2(pickup.y-mastYaw.position.y,pickup.x-mastYaw.position.x),align);
+      draw(f,previous,r,old,phase,seconds,align,!!bench,seats);
+      cradle.visible=!!bench;
+      if(bench){
+        park(cradle,bench);
+        if(!fit(r)&&(!swapping||seconds<=1.65))park(module,bench);
+      }
+    }
     finally{continuousSample=false;}
   }
-  function draw(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,_yaw:number,_pitch:number,hidden:boolean,seats?:Seats){
+  function draw(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,seconds:number,align:number,hasBench:boolean,seats?:Seats){
     const t=clamp(phase,0,1),core=f.assemblies?.[r.team],pick=r.unit_pickup;
     const active=!!(r.alive&&core&&r.last_raw_zones?.includes(r.team+'_assembly')&&
       ['unloading','moving','inserting','buffered'].includes(core.stage));
@@ -261,8 +440,8 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const amount=picking?.instance?Math.max(deployed,ease(pickupProgress,0,.25),
       Number.isFinite(elapsedPickup)?ease(elapsedPickup,0,.8):0):deployed;
     light(f.time,r.alive,install(r));
-    module.visible=fitted&&!hidden;
-    module.position.set(dock,0,0);module.rotation.z=0;
+    module.visible=fitted;
+    module.position.set(dock,0,0);module.quaternion.identity();
     let stock=r.carried_units;
     for(const [i,a] of arms.entries()){
       a.unit.quaternion.identity();
@@ -272,8 +451,10 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     }
     if(installing){
       for(const m of motion)m.time=-Infinity;
-      posture(folded);
-      attach(6*lerp(install(old),install(r),t),folded);
+      const fold=folded*(1-align);
+      posture(fold);
+      attach(seconds,fold,hasBench?align:1);
+      if(seconds>=5.14)elevate(-fold*9/8);
       feed(r.ammo);
       return;
     }
@@ -294,7 +475,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
         elevation=lerp(last.pitch,gun.pitch,phaseGun);
       }
       posture(folded*(1-rise),turn);
-      elevate(elevation);
+      if(fitted)elevate(elevation-spine.rotation.z*9/8);
       feed(elapsed<0?old.ammo:r.ammo,fitted,gun?elapsed:Infinity);
       // Both level-four heads tip down after the hands have already
       // parked. Sweep empty wrists outboard while still beside the heads,
@@ -445,6 +626,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     // This clearance must come from the linkage even if the chassis parks.
     const fold=lerp(releasePitch,requested,clearing?ease(elapsedRelease,.3,.84):ease(elapsedRelease,0,.32));
     posture(fold);
+    if(fitted)elevate(-Math.max(0,fold)*9/8);
     feed(r.ammo,fitted);
     arms.forEach((a,i)=>{
       const goal=targets[i];

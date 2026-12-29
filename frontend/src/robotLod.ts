@@ -41,11 +41,20 @@ export function readLevels(file:ArrayBuffer,offset=0,length=file.byteLength-offs
 }
 type Level=Map<number,Index>;
 const variantsByLevel=new WeakMap<Level,WeakMap<THREE.BufferGeometry,THREE.BufferGeometry|null>>();
+// The opening shot can select a distant index before the pilot lens binds.
+// A variant has a different index hash and must never become a new source.
+const originalByVariant=new WeakMap<THREE.BufferGeometry,THREE.BufferGeometry>();
 const bakedKeys=new WeakMap<THREE.BufferGeometry,number>();
 function variant(g:THREE.BufferGeometry,levels:Level){
   let variants=variantsByLevel.get(levels);
   if(!variants){variants=new WeakMap();variantsByLevel.set(levels,variants);}
-  if(variants.has(g))return variants.get(g);
+  if(variants.has(g)){
+    // A shared roller can have a cached index variant from a preview that
+    // predates the bake. Keep the later vertex stream on that variant too.
+    const cached=variants.get(g),samples=g.attributes.aOcclusion;
+    if(cached&&samples&&cached.attributes.aOcclusion!==samples)cached.setAttribute('aOcclusion',samples);
+    return cached;
+  }
   let key=bakedKeys.get(g);
   if(key===undefined){
     key=lodKey(g);
@@ -57,9 +66,20 @@ function variant(g:THREE.BufferGeometry,levels:Level){
   // without mutating another robot, the hangar model, or the cached GLTF.
   const far=new THREE.BufferGeometry();
   for(const [name,attr] of Object.entries(g.attributes))far.setAttribute(name,attr);
-  far.setIndex(new THREE.BufferAttribute(ix,1));
+  const panel=g.userData.numberPanel;
+  if(panel&&g.index){
+    // The exterior bake keeps shell and panel disjoint. Use the exact
+    // panel instead of triangles spanning the two recessed light windows.
+    const body=[];
+    for(let i=0;i<ix.length;i+=3){
+      if(ix[i]<panel.start||ix[i]>=panel.end)body.push(ix[i],ix[i+1],ix[i+2]);
+    }
+    for(let i=panel.first;i<panel.first+panel.count;i++)body.push(g.index.getX(i));
+    far.setIndex(body);
+  }else far.setIndex(new THREE.BufferAttribute(ix,1));
   far.boundingSphere=g.boundingSphere;
   far.boundingBox=g.boundingBox;
+  originalByVariant.set(far,g);
   variants.set(g,far);
   return far;
 }
@@ -86,17 +106,24 @@ type RobotDetail=typeof robotDetails[number];
 const internalParts=new Set(['OmniLinkHarness','OmniCrossHarness','OmniBaseHarness',
   'A234DeckLoom','A234TrimLoom','A234ArmLoom','A234HeadLoom','TdtGimbalFeed',
   'HCChainPlates','HCChainRollers','HCFeedRounds','DualYawChain']);
+const hiddenByDetail=new WeakSet<THREE.Object3D>();
 export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>RobotDetail){
   const parts:{mesh:THREE.Mesh;levels:THREE.BufferGeometry[]}[]=[];
   const internals:THREE.Object3D[]=[];
-  if(detail)asset.traverse(o=>{if(o.visible&&internalParts.has(o.name))internals.push(o);});
-  let simplified=false;
-  let tier=0;
+  if(detail)asset.traverse(o=>{if((o.visible||hiddenByDetail.has(o))&&internalParts.has(o.name))internals.push(o);});
+  let simplified:boolean|undefined;
+  let tier=-1;
   void preloadRobotLod().then(levels=>{
     if(!levels.length)return;
     asset.traverse(n=>{
       if(!(n instanceof THREE.Mesh)||n instanceof THREE.SkinnedMesh||Array.isArray(n.material)||n.geometry.hasAttribute('aJoint'))return;
-      const near=n.geometry,mid=variant(near,levels[0])??near;
+      const near=originalByVariant.get(n.geometry)??n.geometry,mid=variant(near,levels[0])??near;
+      // The two coarsest meshes skew the number panel across the lamps.
+      // Keep the exterior index for this housing, including its PlateBatch.
+      if(near.userData.numberPanel){
+        if(mid!==near)parts.push({mesh:n,levels:[near,mid,mid,mid]});
+        return;
+      }
       const far=variant(near,levels[1]);
       const small=(handset||detail)&&levels[2]?variant(near,levels[2]):null;
       if(mid===near&&!far&&!small)return;
@@ -106,10 +133,13 @@ export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>Robo
       parts.push({mesh:n,levels:[near,mid,coarse,distant]});
     });
   });
-  return (camera:THREE.Camera,position:THREE.Vector3,height:number,own:boolean,radius=0)=>{
+  function select(camera:THREE.Camera,position:THREE.Vector3,height:number,own:boolean,radius=0){
     const low=detail?.()==='low';
-    if(low!==simplified){
-      for(const part of internals)part.visible=!low;
+    if(detail&&low!==simplified){
+      for(const part of internals){
+        part.visible=!low;
+        if(low)hiddenByDetail.add(part);else hiddenByDetail.delete(part);
+      }
       simplified=low;
     }
     if(!parts.length)return;
@@ -118,16 +148,22 @@ export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>Robo
     const m=camera.matrixWorldInverse.elements;
     const depth=camera.projectionMatrix.elements[15]===0?
       Math.abs(m[2]*position.x+m[6]*position.y+m[10]*position.z+m[14])-radius:1;
-    // The first baked index preserves the exterior of each link and removes
-    // buried faces. Use it even in the cockpit on reduced detail. Never
-    // apply the distant cell reduction to the driver's own chassis.
+    // Keep the compact cockpit free of buried hardware. A nearby opponent
+    // still needs round pulleys and rollers, even on a smaller draw buffer.
     const compact=detail?low:handset;
-    const scale=height*Math.abs(camera.projectionMatrix.elements[5])*(low?.18:compact?.25:.5);
+    const scale=height*Math.abs(camera.projectionMatrix.elements[5])*(low?.32:compact?.25:.5);
     const next=own?(low?1:0):compact&&depth>handsetError*scale*(tier===3?1:1.25)?3:
       depth>farError*scale*(tier>=2?1:1.25)?2:
-      low||depth>lodError*scale*(tier>=1?1:1.25)?1:0;
+      depth>lodError*scale*(tier>=1?1:1.25)?1:0;
     if(next===tier)return;
     tier=next;
     for(const part of parts)part.mesh.geometry=part.levels[tier];
+  }
+  // A new joint batch allocates its index buffer from the meshes it finds.
+  // Give it the full capacity even if the last frame was a wide shot.
+  select.reset=()=>{
+    if(tier>0)for(const part of parts)part.mesh.geometry=part.levels[0];
+    tier=-1;
   };
+  return select;
 }

@@ -146,6 +146,19 @@ test('the judged plate hit replaces the generic contact, without hiding other im
  const hit={type:'hit',tick:12,team:'red',x:2,y:3,z:.4},duplicate={...hit,type:'impact'},wall={...duplicate,x:4},later={...duplicate,tick:13};
  const list=audibleEvents([hit,duplicate,wall,later]);assert.equal(list.length,3);assert.ok(!list.includes(duplicate));assert.ok(list.includes(wall));assert.ok(list.includes(later));
 });
+test('first person keeps spatial effects while limiting notifications to the occupied robot',()=>{
+ const me={id:'blue-3',role:'infantry',team:'blue'},heavy={...me,id:'blue-1',role:'heavy'};
+ const event={type:'assembly_success',team:'blue'};
+ assert.equal(playlist.cockpitSound(event,me),false);
+ assert.equal(playlist.cockpitSound(event,heavy),true);
+ assert.equal(playlist.cockpitSound({...event,team:'red'},heavy),false);
+ for(const type of ['shot','impact','hit','collision','explosion'])assert.equal(playlist.cockpitSound({type,robot:'red-4'},me),true);
+ for(const type of ['respawn','level_up','ammo_purchase','destroy']){
+   assert.equal(playlist.cockpitSound({type,robot:'blue-4'},me),false);
+   assert.equal(playlist.cockpitSound({type,robot:me.id},me),true);
+ }
+ assert.equal(playlist.cockpitSound({type:'destroy',robot:'red-4',killer:me.id},me),true);
+});
 const mediaModule=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity});
 test('every match event recording ships with the app',()=>{
  const dir=path.join(__dirname,'../frontend/public');
@@ -159,7 +172,7 @@ test('every match event recording ships with the app',()=>{
 test('the national broadcast clips are short mono PCM effects with headroom',()=>{
  const match=mediaModule.MATCH_CUES,speech=killAnnouncements.KILL_CUES;
  for(const [cue,ms] of [[match['dart-open'],2160],[match['dart-terminal-hit'],1550],[match['outpost-destroyed'],1070],
-                       [speech['double-kill'],1520],[speech['triple-kill'],1600]]){
+                       [speech['triple-kill'],1600]]){
   const wav=fs.readFileSync(path.join(__dirname,'../frontend/public',cue.url));
   assert.equal(wav.toString('ascii',0,4),'RIFF');
   assert.equal(wav.toString('ascii',8,16),'WAVEfmt ');

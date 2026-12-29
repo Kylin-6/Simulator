@@ -1,6 +1,6 @@
 import {Mission} from './missions';
-import {ammoPrices,disengageWait,inSupply,respawnClock,reviveCostFor} from '../pilotHud';
-import {Navigator,rm26} from './routes';
+import {ammoPrices,disengageWait,inSupply,respawnClock,reviveCostFor,reviveWait} from '../pilotHud';
+import {Navigator,rm26,type Point} from './routes';
 import {Defense} from './defense';
 import {robotPlate,sightBlocked,rotateVector} from '../aiming';
 import {SEASON_MAPS,type Frame,type Robot,type TeamId,type Metadata} from '../types';
@@ -20,7 +20,7 @@ export function trainingSetup(plan:Formation,catalog:Catalog){
   const map=plan.map??SEASON_MAPS[season],seed=42,duration=catalog.duration;
   const sentry_modes={red:'automatic',blue:'automatic',[team]:plan.sentry_mode??'automatic'} as const;
   const metadata:Metadata={seed,map,duration,season,lineups,sentry_modes,driver:{season,team,slot,lineup,
-    players:[{team,slot,model:lineup[slot],name:'本地玩家',crew:plan.crew}]},
+    spectate:plan.spectate,players:plan.spectate?[]:[{team,slot,model:lineup[slot],name:'本地玩家',crew:plan.crew}]},
     skins:{red:skins(plan.red_skins),blue:skins(plan.blue_skins)},
     teams:{red:{name:'ARTINX',mode:'robot',version:catalog.version},blue:{name:'BRTINX',mode:'robot',version:catalog.version}}};
   return {metadata,init:{op:'init',map,seed,duration,lineups,sentry_modes,skins:metadata.skins,...(plan.rmul_series?{rmul_series:plan.rmul_series}:{})}};
@@ -37,7 +37,8 @@ export function trainingAim(frame:Frame,r:Robot,point:number[]){
   const carry=(r.vx*dx+r.vy*dy)/d,heavy=r.role==='heavy';
   const drag=.5*1.225*.47*Math.PI*(heavy?.02125:.0084)**2/(heavy?.0445:.0032),dt=1/120;
   function height(angle:number){
-    let x=reach*Math.cos(angle),z=z0+reach*Math.sin(angle);
+    const barrel=r.dual_launcher?.304:reach;
+    let x=barrel*Math.cos(angle)+(r.dual_launcher?.087+.090*Math.max(0,-Math.sin(angle)):0),z=z0+barrel*Math.sin(angle);
     let vx=speed!*Math.cos(angle)+carry,vz=speed!*Math.sin(angle)+r.vz;
     for(let i=0;i<540&&vx>0&&z>z0-8;i++){
       const a=-drag*Math.hypot(vx,vz),ax=a*vx,az=a*vz-9.81;
@@ -47,7 +48,7 @@ export function trainingAim(frame:Frame,r:Robot,point:number[]){
     }
     return -Infinity;
   }
-  let lo=-Math.PI/12,hi=Math.PI/4;
+  let lo=r.dual_launcher?-25*Math.PI/180:-Math.PI/12,hi=Math.PI/4;
   for(let i=0;i<13;i++){
     const mid=(lo+hi)/2;
     if(height(mid)<point[2])lo=mid;else hi=mid;
@@ -88,14 +89,14 @@ function infantrySupply(f:Frame,r:Robot,mission:Mission){
 }
 
 // Local training runs in the Android client, with one mission per AI seat.
-export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
+export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>,runeGoal?:Point){
   if(!r.alive||r.red_card){
     if(r.role==='sentry'&&!r.red_card){
       const saved=memory.get(r.id);
       if(saved){saved.patrol.interrupt();saved.defense=new Defense();saved.healing=false;}
     }
     else memory.delete(r.id);
-    if(r.role==='infantry'&&!r.red_card&&frame.remaining>12&&respawnClock(frame,r).seconds>15){
+    if(r.role==='infantry'&&!r.red_card&&!reviveWait(frame,r)&&frame.remaining>12&&respawnClock(frame,r).seconds>15){
       const team=frame.teams[r.team];
       if((r.ammo>=10||r.pending_ammo?.length||(team.purchased_17??0)+remote.batch<=local.cap)
         &&(!r.instant_revives||frame.remaining<60)&&team.resources>=reviveCostFor(frame,r)+2*remote.cost)
@@ -117,7 +118,7 @@ export function trainingBot(frame:Frame,r:Robot,memory:Map<string,Mission>){
   const remoteHeavy=reload&&!localHeavy&&stock>=heavy.remote.batch&&frame.teams[r.team].resources>=heavy.remote.cost
     &&!disengageWait(frame,r);
   const recovering=mission.healing||collect||!!supply.recover||reload&&!remoteHeavy;
-  const motion=mission.decide(frame,r,recovering);
+  const motion=mission.decide(frame,r,recovering,runeGoal);
   const order=supply.buy_ammo?{buy_ammo:supply.buy_ammo}:
     localHeavy?{buy_ammo:{remote:false,amount:Math.min(20,stock,Math.floor(frame.teams[r.team].resources/heavy.local.cost))}}:
     remoteHeavy?{buy_ammo:{remote:true}}:{};

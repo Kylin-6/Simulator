@@ -25,7 +25,7 @@ export {MiniMap} from './MiniMap';
 
 // ---------------------------------------------------------------- director
 // Turns frames and events into the transient broadcast call-outs: banners, event cards and the kill feed.
-export type Callout={key:string;kind:'banner'|'toast'|'kill';team:TeamId;at:number;life:number;title:string;detail?:string;chips?:string[];icon?:'assembly'|'rune'|'outpost'|'revive';killer?:string;victim?:string};
+export type Callout={key:string;kind:'banner'|'toast'|'kill';team:TeamId;at:number;life:number;title:string;detail?:string;chips?:string[];icon?:'assembly'|'rune'|'outpost'|'revive';robot?:string;killer?:string;victim?:string};
 export class BroadcastDirector{
   items:Callout[]=[];private last:Frame|null=null;private seen=new Set<string>();private serial=0;
   // Sides whose fortress capture has already been announced, so a dropped snapshot cannot swallow
@@ -37,7 +37,10 @@ export class BroadcastDirector{
   announce(announcement:KillAnnouncement,seconds:number){this.highlight={...announcement,key:`${announcement.key}-${this.serial++}`,age:0,life:seconds*1000};}
   advanceHighlight(milliseconds:number,paused:boolean){if(!this.highlight||paused)return;this.highlight.age+=milliseconds;if(this.highlight.age>=this.highlight.life)this.highlight=null;}
   private push(c:Omit<Callout,'key'|'at'>,delay=0){this.items.push({...c,key:`${c.kind}-${this.serial++}`,at:performance.now()+delay});if(this.items.length>24)this.items.splice(0,this.items.length-24);}
-  active(kind:Callout['kind'],now=performance.now()){return this.items.filter(c=>c.kind===kind&&now>=c.at&&now<c.at+c.life);}
+  active(kind:Callout['kind'],now=performance.now(),fpvId?:string){
+    return this.items.filter(c=>c.kind===kind&&now>=c.at&&now<c.at+c.life&&
+      (!fpvId||c.robot===fpvId||c.killer===fpvId||c.victim===fpvId));
+  }
   frame(f:Frame){
     const last=this.last;this.last=f;if(isLeague(f)||!last||f.tick<=last.tick||f.status!=='running'&&f.status!=='finished')return;
     for(const team of TEAMS){
@@ -63,11 +66,11 @@ export class BroadcastDirector{
       const key=e.id||`${e.tick}:${e.type}:${e.robot}`;if(this.seen.has(key))continue;this.seen.add(key);
       const team=e.team as TeamId|undefined,payload=e as MatchEvent&Record<string,number|string|boolean|undefined>;
       if(e.type==='destroy'&&e.robot)this.push({kind:'kill',team:(e.killer?.startsWith('red')?'red':'blue'),life:5200,title:'摧毁',killer:e.killer,victim:e.robot});
-      else if(e.type==='respawn'&&e.robot&&e.instant){const side=team||(e.robot.startsWith('red-')?'red':'blue');this.push({kind:'toast',team:side,life:4200,icon:'revive',title:`${TEAM_LABEL[side]} ${e.robot.split('-')[1]}号满血复活`,chips:[`花费 ${e.cost??'—'} 金币`,'3秒无敌']});}
+      else if(e.type==='respawn'&&e.robot&&e.instant){const side=team||(e.robot.startsWith('red-')?'red':'blue');this.push({kind:'toast',team:side,robot:e.robot,life:4200,icon:'revive',title:`${TEAM_LABEL[side]} ${e.robot.split('-')[1]}号满血复活`,chips:[`花费 ${e.cost??'—'} 金币`,'3秒无敌']});}
       else if(e.type==='assembly_success'&&team){const d=Number(payload.difficulty)||1,cap=(frame?.teams[team] as {level_cap?:number}|undefined)?.level_cap;
         this.push({kind:'toast',team,life:4200,icon:'assembly',title:`${TEAM_LABEL[team]}工程成功装配 ${d} 级难度`,chips:[`+${Math.round(Number(payload.income_per_10s)||0)}/10s`,...(d>=3?[`防御 +${d===4?50:25}%`]:[]),...(cap?[`Lv.MAX ${cap}`]:[])]});}
       else if(e.type==='rune_activated'&&team){const large=payload.mode==='large',attack=Number(payload.attack)||1,defense=Number(payload.defense)||0,cooling=Number(payload.cooling)||1;
-        this.push({kind:'toast',team,life:4200,icon:'rune',title:`${TEAM_LABEL[team]}成功激活${large?'大':'小'}能量机关！`,chips:[...(attack>1?[`攻击 ×${attack}`]:[]),...(defense>0?[`防御 +${Math.round(defense*100)}%`]:[]),...(cooling>1?[`冷却 ×${cooling}`]:[]),`${Math.round(Number(payload.duration)||0)}s`]});}
+        this.push({kind:'toast',team,life:4200,icon:'rune',title:`${TEAM_LABEL[team]}成功激活${large?'大':'小'}能量机关！`,chips:[...(large&&e.hit_count&&e.ring_sum?[`${e.hit_count} 臂 · 均环 ${(e.ring_sum/e.hit_count).toFixed(1)}`]:[]),...(attack>1?[`攻击 ×${attack}`]:[]),...(defense>0?[`防御 +${Math.round(defense*100)}%`]:[]),...(cooling>1?[`冷却 ×${cooling}`]:[]),`${Math.round(Number(payload.duration)||0)}s`]});}
       else if(e.type==='rune_start'&&team)this.push({kind:'banner',team,life:2400,title:`${TEAM_LABEL[team]}${payload.mode==='large'?'大':'小'}能量机关正在激活`});
       else if(e.type==='outpost_rebuilt'&&team)this.push({kind:'toast',team,life:3600,icon:'outpost',title:`${TEAM_LABEL[team]}前哨站重建成功`,chips:[`血量 ${Math.round(Number(payload.hp)||750)}`,'基地恢复无敌']});
     }
@@ -170,21 +173,22 @@ function RobotCard({r,droneHP,image,selected,onSelect,assemblies,metadata,hidden
       flying={fleet?fleet.filter(d=>d.state==='flying').length+'/'+fleet.filter(d=>d.state!=='disabled').length:undefined}
       support={!hidden&&air&&!fleet?!!r.support_active:undefined}
       posture={!hidden&&r.role==='sentry'&&r.posture?({attack:'进攻',defense:'防御',move:'移动'} as const)[r.posture]+(r.posture_enhanced?'·强化':''):undefined}/>
-    {/* Buffs sit under the card, one row, so the row of chassis keeps its shape. */}
+    {/* Buffs wrap below the readout in spectator mode. */}
     {!hidden&&buffs.length>0&&<CardBuffs chips={buffs}/>}
   </button>;
 }
 
-function Tickers({frame,team}:{frame:Frame;team:TeamId}){
+function Tickers({frame,team,fpv}:{frame:Frame;team:TeamId;fpv?:Robot}){
+  if(fpv&&team!==fpv.team)return null;
   const s=frame.runes?.[team],rows:{icon:string;text:string;time:number;precise?:boolean}[]=[];
   if(s?.status==='active'&&(s.active_until??0)>frame.time){const t=(s.active_until||0)-frame.time;rows.push(s.mode==='large'?{icon:'✷',text:`攻击×${s.attack||1}，防御+${Math.round((s.defense||0)*100)}%，热量冷却×${s.cooling||1}`,time:t}:{icon:'✷',text:'全队获得防御加成 +25%',time:t});}
   if(s?.status==='activating'){
-    const {pair,left}=runeWindow(s,frame.time);
+    const {switching,pair,left}=runeWindow(s,frame.time);
     const text=s.mode==='large'?`大能量机关 · ${s.rounds+Number(pair)}/5 组${pair?' · 补射':''}`:`小能量机关 · ${s.hit_count}/5 臂`;
-    rows.push({icon:'◎',text,time:left,precise:true});
+    rows.push({icon:'◎',text:switching?text+' · 换靶':text,time:left,precise:true});
   }
-  const op=frame.outposts?.[team];if(op&&op.hp<=0&&op.rebuild)rows.push({icon:'⚒',text:'前哨站重建中',time:Math.max(0,(op.rebuild.required||0)-(op.rebuild.elapsed||0))});
-  return <div className={`bc-tickers ${team}`}>{rows.map((r,i)=><div key={i} className="bc-ticker"><span className="bc-ticker-icon">{r.icon}</span><span>{r.text}</span><b>{r.precise?r.time.toFixed(1):Math.ceil(r.time)}s</b></div>)}</div>;
+  const op=frame.outposts?.[team];if(op&&op.hp<=0&&op.rebuild&&(!fpv||op.rebuild.robot===fpv.id))rows.push({icon:'⚒',text:'前哨站重建中',time:Math.max(0,(op.rebuild.required||0)-(op.rebuild.elapsed||0))});
+  return <div className={`bc-tickers ${team}`}>{rows.map((r,i)=><div key={i} className="bc-ticker" data-team-label={TEAM_LABEL[team]}><span className="bc-ticker-icon">{r.icon}</span><span>{r.text}</span><b>{r.precise?r.time.toFixed(1):Math.ceil(r.time)}s</b></div>)}</div>;
 }
 
 
@@ -196,7 +200,7 @@ function ToastIcon({kind}:{kind?:Callout['icon']}){
 }
 
 // ---------------------------------------------------------------- HUD
-export function BroadcastHud({frame,metadata,stats,director,images,selected,onSelect,round,pilot=null,player=null,pin,mapVisible=true}:{mapVisible?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;director:BroadcastDirector;images:Record<string,string>;selected:string;onSelect:(id:string)=>void;round:string;pilot?:TeamId|null;player?:string|null;pin?:string|null}){
+export function BroadcastHud({frame,metadata,stats,director,images,selected,onSelect,round,pilot=null,player=null,pin,mapVisible=true,fpv}:{fpv?:Robot;mapVisible?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;director:BroadcastDirector;images:Record<string,string>;selected:string;onSelect:(id:string)=>void;round:string;pilot?:TeamId|null;player?:string|null;pin?:string|null}){
   const now=performance.now(),[,tick]=useState(0);
   // A stopped or disconnected feed still needs one wake-up per callout boundary.
   // During normal play, snapshots already update the clock and the score.
@@ -214,7 +218,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   const compact=touch&&!!pilot&&frame.robots.some(r=>r.id===player&&r.role!=='aerial');
   const damage=(t:TeamId)=>Math.floor((frame.teams[t] as {attack_damage?:number}).attack_damage??frame.teams[t].score),share=damage('red')+damage('blue')>0?damage('red')/(damage('red')+damage('blue'))*100:50;
   const wins=(t:TeamId)=>frame.status==='finished'&&frame.winner===t?1:0;
-  const banner=director.active('banner',now).at(-1),toasts=director.active('toast',now),kills=compact?[]:director.active('kill',now).slice(-4);
+  const banner=director.active('banner',now,fpv?.id).at(-1),toasts=director.active('toast',now,fpv?.id),kills=compact?[]:director.active('kill',now,fpv?.id).slice(-4);
   const cards=(pilot?toasts:toasts.slice(-1)).map(toast=><div key={toast.key} className={`bc-toast ${toast.team}`}>
     <span className="bc-toast-icon"><ToastIcon kind={toast.icon}/></span>
     <div><strong>{toast.title}</strong><div className="bc-chips">{toast.chips?.map(c=><span key={c}>{c}</span>)}</div></div>
@@ -226,15 +230,17 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   const positionLabel=(team:TeamId)=>{const p=position(team,'outpost');if(!p)return null;const mine=p.controller===team;return <small className={`bc-position ${p.controller}`} title={`前哨控制点：${p.controller==='red'?'红方':'蓝方'}${p.control==='full'?'完全':'临时'}控制`}>{mine?'⚑':'⚐'} {p.control==='full'?'完全':'临时'}{mine?'':'·失守'}</small>;};
   const invulnerable=(team:TeamId)=>baseProtected(frame,team);
   const radar=pilot?readRadar(frame,pilot):undefined;
-  const armor=pilot?frame.adaptive_armor?.teams[pilot]:undefined;
+  const armor=pilot&&!fpv?frame.adaptive_armor?.teams[pilot]:undefined;
   const notice=armor?.center_mm&&armor.selected_at!=null&&armor.fraction!=null&&frame.status==='running'&&
     <ArmorNotice key={armor.selected_at} x={armor.center_mm[0]} y={armor.center_mm[1]} fraction={armor.fraction} age={frame.time-armor.selected_at} level={pilot?frame.radar?.[pilot]?.level:undefined}/>;
   return <Stage className={pilot?'operator-board':''} compactable={!pilot} minHeight={pilot?1020:840}>
     {league?<LeagueHud frame={frame} round={round} pilot={pilot} names={pilot?PLAYER_TEAM_NAMES:{red:teamName(metadata,'red'),blue:teamName(metadata,'blue')}}/>:<div className="bc-top">
-      {TEAMS.map(team=>{const base=frame.bases[team],op=frame.outposts?.[team],t=frame.teams[team] as {rebuild_credits?:number};return <div key={team} className={`bc-side ${team}`}>
+      {TEAMS.map(team=>{const base=frame.bases[team],op=frame.outposts?.[team],t=frame.teams[team] as {rebuild_credits?:number};
+        const subtitle=teamEmblem(metadata,team)==='mixed'?`${teamAgents(metadata,team).length} 个 Agent 混合`:teamAgents(metadata,team).length?agentLabel(teamAgents(metadata,team)[0]):metadata?MODE_LABELS[metadata.teams[team].mode]:'';
+        return <div key={team} className={`bc-side ${team}`}>
         <div className="bc-outpost"><span>前哨站 <i className="bc-tower"/></span><b className={op&&op.hp<=0?'down':`held-${outpostHolder(frame,team)}`} title={outpostHolder(frame,team)===team?undefined:`已被${TEAM_LABEL[outpostHolder(frame,team)]}重建占领`}>{op?Math.ceil(Math.max(0,op.hp)):'—'}</b>{season==='2027'?positionLabel(team):<small title="可用重建次数">⚒ {t.rebuild_credits??0}</small>}</div>
         <div className="bc-team-main">
-          <div className="bc-team-name"><span>{pilot?PLAYER_TEAM_NAMES[team]:teamName(metadata,team)}</span><small>{teamEmblem(metadata,team)==='mixed'?`${teamAgents(metadata,team).length} 个 Agent 混合`:teamAgents(metadata,team).length?agentLabel(teamAgents(metadata,team)[0]):metadata?MODE_LABELS[metadata.teams[team].mode]:''}</small></div>
+          <div className="bc-team-name"><span>{pilot?PLAYER_TEAM_NAMES[team]:teamName(metadata,team)}</span>{subtitle&&<small>{subtitle}</small>}</div>
           <div className="bc-basebar"><i className="fill" style={{width:`${pct(base.hp,base.max_hp)}%`}}/><span className="bc-basebar-hex"/><b>{Math.ceil(Math.max(0,base.hp))}</b><i className="bc-base-icon"/></div>
           <div className="bc-team-sub">{(()=>{const capture=fortressCapture(frame,team);return capture?<FortressRing capture={capture} team={team}/>:null;})()}<span title="基地护盾">⛨ {Math.ceil(base.shield_hp||0)}</span>{invulnerable(team)&&base.hp>0&&<span className="bc-invuln">基地无敌</span>}{base.armor_open&&<span className="bc-armor">护甲展开</span>}</div>
         </div>
@@ -254,7 +260,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
     {TEAMS.map(team=>{const list=[...frame.robots.filter(r=>r.team===team)].sort((a,b)=>team==='red'?b.slot-a.slot:a.slot-b.slot);return <div key={team} className={`bc-cards ${team}`}>
       {list.map(r=><RobotCard compact={compact} operator={pilot!==null} key={r.id} r={r} droneHP={r.model_slot?frame.robot_models?.[r.model_slot]?.drone?.impact_integrity:undefined} image={image(r)} selected={selected===r.id} onSelect={onSelect} assemblies={stats.teams[team].assemblies} metadata={metadata} hidden={pilot!==null&&pilot!==team} player={r.id===player} radar={radar} pinned={pin===r.id} buffs={pilot&&pilot!==team?[]:robotBuffs(r,frame)}/>)}
     </div>;})}
-    {!league&&TEAMS.map(team=><Tickers key={team} frame={frame} team={team}/>)}
+    {!league&&<div className="bc-team-timers">{TEAMS.map(team=><Tickers key={team} frame={frame} team={team} fpv={fpv}/>)}</div>}
     <div className="bc-notices" role="status">
       <div className="bc-toasts">{cards}</div>
       {banner&&<div key={banner.key} className={`bc-banner ${banner.team}`}><span>{banner.title}</span></div>}

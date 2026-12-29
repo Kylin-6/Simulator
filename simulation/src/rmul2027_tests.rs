@@ -4,6 +4,138 @@ fn game() -> Engine {
     Engine::new(42, 300., RMUL_MAP).unwrap()
 }
 
+// Exercise the projectile sweep, including the driving hull and field, before
+// the referee sees the shot. Coordinates are in the target's chassis frame.
+fn target_range(model: u32, slot: u32) -> (Engine, usize) {
+    let teams = ["red", "blue"].map(|side| (side.to_owned(), vec![
+        Deployment { slot: 1, model: if slot == 1 { model } else { 2711 } },
+        Deployment { slot: 3, model: if slot == 3 { model } else { 2733 } },
+        Deployment { slot: 7, model: if slot == 7 { model } else { 2771 } },
+    ]));
+    let mut m = Engine::new_with_terrain(42, 300., RMUL_MAP, Some(teams.into()), None, true).unwrap();
+    let i = robot(&m, "blue", slot);
+    let r = &mut m.robots[i];
+    r.x = 6.;
+    r.y = 4.;
+    r.z = height_at(&m.court, r.x, r.y);
+    r.heading = 0.;
+    r.quaternion = [0., 0., 0., 1.];
+    r.zone_contacts.clear();
+    let mut world = physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs);
+    world.enable_player_drive(&mut m.robots);
+    m.physics = Some(world);
+    m.micro_dt = physics::PHYSICS_DT;
+    (m, i)
+}
+
+fn shoot_plate(m: &mut Engine, i: usize, point: [f64; 3], face: usize, shooter: u32) -> f64 {
+    m.events.clear();
+    let source = robot(m, "red", shooter);
+    let damage = m.robots[source].damage;
+    let total = m.teams["red"].attack_damage;
+    let r = &m.robots[i];
+    let hp = r.hp;
+    let (s,c) = (face as f64 * std::f64::consts::FRAC_PI_2).sin_cos();
+    let role = m.robots[source].role.clone();
+    m.projectiles.push(Projectile {
+        id: 1, source: m.robots[source].id.clone(), team: "red".into(),
+        damage: m.specs[&role].damage, role, radius: 0.0084, deployed: false,
+        x: r.x + point[0] + c * 0.22, y: r.y + point[1] + s * 0.22,
+        z: r.z + point[2], vx: -24.6 * c, vy: -24.6 * s, vz: 0., remaining: 1.,
+    });
+    for _ in 0..2 {
+        m.fly_projectiles(0., 0.);
+    }
+    let loss = hp - m.robots[i].hp;
+    assert_eq!(m.robots[source].damage - damage, loss);
+    assert_eq!(m.teams["red"].attack_damage - total, loss);
+    assert_eq!(m.events.iter().filter(|e| e["type"] == "hit").count(), usize::from(loss > 0.));
+    m.projectiles.clear();
+    loss
+}
+
+#[test]
+fn small_round_reaches_visible_league_plates() {
+    // Lower half of the dogleg's rear plate and the recessed front plate.
+    let (mut m, i) = target_range(2771, 7);
+    assert_eq!(shoot_plate(&mut m, i, [-0.247803, 0., 0.1], 2, 3), 20.);
+    assert_eq!(shoot_plate(&mut m, i, [0.222803, 0., 0.16], 0, 3), 20.);
+    assert_eq!(shoot_plate(&mut m, i, [0.01, 0.239348, 0.155], 1, 3), 20.);
+    assert_eq!(shoot_plate(&mut m, i, [0.01, -0.239348, 0.155], 3, 3), 20.);
+    assert_eq!(shoot_plate(&mut m, i, [0.222803, 0., 0.16], 0, 3), 0.);
+    m.tick += 1;
+    assert_eq!(shoot_plate(&mut m, i, [0.222803, 0.12, 0.16], 0, 3), 0.);
+    assert_eq!(shoot_plate(&mut m, i, [0.222803, 0., 0.16], 0, 3), 20.);
+    let (mut m, i) = target_range(305, 3);
+    assert_eq!(shoot_plate(&mut m, i, [0.248348, 0., 0.22], 0, 7), 20.);
+}
+
+#[test]
+fn small_round_contacts_the_edge_but_not_empty_space_or_chassis() {
+    // The 135 mm face ends at 67.5 mm. A 16.8 mm ball still touches it at 73 mm.
+    let (mut m, i) = target_range(2733, 3);
+    let (center, _, right, _) = physics::armor_axes(&m.robots[i], 0);
+    let edge = |y: f64, z: f64| (center + right * y + rapier3d::na::Vector3::new(0., 0., z)).into();
+    assert_eq!(shoot_plate(&mut m, i, edge(0.077, 0.), 0, 3), 0.);
+    assert_eq!(shoot_plate(&mut m, i, edge(0.075, 0.067965), 0, 3), 0.);
+    assert_eq!(shoot_plate(&mut m, i, edge(0.073, 0.), 0, 3), 20.);
+}
+
+fn check_detector_edges(r: &Robot, face: usize) {
+    let (center, normal, right, up) = physics::armor_axes(r, face);
+    let base = rapier3d::na::Vector3::new(r.x, r.y, r.z) + center;
+    let hit = |u: f64, v: f64, radius: f64| {
+        let origin = base + right * u + up * v + normal * 0.05;
+        physics::armor_hit(r, origin.into(), (-normal * 0.10).into(), radius).map(|h| h.1)
+    };
+    // Independently probe all four limits of the 135 x 125 mm detector.
+    // A ball can reach an edge, but cannot fill a square around the corner.
+    for sign in [-1., 1.] {
+        for radius in [0., 0.0084] {
+            assert_eq!(hit(sign * (0.0674 + radius), 0., radius), Some(face));
+            assert_eq!(hit(sign * (0.0676 + radius), 0., radius), None);
+            assert_eq!(hit(0., sign * (0.0624 + radius), radius), Some(face));
+            assert_eq!(hit(0., sign * (0.0626 + radius), radius), None);
+        }
+        assert_eq!(hit(sign * 0.073, 0.068, 0.0084), Some(face));
+        assert_eq!(hit(sign * 0.074, 0.069, 0.0084), None);
+    }
+}
+
+#[test]
+fn origin_detectors_rotate_with_deck_and_side_carriers() {
+    let (mut m, i) = target_range(2735, 3);
+    let r = &mut m.robots[i];
+    r.transform_progress = 1.;
+    r.armor_hit_centers_m = Some(physics::folding_infantry::plates(2735, 1.));
+    let deck = physics::folding_infantry::pose(2735, 1.)[2];
+    let tilt = 15_f64.to_radians();
+    assert!((physics::armor_normal(r, 0).z - (tilt + deck).sin()).abs() < 1e-9);
+    assert!((physics::armor_normal(r, 1).x + tilt.sin() * (deck - 0.09).sin()).abs() < 1e-9);
+    for face in 0..4 {
+        check_detector_edges(r, face);
+    }
+}
+
+#[test]
+fn small_round_reaches_each_league_chassis_face() {
+    let mut blocked = vec![];
+    for (slot, models) in [(1, &[2711,2712][..]), (3, &[305,2733,2734,2735,2736,2737,2738]),
+                           (7, &[2771,2773,2774,2775,2776])] {
+        for &model in models {
+            let (mut m, i) = target_range(model, slot);
+            let centers = m.robots[i].armor_hit_centers_m.unwrap();
+            for (face, center) in centers.into_iter().enumerate() {
+                check_detector_edges(&m.robots[i], face);
+                if shoot_plate(&mut m, i, center, face, 3) != 20. {
+                    blocked.push((model, face, center));
+                }
+            }
+        }
+    }
+    assert!(blocked.is_empty(), "{blocked:?}");
+}
+
 #[test]
 fn damage_is_normal_speed_gated_defended_and_credited_without_levels() {
     let mut m = game();
@@ -424,4 +556,41 @@ fn league_kickoff_and_commands() {
         m.observation("red", None)["rulebook_rules"]["match"]["duration_s"],
         300
     );
+}
+
+#[test]
+fn sentries_realign_after_being_pushed_against_the_highland_riser() {
+    let mut m = Engine::new_with_terrain(42, 300., RMUL_MAP, None, None, true).unwrap();
+    // Both 2771s against the lip, offset along it as on the return from supply.
+    for (team, x, y, yaw) in [
+        ("red", 2.215, 3.603, std::f64::consts::FRAC_PI_2),
+        ("blue", 9.785, 4.397, -std::f64::consts::FRAC_PI_2),
+    ] {
+        let i = robot(&m, team, 7);
+        let r = &mut m.robots[i];
+        r.x = x;
+        r.y = y;
+        r.z = height_at(&m.court, x, y);
+        r.heading = yaw;
+        r.quaternion = [0., 0., (yaw / 2.).sin(), (yaw / 2.).cos()];
+    }
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    // Check the capture while both sentries are still on their cards.
+    // Low HP can legitimately send them back to supply afterwards.
+    for _ in 0..100 {
+        let orders = json!({"red":{"7":m.league_action("red",7)},"blue":{"7":m.league_action("blue",7)}});
+        m.advance(&orders);
+        m.advance(&orders);
+        if m.zones["red_highland"].owner.is_some() && m.zones["blue_highland"].owner.is_some() {
+            break;
+        }
+    }
+    for team in ["red", "blue"] {
+        let id = format!("{team}_highland");
+        let zone = &m.zones[&id];
+        assert_eq!(zone.owner.as_deref(), Some(team));
+        assert!(zone.occupants.contains(&format!("{team}-7")));
+        assert!(m.robots[robot(&m, team, 7)].last_raw_zones.contains(&id));
+    }
 }

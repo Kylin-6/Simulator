@@ -64,14 +64,13 @@
   inset:50% 18px auto auto;transform:translateY(-50%);width:min(364px,42%);min-width:306px;zoom:clamp(.9,var(--hud-zoom,1),1.09);
   max-width:calc(100% - 30px);padding:16px;gap:10px;background:#08121ef7;border-top-color:var(--drive-gold)
 }
-.drive-core :is(header,.core-stock,.core-info,.core-progress),.core-side>span,.core-controls{
+.drive-core :is(header,.core-stock,.core-info),.core-side>span,.core-controls{
   display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap
 }
 .drive-core header strong{font-size:17px}
 .drive-core header b,.core-side b,.core-side em,.core-warn{color:var(--drive-gold);font-style:normal}
 .drive-core header button{margin-left:auto}
-.core-info,.core-stock,.core-progress,.drive-core p,.pilot-assembly .core-note{margin:0;color:var(--drive-dim);font-size:13px;line-height:1.55}
-.core-progress progress{width:100%;height:9px;accent-color:var(--drive-accent)}
+.core-info,.core-stock,.drive-core p,.pilot-assembly .core-note{margin:0;color:var(--drive-dim);font-size:13px;line-height:1.55}
 .pilot-panel button.core-side{
   display:grid;justify-content:stretch;text-align:left;gap:5px;padding:10px 12px;background:#0f1e2d;color:var(--drive-paper);
   border:1px solid #435665;border-left:3px solid #435665;font-size:14px;line-height:1.4

@@ -120,6 +120,9 @@ export const ammoPrices=(economy:Record<string,AmmoEconomy>|null,season:string,k
 
 // Seconds of match already played, and the gold each purchase costs, straight from the rulebook.
 const elapsedFor=(frame:Frame)=>Math.max(0,frame.time);
+// Match the referee's paid_revive_ready clock, including on a fast supply card.
+export const reviveWait=(frame:Frame,robot:Robot|null)=>
+  !robot||robot.alive||robot.death_time==null?0:tenthsLeft(robot.death_time+2-frame.time);
 export const reviveCostFor=(frame:Frame,robot:Robot|null)=>{
   const level=robot?.role==='sentry'?1:Math.max(1,robot?.level||1);
   return Math.ceil(elapsedFor(frame)/60)*80+level*20;
@@ -229,7 +232,7 @@ export type AssemblySnapshot=CoreTravel&{
   difficulty:number;stage:string;attempt:number;current_pose:number[];
   assembly_core?:number;core_spacing_m?:number;
   second?:CoreTravel;cores:CoreSummary[];retry_at:number;buffer_until:number;ready_at:number;
-  unload_step:number;operation_progress:number;attempt_remaining_s:number|null;
+  unload_step:number;operation_progress:number;progress:number;attempt_remaining_s:number|null;
   core_units:number;blocked_reason?:string|null;fail_reason?:string|null;
   recover_in_s:number|null;repeat_cooldown_s:number;difficulty_locked:boolean;
 };

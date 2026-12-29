@@ -259,6 +259,11 @@ pub(super) struct Ground {
     recent: Vec<P>,
 }
 impl Ground {
+    pub fn available_for_rune(&self, t: f64) -> bool {
+        !self.heal && !matches!(self.job,"recover"|"base"|"open")
+            && (self.job == "rune" || self.nav.crossing.is_none() && !self.nav.committed(t))
+    }
+
     fn objective(&mut self, v: &View, f: &mut Field, job: &'static str, points: &[P]) -> P {
         let (t, r, a, team) = (v.t, v.r, v.a, v.team);
         if let Some(g) = self.goal {
@@ -350,7 +355,7 @@ impl Ground {
         }
         g
     }
-    pub fn decide(&mut self, f: &mut Field, o: &V, r: &V, a: &V, rules: &V, speed: f64) -> V {
+    pub fn decide(&mut self, f: &mut Field, o: &V, r: &V, a: &V, rules: &V, speed: f64, rune_goal: Option<P>) -> V {
         let t = n(&o["time"]);
         let team = o["team"].as_str().unwrap();
         let other = if team == "red" { "blue" } else { "red" };
@@ -369,6 +374,7 @@ impl Ground {
                 || n(&economy["purchased_17"]) + n(&p["remote_batch"]) <= n(&p["team_purchase_cap"]);
             out["revive"] = json!(
                 !yes(&r["red_card"])
+                    && rmuc_sim::paid_revive_ready(t, n(&r["death_time"]))
                     && if infantry {
                         useful && wait > 15. && n(&o["remaining"]) > 12.
                             && (r["instant_revives"] == 0 || n(&o["remaining"]) < 60.)
@@ -413,7 +419,18 @@ impl Ground {
         };
         let supply = v.resupply(self, &mut out);
         let (job, points) = v.mission(f, supply);
-        let goal = self.objective(&v, f, job, points);
+        let goal = if let Some(p) = rune_goal.filter(|_| !matches!(job,"recover"|"base"|"open")) {
+            self.job = "rune";
+            self.goal = None;
+            // A deliberate stop must not accumulate time in Nav's stuck detector.
+            if dist(xy(r), p) <= 0.30 {
+                self.nav = Nav::default();
+                self.search = Search::default();
+            }
+            p
+        } else {
+            self.objective(&v, f, job, points)
+        };
         if v.enemies.is_empty() && (r["role"] == "infantry" && t < 1.2
             || r["slot"] == 4
                 && t < 3.

@@ -58,6 +58,45 @@ test('paid revival announces the full-health purchase and its exact coin cost on
  director.events([event],null);director.events([event],null);const toasts=director.active('toast');assert.equal(toasts.length,1);
  assert.match(toasts[0].title,/红方 3号满血复活/);assert.ok(toasts[0].chips.includes('花费 120 金币'));assert.equal(toasts[0].icon,'revive');
 });
+test('first person filters by robot before clipping the feed and leaves the broadcast intact',()=>{
+ const director=new BroadcastDirector();
+ director.events([
+   {type:'assembly_success',tick:1,team:'blue',difficulty:2},
+   {type:'rune_start',tick:2,team:'blue'},
+   {type:'rune_activated',tick:3,team:'red'},
+   {type:'respawn',tick:4,team:'blue',robot:'blue-3',instant:true},
+   {type:'respawn',tick:4,team:'blue',robot:'blue-4',instant:true},
+   {type:'destroy',tick:5,killer:'blue-3',robot:'red-4'},
+   {type:'destroy',tick:6,killer:'red-3',robot:'blue-3'},
+   {type:'destroy',tick:7,killer:'red-3',robot:'blue-4'}
+ ],null);
+ const now=performance.now();
+ assert.equal(director.active('banner',now,'blue-3').length,0);
+ assert.equal(director.active('toast',now,'blue-3').length,1);
+ assert.equal(director.active('toast',now,'blue-3')[0].robot,'blue-3');
+ assert.equal(director.active('kill',now,'blue-3').length,2);
+ assert.equal(director.active('toast',now,'red-3').length,0);
+ assert.equal(director.active('toast',now).length,4);
+ assert.equal(director.active('banner',now).length,1);
+ assert.equal(director.active('kill',now).length,3);
+});
+test('first person shows the current side’s rune clock and buff, and only personal rebuilds',()=>{
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const frame={time:260,runes:{
+   red:{status:'active',mode:'small',active_until:271},
+   blue:{status:'activating',mode:'large',started:255,rounds:2,pair_deadline:260.5,hit_deadline:262}},
+   outposts:{red:{hp:0,rebuild:{robot:'red-1',required:10,elapsed:2}}}};
+ const render=fpv=>renderToStaticMarkup(['red','blue'].map(team=>React.createElement(scope.Tickers,{key:team,frame,team,fpv})));
+ const blue=render({team:'blue',id:'blue-3'}),red=render({team:'red',id:'red-3'});
+ assert.match(blue,/蓝方.*大能量机关 · 3\/5 组 · 补射.*0\.5s/);
+ assert.doesNotMatch(blue,/红方|防御加成|重建中/);
+ assert.match(red,/红方.*防御加成.*11s/);
+ assert.doesNotMatch(red,/蓝方|补射|重建中/);
+ assert.match(render({team:'red',id:'red-1'}),/前哨站重建中/);
+ assert.match(render(),/防御加成.*前哨站重建中.*大能量机关/);
+ frame.runes.blue.relight_at=260.2;
+ assert.match(render({team:'blue',id:'blue-3'}),/换靶.*0\.2s/);
+});
 test('natural revival is never announced as a full-health coin purchase',()=>{
  const director=new BroadcastDirector();director.events([{type:'respawn',id:'natural-1',robot:'blue-4',team:'blue',instant:false,cost:0,hp:15,max_hp:150}],null);assert.equal(director.active('toast').length,0);
 });

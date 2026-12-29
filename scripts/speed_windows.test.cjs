@@ -54,10 +54,12 @@ for(const url of rigs)test('Both detector windows follow team and power '+url,as
     if(main)signals.push(main.material)
     const nominal=signals.map(m=>m.emissiveIntensity)
     assert.ok(light.windows.includes(lamps[0]))
-    for(const [time,gain] of [[0,1.7],[.25,.38],[.5,1.7]]){
+    for(const [time,gain] of [[0,.94],[.125,.89],[.25,.84],[.5,.94]]){
       light.flash(time,0)
       signals.forEach((m,i)=>assert.ok(Math.abs(m.emissiveIntensity/nominal[i]-gain)<1e-6))
     }
+    light.flash(.25,1)
+    assert.ok(signals.every((m,i)=>m.emissiveIntensity>nominal[i]))
     light.power(false)
     light.flash(0,1)
     assert.ok(signals.every(m=>m.emissiveIntensity===0))

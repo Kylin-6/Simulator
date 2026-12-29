@@ -1,4 +1,5 @@
 import {displayMesh} from './display_mesh.mjs';
+import {withReader} from './bake_fi02.mjs';
 import {fitWheels} from './drive_wheels.mjs'
 // node scripts/build_heavy_concept.mjs <path to HeavyConcept_Interactive_Simulator.html>
 // Export once, offline. The viewer only loads the resulting articulated, self-contained GLB.
@@ -147,4 +148,5 @@ globalThis.FileReader=class{
 };
 const glb=await new GLTFExporter().parseAsync(nodes.get(robot.group),{binary:true,trs:true});
 console.log({joints:nodes.size,triangles,bytes:glb.byteLength});
-writeFileSync(new URL('../frontend/public/assets/robot-heavy-concept.glb',import.meta.url),displayMesh(fitWheels(bakeGround(glb,2711),2711),2711));
+const asset='/assets/robot-heavy-concept.glb';
+writeFileSync(new URL('../frontend/public'+asset,import.meta.url),withReader(displayMesh(fitWheels(bakeGround(glb,2711),2711),2711),asset));

@@ -14,17 +14,20 @@ const assetRevisions=new Map([
   ['/assets/drone-2761-spec2027.glb','570feb3fa36e'],
   ['/assets/drone-2762-spec2027.glb','e0e63305d47d'],
   ['/assets/drone-2763-spec2027.glb','96419d611731'],
-  ['/assets/rm27/NJUST.glb','145df15f1f75'],
-  [HEAVY_DUAL,'4e32592412c4'],
-  ['/assets/rm27/A234.glb','78e1dcec8c9e'],
-  ['/assets/rm27/TDT.glb','4987314a3e30'],
-  ['/assets/rm27/ORIGIN.glb','cd3b79cc06a1'],
-  [HEAVY_CONCEPT,'961c67894cc0'],
-  ['/assets/rm27/balance.glb','eb4a3ff4830a'],
-  ['/assets/rm27/balance-three.glb','dd5ed197b558'],
-  ['/assets/robot-2733-spec2027.glb','1341865f474e'],
-  ['/assets/rm27/robot-2771-spec2027.glb','85a39bf4eeb6'],
-  ['/assets/rm27/robot-2771-three.glb','ba837a5fd598'],
+  ['/assets/rm27/NJUST.glb','055e03811153'],
+  [HEAVY_DUAL,'a451cbff2d67'],
+  ['/assets/rm27/A234.glb','bf9835066911'],
+  ['/assets/rm27/TDT.glb','353ebf9c5933'],
+  ['/assets/rm27/ORIGIN.glb','d623776043d5'],
+  [HEAVY_CONCEPT,'0894449614a6'],
+  ['/assets/rm27/balance.glb','f303a1c85939'],
+  ['/assets/rm27/balance-three.glb','4d95e7ae9136'],
+  ['/assets/robot-2711-spec2027.glb','589ab854e8fb'],
+  ['/assets/robot-2712-spec2027.glb','ca4163ee8925'],
+  ['/assets/robot-2733-spec2027.glb','924c8e233c45'],
+  ['/assets/robot-2771-spec2027.glb','02fd94dc4c0c'],
+  ['/assets/rm27/robot-2771-spec2027.glb','aa754108e056'],
+  ['/assets/rm27/robot-2771-three.glb','e46df0c9ef5b'],
 ]);
 export function robotAssetUrl(url:string){
   const revision=assetRevisions.get(url);
@@ -221,9 +224,17 @@ export function exchangePhase(t:number){
 }
 type Dock={forearm:THREE.Vector3;launcher:THREE.Vector3;rotation:THREE.Quaternion};
 type Bench={kind:string;team:string;point:number[];yaw:number;size_m:number[];top_m:number};
+export function workbench(court:Frame['court'],team:Robot['team']):Bench|undefined{
+  const geometry=(court as Frame['court']&{field_geometry?:{fixtures?:Bench[]}})?.field_geometry;
+  const fixture=geometry?.fixtures?.find(f=>f.kind==='workbench'&&f.team===team);
+  if(fixture)return fixture;
+  // RMUL defines the tabletop as terrain. terrainHeight already includes its elevation.
+  const table=court?.terrain?.find(t=>t.id===team+'_workbench');
+  if(table)return {kind:'workbench',team,point:[table.x+table.w/2,table.y+table.h/2],
+    yaw:team==='red'?PI/2:-PI/2,size_m:[table.h,table.w],top_m:0};
+}
 function localDock(frame:Frame,robot:Robot,root:THREE.Object3D):Dock|null{
-  const court=frame.court as Frame['court']&{field_geometry?:{fixtures?:Bench[]}};
-  const bench=court.field_geometry?.fixtures?.find(f=>f.kind==='workbench'&&f.team===robot.team);
+  const court=frame.court,bench=workbench(court,robot.team);
   if(!bench)return null;
   const {point:[x,y],yaw,size_m:[length,width],top_m}=bench;
   // Two slots along the field-facing edge of the 2027 bench. The deposited module stays
@@ -286,6 +297,7 @@ function dockPose(point:THREE.Vector3,lift=0){
 }
 
 type Pose={
+  lobLift?:number;
   release?:number;
   sightDriven?:boolean;
   continuous?:boolean;
@@ -332,6 +344,26 @@ function bindHeavySuspension(get:(name:string)=>THREE.Object3D,wheels:THREE.Obje
   };
 }
 
+// HCInputRoll local X. The motor ends at 1.4 mm and the two cheek
+// plates start at 10.8 mm. Keep the shaft bore open through the adapter.
+export function fitForearmPlate(input:THREE.Object3D){
+  if(input.getObjectByName('HCRollPlate'))return;
+  const profile=new THREE.Shape();
+  profile.moveTo(-.042,-.036);
+  for(const [z,y] of [[.042,-.036],[.048,-.030],[.048,.030],[.042,.036],
+    [-.042,.036],[-.048,.030],[-.048,-.030]])profile.lineTo(z,y);
+  profile.closePath();
+  const bore=new THREE.Path();
+  bore.absarc(0,0,.014,0,2*Math.PI,true);
+  profile.holes.push(bore);
+  const geometry=new THREE.ExtrudeGeometry(profile,{depth:.0094,bevelEnabled:false,curveSegments:12});
+  geometry.rotateY(Math.PI/2);
+  const plate=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0x535460,metalness:.48,roughness:.38}));
+  plate.name='HCRollPlate';
+  plate.position.x=.0014;
+  input.add(plate);
+}
+
 export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchSaddle?:(saddle:THREE.Group)=>void){
   const get=(name:string)=>{
     const node=asset.getObjectByName(name);
@@ -340,9 +372,14 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
   };
   const list=(prefix:string,n:number)=>Array.from({length:n},(_,i)=>get(prefix+i));
   const root=get('HeavyConcept'),mount=get('HCMount'),yaw=get('HCYaw'),shoulder=get('HCRootPitch'),elbow=get('HCEndPitch');
+  const follower=asset.getObjectByName('UW01Follower'),coupler=asset.getObjectByName('UW01Coupler');
   const pinion=get('HCPinion'),qc=get('HCConnector'),forearm=get('HCForearm'),input=get('HCInputRoll');
+  fitForearmPlate(input);
   const wrist=get('HCWristPitch'),tool=get('HCWristRoll'),pulley=get('HCPulley'),jaws=list('HCJaw',2);
   const launcher=get('HCLauncher'),round=get('HCRound'),spinners=list('HCSpin',3),locks=list('HCLock',3);
+  const cameraServo=get('HCCameraServo'),cameraFollower=get('HCCameraFollower'),cameraDeck=get('HCCameraDeck');
+  // Clockwise travel from (-60,-20) via (-52,36) to (20,60) mm.
+  const directTravel=atan2(4,3),lobTravel=atan2(24,7);
   const wheels=list('HCWheel',4),axes=spinners.map(s=>s.quaternion.clone()),spin=new THREE.Quaternion();
   const drive=get('HCYawDrive'),chain=yawChain(mount),tray=get('HCFeedTray'),disk=get('HCFeedDisk');
   const guides=[yaw,shoulder,elbow];
@@ -434,6 +471,13 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     const {dock,install,aim,pitch,reach,alive}=state;
     root.position.setScalar(0);root.quaternion.identity();
     const phase=exchangePhase(install);
+    // Raise the VT03 while both tools are parked. The deck pivots back
+    // by the same angle so the lens stays parallel to the connector.
+    // Use the second part of the stroke only with the lob sight raised.
+    const lob=install===1&&alive?ease(state.lobLift??0,0,1):0;
+    cameraServo.rotation.z=-phase.across*directTravel-lob*lobTravel;
+    cameraFollower.rotation.z=cameraServo.rotation.z;
+    cameraDeck.rotation.z=-cameraServo.rotation.z;
     // The order changes the underlying work pose on the first fitting
     // tick. Start alignment at the last rendered joints, not the new order.
     if(!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15||!dock||install<=0||install>=1)
@@ -505,6 +549,10 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     lastPose=angles;lastPoseTime=state.time;
     drive.rotation.y=angles[0];chain(angles[0]);
     yaw.rotation.y=angles[0];shoulder.rotation.z=angles[1];elbow.rotation.z=angles[2];
+    if(follower&&coupler){
+      follower.rotation.z=shoulder.rotation.z;
+      coupler.rotation.z=-shoulder.rotation.z;
+    }
     pinion.rotation.z=-angles[2]*30/17;
     input.rotation.x=angles[3];wrist.rotation.z=angles[4];tool.rotation.x=angles[5];pulley.rotation.x=-2*angles[5];
     round.visible=live&&state.ammo>0&&(!fired||state.age>.12);
@@ -852,7 +900,7 @@ export function returnedSocket(frame:Frame,old:Robot,r:Robot){
 }
 type Handoff={start:number;from:number[];reverse:boolean;instance:string;returning:boolean};
 const handoffs=new WeakMap<HeavyRig,Handoff>();
-export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Robot,old:Robot,alpha:number,aim:number,pitch:number,hidden:boolean,seats?:CoreSeats){
+export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Robot,old:Robot,alpha:number,aim:number,pitch:number,_hidden:boolean,seats?:CoreSeats,lobLift=0){
   rig.root.position.setScalar(0);rig.root.quaternion.identity();
   const model=frame.robot_models?.[String(r.model_slot??r.slot)];
   const t=clamp(alpha,0,1),work=heavyWorking(r,frame);
@@ -917,15 +965,19 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   // The hardware still allows a later arm order after fitting. Give that operation the
   // tool, then restore the launcher. A cancelled installation returns immediately to idle.
   const install=(work||state.held||contact)&&fitted(r)?0:fitting(r)>0?lerp(fitting(old),fitting(r),t):0;
-  // When the arm is free the actual yaw bearing and end pitch aim the
-  // quick-change camera. A held unit, handoff or arm operation owns the joints.
-  const freeSight=!install&&!work&&!contact&&!pickup&&!handoffs.has(rig)&&r.alive&&
-    (r.arm_mode==='stow'||r.arm_mode==='pick');
+  // After the lift the third unit stays in the jaws. Keeping CARRY's fixed
+  // 28 degree yaw here would make a chassis following the VT03 turn forever.
+  const transfer=handoffs.get(rig);
+  const carried=pickup?.stage==='carrying'&&state.held&&!pickup.from_bay;
+  const freeSight=!install&&!work&&!contact&&(!pickup||carried)&&r.alive&&
+    (!transfer||!transfer.returning&&time-transfer.start>=.6)&&
+    (r.arm_mode==='stow'||r.arm_mode==='pick'||carried&&r.arm_mode==='manual');
   if(freeSight){
     // A stopped chassis can put the free sight ray straight through the
     // occupied pin. Keep the elbow back as the head resets, compensating
     // the shoulder at the end pitch so the requested sight stays level.
-    let shoulder=HOME[1];
+    const rest=carried?CARRY[1]:HOME[1];
+    let shoulder=rest;
     if(seats&&frame.court.assembly_frames){
       for(const pin of Object.values(seats)){
         if(!pin)continue;
@@ -935,17 +987,17 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
         const guard=UPPER+LOWER+WRIST.x+.169;
         const near=1-ease(hypot(centre.x,centre.z),guard,guard+.2);
         const compact=Math.min(COMPACT[1],pitch+degToRad(150));
-        shoulder=Math.max(shoulder,lerp(HOME[1],compact,near));
+        shoulder=Math.max(shoulder,lerp(rest,compact,near));
       }
     }
-    state.angles=[aim,shoulder,pitch-shoulder,HOME[3],HOME[4],HOME[5]];
+    // Keep the empty fingers below the sight line at the original rest
+    // inclination while the elbow follows the pilot's elevation.
+    const wrist=carried?CARRY[4]:HOME[1]+HOME[2]+HOME[4];
+    state.angles=[aim,shoulder,pitch-shoulder,HOME[3],wrist,state.reverse?PI:HOME[5]];
   }
-  rig.pose({...state,sightDriven:freeSight||install===1&&r.alive,continuous:!!previous&&frame.time>previous.time,tracking:!!contact||pickup?.stage==='gripping'||install>0,dock:localDock(frame,r,rig.root),install,aim,pitch,
+  rig.pose({...state,lobLift,sightDriven:freeSight||install===1&&r.alive,continuous:!!previous&&frame.time>previous.time,tracking:!!contact||pickup?.stage==='gripping'||install>0,dock:localDock(frame,r,rig.root),install,aim,pitch,
     height:r.muzzle_height_m??model?.muzzle_z_m??.64,reach:r.muzzle_reach_m??.3,
     ammo:r.ammo,age:time-(r.last_shot_time??-Infinity),time,alive:r.alive});
-  const inside=hidden&&!work&&!returned&&!handoffs.get(rig)?.returning&&r.launcher!=='installing';
-  rig.mount.visible=!inside;
-  if(inside)(install===1?rig.launcher:rig.forearm).visible=false;
   const elapsed=clamp(time-(rig.root.userData.wheelTime??time),0,.2);
   rig.root.userData.wheelTime=time;
   rig.wheels.forEach((wheel,i)=>{
@@ -1018,7 +1070,7 @@ export function demoCore(){
   return g;
 }
 let previewSampler:ReturnType<typeof demoCore>|undefined;
-export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanism?:ReturnType<typeof demoCore>,axis?:{yaw:number;pitch:number;spinTime:number},joint=-1,cycle=0){
+export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanism?:ReturnType<typeof demoCore>,axis?:{yaw:number;pitch:number;spinTime:number;lobLift?:number},joint=-1,cycle=0){
   const t=active?seconds%24:0,core=mechanism??(previewSampler??=demoCore());
   const {bore,axis:pickupAxis}=demoSeat;
   let angles=HOME,opening=OPEN;
@@ -1058,7 +1110,7 @@ export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanis
   }
   const {age,pitch}=axis?{age:Infinity,pitch:axis.pitch}:heavyDemoShot(t-20);
   rig.pose({angles,opening,seat:t>=9.65&&t<14?SEAT:undefined,held:(t>=2.5&&t<5.7)||(t>=8.45&&t<10.45),bays:t>=5.7&&t<8.45?1:0,
-    dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),aim:axis?.yaw??0,pitch,height:.64,reach:.3,ammo:100,age,time:axis?.spinTime??t,alive:true});
+    dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),lobLift:axis?.lobLift,aim:axis?.yaw??0,pitch,height:.64,reach:.3,ammo:100,age,time:axis?.spinTime??t,alive:true});
   if(active&&!axis)rig.wheels.forEach((wheel,i)=>{
     wheel.rotation.z=-(rig.root.position.x+([1,-1,-1,1][i])*rig.root.position.z)/.076903;
   });

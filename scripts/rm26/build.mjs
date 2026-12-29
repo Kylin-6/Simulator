@@ -1,6 +1,7 @@
 // node scripts/rm26/build.mjs [--register]   (Node 22+)
 import * as T from 'three'
 import {fitWheels} from '../drive_wheels.mjs'
+import {withReader} from '../bake_fi02.mjs'
 import {existsSync,readFileSync,writeFileSync,renameSync,rmSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
@@ -104,8 +105,8 @@ for(const m of vehicles){
     o.position.multiplyScalar(.001)
     if(o.isMesh){triangles+=o.geometry.index.count/3;calls++}
   })
-  const bytes=fitWheels(await new GLTFExporter().parseAsync(root,{binary:true,trs:true}),m.slot)
   const asset='/assets/rm27/'+m.key+'.glb'
+  const bytes=withReader(fitWheels(await new GLTFExporter().parseAsync(root,{binary:true,trs:true}),m.slot),asset)
   write('frontend/public'+asset,bytes)
   revisions[asset]=createHash('sha256').update(bytes).digest('hex').slice(0,12)
   console.log('  ',triangles,'triangles',calls,'meshes',bytes.length,'bytes')

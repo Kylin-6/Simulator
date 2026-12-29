@@ -2,6 +2,8 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 import {read,pack} from './glb_io.mjs'
+import {withReader} from './bake_fi02.mjs'
+import checkDisplay from './check_display.cjs'
 
 const models=JSON.parse(readFileSync('player/catalog.json'))['drive/models'].models
 const file=id=>'frontend/public'+models[id].asset
@@ -107,9 +109,34 @@ export function fitWheels(bytes,id){
     }
     delete wheel.scale
     const part=doc.nodes[first]
+    // The H01 exporter applies displayMesh *after* fitting the wheels.
+    // Keep those reviewed positions on a re-bake, but still check the
+    // topology, other streams, hub transforms and the new FI02 buffers.
+    if(id===2711&&doc.asset.generator==='ARTINX display'){
+      if(!i)checkDisplay('frontend/public/assets')
+      const original=doc.meshes[part.mesh].primitives
+      assert.equal(original.length,mesh.primitives.length)
+      for(const [k,p] of mesh.primitives.entries()){
+        const a=doc.accessors[p.attributes.POSITION],old=doc.accessors[original[k].attributes.POSITION]
+        assert.equal(a.count,old.count)
+        data[a.bufferView]=data[old.bufferView]
+        a.min=old.min
+        a.max=old.max
+      }
+    }
     part.mesh=doc.meshes.push(mesh)-1
     part.scale=[radial,radial,axial]
     if(src===omni&&j%2)part.rotation=[0,1,0,0]
+  }
+  // Wheel replacement appends the drive buffers. Keep the reader last, as
+  // in the model exporters, so repeating this step preserves the GLB digest.
+  const reader=node('FI02')
+  if(reader){
+    const chassis=node('Chassis'),index=doc.nodes.indexOf(reader)
+    assert(chassis.children.includes(index)&&reader.children.length===2)
+    chassis.children=chassis.children.filter(i=>i!==index)
+    removed.add(index)
+    for(const child of reader.children)removed.add(child)
   }
   const indices=new Map()
   doc.nodes=doc.nodes.filter((_,i)=>{
@@ -118,7 +145,8 @@ export function fitWheels(bytes,id){
   })
   for(const n of doc.nodes)if(n.children)n.children=n.children.map(i=>indices.get(i))
   for(const s of doc.scenes)s.nodes=s.nodes.map(i=>indices.get(i))
-  return pack(doc,prune(doc,data))
+  const result=pack(doc,prune(doc,data))
+  return reader?withReader(result,models[id].asset):result
 }
 
 if(import.meta.main){

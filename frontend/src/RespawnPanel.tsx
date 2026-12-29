@@ -8,12 +8,13 @@ import './pilot.css';
  * when the bar fills. A red-carded chassis never returns, so it gets its own wording instead of a
  * countdown that would never finish.
  */
-export function RespawnPanel({league,touch=false,robot,respawnLeft,respawnShare,gold,reviveCost,freePicked=false,fast=false,notice,onBuy,onFree}:{
-  robot:Robot;respawnLeft:number;respawnShare:number;gold:number;reviveCost:number;freePicked?:boolean;
+export function RespawnPanel({league,touch=false,robot,respawnLeft,respawnShare,gold,reviveCost,buyWait=0,freePicked=false,fast=false,notice,onBuy,onFree}:{
+  robot:Robot;respawnLeft:number;respawnShare:number;gold:number;reviveCost:number;buyWait?:number;freePicked?:boolean;
   league?:boolean;touch?:boolean;fast?:boolean;notice?:string;
   onBuy:()=>void;onFree:()=>void;
 }){
   const penalised=!!robot.red_card;
+  const waitLabel=buyWait>0?`${buyWait} 秒后可买活`:'';
   const manual=robot.role==='sentry'&&!!robot.sentry_manual_confirmation;
   const ready=robot.respawn_progress+1e-8>=robot.respawn_required;
   const seconds=Math.max(0,respawnLeft);
@@ -45,9 +46,9 @@ export function RespawnPanel({league,touch=false,robot,respawnLeft,respawnShare,
           <p>读条满后自动恢复 20% 血量，获得 30 秒无敌。</p>
           <p>返回己方补给区解除虚弱和无敌，恢复开火及占领。</p>
         </div>:<><div className="respawn-choice">
-          <button className="respawn-buy" disabled={gold<reviveCost} onClick={onBuy}
-            aria-label={gold<reviveCost?`金币不足：立即复活需 ${reviveCost} 金币`:`花费 ${reviveCost} 金币立即复活`}>
-            <Coins size={14}/><b>{gold<reviveCost?`${reviveCost} 金币不足`:`立即复活 · ${reviveCost} 金币`}</b>
+          <button className="respawn-buy" disabled={buyWait>0||gold<reviveCost} onClick={onBuy}
+            aria-label={waitLabel||(gold<reviveCost?`金币不足：立即复活需 ${reviveCost} 金币`:`花费 ${reviveCost} 金币立即复活`)}>
+            <Coins size={14}/><b>{waitLabel||(gold<reviveCost?`${reviveCost} 金币不足`:`立即复活 · ${reviveCost} 金币`)}</b>
           </button>
           <span className="respawn-split" aria-hidden="true"/>
           <button className={`respawn-free${freePicked?' picked':''}`} disabled={manual&&(!ready||freePicked)} aria-pressed={freePicked} aria-keyshortcuts="Y" onClick={onFree}>
@@ -56,7 +57,7 @@ export function RespawnPanel({league,touch=false,robot,respawnLeft,respawnShare,
         </div>
         <div className="respawn-tips">
           <p>{manual?touch?'进度满后点确认复活，无指挥费。':'进度满后按 Y 确认免费复活，无指挥费。':'进度满后自动复活。'}恢复 10% 血量，返回己方补给区或基地解除虚弱。</p>
-          <p>花费金币可立即满血复活，获得 3 秒无敌和 4 秒功率加成。</p>
+          <p>阵亡满 2 秒后可花费金币满血复活，获得 3 秒无敌和 4 秒功率加成。</p>
         </div>
         </>}
         {notice&&<small className="respawn-note">{notice}</small>}

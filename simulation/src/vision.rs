@@ -2,7 +2,57 @@
 use super::*;
 use rapier3d::na::{Quaternion, UnitQuaternion, Vector3};
 
+fn inside_detector(local:Vector3<f64>)->bool {
+    let edge=local.x*30_f64.to_radians().tan()+1e-9;
+    local.x>0. && local.y.abs()<=edge && local.z.abs()<=edge
+}
+
 impl Engine {
+    pub fn pilot_rune_visible(&self, observer:&str, arm:usize)->bool {
+        if self.is_rmul() || arm>=5 {return false;}
+        let Some(i)=self.robots.iter().position(|r|r.id==observer) else {return false;};
+        let r=&self.robots[i];
+        if !r.alive || r.red_card {return false;}
+        let Some((eye,axis))=physics::assist_lens(r) else {return false;};
+        let point=self.rune_target_points(&r.team)[arm];
+        inside_detector(axis.inverse()*(Vector3::from(point)-eye))
+            && self.physics.as_ref().is_some_and(|w|w.visible_point(i,eye.into(),point))
+    }
+
+    /// Resolve the requested detector on the current tick, never a replacement
+    /// chosen from the shooter's centre or a client-provided world position.
+    pub fn assist_plate(&self, observer:&str, target:&str, face:usize)->Option<[f64;3]> {
+        let world=self.physics.as_ref()?;
+        let i=self.robots.iter().position(|r|r.id==observer)?;
+        let r=&self.robots[i];
+        if !r.alive || r.red_card {return None;}
+        let (eye,axis)=physics::assist_lens(r)?;
+        let other=self.robots.iter().position(|t|t.id==target);
+        let (point,normal)=if let Some(j)=other {
+            let t=&self.robots[j];
+            if face>=4 || t.team==r.team || !t.alive || t.red_card || t.role=="aerial" {return None;}
+            let (center,normal,_,_)=physics::armor_axes(t,face);
+            let pose=Self::camera_rotation(t);
+            (Vector3::new(t.x,t.y,t.z)+pose*center,pose*normal)
+        } else {
+            if self.is_rmul(){return None;}
+            let (team,kind)=target.split_once('_')?;
+            let post=kind=="outpost";
+            let b=match kind {"outpost"=>self.outposts.get(team)?, "base"=>self.bases.get(team)?, _=>return None};
+            if b.hp<=0. || b.owner.as_deref().unwrap_or(team)==r.team {return None;}
+            let plate=self.field_plates_2027(b,post).into_iter().find(|p|p.face==face)?;
+            (Vector3::from(plate.center),Vector3::from(plate.normal))
+        };
+        let d=point-eye;
+        if d.dot(&normal)>=0. || !(0.05..=12.).contains(&d.x.hypot(d.y)) {return None;}
+        if !inside_detector(axis.inverse()*d) {return None;}
+        let clear=|from|match other {
+            Some(j)=>world.visible(i,j,from,point.into()),
+            None=>world.visible_point(i,from,point.into()),
+        };
+        (clear(eye.into())&&clear(physics::muzzle(r).0)).then(||point.into())
+    }
+
     pub(super) fn camera_rotation(r: &Robot) -> UnitQuaternion<f64> {
         let q=r.quaternion;
         UnitQuaternion::new_normalize(Quaternion::new(q[3],q[0],q[1],q[2]))

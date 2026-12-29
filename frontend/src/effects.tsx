@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,type MutableRefObject} from 'react';
+import {CollisionFlashes} from './collisionFlashes';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
 import type {Frame,MatchEvent,Projectile,RenderFeed,TeamId} from './types';
@@ -174,7 +175,8 @@ class FxWorld{
 
   private rebounds=new Ricochets();
   private head=new THREE.Vector3();private tail=new THREE.Vector3();
-  clear(){this.rebounds.clear();this.previous=null;this.projectiles.clear();pulses.clear();this.time=0;this.glow.items=[];this.smoke.items=[];this.sparks.items=[];this.flashes=[];this.later=[];this.emitters.clear();}
+  private collisionFlashes=new CollisionFlashes();
+  clear(){this.collisionFlashes.clear();this.rebounds.clear();this.previous=null;this.projectiles.clear();pulses.clear();this.time=0;this.glow.items=[];this.smoke.items=[];this.sparks.items=[];this.flashes=[];this.later=[];this.emitters.clear();}
   ground(x:number,z:number){const a=this.court;return a?terrainHeight(a,x+a.width/2,z+a.height/2):0;}
   light(p:THREE.Vector3,color:RGB|string,i:number,life:number,range=8){
     if(!this.lightCount)return;
@@ -295,7 +297,7 @@ class FxWorld{
       const k=THREE.MathUtils.clamp((e.impulse_n_s??20)/40,.25,1);
       const floor=this.ground(p.x,p.z)+.05;
       for(let i=0;i<(2+k*4)*this.density;i++)this.smoke.add({p:p.clone().setY(floor),v:this.w.set(rand(-1,1),rand(.1,.3),rand(-1,1)).multiplyScalar(.4+k*.5).clone(),life:rand(.35,.6),s0:.08,s1:.18+k*.25,c0:DUST,c1:DUST,a:.2,drag:2.5,fadeIn:.1});
-      if(k>.6)this.strike(p,null,false);
+      if(k>.6 && (!e.robot || this.collisionFlashes.start(e.robot,e.tick,f.dt)))this.strike(p,null,false);
     }else if(['respawn','level_up','overheat','remote_heal','ammo_purchase'].includes(e.type)){
       const s=this.rendered(feed,e.robot,alpha);if(!s)return;const base=this.robot.clone();
       if(e.type==='respawn')this.respawn(toWorld(f.court,s.r.x,s.r.y,s.r.z),s.r.team);
@@ -303,9 +305,6 @@ class FxWorld{
       else if(e.type==='remote_heal')this.heal(base);
       else if(e.type==='ammo_purchase')this.supply(base);
       else this.steam(base.setY(base.y+(s.r.muzzle_height_m??.5)).addScaledVector(aim(s.r.aim,0),s.r.muzzle_reach_m??.3));
-    }else if(e.type==='rune_activated'&&e.team){
-      const targets=f.runes?.[e.team]?.targets as {x:number;y:number;z:number}[]|undefined;if(!targets?.length)return;
-      const c=new THREE.Vector3();for(const t of targets)c.add(toWorld(f.court,t.x,t.y,t.z));c.divideScalar(targets.length);this.burst(c,GLOW[e.team],40);
     }else if(e.type==='outpost_rebuilt'&&e.team){
       const o=f.outposts?.[e.team];if(o)this.respawn(toWorld(f.court,o.x,o.y,o.z??0),e.team);
     }else if(e.type==='finish'&&e.winner){

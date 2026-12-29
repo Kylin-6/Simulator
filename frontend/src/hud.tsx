@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type {MatchEvent,RenderFeed,TeamId} from './types';
 import {unitsOnBoard,baseProtected,outpostHolder} from './types';
 import {liveAlpha,robotWorld,screenFit,toWorld} from './world';
-import {mechanismProgress,type MechanismKind} from './mechanismProgress';
+import {heavyOreProgress,mechanismProgress,type MechanismKind,type OreProgress} from './mechanismProgress';
 import {LED_COLORS} from './teamMaterials';
 
 const quad=new THREE.PlaneGeometry(1,1),anchor=new THREE.Vector3();
@@ -93,7 +93,8 @@ const fitStructure:PlateFit=(node,camera,viewport)=>node.scale.setScalar(plateSc
 const fitReadout:PlateFit=(node,camera,viewport)=>{
   const {structure,aspect}=node.userData;
   const scale=plateScale(node.position,camera,viewport,structure);
-  const height=screenFit(node.position,camera,viewport,.14,.022,.032)*.14;
+  const min=node.userData.ore?32/Math.max(1,Math.min(viewport.width,viewport.height)):.022;
+  const height=screenFit(node.position,camera,viewport,.14,min,Math.max(min,.032))*.14;
   node.scale.set(height*aspect,height,1);
   node.translateY(scale*(structure ? .37 : .32)+height*.58);
 };
@@ -229,12 +230,17 @@ function recordStrike(s:Readout,event:MatchEvent,dt:number){
   s.damage+=event.damage??0;s.hits++;s.hitAt=time;
 }
 
-function makeReadout(structure:boolean){
-  const canvas=document.createElement('canvas');canvas.width=384;canvas.height=64;
+function readoutSurface(width:number,height:number){
+  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
   const mesh=new THREE.Mesh(quad,overlayMaterial(texture));
-  mesh.visible=false;mesh.renderOrder=27;mesh.userData.structure=structure;
-  return {mesh,texture,ctx:canvas.getContext('2d')!,state:emptyReadout(),shownDamage:0,shownHits:0,shownLevel:0};
+  mesh.visible=false;mesh.renderOrder=27;mesh.userData.aspect=width/height;
+  return {mesh,texture,ctx:canvas.getContext('2d')!};
+}
+function makeReadout(structure:boolean){
+  const surface=readoutSurface(384,64);
+  surface.mesh.userData.structure=structure;
+  return {...surface,state:emptyReadout(),shownDamage:0,shownHits:0,shownLevel:0};
 }
 type Panel=ReturnType<typeof makeReadout>;
 function drawReadout(panel:Panel,hit:boolean,level:number){
@@ -322,33 +328,65 @@ export function CombatText({feed}:{feed:MutableRefObject<RenderFeed>}){
   return <group ref={group}/>;
 }
 
-// Live activation board above the rune: ring total, hits and the remaining window for each side that is activating.
+// Live activation board above the rune: score, hits and the remaining window for each side that is activating.
 export function RuneBoard({feed}:{feed:MutableRefObject<RenderFeed>}){
   const group=useRef<THREE.Group>(null),root=useRef<HTMLDivElement>(null),cells=useRef<Record<string,HTMLElement|null>>({});
   useFrame(()=>{const f=feed.current.frame,rune=f?.court.rune,node=root.current;if(!f||!rune||!node||!group.current)return;
     group.current.position.set(rune.x-f.court.width/2,rune.z+1.25,rune.y-f.court.height/2);
     const active=(['red','blue'] as const).filter(t=>f.runes?.[t]?.status==='activating');node.style.display=active.length?'flex':'none';if(!active.length)return;
     for(const team of ['red','blue'] as const){const s=f.runes[team],on=s?.status==='activating',el=cells.current[team];if(!el)continue;el.style.display=on?'flex':'none';if(!on)continue;
-      el.querySelector('b')!.textContent=`${Math.round(s.ring_sum||0)}环`;el.querySelector('small')!.textContent=`${s.hit_count||0}臂`;el.querySelector('i')!.textContent=`${runeWindow(s,f.time).left.toFixed(1)}s`;}
+      const large=s.mode==='large',window=runeWindow(s,f.time);
+      el.querySelector('b')!.textContent=large&&s.hit_count?`均环 ${(s.ring_sum/s.hit_count).toFixed(1)}`:large?'大能量':'小能量';
+      el.querySelector('small')!.textContent=`${s.hit_count||0}臂`;
+      el.querySelector('i')!.textContent=window.switching?'换靶':`${window.left.toFixed(1)}s`;}
   });
   return <group ref={group}><Html zIndexRange={[3,1]} center style={{pointerEvents:'none'}}><div ref={root} className="rune-board" style={{display:'none'}}>
     {(['red','blue'] as const).map(team=><div key={team} className={`rune-board-side ${team}`} ref={e=>{cells.current[team]=e;}}><b/><small/><i/></div>)}
   </div></Html></group>;
 }
 
-// One-shot activation emblem over the rune, with the average ring score for the large rune.
-export function RuneBurst({feed}:{feed:MutableRefObject<RenderFeed>}){
-  const group=useRef<THREE.Group>(null),seen=useRef(new Set<string>()),generation=useRef(''),[bursts,setBursts]=useState<{key:string;team:TeamId;large:boolean;rings:number|null}[]>([]);
-  useFrame(()=>{const f=feed.current.frame,rune=f?.court.rune;if(!f||!rune||!group.current)return;group.current.position.set(rune.x-f.court.width/2,rune.z,rune.y-f.court.height/2);
-    if(generation.current!==feed.current.generation){generation.current=feed.current.generation;seen.current.clear();}
-    for(const e of feed.current.events){if(e.type!=='rune_activated'||!e.team)continue;const key=e.id||`${e.tick}:${e.team}`;if(seen.current.has(key))continue;seen.current.add(key);
-      const large=(e as MatchEvent&{mode?:string}).mode==='large',result=f.runes?.[e.team],count=e.hit_count??result?.hit_count??0,sum=e.ring_sum??result?.ring_sum??0;
-      const burst={key,team:e.team,large,rings:large&&count?sum/count:null};setBursts(list=>[...list.slice(-1),burst]);window.setTimeout(()=>setBursts(list=>list.filter(b=>b.key!==key)),3200);}
+// Share the broadcast label layout so the gauge clears the HP plate even from directly overhead.
+function drawOre(ctx:CanvasRenderingContext2D,job:OreProgress){
+  const pick=job.kind==='pick',accent=pick?'#9fe86a':'#ffdc95';
+  ctx.clearRect(0,0,352,96);
+  ctx.fillStyle='rgba(6,19,30,.95)';ctx.fillRect(0,0,352,96);
+  ctx.fillStyle=accent;ctx.fillRect(0,0,7,96);
+  ctx.font=`750 38px ${FONT}`;ctx.textBaseline='middle';
+  ctx.textAlign='right';ctx.fillText(Math.round(job.progress*100)+'%',336,34);
+  ctx.fillStyle='#f0f6fa';ctx.textAlign='left';ctx.fillText(job.label,19,34,202);
+  ctx.fillStyle='#293d48';ctx.fillRect(20,65,316,17);
+  const width=316*job.progress;
+  if(width>0){
+    const gradient=ctx.createLinearGradient(20,0,20+width,0);
+    gradient.addColorStop(0,pick?'#6fd3f0':'#eba43c');gradient.addColorStop(1,accent);
+    ctx.fillStyle=gradient;ctx.fillRect(20,65,width,17);
+    ctx.save();ctx.shadowBlur=12;ctx.shadowColor=accent;ctx.fillStyle='#fff';
+    const tip=Math.min(width,5);ctx.fillRect(20+width-tip,65,tip,17);ctx.restore();
+  }
+  ctx.fillStyle='#06131e99';
+  for(let i=1;i<4;i++)ctx.fillRect(20+79*i,65,3,17);
+}
+export function OrePlate({id,feed}:{id:string;feed:MutableRefObject<RenderFeed>}){
+  const panel=useMemo(()=>{
+    const surface=readoutSurface(352,96);
+    surface.mesh.userData.ore=true;
+    return {...surface,label:'',progress:-1};
+  },[]);
+  const {mesh,texture,ctx}=panel;
+  const ref=useRef(mesh);
+  useBillboard(ref,fitReadout);
+  useEffect(()=>()=>{texture.dispose();mesh.material.dispose();},[mesh,texture]);
+  useFrame(()=>{
+    const current=feed.current,f=current.frame,r=f?.robots.find(r=>r.id===id);
+    const job=f&&r&&heavyOreProgress(f,r);
+    mesh.visible=!!job;
+    if(!job||!r)return;
+    robotWorld(current,r,liveAlpha(current),mesh.position).y+=1;
+    if(panel.label===job.label&&panel.progress===job.progress)return;
+    drawOre(ctx,job);texture.needsUpdate=true;
+    panel.label=job.label;panel.progress=job.progress;
   });
-  return <group ref={group}>{bursts.map(b=><Html key={b.key} zIndexRange={[3,1]} center style={{pointerEvents:'none'}}><div className={`rune-burst ${b.team}`}>
-    <svg viewBox="-100 -100 200 200" aria-hidden><g>{[0,1,2,3,4].map(i=><g key={i} transform={`rotate(${i*72})`}><path d="M-13 -24 L-17 -86 L17 -86 L13 -24 Z" className="arm"/><rect x="-12" y="-80" width="24" height="16" rx="3" className="lamp"/></g>)}<circle r="24" className="hub"/><circle r="11" className="core"/></g></svg>
-    {b.rings!==null&&<b>{b.rings.toFixed(1)}</b>}<span>{b.team==='red'?'红方':'蓝方'}激活{b.large?'大':'小'}能量机关！</span>
-  </div></Html>)}</group>;
+  return <primitive object={mesh} name={'ore:'+id}/>;
 }
 
 // The engineering arm's work as an AR gauge instead of a floating box: a screen-facing ring above the

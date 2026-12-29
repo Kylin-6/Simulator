@@ -154,11 +154,51 @@ fn commander_heal_and_instant_revive_buy_complete_orders_only() {
     assert_eq!(order(&mut m,"heal",json!({"remote_heal":true}))["cost"].as_f64(),Some(104.0));
     assert_eq!(m.robots[i].pending_heal,Some(16.0));
     assert_eq!(order(&mut m,"again",json!({"remote_heal":true}))["type"],"commander_refused");
-    m.robots[i].alive = false;
+    m.ground_death_2027(i);
+    m.tick += 39;
+    let early = order(&mut m,"early",json!({"revive":true}));
+    assert_eq!(early["type"],"commander_refused");
+    assert_eq!((early["cost"].as_f64(),early["fee"].as_f64()),(Some(0.0),Some(0.0)));
+    assert!(!m.robots[i].alive);
+    assert_eq!(m.teams["red"].resources,150.0);
+    m.tick += 1;
     assert_eq!(order(&mut m,"revive",json!({"revive":true}))["cost"].as_f64(),Some(150.0));
     assert!(m.robots[i].alive);
     assert_eq!(m.teams["red"].resources,0.0);
     assert_eq!(m.robots[i].instant_revives,1);
+}
+
+#[test]
+fn paid_revive_waits_two_match_seconds_after_each_death() {
+    let mut m = court();
+    let i = robot(&m, "red-3");
+    m.teams.get_mut("red").unwrap().resources = 500.0;
+    let buy = json!({"revive":true});
+    for (death, count) in [(201, 0), (401, 1)] {
+        m.tick = death;
+        m.robots[i].hp = 0.0;
+        m.ground_death_2027(i);
+        let coins = m.teams["red"].resources;
+        let spent = m.radar["red"].spent;
+        for elapsed in [0, 39] {
+            m.tick = death + elapsed;
+            m.robots[i].respawn_progress = elapsed as f64 * DT * 4.0;
+            m.rules_rpc_2027(i, &buy);
+            assert_eq!(m.events.last().unwrap()["type"], "revive_refused");
+            assert!(!m.robots[i].alive);
+            assert_eq!(m.robots[i].instant_revives, count);
+            assert_eq!(m.teams["red"].resources, coins);
+            assert_eq!(m.radar["red"].spent, spent);
+        }
+        m.tick = death + 40;
+        m.rules_rpc_2027(i, &buy);
+        m.rules_rpc_2027(i, &buy);
+        assert!(m.robots[i].alive);
+        assert_eq!(m.robots[i].hp, m.robots[i].max_hp);
+        assert_eq!(m.robots[i].instant_revives, count + 1);
+        assert_eq!(m.teams["red"].resources, coins - 100.0);
+        assert_eq!(m.radar["red"].spent, spent + 100.0);
+    }
 }
 
 #[test]

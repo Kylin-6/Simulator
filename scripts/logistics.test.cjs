@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const frameSeason=f=>f?.season==='2027'||f?.court?.name==='rmuc2027'?'2027':'2026';
 const code=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/logistics.ts'),'utf8'),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-const scope={exports:{},require:name=>name==='./types'?{frameSeason}:require(name)};
+const scope={exports:{},require:name=>name==='./types'?{frameSeason,isLeague:f=>f.court?.name==='rmul2027'}:require(name)};
 vm.runInNewContext(code,scope);
 const {logisticsOf,fpvResolutionScale,LOGISTICS_DIVISOR_HP}=scope.exports;
 const frame=(hp,patch={})=>({season:'2027',court:{name:'rmuc2027'},bases:{red:{hp,max_hp:10000},blue:{hp:10000,max_hp:10000}},...patch});
@@ -24,6 +24,9 @@ test('the divisor comes from the published season rules and falls back when abse
 
 test('2026 and incomplete snapshots keep the full first-person picture',()=>{
   assert.equal(logisticsOf({season:'2026',court:{name:'rmuc2026'},bases:{red:{hp:0,max_hp:5000}}},'red'),1);
+  assert.equal(fpvResolutionScale(frame(5000,{court:{name:'rmul2027'}}),'red'),1);
+  assert.equal(fpvResolutionScale(frame(5000),'red'),.75);
+  assert.equal(fpvResolutionScale(frame(5000),'blue'),1);
   assert.equal(logisticsOf(null,'red'),1);
   assert.equal(logisticsOf({season:'2027',court:{name:'rmuc2027'}},'red'),1);
   assert.equal(logisticsOf({season:'2027',court:{name:'rmuc2027'},bases:{red:{hp:NaN,max_hp:10000}}},'red'),1);

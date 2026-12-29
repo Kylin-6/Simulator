@@ -3,7 +3,42 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const source=fs.readFileSync(path.join(__dirname,'../frontend/src/mechanismProgress.ts'),'utf8');
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
 const context={exports:{}};vm.runInNewContext(compiled.outputText,context);
-const {mechanismProgress}=context.exports;
+const {mechanismProgress,heavyOreProgress}=context.exports;
+
+test('UC pickup uses the published arm progress and disappears in transit or on interruption',()=>{
+  const frame={court:{name:'rmuc2027'},status:'running'};
+  const r={team:'red',role:'heavy',alive:true};
+  for(const stage of ['approaching','gripping','lifting','stowing']){
+    r.unit_pickup={stage,progress:.39};
+    assert.equal(heavyOreProgress(frame,r).progress,.39);
+  }
+  for(const state of [{alive:false},{role:'engineer'},{unit_pickup:undefined},{unit_pickup:{stage:'carrying',progress:1}}])
+    assert.equal(heavyOreProgress(frame,{...r,...state}),null);
+  for(const name of ['rmul2027','rmuc2026'])assert.equal(heavyOreProgress({court:{name}},r),null);
+  assert.equal(heavyOreProgress({...frame,status:'finished'},r),null);
+});
+
+test('UC exchange separates unloading, core positioning and the total of both cores on seek',()=>{
+  const r={team:'blue',role:'heavy',alive:true,unit_pickup:{stage:'carrying',progress:1,from_bay:true}};
+  const core={stage:'unloading',difficulty:4,unload_step:2,operation_progress:.75,progress:0};
+  const frame={court:{name:'rmuc2027'},assemblies:{blue:core}};
+  const read=()=>heavyOreProgress(frame,r);
+  assert.equal(read().label,'兑矿 · 出仓');
+  assert.equal(read().progress,.75);
+  core.stage='moving';core.operation_progress=.22;
+  assert.equal(read().label,'兑矿 · 定位');
+  assert.equal(read().progress,.22);
+  core.stage='inserting';core.progress=.83;
+  assert.equal(read().progress,.83);
+  assert.equal(read().progress,.83);
+  core.progress=.16;
+  assert.equal(read().progress,.16);
+  assert.equal(heavyOreProgress(frame,{...r,team:'red'}),null);
+  for(const stage of ['idle','failed','complete']){
+    core.stage=stage;
+    assert.equal(read(),null);
+  }
+});
 
 test('a rebuilding outpost shows the authoritative ratio and the builder duration',()=>{
   const frame={outposts:{red:{hp:0,rebuild:{robot:'red-2',elapsed:2,required:5,progress:.4}}}};

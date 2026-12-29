@@ -1,6 +1,8 @@
+import {studioStrips} from './robotStrips';
+import {bindLobSight} from './lobSight';
 import {heavyAxes,type ShowClock} from './player/showMotion';
 import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
-import {useFrame} from '@react-three/fiber';
+import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {useRobotScene} from './customModels';
 import {cloneForTeam} from './teamMaterials';
@@ -39,7 +41,7 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
   useEffect(()=>lamps.dispose,[lamps]);
   useEffect(()=>core.dispose,[core]);
   const {asset,rig,ore}=useMemo(()=>{
-    const asset=cloneForTeam(source,team);
+    const asset=cloneForTeam(source,team,true);
     asset.traverse(o=>{
       if(!(o instanceof THREE.Mesh)||o.material.name!=='TeamGlow')return;
       o.material.emissive.set(team==='red'?0xff0b04:0x055cff);
@@ -47,6 +49,9 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
     });
     return {asset,rig:bindHeavyConcept(asset,unit),ore:unit.clone(true)};
   },[source,unit,team]);
+  const sight=useMemo(()=>bindLobSight(asset,true),[asset]);
+  const studio=useThree(state=>state.scene);
+  useEffect(()=>studioStrips(studio,asset,HEAVY_CONCEPT),[studio,asset]);
   const socket=useRef<THREE.Group>(null),bench=useRef<THREE.Group>(null),ball=useRef<THREE.Mesh>(null);
   const stageRef=useRef(0);
   useFrame((_,dt)=>{
@@ -54,12 +59,15 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
     const action=clock?.action,p=clock?.phase??0,cycle=Math.sin(Math.PI*p)**2;
     const joint=action?heavyAxes.indexOf(action):-1;
     const chassis=action===''||action==='底盘行驶'||action==='悬挂压缩';
-    const axis=action==='云台偏航'||action==='云台俯仰'||action==='摩擦轮'?{
+    const lob=action==='吊射瞄具';
+    const axis=action==='云台偏航'||action==='云台俯仰'||action==='摩擦轮'||lob?{
       yaw:action==='云台偏航'?.65*Math.sin(2*Math.PI*p):0,
-      pitch:.1+(action==='云台俯仰'?.26*cycle:0),
+      pitch:.1+((action==='云台俯仰'||lob) ? .26*cycle : 0),
+      lobLift:lob?cycle:0,
       spinTime:action==='摩擦轮'?p*480/482:0,
     }:undefined;
     const {stage,t,age}=previewHeavy(rig,axis?20:chassis||joint>=0?0:playhead.current,demo&&!chassis,core,axis,joint,cycle);
+    sight(lob?cycle:0);
     if(action==='兑矿'){
       // Leave the seated mineral on its pin for inspection after release.
       core.unit.visible=t>=10.45;

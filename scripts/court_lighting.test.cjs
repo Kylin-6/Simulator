@@ -11,7 +11,7 @@ function load(name,append=''){
   return scope.exports;
 }
 deps['../mobile/device']=deps['./mobile/device']=load('mobile/device.ts');
-for(const name of ['player/options','fieldOcclusion','terrain','world','robotSignals','hallCues'])deps['./'+name]=load(name+'.ts');
+for(const name of ['collisionFlashes','player/options','fieldOcclusion','terrain','world','lightStrips','robotSignals','hallCues'])deps['./'+name]=load(name+'.ts');
 const {fieldRelief}=deps['./fieldOcclusion'];
 const {setFieldSurface}=load('fieldSurfaces.ts');
 const {fieldLighting}=load('courtLighting.tsx');
@@ -79,6 +79,11 @@ test('hall and both field shaders share cues without tinting local plate spill',
       assert.equal(wall.uniforms[k],lighting.cues[k]);assert.equal(floor.uniforms[k],wall.uniforms[k]);
     }
     const src=floor.fragmentShader;
+    // Low and full lighting share the printed atlas. Filter its magnified
+    // texels before albedo grading, never the chassis spill or the HUD.
+    const filter=src.indexOf('textureLod(map,');
+    assert.ok(filter>src.indexOf('#include <map_fragment>')&&filter<src.indexOf('float chroma='));
+    assert.ok(src.includes('fwidth(vMapUv)')&&src.includes('if(closeUp>0.)'));
     assert.equal(lighting.cues.uDriverView.value,0);
     assert.ok(src.includes('if(uDriverView>0.)')&&wall.fragmentShader.includes('if(uDriverView>0.)'));
     lighting.cues.uDriverView.value=1;
@@ -100,23 +105,23 @@ test('an overheated speed module can render successive frames near the driver',(
   delete deps['@react-three/fiber'];
   const window=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x00ffff}));
   window.geometry.computeBoundingBox();
-  const display={value:1},sensor={windows:[window],display,detectorGrid:()=>({grid:new THREE.Vector3(0,0,3),pitch:1})};
-  const lighting={capacity:1,windows:new Map([['sensor',sensor]]),plates:new Map(),cues:hallCues(),update(){}};
+  const display={value:1},sensor={windows:[window],display,detectorGrid:()=>({grid:new THREE.Vector4(0,0,3,3),pitch:1})};
+  const lighting={capacity:1,windows:new Map([['sensor',sensor]]),strips:new Map(),plates:new Map(),cues:hallCues(),update(){}};
   try{
     const layer=ArmourHalos({lighting,feed:{current:{frame:{robots:[]}}}});
-    const geo=layer.props.children[1].props.geometry;
-    const halo={...THREE.ShaderLib.points,uniforms:{}};
-    layer.props.children[1].props.children.props.onBeforeCompile(halo);
+    const {geometry:geo,material:halo}=layer.props.object;
     assert.equal(halo.uniforms.uDriverView,lighting.cues.uDriverView);
-    assert.ok(halo.vertexShader.includes('gl_PointSize *= projectionMatrix'));
+    assert.equal(halo.depthWrite,false);assert.equal(halo.depthTest,true);
     assert.ok(halo.fragmentShader.includes('uDriverView'));
-    for(const level of [1,2,2,1]){
+    for(const level of [1,2,2,1,0]){
       display.value=level;
       tick();scene.onBeforeRender();
-      assert.equal(geo.drawRange.count,3);
-      for(const name of ['position','color'])
-        assert.deepEqual(geo.getAttribute(name).updateRanges,[{start:0,count:9}]);
-      assert.equal(geo.getAttribute('color').getX(0)>0,level===2);
+      assert.equal(geo.instanceCount,level?2:0);
+      if(!level)continue;
+      for(const name of ['startPoint','endPoint','across'])
+        assert.deepEqual(geo.getAttribute(name).updateRanges,[{start:0,count:6}]);
+      assert.equal(geo.getAttribute('tint').getX(0)>0,level===2);
+      assert.ok(geo.getAttribute('across').getY(0)<0&&geo.getAttribute('across').getY(1)>0);
     }
   }finally{
     for(const cleanup of cleanups.reverse())cleanup();
@@ -135,9 +140,89 @@ test('the shipped field, manifest and game rules all select the same STEP model'
   }
   const bytes=fs.readFileSync(path.join(assets,file));
   const glb=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString());
+  assert.equal(glb.nodes.find(n=>n.name==='StepFloor').extras.stepInstance,24852);
   for(const name of ['StepFloor','StepSideFaces','CADGantry19A','StepBase_red','StepBase_blue']){
     assert.ok(glb.nodes.some(n=>n.name===name),name);
   }
+});
+
+test('the STEP powder batch keeps sand and white panels distinct in both lighting paths',async()=>{
+  const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
+  const loader=new GLTFLoader().register(()=>({name:'geometryOnly',loadTexture:async()=>new THREE.Texture()}));
+  const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public/assets/map-rmuc2027-terrain.glb'));
+  const {scene}=await loader.parseAsync(Uint8Array.from(bytes).buffer,'');
+  const pigments=new Set(),materials=new Set();
+  scene.traverse(mesh=>{
+    if(!mesh.isMesh||mesh.material.name!=='Step27_Powder')return;
+    materials.add(mesh.material);
+    const {color}=mesh.geometry.attributes;
+    assert.ok(mesh.material.vertexColors&&color.normalized&&color.array instanceof Uint8Array);
+    const index=mesh.geometry.index;
+    const rgb=i=>color.array.slice(i*color.itemSize,i*color.itemSize+3).join(',');
+    for(let j=0;j<index.count;j+=3){
+      const a=rgb(index.getX(j));
+      assert.equal(a,rgb(index.getX(j+1)));
+      assert.equal(a,rgb(index.getX(j+2)));
+      pigments.add(a);
+    }
+  });
+  assert.deepEqual([...pigments].sort(),['147,147,116','255,255,255']);
+  const relief=fieldRelief(new THREE.Group(),4,2),grain=new THREE.Texture();
+  for(const m of materials){
+    const kind=setFieldSurface(m);
+    assert.equal(kind,'powder');
+    assert.equal(m.side,THREE.DoubleSide);
+    assert.equal(m.shadowSide,THREE.BackSide);
+    for(const low of [true,false]){
+      fieldLighting(1,low).bind(m,{relief,grain},kind);
+      const shader={...THREE.ShaderLib.standard,uniforms:{}};
+      m.onBeforeCompile(shader);
+      const code=shader.fragmentShader;
+      assert.ok(code.includes('vec3(147.,147.,116.)'));
+      assert.ok(code.includes('metalnessFactor*=1.-sand'));
+      assert.ok(code.includes('roughnessFactor=mix(roughnessFactor,'));
+      assert.equal(code.split('texture2D(uGrain,').length-1,1);
+      assert.equal(code.split('texture2D(aoMap,vAoMapUv)').length-1,1);
+      assert.ok(!code.includes('#include <aomap_fragment>'));
+      assert.ok(code.includes('1.-sand*min(.82,1.12*cover)'));
+      if(low){
+        assert.equal(code.split('textureLod(uRelief,').length-1,1);
+        assert.ok(code.includes('sand*joint'));
+      }else assert.ok(code.includes('floorShade(vFieldPoint,surfaceNormal,sand)'));
+    }
+  }
+  relief.map.dispose();grain.dispose();
+});
+
+test('STEP print stays on its own floor and receives light in both effect modes',()=>{
+  const relief=fieldRelief(new THREE.Group(),4,2),grain=new THREE.Texture();
+  for(const low of [true,false]){
+    const lighting=fieldLighting(1,low),keys=new Set();
+    for(const [kind,stepFloor] of [['rubber',true],['rubber',false],['aggregate',true]]){
+      const material=new THREE.MeshStandardMaterial();
+      lighting.bind(material,{relief,grain,stepFloor},kind);
+      keys.add(material.customProgramCacheKey());
+      const shader={...THREE.ShaderLib.standard,uniforms:{}};
+      material.onBeforeCompile(shader);
+      const code=shader.fragmentShader,print=code.indexOf('float floorY=');
+      assert.equal(print>=0,stepFloor&&kind==='rubber');
+      const rubberGrain=code.indexOf('dot(grain,vec3(.86,.43,.12))+.13*wear');
+      assert.equal(rubberGrain>=0,kind==='rubber');
+      assert.equal(code.includes('float paintGrain='),print>=0);
+      if(print>=0){
+        const clean=code.indexOf('float cleanMat='),coverage=code.indexOf('float aa=');
+        assert.ok(clean>print&&clean<code.indexOf('float chroma='));
+        assert.ok(clean<rubberGrain&&rubberGrain<coverage&&coverage<code.indexOf('vec3 spill='));
+        assert.ok(code.includes('ink*paintGrain'));
+        // #24852: three 40 mm bars at 201 mm pitch on the inner side of each base.
+        assert.equal(code.split('float inner=abs(row-.201*clamp(round(row/.201),-1.,1.))-.020;').length-1,1);
+        assert.ok(code.includes('fwidth(white)')&&code.includes('fwidth(teamInk)'));
+      }
+      material.dispose();
+    }
+    assert.equal(keys.size,3);
+  }
+  relief.map.dispose();grain.dispose();
 });
 
 test('relief follows the sloped floor and the top of transformed fixed solids only',()=>{
@@ -191,6 +276,7 @@ test('the measured field shades the floor and paint together and scatters highli
     assert.ok(code.includes('outgoingLight*=floorShade'));
     assert.ok(code.indexOf('outgoingLight*=floorShade')<code.indexOf('outgoingLight+=spill'));
     assert.equal(code.includes('reflectedLight.directSpecular*='),rubber);
+    assert.equal(code.includes('textureLod(map,'),rubber);
     assert.equal(code.includes('texture2D(uGrain,'),rubber||name==='MeasuredKerb'||name==='MeasuredSide');
   }
   relief.map.dispose();grain.dispose();
@@ -213,7 +299,7 @@ test('low effects retain contact and team spill with no per-lamp uniforms or dyn
   const feed={paused:true,frame:{time:0,court:{width:4,height:2,terrain:[]},robots:[robot]}};
   const lamp=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x0000ff}));
   lighting.plates.set(robot.id,[lamp]);
-  lighting.rigs.set(robot.id,new THREE.Group());
+  lighting.windows.set(robot.id,{reader:lamp});
   lighting.update(feed);
   assert.equal(uGroundCount.value,1);
   assert.equal(uGroundCentre.value[0].w,-.35);
@@ -267,35 +353,48 @@ test('ground light follows posed lamps, cuts out with the plate, and retains unp
 });
 
 
-test('FI02: four recessed windows use the plate diffuser and follow the chassis',()=>{
-  const {signalGeometry,readerPower,reader}=deps['./robotSignals'];
-  const g=signalGeometry(1),root=new THREE.Group();
-  root.position.set(4,.18,-3);root.rotation.y=Math.PI/2;root.updateMatrixWorld();
-  const r={role:'sentry',team:'blue',alive:true,invulnerable:true,last_raw_zones:[]};
-  const plate=new THREE.MeshStandardMaterial({emissive:'#407bff',color:'#023895',emissiveIntensity:1.85});
-  const points=[];
-  const draw=()=>{
-    points.length=0;
-    g.draw(root,r,0,plate,(p,color,k)=>{
-      assert.equal(color,plate.emissive);assert.equal(k,plate.emissiveIntensity);
-      points.push(root.worldToLocal(p.clone()));
-    });
-    g.end();
-    return g.geometry.drawRange.count;
-  };
-  assert.equal(draw(),10*6);
-  assert.equal(points.length,12);
-  for(const p of points){
-    assert.ok(Math.abs(p.y-reader.y)<1e-6);
-    assert.ok(Math.abs(Math.abs(p.x)-reader.x)<1e-6||Math.abs(Math.abs(p.z)-reader.z)<1e-6);
+test('FI02 lenses drive local halos and floor reflection, including offsets and power loss',()=>{
+  const {readerPower}=deps['./robotSignals'];
+  const {chassisLighting}=load('teamMaterials.ts');
+  const lighting=fieldLighting(1),floor=new THREE.MeshStandardMaterial(),grain=new THREE.Texture();
+  const relief=fieldRelief(new THREE.Group(),4,2);
+  lighting.bind(floor,{relief,grain},'rubber');
+  const shader={...THREE.ShaderLib.standard,uniforms:{}};
+  floor.onBeforeCompile(shader);
+  const {uReader,uReaderOffset}=shader.uniforms;
+  const root=new THREE.Group(),mount=new THREE.Group();
+  root.add(mount);mount.name='FI02';mount.position.set(-.11,.1,0);mount.rotation.y=Math.PI/2;
+  const plate=new THREE.MeshStandardMaterial({name:'TeamGlow',emissive:'#407bff',color:'#023895',emissiveIntensity:1.85});
+  const lens=new THREE.Mesh(new THREE.BoxGeometry(),plate.clone());
+  lens.name='FI02Windows';mount.add(lens);root.add(new THREE.Mesh(lens.geometry,plate));
+  root.updateMatrixWorld();
+  const r={id:'blue-7',role:'sentry',team:'blue',x:2,y:1,z:0,radius:.35,alive:true,grounded:true,last_raw_zones:[]};
+  const feed={paused:true,frame:{time:.25,court:{width:4,height:2,terrain:[]},robots:[r]}};
+  const lights=chassisLighting(root);
+  assert.equal(lights.reader,lens);
+  lighting.windows.set(r.id,lights);
+  function update(){
+    lights.power(r.alive);
+    lights.flash(.25,0,readerPower(r,.25));
+    lighting.update(feed);
+    return uReader.value[0].w;
   }
-  assert.equal(readerPower(r,.25),1);
+  assert.equal(update(),1);
+  assert.equal(lens.material.emissiveIntensity,plate.emissiveIntensity);
+  assert.ok(Math.abs(uReader.value[0].z-.1)<1e-6);
+  assert.ok(Math.abs(uReader.value[0].y+1)<1e-6);
+  assert.ok(Math.abs(uReaderOffset.value[0].x+.11)<1e-6);
   r.last_raw_zones=['blue_base'];
-  assert.ok(readerPower(r,.25)<readerPower(r,0));
-  r.alive=false;assert.equal(draw(),6*6);assert.equal(points.length,0);
-  r.alive=true;r.role='aerial';assert.equal(draw(),0);
-  r.role='sentry';root.visible=false;assert.equal(draw(),0);
-  g.geometry.dispose();plate.dispose();
+  assert.equal(update(),.24);
+  assert.equal(lens.material.emissiveIntensity,plate.emissiveIntensity*.24);
+  assert.equal(update(),.24);
+  r.alive=false;assert.equal(update(),0);assert.equal(lens.material.emissiveIntensity,0);
+  assert.equal(lens.visible,true);
+  r.alive=true;r.last_raw_zones=[];assert.equal(update(),1);
+  assert.equal(lens.material.emissiveIntensity,plate.emissiveIntensity);
+  root.visible=false;assert.equal(update(),0);
+  root.visible=true;r.role='aerial';assert.equal(update(),0);
+  relief.map.dispose();grain.dispose();floor.dispose();lens.geometry.dispose();lens.material.dispose();plate.dispose();
 });
 
 test('the 17 mm tracer emits only the moving projectile with no chassis-space glow',()=>{

@@ -48,6 +48,9 @@ impl Engine {
             r.heading=heading; r.aim=aim; r.pitch=pitch; r.ammo=ammo;
             r.a234_trim_yaw=None; r.tdt_major_yaw=None; r.taurus_trim_yaw=None;
             r.quaternion=[0.0,0.0,(heading/2.0).sin(),(heading/2.0).cos()];
+            if let Some(world) = &self.physics {
+                world.seat_training_wheels(&self.court, index, r);
+            }
         }
         self.physics=Some(physics::PhysicsWorld::new(&self.court,&self.robots,&config().robot_designs));
         Ok(())

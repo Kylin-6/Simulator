@@ -7,6 +7,7 @@ import {useInterfaceFeedback} from './interfaceFeedback';
 import {modelSound} from './interactionSound';
 import {RobotGallery} from './player/RobotGallery';
 import {Hangar} from './player/Hangar';
+import {stageHint} from './player/StageControls';
 import {useReducedMotion} from './RobotPreview';
 import {Assembly} from './player/Assembly';
 import {formation,leagueCatalog,planKey,savedPlan,playerHardware,roleTitle,type Catalog,type Hardware,type Plan} from './player/formation';
@@ -48,6 +49,7 @@ export function Launcher(){
   const [discovery,setDiscovery]=useState(false);
   const [localMode,setLocalMode]=useState<'legacy'|'local'|'host'>('local');
   const [multiplayer,setMultiplayer]=useState(()=>!webBuild&&location.hash==='#multiplayer');
+  const [spectate,setSpectate]=useState(false);
   const [editing,setEditing]=useState<TeamId>();
   const [preview,setPreview]=useState<number>();
   const [inspect,setInspect]=useState(false);
@@ -56,6 +58,12 @@ export function Launcher(){
   const [session,setSession]=useState<Session>(),[error,setError]=useState(''),[pending,setPending]=useState(false);
   const [reload,setReload]=useState(0),[showIndex,setShowIndex]=useState(0),[dialog,setDialog]=useState<MenuKind|'competition'>();
   const startButton=useRef<HTMLButtonElement>(null);
+  const galleryButton=useRef<HTMLButtonElement>(null);
+  const wasInspecting=useRef(false);
+  useLayoutEffect(()=>{
+    if(wasInspecting.current&&!inspect)galleryButton.current?.focus({preventScroll:true});
+    wasInspecting.current=inspect;
+  },[inspect]);
   const [sound,setSound]=useState(()=>{try{return localStorage.getItem('soul.player.sound.v1')!=='off';}catch{return true;}});
   const [hud,setHud]=useState(()=>{
     try{const v=Number(localStorage.getItem('soul.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
@@ -113,6 +121,7 @@ export function Launcher(){
   const navigate=useCallback((to:Route)=>{
     if(locked.current)return;
     if(audio.enabled)audio.disableMatch();
+    if(to==='home')setSpectate(false);
     setArrival(false);setInspect(false);setEditing(undefined);setPreview(undefined);setError('');setSession(undefined);setRoute(to);
     history.replaceState(null,'',location.pathname+location.search+(to==='home'?'':'#'+(to==='seat'?'drive':to)));
   },[audio]);
@@ -199,7 +208,7 @@ export function Launcher(){
         // The browser would also send this Enter to the newly focused mode.
         e.preventDefault();
         if(e.isTrusted)audio.ui('confirm');
-        if(route==='seat')void launch(startSeries(formation(plan,catalog),format));
+        if(route==='seat')void launch(startSeries(formation(plan,catalog,spectate),format));
         else openModes();
       }
       if(route==='home'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
@@ -237,7 +246,7 @@ export function Launcher(){
   const settingsTitle=tr('游戏设置','遊戲設定','Settings','設定');
   const soundTitle=sound?tr('关闭游戏声音','關閉遊戲聲音','Mute','ミュート'):tr('开启游戏声音','開啟遊戲聲音','Unmute','ミュート解除');
   const settingsButton=<button title={settingsTitle} aria-label={settingsTitle} onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>{settingsTitle}</span></button>;
-  const menu=dialog==='competition'?<CompetitionMenu league={league} close={()=>{
+  const menu=dialog==='competition'?<CompetitionMenu league={league} catalog={catalog} standard={standard} leaguePlan={leaguePlan} close={()=>{
     setDialog(undefined);startButton.current?.focus({preventScroll:true});
   }} choose={value=>{
     setLeague(value);setDialog(undefined);navigate('seat');
@@ -285,10 +294,10 @@ export function Launcher(){
         <p>{tr('机器人对抗模拟器','機器人對抗模擬器','Robot combat simulator','ロボット対戦シミュレーター')}</p>
       <nav className="bay-modes" aria-label={tr('主菜单','主選單','Main menu','メインメニュー')}>
         <button className="bay-action" ref={startButton} aria-haspopup="dialog" onClick={openModes}><Gamepad2/><strong>{tr('开始游戏','開始遊戲','Start game','ゲーム開始')}</strong><kbd aria-hidden="true">ENTER</kbd><ArrowRight/></button>
-          {!webBuild&&<button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>}
+          {!webBuild&&<button className="bay-action bay-network" aria-haspopup="dialog" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><ArrowRight/></button>}
           {webBuild&&<button className="bay-action bay-network" onClick={()=>location.assign('https://111.170.46.186:62719/')}><Network/><strong>{tr('线上房间','線上房間','Online room','オンライン対戦')}</strong><ArrowRight/></button>}
           {!webBuild&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}
-          <button onClick={()=>setInspect(true)}><ScanLine/><strong>{tr('机体档案','機體資料','Robots','機体情報')}</strong><ChevronRight/></button>
+          <button ref={galleryButton} onClick={()=>setInspect(true)}><ScanLine/><strong>{tr('机体档案','機體資料','Robots','機体情報')}</strong><ChevronRight/></button>
           {webBuild&&<button onClick={backToSite}><ArrowLeft/><strong>{siteLabel}</strong></button>}
       </nav>
     </main>
@@ -300,12 +309,12 @@ export function Launcher(){
       <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
     <div className="bay-bottom"><span><i/>{webBuild?tr('网页版 · 单人训练与联机','網頁版 · 單人訓練與連線','Web play','ブラウザ版'):offline?tr('离线训练 · 简易 AI','離線訓練 · 簡易 AI','Offline practice','オフライン練習'):localMode==='legacy'?tr('旧版单人服务','舊版單人服務','Legacy server','旧サーバー'):tr('本机单人模式','本機單人模式','Local game','ローカル対戦')}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
-      <span><RotateCw size={15}/>{tr('拖动旋转与俯仰','拖曳旋轉與俯仰','Drag to orbit','ドラッグで視点移動')}</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>{tr('切换机体','切換機體','Switch robot','機体切替')}</span>}</div></>:
+      <span><RotateCw size={15}/>{stageHint(!touch)}</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>{tr('切换机体','切換機體','Switch robot','機体切替')}</span>}</div></>:
       <Assembly catalog={catalog} team={team} setEditing={setEditing} plan={plan} setPlan={setPlan} focus={focus}
         preview={preview} setPreview={setPreview} sound={id=>audio.ui(modelSound(id))}
-        pending={pending||!!dialog||pickingCrew} start={()=>void launch(startSeries(formation(plan,catalog),format))}/>}
+        pending={pending||!!dialog||pickingCrew} spectate={spectate} setSpectate={setSpectate} start={()=>void launch(startSeries(formation(plan,catalog,spectate),format))}/>}
     {error&&<button className="bay-error" role="alert" onClick={()=>setError('')}>{error}　×</button>}
-    {pending&&<Loading message={tr('正在部署双方阵容','正在部署雙方陣容','Deploying teams','両チームを配置中')} detail={rules.label+"　/　"+pilot.seat+" 号"}/>}
+    {pending&&<Loading message={tr('正在部署双方阵容','正在部署雙方陣容','Deploying teams','両チームを配置中')} detail={rules.label+"　/　"+(spectate?"纯观战":pilot.seat+" 号")}/>}
     {arrival&&!reduced&&<button className="soul-arrival" aria-label={tr('跳过片头','跳過片頭','Skip intro','スキップ')} onClick={()=>setArrival(false)}
       onAnimationEnd={event=>{if(event.target===event.currentTarget)setArrival(false);}}>
       <TeamCover/><span className="soul-skip">{tr('跳过片头','跳過片頭','Skip intro','スキップ')}<ChevronRight size={16}/></span>

@@ -309,9 +309,70 @@ fn queue_rune_shot(m: &mut Engine, team: &str, offset: f64) {
 }
 
 fn rune_shot(m: &mut Engine, team: &str, offset: f64) {
+    if m.runes[team].relight_at.is_some() {
+        m.tick += 4;
+        m.update_rune_motor();
+    }
     queue_rune_shot(m, team, offset);
     m.micro_dt = physics::PHYSICS_DT;
     m.fly_projectiles(m.rune_angle, 0.);
+}
+
+#[test]
+fn rune_blackout_blocks_scoring_and_lock_until_the_next_real_light() {
+    let mut m = Engine::new(42, 420., "rmuc2027").unwrap();
+    m.start_rune_2027("red");
+    let arm = m.runes["red"].lit[0];
+    queue_rune_shot(&mut m, "red", 0.);
+    let shot = m.projectiles.pop().unwrap();
+    let speed = [shot.vx, shot.vy, 0.];
+    let pos = m.rune_target_points("red")[arm];
+    m.rulebook_rune_hit(&shot, arm, pos, 0., speed);
+    assert_eq!(m.runes["red"].relight_at, Some(0.2));
+    for tick in 1..4 {
+        m.tick = tick;
+        m.update_rune_motor();
+        assert!(m.rune_snapshots()["red"]["targets"].as_array().unwrap().iter().all(|t| t["lit"] == false));
+        m.rulebook_rune_hit(&shot, arm, pos, 0., speed);
+        assert_eq!(m.events.last().unwrap()["detected"], false);
+        assert_eq!(m.runes["red"].hit_count, 1);
+    }
+    m.tick = 4;
+    m.update_rune_motor();
+    let r = &m.runes["red"];
+    assert_eq!(r.hit_deadline, 2.7);
+    assert_eq!(r.lit.len(), 1);
+    assert!(!r.lit.contains(&arm));
+    m.rulebook_rune_hit(&shot, arm, pos, 0., speed);
+    assert_eq!(m.events.last().unwrap()["reason"], "unlit");
+    assert_eq!(m.runes["red"].hit_count, 0);
+    assert!(m.runes["red"].lit.is_empty());
+    assert_eq!(m.runes["red"].started, 0.);
+}
+
+#[test]
+fn rune_secondary_window_ignores_double_detection_but_not_a_later_wrong_arm() {
+    let mut m = Engine::new(42, 420., "rmuc2027").unwrap();
+    m.tick = 3600;
+    m.runes.get_mut("red").unwrap().large_chances = 1;
+    m.start_rune_2027("red");
+    let arm = m.runes["red"].lit[0];
+    let pos = m.rune_target_points("red")[arm];
+    queue_rune_shot(&mut m, "red", 0.);
+    let shot = m.projectiles.pop().unwrap();
+    let speed = [shot.vx, shot.vy, 0.];
+    m.rulebook_rune_hit(&shot, arm, pos, 0., [0.; 3]);
+    assert_eq!(m.events.last().unwrap()["detected"], false);
+    m.rulebook_rune_hit(&shot, arm, pos, 0., speed);
+    assert_eq!(m.events.last().unwrap()["valid"], true);
+    m.rulebook_rune_hit(&shot, arm, pos, 0., speed);
+    assert_eq!(m.events.last().unwrap()["detected"], false);
+    assert_eq!(m.runes["red"].lit.len(), 1);
+    assert_eq!(m.runes["red"].pair_deadline, 181.);
+    m.tick += 1;
+    m.rulebook_rune_hit(&shot, arm, pos, 0., speed);
+    assert_eq!(m.events.last().unwrap()["reason"], "unlit");
+    assert_eq!(m.runes["red"].hit_count, 0);
 }
 
 #[test]
@@ -415,6 +476,10 @@ fn rune_grants_accumulate_and_a_held_request_spends_one_chance() {
     m.tick += 20;
     m.update_rune_motor();
     assert_eq!(m.runes["red"].rounds, 1);
+    assert!(m.runes["red"].lit.is_empty());
+    m.tick += 4;
+    m.update_rune_motor();
+    assert_eq!(m.runes["red"].lit.len(), 2);
     m.tick += 50;
     m.update_rune_motor();
     let r = &m.runes["red"];
@@ -473,7 +538,7 @@ fn rune_fifth_group_first_hit_before_deadline_earns_the_buff() {
     m.tick = 3600;
     m.runes.get_mut("blue").unwrap().large_chances = 1;
     m.start_rune_2027("blue");
-    m.tick += 390;
+    m.tick += 374; // Four 200 ms group changes, then the fifth hit at 19.5 s.
     m.update_rune_motor();
     for _ in 0..9 { rune_shot(&mut m, "blue", 0.0); }
     m.tick += 10;

@@ -99,6 +99,7 @@ impl Heavy {
             self.centering = false;
             out["revive"] = json!(
                 !yes(&r["red_card"]) && t < 330.
+                    && rmuc_sim::paid_revive_ready(t, n(&r["death_time"]))
                     && n(&eco["resources"]) >= (t / 60.).ceil() * 80. + n(&r["level"]) * 20. + 100.
             );
             return out;

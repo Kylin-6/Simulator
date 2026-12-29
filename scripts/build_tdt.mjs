@@ -1,4 +1,5 @@
 import {fitWheels} from './drive_wheels.mjs'
+import {withReader} from './bake_fi02.mjs'
 // Reproduce the game TDT model and 120 Hz folding envelope from the reviewed rig.
 import {writeFileSync} from 'node:fs'
 import * as T from 'three'
@@ -54,5 +55,5 @@ root.traverse(o=>{
 root.updateMatrixWorld(true)
 globalThis.FileReader=class{async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}}
 const bytes=await new GLTFExporter().parseAsync(root,{binary:true,trs:true})
-writeFileSync(new URL('../frontend/public/assets/rm27/TDT.glb',import.meta.url),fitWheels(bytes,2774))
+writeFileSync(new URL('../frontend/public/assets/rm27/TDT.glb',import.meta.url),withReader(fitWheels(bytes,2774),'/assets/rm27/TDT.glb'))
 console.log(bytes.byteLength,heights[0],heights.at(-1))

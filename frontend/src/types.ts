@@ -1,6 +1,6 @@
 import type {AgentInfo} from './agents';
 export type ControlMode = 'team' | 'robot' | 'squad' | 'distributed' | 'adaptive';
-export const MODE_LABELS: Record<ControlMode,string> = {team:'全队统筹',robot:'单机专精',squad:'单机专精组队',distributed:'多机协同',adaptive:'自由适配'};
+export const MODE_LABELS: Record<ControlMode,string> = {team:'全队统筹',robot:'单机专精',squad:'单机专精组队',distributed:'多机协同',adaptive:''};
 // Rules seasons: each has its own field, roster and construction rules (config/rules.json seasons).
 export type Season='2026'|'2027';
 export const DEFAULT_SEASON:Season='2027';
@@ -57,7 +57,7 @@ export interface MatchEvent {
   coins?:number;amount?:number;remote?:boolean;
   fired?:number;
   armor?:import('./player/armorState').ArmorImpact;
-  ring?:number;min_ring?:number;distance_m?:number;hit_count?:number;ring_sum?:number;
+  mode?:string;detected?:boolean;ring?:number;min_ring?:number;distance_m?:number;hit_count?:number;ring_sum?:number;
   type:string;tick:number;slots?:number[]|null;control?:string;position?:string;disabled?:boolean;consecutive_timeouts?:number;instant?:boolean;cost?:number;time?:number;id?:string;target?:string;x?:number;y?:number;z?:number;robot?:string;killer?:string;team?:TeamId;role?:Role;zone?:string;message?:string;reason?:string;branch?:string;damage?:number;angle?:number;pitch?:number;radius?:number;winner?:TeamId|null;target_team?:TeamId;weakspot?:boolean;impulse_n_s?:number;muzzle_origin?:boolean;
   request_id?:string;kind?:string;fee?:number;
   // Optional outgoing velocity of the spent ball, in court coordinates (m/s).
@@ -67,7 +67,7 @@ export interface MatchEvent {
   source?:string;drone?:string;by?:string;valid?:boolean}
 export interface Projectile {id:number;team:TeamId;source:string;role:Role;x:number;y:number;z:number;vx:number;vy:number;vz:number;radius:number;remaining:number;damage:number}
 export interface RebuildProgress {robot:string;elapsed:number;required:number;progress:number}
-export interface Structure {step_base_armor?:boolean;x:number;y:number;hp:number;max_hp:number;radius:number;owner?:TeamId|null;z?:number;armor_open?:boolean;armor_open_progress?:number;armor_plates?:{center:number[];normal:number[];width:number;height:number;heavy_only:boolean;weakspot:boolean}[];shield_hp?:number;rotation?:number;yaw?:number;rotation_stopped?:boolean;ever_destroyed?:boolean;rebuild?:RebuildProgress|null}
+export interface Structure {step_base_armor?:boolean;x:number;y:number;hp:number;max_hp:number;radius:number;owner?:TeamId|null;z?:number;armor_open?:boolean;armor_open_progress?:number;armor_plates?:{face:number;center:number[];normal:number[];width:number;height:number;heavy_only:boolean;weakspot:boolean}[];shield_hp?:number;rotation?:number;yaw?:number;rotation_stopped?:boolean;ever_destroyed?:boolean;rebuild?:RebuildProgress|null}
 export interface Terrain{x:number;y:number;w:number;h:number;kind:string;elevation:number;direction:number;axis:string;speed_multiplier:number;polygon?:number[][];ramp_start?:number[];ramp_end?:number[];base_elevation?:number;edge_ramp_m?:number;bump_pitch?:number;bump_height?:number;profile_m?:[number,number][];plane_m?:[number,number,number];id?:string}
 export interface ControlPosition{owner:TeamId;kind:'outpost'|'base';zones:string[];controller:TeamId;control:'full'|'temporary';progress:number;active:TeamId[]}
 export interface Court{name:string;width:number;height:number;asset:string;layout_revision?:string;season?:Season;floor_slope_deg?:number;hangars?:Record<TeamId,{x:number;y:number;z:number;yaw:number}>;structure_assets?:{base:string;outpost:string;rune?:string;core?:string};rune?:{x:number;y:number;z:number;axis_yaw?:number;face_offset_m?:number;arm_radius_m?:number};assembly_frames?:Record<TeamId,{origin:number[];x_axis:number[];y_axis:number[];z0_m:number;initial_pose:number[]}>;obstacles:{id?:string;x:number;y:number;w:number;h:number;height:number;kind:string;rotation?:number;bottom?:number}[];terrain:Terrain[];zones:{id:string;x:number;y:number;radius:number;polygon?:number[][]}[]}
@@ -104,14 +104,13 @@ export interface Frame {
   adaptive_armor?:import('./player/armorState').ArmorState;
   simulation_assumptions?:{ground_camera_fov_deg?:{horizontal:number;vertical:number}};
   api_version:number;engine:string;rules:string;season?:Season;positions?:Record<string,ControlPosition>;tick:number;time:number;dt:number;remaining:number;duration:number;seed:number;outposts:Frame['bases'];runes:Record<TeamId,any>;assemblies:Record<TeamId,any>;rulebook_rules:any;roster?:number[]|Record<TeamId,number[]>;status:'ready'|'running'|'finished';winner:TeamId|null;reason:string|null;court:Court;robots:Robot[];robot_models?:Record<string,RobotHardware>;bases:Record<TeamId,Structure>;teams:Record<TeamId,{resource_units?:ResourceUnit[];resource_target?:string|null;score:number;resources:number;kills:number;captured_seconds:number;control?:number|null;attack_damage?:number;launcher_unlock_s?:number|null;completed_difficulties?:number[];next_tech_income?:number;tech_income?:number;purchased_17?:number;purchased_42?:number}>;zones:Record<string,{owner:TeamId|null;progress:number;contested:boolean;capture?:Record<TeamId,number>;occupants?:string[]}>;projectiles:Projectile[];events:MatchEvent[]}
-export interface Metadata {driver?:{players?:import('./player/transport').LanPlayer[];season:Season;team:TeamId;slot:number;lineup:TeamLineup};battle_settings?:Record<string,number>;save_mp4?:boolean;match_mode?:'standard'|'deck';season?:Season;roster?:number[]|Record<TeamId,number[]>;lineups?:Record<TeamId,{slot:number;model:number}[]>;team_lineup?:TeamLineup;red_lineup?:TeamLineup;blue_lineup?:TeamLineup;seed:number;duration:number;map:string;dt?:number;match_id?:string;engine?:string;rules?:string;teams:Record<TeamId,{name:string;version:string;mode:ControlMode;agent?:AgentInfo|null;display_name?:string;cards?:{name:string;version:string;model:number;agent?:AgentInfo|null}[]}>;
+export interface Metadata {driver?:{spectate?:boolean;players?:import('./player/transport').LanPlayer[];season:Season;team:TeamId;slot:number;lineup:TeamLineup};battle_settings?:Record<string,number>;save_mp4?:boolean;match_mode?:'standard'|'deck';season?:Season;roster?:number[]|Record<TeamId,number[]>;lineups?:Record<TeamId,{slot:number;model:number}[]>;team_lineup?:TeamLineup;red_lineup?:TeamLineup;blue_lineup?:TeamLineup;seed:number;duration:number;map:string;dt?:number;match_id?:string;engine?:string;rules?:string;teams:Record<TeamId,{name:string;version:string;mode:ControlMode;agent?:AgentInfo|null;display_name?:string;cards?:{name:string;version:string;model:number;agent?:AgentInfo|null}[]}>;
   sentry_modes?:Partial<Record<TeamId,SentryMode>>;sentry_manual_confirmation?:Partial<Record<TeamId,boolean>>;
   // Per deployed robot: the agent that generated its strategy, keyed by deployment slot.
   agents?:Record<TeamId,Record<string,AgentInfo&{strategy?:string}>>;
   // Uploaded robot appearances, keyed by hardware model number.
   skins?:Record<TeamId,Record<string,RobotSkin>>}
 export interface Prematch {skipped?:boolean;confirmed?:boolean;stage:'self_check'|'countdown';remaining:number;duration:number;lineup?:boolean;sample?:number;outside?:boolean;
-  technical_pause?:{team:TeamId;remaining:number};
   profiles?:Record<string,Record<string,{hp?:number;power_w?:number;max_heat?:number;cooling?:number}>>;
   selection?:{chassis:'hp'|'power';weapon:'burst'|'cooling'}|'melee'|'ranged'|null}
 export interface ServerState {input_ack?:{sequence:number;tick:number};base_revision?:number;wireChars?:number;jitterMs?:number;loading?:{loaded:number;total:number};frame:Frame;revision:number;paused:boolean;speed:number;error:string|null;metadata:Metadata|null;sandbox:string;match_id:string|null;events:MatchEvent[];busy:boolean;prematch?:Prematch|null;strategy_version?:string|null}

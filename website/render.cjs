@@ -1,5 +1,6 @@
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path');
-const models={'2734':'rm27/NJUST.glb','2774':'rm27/TDT.glb','2735':'rm27/ORIGIN.glb'};
+const catalog=require('../player/catalog.json')['drive/models'];
+const models=Object.fromEntries(catalog.seasons['2027'].legal_models.map(id=>[id,catalog.models[id].asset]));
 (async()=>{
 const b=await chromium.launch({channel:'msedge',args:['--enable-unsafe-swiftshader']});
 try {
@@ -20,7 +21,7 @@ const {RoomEnvironment}=await import('/node_modules/three/examples/jsm/environme
 const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
 renderer.setSize(1300,1050);
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(29,1300/1050,.001,1000);
-const model=(await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/frontend/public/assets/'+name)).scene;
+const model=(await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/frontend/public'+name)).scene;
 scene.add(model);
 const pm=new T.PMREMGenerator(renderer);scene.environment=pm.fromScene(new RoomEnvironment(),.04).texture;
 scene.environmentIntensity=.38;
@@ -40,7 +41,7 @@ camera.updateProjectionMatrix();camera.projectionMatrix.elements[8]=mid.x*camera
 renderer.render(scene,camera);
 const src=renderer.domElement.toDataURL('image/webp',.94);renderer.dispose();renderer.forceContextLoss();return src;
 },{id,name});
-fs.writeFileSync('build/site/'+id+'.webp',Buffer.from(data.split(',')[1],'base64'));console.log(id,data.length)
+fs.writeFileSync('website/media/'+id+'.webp',Buffer.from(data.split(',')[1],'base64'));console.log(id,data.length)
 }
 }finally{await b.close()}
 })()

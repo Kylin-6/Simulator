@@ -44,9 +44,9 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
   let input:PilotAction|undefined,stamp=0,tap=false,jump:PilotAction['jump'],order:PilotAction['buy_ammo'];
   const orders:Order[]=[];
   let profile:PerformanceProfile|undefined,outside=false;
-  const intro=league?180:introSeconds(frame.robots.length);
+  const intro=introSeconds(frame.robots.length);
   let stage:Prematch|undefined={stage:'self_check',duration:intro,remaining:intro,lineup:true};
-  const check=()=>{stage={stage:'self_check',duration:15,remaining:15,lineup:false,profiles};};
+  const check=()=>{if(plan.spectate)return countdown();stage={stage:'self_check',duration:15,remaining:15,lineup:false,profiles};};
   const countdown=()=>{stage={stage:'countdown',duration:5,remaining:5,sample:0};};
   const clear=()=>{input=undefined;tap=false;jump=undefined;order=undefined;orders.length=0;};
   function publish(error:string|null=null){
@@ -78,10 +78,6 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     const count=clock.take(performance.now(),stage?Math.min(budget,Math.max(1,Math.round(stage.remaining/frame.dt))):budget);
     if(!count){schedule();return;}
     if(stage?.stage==='self_check'){
-      if(stage.technical_pause&&stage.technical_pause.remaining>0){
-        stage.technical_pause.remaining=Math.max(0,stage.technical_pause.remaining-count*frame.dt);
-        publish();schedule();return;
-      }
       stage.remaining=Math.max(0,stage.remaining-count*frame.dt);
       if(stage.remaining<.001){if(stage.lineup)check();else countdown();}
       publish();schedule();return;
@@ -94,7 +90,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       if(stage.remaining<=0)stage=undefined;
       publish();schedule();return;
     }
-    const robot=me(),driving=robot.role!=='aerial';
+    const robot=me(),driving=!plan.spectate&&robot.role!=='aerial';
     const commands:Record<TeamId,Record<string,unknown>>={red:{},blue:{}};
     const held:Record<TeamId,Record<string,unknown>>={red:{},blue:{}};
     if(driving){
@@ -164,12 +160,6 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       switch(command){
         case 'stop':close();return;
         case 'ready':ready=true;clock.reset(performance.now());break;
-        case 'technical_pause':
-          if(league&&stage?.lineup&&stage.remaining>15&&!stage.technical_pause&&(plan.rmul_series?.pauses[team]??0)<2){
-            stage.technical_pause={team,remaining:120};
-            clock.reset(performance.now());
-          }
-          break;
         case 'skip_prematch':if(stage?.lineup){check();clock.reset(performance.now());}break;
         case 'profile':if(stage?.stage==='self_check'){profile=value;stage.selection=value;}break;
         case 'confirm_profile':if(stage?.stage==='self_check'&&!stage.lineup){countdown();clock.reset(performance.now());}break;

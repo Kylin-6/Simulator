@@ -3,7 +3,7 @@ use serde_json::json;
 
 #[test]
 fn deck_models_are_independent_from_deployment_ids() {
-    let lineups = [
+    let lineups = || [
         (
             "red".into(),
             vec![
@@ -15,7 +15,7 @@ fn deck_models_are_independent_from_deployment_ids() {
         ("blue".into(), vec![Deployment { slot: 1, model: 2762 }]),
     ]
     .into();
-    let mut engine = Engine::new_with_lineups(42, 1.0, "rmuc2027", Some(lineups)).unwrap();
+    let mut engine = Engine::new_with_lineups(42, 1.0, "rmuc2027", Some(lineups())).unwrap();
     assert_eq!(engine.robots.len(), 4);
     assert_eq!(engine.robots[0].design_slot(), 2733);
     assert_eq!(engine.robots[1].design_slot(), 305);
@@ -28,6 +28,24 @@ fn deck_models_are_independent_from_deployment_ids() {
     assert_eq!(obs["controlled_ids"], json!(["8"]));
     assert_eq!(obs["robots"].as_array().unwrap().len(), 3);
     assert_eq!(obs["roster"]["red"], json!([1, 8, 9]));
+    // Slot 1 must use 2733's wheel interlock. From spawn the first two
+    // frames slew at full height, then folding starts on alignment.
+    let fold = json!({"red":{"1":{"transform":true}}});
+    for _ in 0..2 {
+        engine.step(&fold);
+        assert_eq!(engine.robots[0].transform_progress, 0.);
+    }
+    engine.step(&fold);
+    let r = &engine.robots[0];
+    let tunnel_yaw = -34.70903170169262_f64.to_radians();
+    let error = r.aim - r.heading - tunnel_yaw;
+    assert!(error.sin().atan2(error.cos()).abs() < 1e-8);
+    assert!(r.transform_progress > 0.);
+
+    // Already aligned, the same deployment must still fold on the first tick.
+    let mut engine = Engine::new_with_lineups(42, 1.0, "rmuc2027", Some(lineups())).unwrap();
+    engine.robots[0].aim = engine.robots[0].heading + tunnel_yaw;
+    engine.robots[0].pitch = 0.;
     engine.step(&json!({"red":{"1":{"transform":true}}}));
     assert!(engine.robots[0].transform_progress > 0.);
 }

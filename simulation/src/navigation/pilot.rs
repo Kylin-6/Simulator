@@ -1,9 +1,6 @@
 //! Manual driving shares the native controller's trajectory solver.
-use super::{
-    routes::*,
-    weapon::{solve, target_point},
-    Input, Samples,
-};
+use super::{routes::*, weapon::solve};
+use rmuc_sim::Engine;
 use serde_json::{json, Value as V};
 use std::time::{Duration, Instant};
 
@@ -13,73 +10,10 @@ pub(crate) fn balance_pilot(model: &V) -> bool {
     model == 305 || model == 2735
 }
 
-pub(crate) struct Sight {
-    input: Input,
-    samples: Samples,
-}
-impl Sight {
-    pub fn new(court: &V) -> Self {
-        Self {
-            input: Input {
-                nodes: vec![],
-                boxes: vec![],
-                margin: 0.,
-                terrain: serde_json::from_value(court["terrain"].clone()).unwrap(),
-                height: n(&court["height"]),
-                slope: n(&court["floor_slope_deg"]).to_radians().tan(),
-            },
-            samples: Samples::default(),
-        }
-    }
-    fn clear(&mut self, court: &V, a: [f64; 3], b: [f64; 3]) -> bool {
-        for w in list(&court["obstacles"]) {
-            let (s, c) = n(&w["rotation"]).sin_cos();
-            let (dx, dy) = (n(&w["w"]) / 2., n(&w["h"]) / 2.);
-            let local = |[x, y, z]: [f64; 3]| {
-                let x = x - n(&w["x"]) - dx;
-                let y = y - n(&w["y"]) - dy;
-                [c * x + s * y, c * y - s * x, z]
-            };
-            let start = local(a);
-            let end = local(b);
-            let bottom = n(&w["bottom"]);
-            let (mut lo, mut hi) = (0_f64, 1_f64);
-            for (i, (left, right)) in [
-                (-dx, dx),
-                (-dy, dy),
-                (bottom, bottom + w["height"].as_f64().unwrap_or(1.)),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let d = end[i] - start[i];
-                if d.abs() < 1e-9 {
-                    if start[i] < left || start[i] > right {
-                        lo = 2.;
-                        break;
-                    }
-                } else {
-                    let (u, v) = ((left - start[i]) / d, (right - start[i]) / d);
-                    lo = lo.max(u.min(v));
-                    hi = hi.min(u.max(v));
-                }
-            }
-            if lo <= hi {
-                return false;
-            }
-        }
-        let steps = ((b[0] - a[0]).hypot(b[1] - a[1]).hypot(b[2] - a[2]) * 10.).ceil() as usize;
-        (1..steps).all(|i| {
-            let t = i as f64 / steps as f64;
-            let point = |i: usize| a[i] + (b[i] - a[i]) * t;
-            self.samples.height(&self.input, point(0), point(1)) <= point(2) + 0.12
-        })
-    }
-}
 #[derive(Default)]
 pub(crate) struct Pilot {
     held: Option<(V, Instant)>,
-    assist: Option<String>,
+    assist: Option<(String,usize)>,
     jump: Option<V>,
     fire: bool,
     order: Option<(V, Instant)>,
@@ -106,10 +40,13 @@ impl Pilot {
         {
             self.fire = true
         }
-        self.assist = q["assist"].as_str().map(str::to_owned);
+        let face = action.as_object_mut().unwrap().remove("assist_face");
+        self.assist = q["assist"].as_str().and_then(|id| {
+            Some((id.to_owned(), usize::try_from(face?.as_u64()?).ok()?))
+        });
         self.held = Some((action, now))
     }
-    pub fn sample(&mut self, f: &V, r: &V, court: &V, sight: &mut Sight, design: &V) -> (V, bool) {
+    pub fn sample(&mut self, f: &V, r: &V, engine: &Engine, design: &V) -> (V, bool) {
         let speed = design["muzzle_speed_mps"].as_f64().unwrap_or(25.);
         let mut a =
             json!({"brake":true,"move":[0.,0.],"fire":false,"aim":r["aim"],"pitch":r["pitch"]});
@@ -125,10 +62,10 @@ impl Pilot {
             if std::mem::take(&mut self.fire) {
                 a["fire"] = json!(true)
             }
-            // Heat protection and lob settling can inhibit a held trigger.
-            // Keep the dual mount tracking until the actual release arrives.
-            if a["fire"] == true && !r["dual_launcher"].is_null() {
-                a["track_launcher"] = json!(true);
+            // Only the pilot's stand toggle may raise the dual mount.
+            // A held trigger must neither deploy it nor defeat a fold request.
+            if !r["dual_launcher"].is_null() && a["track_launcher"] != true {
+                a["fire"] = json!(false);
             }
             if a["fire"] == true
                 && !(r["posture"] == "attack" && yes(&r["posture_enhanced"]))
@@ -138,44 +75,25 @@ impl Pilot {
             {
                 a["fire"] = json!(false)
             }
-            if let Some(id) = &self.assist {
-                let mut target = list(&f["robots"])
-                    .iter()
-                    .find(|v| v["id"] == *id && v["team"] != r["team"] && yes(&v["alive"]))
-                    .map(|v| (v, false));
-                for t in ["red", "blue"] {
-                    let post = &f["outposts"][t];
-                    if *id == format!("{t}_outpost")
-                        && post["owner"].as_str().unwrap_or(t) != r["team"]
-                        && n(&post["hp"]) > 0.
-                    {
-                        target = Some((post, true))
-                    }
-                    let base = &f["bases"][t];
-                    if *id == format!("{t}_base") && r["team"] != t && n(&base["hp"]) > 0. {
-                        target = Some((base, false))
-                    }
+            if let Some(lock) = a.get("rune_target") {
+                let visible = lock["arm"].as_u64().is_some_and(|arm| {
+                    arm < 5 && engine.pilot_rune_visible(r["id"].as_str().unwrap(), arm as usize)
+                });
+                if !visible {
+                    a.as_object_mut().unwrap().remove("rune_target");
+                    a["fire"] = json!(false);
                 }
-                if let Some((v, post)) = target {
-                    let p = target_point(r, v, xy(v), false, post);
+            }
+            if let Some((id, face)) = &self.assist {
+                if let Some(p) = engine.assist_plate(r["id"].as_str().unwrap(), id, *face) {
                     let [x, y] = xy(r);
-                    let z = n(&r["z"]);
-                    let h = r["muzzle_height_m"].as_f64().unwrap_or(0.45);
-                    let eye = [x, y, z + 1.27 * h];
                     let d = (p[0] - x).hypot(p[1] - y);
-                    if a["aim"]
-                        .as_f64()
-                        .is_none_or(|v| wrap((p[1] - y).atan2(p[0] - x) - v).abs() <= 0.8)
-                        && a["pitch"]
-                            .as_f64()
-                            .is_none_or(|v| ((p[2] - eye[2]).atan2(d) - v).abs() <= 0.56)
-                        && sight.clear(court, eye, p)
-                        && sight.clear(court, [x, y, z + h + 0.08], p)
-                    {
-                        let (yaw, pitch, _) = solve(r, p, speed);
-                        a["aim"] = json!(yaw);
-                        a["pitch"] = json!(pitch * if d > 10. { 0.8 } else { 1. });
-                    }
+                    let (yaw, pitch, _) = solve(r, p, speed);
+                    a["aim"] = json!(yaw);
+                    a["pitch"] = json!(pitch * if d > 10. { 0.8 } else { 1. });
+                } else {
+                    // A held packet cannot reacquire after the plate disappeared.
+                    self.assist = None;
                 }
             }
             if let Some(p) = a.as_object_mut().unwrap().remove("aim_point") {
@@ -202,7 +120,7 @@ impl Pilot {
                         }
                     } else {
                         a["fire"] = json!(false);
-                        a.as_object_mut().unwrap().remove("track_launcher");
+                        // An unreachable lob cancels the shot, not the stand toggle.
                     }
                 }
             }
@@ -222,20 +140,96 @@ impl Pilot {
 }
 
 #[test]
-fn dual_heat_guard_keeps_tracking_until_release() {
+fn assist_rechecks_the_selected_face_and_releases_a_stale_packet() {
+    let teams = ["red", "blue"].map(|team| (team.to_owned(), vec![rmuc_sim::Deployment { slot: 3, model: 2736 }]));
+    let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams.into()), None, true).unwrap();
+    let mut pilot = Pilot::default();
+    let sample = |pilot:&mut Pilot, e:&Engine| {
+        let f=e.dynamic_snapshot();
+        let r=&f["robots"][0];
+        pilot.sample(&f,r,e,&e.robot_models["2736"]).0
+    };
+    for (i,r) in e.robots.iter_mut().enumerate() {
+        r.x=6.+i as f64*2.5;
+        r.y=9.8;
+        r.z=0.5;
+        r.aim=0.;
+        r.pitch=0.;
+        r.heading=0.;
+        r.quaternion=[0.,0.,0.,1.];
+    }
+    let q=json!({"assist":"blue-3","action":{"aim":1.,"pitch":0.,"assist_face":2}});
+    pilot.send(&q,&json!(2736));
+    let a=sample(&mut pilot,&e);
+    assert!(n(&a["aim"]).abs()<0.01,"{a}");
+    assert!(a.get("assist_face").is_none());
+    assert!(e.assist_plate("red-3","blue-3",0).is_none());
+    assert!(e.assist_plate("red-3","blue-3",4).is_none());
+    e.robots[0].aim=0.7;
+    assert_eq!(sample(&mut pilot,&e)["aim"],1.);
+    e.robots[0].aim=0.;
+    assert_eq!(sample(&mut pilot,&e)["aim"],1.);
+    pilot.send(&q,&json!(2736));
+    assert!(n(&sample(&mut pilot,&e)["aim"]).abs()<0.01);
+    e.robots[0].fpv_blocked_until=1.;
+    assert!(n(&sample(&mut pilot,&e)["aim"]).abs()<0.01);
+    e.robots[0].overheated=true;
+    assert!(n(&sample(&mut pilot,&e)["aim"]).abs()<0.01);
+    e.robots[0].red_card=true;
+    assert_eq!(sample(&mut pilot,&e)["aim"],1.);
+    e.robots[0].red_card=false;
+    e.robots[0].alive=false;
+    assert!(e.assist_plate("red-3","blue-3",2).is_none());
+}
+
+#[test]
+fn tdt_detector_edges_follow_the_rotated_head() {
+    let teams = ["red", "blue"].map(|team| (team.to_owned(), vec![rmuc_sim::Deployment { slot: 7, model: 2774 }]));
+    let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams.into()), None, true).unwrap();
+    for r in &mut e.robots {
+        r.heading=0.;
+        r.aim=std::f64::consts::FRAC_PI_2;
+        r.tdt_major_yaw=Some(r.aim);
+        r.pitch=0.;
+        r.quaternion=[0.,0.,0.,1.];
+        r.transform_progress=0.;
+    }
+    e.robots[0].x=6.;
+    e.robots[0].y=8.;
+    e.robots[0].z=3.;
+    // TDT.glb: large yaw -> roll -> trim -> GunPitch -> HIK glass.
+    let eye_y=8.-0.040+0.176+0.155;
+    let eye_z=3.+0.078+0.056+0.052+0.076+0.1-0.029;
+    let [x,y,z]=e.robots[1].armor_hit_centers_m.unwrap()[3];
+    for (h,v,inside) in [(29.99_f64,29.99_f64,true),(-30.01,0.,false),(0.,30.01,false),(0.,-30.01,false)] {
+        e.robots[1].x=6.+2.*h.to_radians().tan()-x;
+        e.robots[1].y=eye_y+2.-y;
+        e.robots[1].z=eye_z+2.*v.to_radians().tan()-z;
+        assert_eq!(e.assist_plate("red-7","blue-7",3).is_some(),inside,"{h}, {v}");
+    }
+}
+
+#[test]
+fn dual_trigger_never_deploys_and_heat_guard_respects_stand_toggle() {
     let mut pilot = Pilot::default();
     let teams = ["red", "blue"].map(|team| (team.to_owned(), vec![rmuc_sim::Deployment { slot: 1, model: 2712 }]));
     let engine = rmuc_sim::Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams.into()), None, true).unwrap();
-    let court = json!(engine.court);
-    let mut sight = Sight::new(&court);
     let design = &engine.robot_models["2712"];
     let robot = json!({"role":"heavy","launcher":"installed","heat":260.,"max_heat":300.,
         "dual_launcher":{"rise":1.,"yaw":0.,"pitch":0.1,"ready":true,"trigger":true}});
-    for held in [true, false] {
-        pilot.send(&json!({"action":{"fire":held,"aim":1.,"pitch":0.1}}), &design["slot"]);
-        let (a, active) = pilot.sample(&json!({"tick":1}), &robot, &court, &mut sight, design);
+    for (stand, held, heat, fired) in [
+        (false, true, 0., false), (true, false, 0., false),
+        (true, true, 0., true), (true, true, 260., false),
+        (true, false, 260., false), (false, true, 0., false),
+    ] {
+        let mut state = robot.clone();
+        state["heat"] = json!(heat);
+        let mut action = json!({"fire":held,"aim":1.,"pitch":0.1});
+        if stand { action["track_launcher"] = json!(true); }
+        pilot.send(&json!({"action":action}), &design["slot"]);
+        let (a, active) = pilot.sample(&json!({"tick":1}), &state, &engine, design);
         assert!(active);
-        assert_eq!(a["fire"], false);
-        assert_eq!(a["track_launcher"] == true, held);
+        assert_eq!(a["fire"], fired);
+        assert_eq!(a["track_launcher"] == true, stand);
     }
 }

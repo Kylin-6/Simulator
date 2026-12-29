@@ -12,6 +12,26 @@ const dist=path.join(root,'frontend/dist');
 const map='rmul2027',lineup={1:2711,3:2733,7:2771};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
+async function checkArmorMounts(frame){
+  const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
+  const {Vector3}=require('three');
+  for(const [model,file] of [
+    [2733,'robot-2733-spec2027.glb'],
+    [2771,'rm27/robot-2771-spec2027.glb'],[2771,'rm27/robot-2771-three.glb'],
+    [2773,'rm27/A234.glb'],
+    [305,'rm27/balance.glb'],[305,'rm27/balance-three.glb'],
+  ]){
+    const robot=frame.robots.find(r=>r.model_slot===model);
+    const data=fs.readFileSync(path.resolve('frontend/public/assets',file));
+    const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),'');
+    for(const [face,mount] of [0,3,2,1].entries()){
+      const {x,y,z}=scene.getObjectByName('ArmorMount_'+mount).getWorldPosition(new Vector3());
+      const [a,b,c]=robot.armor_hit_centers_m[face];
+      assert(Math.hypot(a-x,b-z,c-y)<1e-6,file+' face '+face);
+    }
+  }
+}
+
 async function test(lan,later=false){
   const cwd=scratch('rmul-player-');
   const child=spawn(exe,['--dist',dist,'--port','0',...(lan?['--lan']:[])],
@@ -38,7 +58,9 @@ async function test(lan,later=false){
     const players=[];
     if(lan){
       const red={name:'红方',map,team:'red',model:2733,slot:3};
-      await api('lan/join',{...red,slot:7,model:2771},409);
+      const sentry=await api('lan/join',{...red,slot:7,model:2771});
+      assert.equal(sentry.you.slot,7);
+      await api('lan/leave',{player_id:sentry.player_id});
       const owner=await api('lan/join',red);
       assert.equal(owner.map,map);
       await api('lan/join',{...red,team:'blue',map:'rmuc2027'},409);
@@ -52,11 +74,11 @@ async function test(lan,later=false){
       for(const p of players)p.match_id=start.match.match_id;
     }else{
       const request={season:'2027',map,team:'red',slot:3,lineup};
-      for(const change of [{slot:7},{slot:4},{map:'unknown'},{modes:{blue:{1:'off',3:'off'}}},
+      for(const change of [{slot:4},{map:'unknown'},{modes:{blue:{1:'off',3:'off'}}},
         {lineup:{...lineup,3:2712}},{modes:{blue:{7:'player'}}}])
         await api('drive/start',{...request,...change},409);
       const series={format:'bo3',rounds:['red'],suspended:{red:[1],blue:[]},
-        banned:{red:[7],blue:[3]},pauses:{red:2,blue:0}};
+        banned:{red:[7],blue:[3]}};
       for(const change of [{},{rounds:['blue','blue']},{format:'bo2',rounds:[null,null]},
         {format:'bo3',rounds:['other']}]){
         await api('drive/start',{...request,rmul_series:{...series,...change},
@@ -65,7 +87,7 @@ async function test(lan,later=false){
       if(later){
         request.rmul_series=series;
         request.modes={red:{1:'off',7:'off'},blue:{3:'off'}};
-      }
+      }else request.opponent_lineup={...lineup,3:305,7:2773};
       const {player_id,match_id}=await api('drive/start',request);
       players.push({player_id,match_id,team:'red',slot:3,sequence:0});
     }
@@ -94,7 +116,8 @@ async function test(lan,later=false){
     for(const {fixed,live} of views){
       assert.equal(fixed.court.name,map);
       assert.equal(live.metadata.map,map);
-      assert.equal(live.prematch.duration,180);
+      assert.equal(live.prematch.duration,later?21.5:28.7);
+      assert.equal(fixed.rulebook_rules.match.preparation_s,0);
       assert.equal(live.frame.duration,300);
       for(const side of ['red','blue']){
         assert.equal(live.frame.teams[side].control,600);
@@ -103,17 +126,16 @@ async function test(lan,later=false){
       }
     }
     await control('ready');
-    if(!later){
-      await control('technical_pause',[players[0]]);
-      await wait(s=>s.prematch?.technical_pause?.team==='red');
-      const remaining=views[0].live.prematch.remaining;
-      await delay(230);
-      assert.equal(views[0].live.prematch.remaining,remaining);
-    }
     const requester=players.at(-1);
     await api('drive/control',{...requester,sequence:++requester.sequence,command:'technical_pause'},409);
-    await control('skip_prematch');
+    if(lan){
+      await control('skip_prematch',[players[0]]);
+      await wait(s=>s.prematch?.remaining<28.5);
+      assert(views.every(v=>v.live.prematch.lineup));
+      await control('skip_prematch',[players[1]]);
+    }else await control('skip_prematch');
     await wait(s=>s.prematch?.lineup===false);
+    assert.equal(views[0].live.prematch.duration,15);
     assert.equal(views[0].live.prematch.profiles.infantry_chassis.power.hp,300);
     const p=players[0];
     await control('profile',[p],{profile:{chassis:'power',weapon:'burst'}});
@@ -132,6 +154,7 @@ async function test(lan,later=false){
     assert(pilot().y>before+0.05);
     assert(pilot().ammo>=10);
     assert(views[0].live.frame.robots.some(r=>r.slot===7&&Math.abs(r.y-preview.robots.find(a=>a.id===r.id).y)>0.2));
+    if(!lan&&!later)await checkArmorMounts(views[0].live.frame);
     await control('stop',players.slice().reverse());
     await wait(s=>!s.busy);
     const file=path.join(cwd,'native',p.match_id+'.json');

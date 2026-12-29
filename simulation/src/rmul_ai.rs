@@ -68,12 +68,16 @@ impl Engine {
         let far = deck.x + deck.w + margin;
         let lane = deck.y + deck.h + margin;
         let mut target = objective;
+        // A team mate can push the guard past the staging point before it
+        // reaches the card's lane. Back away from the riser to line up again.
+        let approach_end = if sentry { deck.x } else { near + 0.12 };
+        let approaching = guard && !retreat && x < approach_end;
         let on_deck = x > deck.x && x < deck.x + deck.w && y <= deck.y + deck.h;
         if retreat && on_deck {
             target = [near, highland[1]];
         } else if retreat && x > near + 0.12 {
             target = if x > deck.x + deck.w && y < lane - 0.18 { [far, lane] } else { [near, lane] };
-        } else if guard && !retreat && x < near + 0.12 && (y - highland[1]).abs() > 0.16 {
+        } else if approaching && (y - highland[1]).abs() > 0.16 {
             target = [near, highland[1]];
         } else if !guard && !retreat && x < far - 0.12 {
             target = if x < deck.x && y < lane - 0.15 { [near, lane] } else { [far, lane] };
@@ -94,7 +98,10 @@ impl Engine {
             }
         }
         action["move"] = json!(motion);
-        if d > 0.14 {
+        if approaching && sentry {
+            // Strafe with both front tracks facing the lip.
+            action["heading"] = json!(if team == "red" { 0. } else { PI });
+        } else if d > 0.14 {
             action["heading"] = json!((goal[1] - r.y).atan2(goal[0] - r.x));
         }
         if guard && !retreat && (y - highland[1]).abs() < 0.5 && x < highland[0] {

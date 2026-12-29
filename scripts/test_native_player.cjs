@@ -107,7 +107,10 @@ for(const a of auth){
 const q={...a,sequence:++a.sequence,tick:latest.frame.tick,action:{move:[1,0],fire:false}};
 await api('drive/input',q);await api('drive/input',q,409)
 }
-await wait(s=>s.frame.tick>=9);await control('pause');if(!lan)await wait(s=>s.paused);await control('resume');if(lan)auth.reverse();await control('stop');await wait(s=>!s.busy);ws.close();
+// Keep one replay past drone takeoff. Its power enters both the drone
+// and the aerial robot snapshots, checked exactly by the separate CLI.
+const checkFlight=!lan&&lineup[6]===2762;
+await wait(s=>s.frame.tick>=(checkFlight?90:9));await control('pause');if(!lan)await wait(s=>s.paused);await control('resume');if(lan)auth.reverse();await control('stop');await wait(s=>!s.busy);ws.close();
 if(lan){
   assert(acknowledged>1,'LAN stream must advance after acknowledgements');
   assert.equal(duplicates,0,'Acknowledging a snapshot must not repeat the same revision');
@@ -115,6 +118,7 @@ if(lan){
 const file=path.join(cwd,'.soul_data/native',auth[0].match_id+'.json');
 for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
+if(checkFlight)assert(replay.frames.some(f=>f.robots.some(r=>r.id==='blue-6'&&r.drones.some(d=>d.state==='flying'&&d.power_w>0))));
 for(const team of ['red','blue']){
   if(replay.frames[0].robots.find(r=>r.id===team+'-7').model_slot!==2771)continue;
   const three=team===(lan?'red':'blue');

@@ -1,17 +1,17 @@
 import {useState} from 'react';
 import type {Frame,TeamId} from '../types';
 import type {Formation} from './transport';
-import {chargePause,confirmRulings,finishRound,nextFormation,seriesScore,startSeries,type Decision,type LeagueSeries} from './leagueSeries';
+import {confirmRulings,finishRound,nextFormation,seriesScore,startSeries,type Decision,type LeagueSeries} from './leagueSeries';
 import './seriesRecap.css';
 
 const sideName={red:'红方',blue:'蓝方'};
-export function SeriesRecap({config,series,frame,pause,disabled,launch}:{config:Formation;series:LeagueSeries;frame:Frame;
-  pause?:TeamId;disabled:boolean;launch:(formation:Formation)=>void}){
+export function SeriesRecap({config,series,frame,disabled,launch}:{config:Formation;series:LeagueSeries;frame:Frame;
+  disabled:boolean;launch:(formation:Formation)=>void}){
   const [calls,setCalls]=useState<Decision[]>([]),[loss,setLoss]=useState<TeamId>();
-  const result=finishRound(series,frame,pause);
+  const result=finishRound(series,frame);
   if(result===series)return <div className="league-recap">
     <p>本局未计入比分</p>
-    <button className="bay-action" disabled={disabled} onClick={()=>launch({...config,rmul_series:chargePause(series,pause)})}>重开本局</button>
+    <button className="bay-action" disabled={disabled} onClick={()=>launch(config)}>重开本局</button>
   </div>;
   const next=confirmRulings(result,calls,loss),score=seriesScore(next);
   const plan=nextFormation(config,next);
@@ -23,7 +23,6 @@ export function SeriesRecap({config,series,frame,pause,disabled,launch}:{config:
     <details>
       <summary>局次记录与裁判确认</summary>
       <p>{result.rounds.map((w,i)=>(i+1)+' 局 '+(w?sideName[w]+'胜':'平局')).join('　')}</p>
-      <p>技术暂停剩余　红方 {2-next.pauses.red} 次　蓝方 {2-next.pauses.blue} 次</p>
       {!seriesScore(result).over&&frame.robots.map(r=><label key={r.id}>
         {sideName[r.team]} {r.slot} 号
         <select disabled={disabled||!!loss} value={calls.find(c=>c.team===r.team&&c.slot===r.slot)?.kind??''}

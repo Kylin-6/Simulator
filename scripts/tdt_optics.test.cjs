@@ -236,8 +236,13 @@ test('local TDT material mask is reversible, per instance and narrower than the 
   const {Group,Mesh,MeshStandardMaterial}=T;
   const own=new Group(),material=new MeshStandardMaterial(),other=material.clone();
   own.add(new Mesh(undefined,material),new Mesh(undefined,material));
+  const detector=new Group(),shell=new MeshStandardMaterial();
+  detector.name='MuzzleSpeedModule';
+  detector.add(new Mesh(undefined,shell));
+  own.add(detector);
   const before=material.onBeforeCompile;
   const uniform={value:0},undo=bindTdtSightMask(own,uniform);
+  assert.equal(shell.onBeforeCompile,before);
   const shader={fragmentShader:T.ShaderLib.standard.fragmentShader,uniforms:{}};
   material.onBeforeCompile(shader,{});
   assert.equal(other.onBeforeCompile,before);

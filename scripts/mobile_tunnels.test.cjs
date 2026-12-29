@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {robot_designs,rulebook_2027,maps,dt}=require('../config/rules.json');
 const {Mission}=require('../frontend/src/mobile/missions.ts');
 const {trainingBot}=require('../frontend/src/mobile/training.ts');
-const {course,tunnelFit,local,dist}=require('../frontend/src/mobile/routes.ts');
+const {Navigator,course,tunnelFit,local,dist}=require('../frontend/src/mobile/routes.ts');
 
 const models=[2736,2737,2738,2775,2776];
 const court=maps.rmuc2027;
@@ -39,6 +39,56 @@ test('mobile route graph requires legal folded height, extended width and a time
     }
     f.robot_models[model]=d;
     assert.ok(path().some(s=>s.link==='tunnel'));
+  }
+});
+
+test('balance infantry use the small jump on steps and the big jump for direct entry and the far roof',()=>{
+  const measured={...court,...require('../config/player_terrain_2027.json')};
+  for(const model of [305,2735])for(const team of ['red','blue']){
+    const r=robot(model,team,4),f=frame(r);
+    f.court=measured;
+    const point=p=>local(measured,team,p);
+    for(const [kind,start,goal,run,strength] of [
+      ['steps',[8.13,7.72],[10.76,7.72],1.05,.25],
+      ['road',[8.25,11.82],[8.25,13.65],1.09,.25],
+      ['highland',[8.4,5.3],[12.1,4.65],1.40,.5],
+      ['farRoof',[11.5,14.43],[16.35,14.43],2.05,.5],
+      ['farRoof',[16.65,14.43],[11.5,14.43],2.05,.5],
+    ]){
+      [r.x,r.y]=point(start);
+      const path=course(f,r).plan(r,point(goal),[]),i=path.findIndex(s=>s.link===kind);
+      assert.ok(i>0,JSON.stringify({model,team,kind,path}));
+      const a=path[i-1].to,b=path[i].to,d=dist(a,b),ux=(b[0]-a[0])/d,uy=(b[1]-a[1])/d;
+      const nav=new Navigator(),v=strength===.5?1.65:1.35;
+      const drive=lead=>{
+        f.time+=.1;
+        Object.assign(r,{x:a[0]+ux*(run-lead),y:a[1]+uy*(run-lead),heading:Math.atan2(uy,ux),vx:v*ux,vy:v*uy});
+        return nav.drive(f,r,point(goal));
+      };
+      f.time=0;
+      nav.crossing={a,b,kind};
+      Object.assign(r,{powered:true,grounded:true,wheel_loads_n:[100,100,0,0]});
+      assert.equal(drive(.9).climb,undefined);
+      const lead=kind==='highland' ? .70 : kind==='farRoof' ? .60 : .45;
+      r.wheel_loads_n[1]=0;
+      assert.equal(drive(lead).jump,undefined);
+      r.wheel_loads_n[1]=100;
+      const takeoff=drive(lead);
+      assert.equal(takeoff.jump,strength);
+      assert.equal(takeoff.climb,undefined);
+      assert.equal(takeoff.transform,undefined);
+      assert.equal(drive(lead).jump,undefined);
+      r.grounded=false;
+      assert.equal(drive(-.3).climb,undefined);
+      r.grounded=true;
+      assert.equal(drive(-.1).climb,undefined);
+      assert.equal(drive(-.35).climb,kind==='steps'?1:undefined);
+      if(kind!=='road'){
+        nav.crossing={a,b,kind};
+        const late=drive(.39);
+        assert.ok(nav.crossing.reverse&&!late.jump&&!late.climb);
+      }
+    }
   }
 });
 
@@ -251,7 +301,9 @@ test('infantry pace shared purchases, deliveries and paid revivals',()=>{
   Object.assign(f,{time:120,tick:120/dt,remaining:300});
   a.pending_ammo=[[126,100]];
   assert.equal(act(a).buy_ammo,undefined);
-  Object.assign(a,{alive:false,respawn_required:22,respawn_progress:0,level:1});
+  Object.assign(a,{alive:false,death_time:118.05,respawn_required:22,respawn_progress:1.95,level:1});
+  assert.equal(act(a).revive,undefined);
+  Object.assign(a,{death_time:118,respawn_progress:2});
   assert.equal(act(a).revive,true);
   team.resources=479;
   assert.equal(act(a).revive,undefined);

@@ -54,19 +54,33 @@ export type FieldRelief=ReturnType<typeof fieldRelief>;
 export const fieldOcclusion=/* glsl */`
 uniform sampler2D uRelief;
 uniform vec3 uReliefScale;
-float floorShade(vec3 p,vec3 n){
+float floorShade(vec3 p,vec3 n,float sand){
   vec2 uv=p.xz*uReliefScale.xz+.5;
   float wall=1.0-smoothstep(.25,.78,abs(n.y));
   vec2 outward=n.xz*wall*uReliefScale.xz;
+  // The perimeter is outside the brightest overlap of the overhead banks.
+  vec2 edge=smoothstep(vec2(.29,.31),vec2(.51,.52),abs(uv-.5));
+  float overhead=(1.0-.19*edge.x)*(1.0-.24*edge.y);
+  if(sand>.5){
+    #ifdef USE_AOMAP
+    return overhead*(1.-.08*wall);
+    #else
+    // Height-only fallback for a changed layout or unavailable atlas.
+    // The height map stores the top of each step. On its vertical returns
+    // sample beyond the wall, including the bilinear footprint at each mip.
+    vec2 rise=vec2(textureLod(uRelief,uv+outward*.10,2.).r,
+                   textureLod(uRelief,uv+outward*.20,3.).r)*uReliefScale.y-p.y;
+    float recess=dot(smoothstep(vec2(.016,.028),vec2(.115,.22),rise),vec2(.24,.13));
+    float joint=wall*(1.-smoothstep(0.,.115,abs(rise.x)));
+    return overhead*(1.-recess)*(1.-.34*joint)*(1.-.08*wall);
+    #endif
+  }
   float nearHeight=textureLod(uRelief,uv+outward*.046,1.6).r*uReliefScale.y;
   float midHeight=textureLod(uRelief,uv+outward*.12,3.2).r*uReliefScale.y;
   float wideHeight=textureLod(uRelief,uv+outward*.36,5.1).r*uReliefScale.y;
   vec3 rise=vec3(nearHeight,midHeight,wideHeight)-p.y;
   float blocked=dot(smoothstep(vec3(.009,.012,.022),vec3(.052,.094,.154),rise),vec3(.34,.29,.23));
   float foot=wall*(1.0-smoothstep(.0,.19,abs(nearHeight-p.y)));
-  // The perimeter is outside the brightest overlap of the overhead banks.
-  vec2 edge=smoothstep(vec2(.29,.31),vec2(.51,.52),abs(uv-.5));
-  float overhead=(1.0-.19*edge.x)*(1.0-.24*edge.y);
   return overhead*(1.0-blocked)*(1.0-.64*foot)*(1.0-.14*wall);
 }
 

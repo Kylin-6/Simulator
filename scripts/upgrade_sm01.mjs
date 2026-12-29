@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 // Half-open index ranges of complete legacy housings, ribs, muzzle rings and
 // screws. Only apply to the exact baked exports these indices were measured on.
 const heads=[
-  ['rm27/balance','4c1ddd9ce9dd',[214.7,0,0],[[1188,2898],[0,492]]],
+  ['rm27/balance','201b8088ebc9',[214.7,0,0],[[1188,2898],[0,492]]],
   ['rm27/robot-2771-spec2027','c1c4641bd13b',[214.7,0,0],[[1188,2898],[0,492]]],
   ['rm27/robot-2771-three','3d274c90ceda',[214.7,0,0],[[1188,2898],[0,492]]],
   ['robot-2733-spec2027','e2c180f7ae1c',[190.79,0,-.99934],[[3918,5568],[1032,1500]]],
