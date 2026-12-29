@@ -3,7 +3,7 @@ import {useFrame} from '@react-three/fiber';
 import {Color,DoubleSide,MathUtils,type Group,type MeshBasicMaterial} from 'three';
 import {terrainHeight} from './terrain';
 import {balanceInfantry,inBalanceStance,pilotMask} from './pilotHud';
-import type {Court,CameraMode,Frame,RenderFeed,Robot,Terrain} from './types';
+import {RMUL_MAP,type Court,type CameraMode,type Frame,type RenderFeed,type Robot,type Terrain} from './types';
 
 // Chassis centre at the button press, measured from each upright face.
 // Reference approach at 1.42 m/s: Space at 8.71 m, Z at 9.50–9.57 m.
@@ -15,7 +15,7 @@ const steps=[
 const mint=new Color('#a4f4d7'),light=new Color('#dcfff1');
 
 export function isJumpView(frame:Frame,mode:CameraMode,selected:string,pilot?:string|null){
-  return mode==='fpv'&&pilot===selected&&frame.court.name==='rmuc2027'&&
+  return mode==='fpv'&&pilot===selected&&(frame.court.name==='rmuc2027'||frame.court.name===RMUL_MAP)&&
     frame.robots.some(r=>r.id===pilot&&balanceInfantry(r.model_slot));
 }
 
@@ -38,6 +38,20 @@ function spanAt(t:Terrain,x:number){
 
 export function jumpLanes(court:Court){
   const lanes=[];
+  if(court.name===RMUL_MAP){
+    // Both supply-side edges rise by 200 mm. Restrict the existing 200 mm
+    // approach guide to each straight face, clear of the tunnel chamfer.
+    const {distance,halfWidth}=steps[0];
+    for(const side of ['red','blue'] as const){
+      const deck=court.terrain.find(t=>t.id===side+'_deck');
+      if(!deck)continue;
+      const sign=side==='red'?1:-1;
+      const edge=sign===1?deck.x:deck.x+deck.w;
+      const {low,high}=spanAt(deck,edge);
+      if(high>low)lanes.push({id:deck.id,edge,sign,x:edge-sign*distance,halfWidth,low,high,quick:true});
+    }
+    return lanes;
+  }
   if(court.name!=='rmuc2027')return [];
   const field=court as Court & {field_geometry?:{player_terrain?:boolean}};
   const measured=field.field_geometry?.player_terrain===true;

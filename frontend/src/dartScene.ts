@@ -61,15 +61,13 @@ function rotation([x,y,z,w]:SpentDart['quaternion'],out:THREE.Quaternion){
   return out.set(-x,-z,-y,w).normalize();
 }
 
-// The launcher and other shots share the carbon weave and paint. Only
-// clone materials when a slot first fades, and restore them on reuse.
+// The launcher and other shots share the carbon weave and paint. Each
+// slot keeps its own transparent materials and restores the originals on reuse.
 type Fade={parts:{mesh:THREE.Mesh;original:THREE.Material;copy:THREE.Material}[];copies:THREE.Material[];active:boolean};
 const fades=new WeakMap<THREE.Object3D,Fade>();
-function opacityFor(slot:THREE.Object3D,opacity:number){
+function fadeFor(slot:THREE.Object3D){
   let fade=fades.get(slot);
-  const active=opacity<1;
   if(!fade){
-    if(!active)return;
     const parts:Fade['parts']=[],copies=new Map<THREE.Material,THREE.Material>();
     slot.traverse(mesh=>{
       if(!(mesh instanceof THREE.Mesh))return;
@@ -86,6 +84,25 @@ function opacityFor(slot:THREE.Object3D,opacity:number){
     fade={parts,copies:[...copies.values()],active:false};
     fades.set(slot,fade);
   }
+  return fade;
+}
+
+// Every slot has the same geometry and shader variants. Compile one complete
+// round against the live court lights, including the normally hidden fins and
+// the transparent impact materials. Never change a live slot or render a
+// dummy shot. The proxies borrow the actual geometry and material references.
+export function dartShaderVariants(fleet:THREE.Group){
+  const variants=new THREE.Group();
+  for(const {mesh,original,copy} of fadeFor(fleet.children[0]).parts){
+    variants.add(new THREE.Mesh(mesh.geometry,[original,copy]));
+  }
+  return variants;
+}
+
+function opacityFor(slot:THREE.Object3D,opacity:number){
+  const active=opacity<1;
+  const fade=active?fadeFor(slot):fades.get(slot);
+  if(!fade)return;
   if(active!==fade.active){
     for(const p of fade.parts)p.mesh.material=active?p.copy:p.original;
     fade.active=active;

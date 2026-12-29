@@ -16,13 +16,13 @@ import {options} from './player/options';
 // make_drones. All dimensions in the modelling helpers below are millimetres.
 const mm=.001;
 const deckTop=200*mm,halfPlate=4*mm,paintHeight=.15*mm;
-const liftY=deckTop-halfPlate;
+const liftY=deckTop-halfPlate-paintHeight;
 
 // The collision disc and the three exported motor housings have different
 // half-heights. Seat the mesh on the painted surface in both views.
 export function droneEnvelope(body:THREE.Object3D){
   const box=new THREE.Box3().setFromObject(body,true);
-  return {seat:paintHeight-box.min.y,top:box.max.y};
+  return {seat:-box.min.y,top:box.max.y};
 }
 export function droneSeatHeight(body:THREE.Object3D){
   return droneEnvelope(body).seat;
@@ -40,13 +40,11 @@ export function droneSeatOffset(d:Drone,bayZ:number,seat:number){
   return correction*(1-THREE.MathUtils.smoothstep(distance,0,seat));
 }
 
-// Half a millimetre clear of the outer wall. The diagonal corners clear
-// the vertical rails. Only fitted wells have a fixed number tab at the rear.
+// Square support under all four corner posts, including the largest airframe.
 const halfPad=70.5;
 function outline(fitted:boolean){
-  const a=halfPad,b=48;
-  return [[-a,-b],[-b,-a],...(fitted?[[-20,-a],[-20,-64],[20,-64],[20,-a]]:[]),
-    [b,-a],[a,-b],[a,b],[b,a],[-b,a],[-a,b]];
+  const a=halfPad,b=fitted?69.5:50;
+  return [[-a,-b],[-b,-a],[b,-a],[a,-b],[a,b],[b,a],[-b,a],[-a,b]];
 }
 function padShape(fitted:boolean){
   return new THREE.Shape(outline(fitted).map(([x,z])=>new THREE.Vector2(x*mm,-z*mm)));
@@ -102,7 +100,7 @@ function buildDeck(team:TeamId,count:number){
   const materials=new Set<THREE.Material>(),geometries=new Set<THREE.BufferGeometry>();
   const maps:THREE.Texture[]=[];
   function surface(color:string,metalness=.36,roughness=.55){
-    const m=new THREE.MeshStandardMaterial({color,metalness,roughness});
+    const m=new THREE.MeshStandardMaterial({name:'HangarHardware',color,metalness,roughness});
     materials.add(m);return m;
   }
   const alloy=surface('#ccd0d3',.48,.4),graphite=surface('#4f5660'),black=surface('#181b20',.23);
@@ -110,6 +108,9 @@ function buildDeck(team:TeamId,count:number){
   status.emissive.set(light);status.color.set(light);status.emissiveIntensity=1.65;
   const glass=surface('#102030',.7,.16),ring=surface('#48627a',.69,.23);
   function mesh(parent:THREE.Object3D,g:THREE.BufferGeometry,m:THREE.Material,x=0,y=0,z=0){
+    // Each piece uses a single material. Extrudes, cylinders and boxes split
+    // caps and walls into groups only for multi-material meshes.
+    g.clearGroups();
     geometries.add(g);
     const obj=new THREE.Mesh(g,m);obj.position.set(x*mm,y*mm,z*mm);
     obj.castShadow=true;obj.receiveShadow=true;parent.add(obj);return obj;
@@ -138,77 +139,109 @@ function buildDeck(team:TeamId,count:number){
     if(i!==0)upward.push(o);
     o.castShadow=false;return o;
   }
-  fixed(black,0,40,0,296,80,296,5);
-  fixed(alloy,0,10,0,300,12,300,4);
-  // Open shafts with corner guides. Keep the centre of each well hollow.
-  fixed(graphite,0,139,0,2,119,292);
-  fixed(graphite,0,139,0,292,119,2);
+  // A 300 × 300 cassette. Only the central spine and outer 4 mm of
+  // the casing rise above the service floor. Guides sit outside the cage.
+  const anodized=surface('#5b508f',.58,.39),amber=surface('#eca038',.31);
+  root.name='Hangar';
+  fixed(black,0,6,0,298,12,298,4);
+  for(const k of [-124,0,124]){
+    fixed(graphite,k,75,0,k?44:96,4,292);
+    for(const x of [-75,75])fixed(graphite,x,75,k,54,4,k?44:96);
+  }
+  fixed(graphite,0,137,0,2,120,292);
+  fixed(graphite,0,137,0,292,120,2);
   for(const k of [-148,0,148]){
-    fixed(alloy,k,199,0,4,2,292);
-    fixed(alloy,0,199,k,300,2,4);
+    fixed(alloy,k,198,0,4,4,292);
+    fixed(alloy,0,198,k,300,4,4);
   }
-  for(const s of [-1,1]){
-    fixed(graphite,0,97.5,s*148,280,161,4,1.6);
-    fixed(graphite,s*148,97.5,0,4,161,280,1.6);
-    fixed(alloy,0,188,s*148,294,20,4,2);
-    fixed(alloy,s*148,188,0,4,20,294,2);
-    for(const t of [-1,1]){
-      fixed(alloy,s*145,104,t*145,10,190,10,3);
-      fixed(black,s*145,199.4,t*145,5,1.3,5);
-      fixed(black,s*120,19,t*149,12,9,2);
+  for(let i=0;i<4;i++){
+    const yaw=i*Math.PI/2;
+    const panel=(m:THREE.Material,x:number,y:number,w:number,h:number,z=149,d=1,tilt=0)=>{
+      const g=block(w,h,d).toNonIndexed();
+      g.rotateZ(tilt).translate(x*mm,y*mm,z*mm).rotateY(yaw);
+      if(!batches.has(m))batches.set(m,[]);
+      batches.get(m)!.push(g);
+    };
+    panel(black,0,137,292,118,146.8,1.5);
+    panel(graphite,0,137,289,115,147.9,1);
+    panel(alloy,0,82,292,9,149,2);
+    panel(anodized,0,187,292,17,149,2);
+    panel(black,0,166,270,14);
+    panel(status,0,166,252,4,149.7,.5);
+    // Both side power drawers leave a recessed socket for the pan/tilt eye.
+    for(const side of [-1,1]){
+      fixed(graphite,side*86,44,137,116,64,24,4,yaw);
+      panel(black,side*86,45,102,47,149.3);
+      for(let l=0;l<6;l++)panel(graphite,side*86,27+l*7,96,3,149.8,.4);
+      panel(alloy,side*26,44,5,67,136,26);
+      panel(black,side*72,121,134,65);
+      panel(graphite,side*72,121,127,60,149.55,.4);
+      for(let j=i===0?1:0;j<3;j++)panel(alloy,side*(28+j*44),121,70,4,149.8,.4,side*(j===1?-.98:.98));
+      for(const x of [12,135]){
+        panel(black,side*x,187,7,7,149.8,.4);
+        panel(alloy,side*x,187,3,2,149.95,.1);
+      }
+      for(let j=0;j<3;j++)panel(amber,side*(118+8*j),82,4,8,149.9,.2,-.4);
     }
-    for(let j=0;j<5;j++){
-      fixed(black,0,33+9*j,s*149.3,229,5,2);
-      fixed(black,s*149.3,33+9*j,0,2,5,229);
-    }
-    fixed(black,0,109,s*149.4,239,14,2);
-    fixed(status,0,109,s*150,227,4,1);
-    fixed(status,s*150,109,0,1,4,227);
-    for(const z of [-137,137]){
-      fixed(alloy,s*146.4,132,z,8,133,16,2);
-      fixed(alloy,s*136,132,z<0?-146.4:146.4,16,133,8,2);
-    }
-    for(const x of [-124,-43,43,124]){
-      fixed(black,x,188,s*150,6,6,1);
-      fixed(alloy,x,188,s*150.6,3,1,1);
-    }
+    fixed(alloy,148,104,148,4,184,4,1,yaw);
+    fixed(black,0,43,105,47,63,5,1,yaw);
+    if(i===2)fixed(anodized,0,43,142,47,64,15,2,yaw);
   }
-  paint(0,95,20,76,85,150.3);
+  const badge=paint(0,88,18,0,121,149.98);
+  badge.material.polygonOffset=true;
+  badge.material.polygonOffsetFactor=-1;
+  badge.material.polygonOffsetUnits=-1;
   const pads=commandChannels.map(index=>{
     const x=index%2?-75:75,z=index<3?-75:75;
-    for(const s of [-1,1])for(const t of [-1,1]){
-      fixed(alloy,x+s*70,136,z+t*65,3,111,8);
-      fixed(black,x+s*70,135,z+t*65,1,109,4);
-    }
-    // The fixed number tab sits in the gap between the two prop guards.
-    if(index<=count){
-      fixed(alloy,x,198,z-70,38,4,10,1.2);
-      const tag=paint(-index,34,9.8,x,200.35,z-70);
-      tag.rotation.x=-Math.PI/2;
-    }
     const plate=new THREE.ExtrudeGeometry(padShape(index<=count),{depth:2*halfPlate,bevelEnabled:false});
     plate.translate(0,0,-halfPlate).rotateX(-Math.PI/2);
     const platform=mesh(root,plate,alloy,x,liftY/mm,z);
     platform.name='DroneBay_'+(index-1);
-    const marking=paint(index,2*halfPad,2*halfPad,x,(deckTop+paintHeight)/mm,z);
+    const marking=paint(index,2*halfPad,2*halfPad,x,deckTop/mm,z);
     marking.rotation.x=-Math.PI/2;
     platform.attach(marking);
     const led=surface('#f0f4ff',0);
     led.emissive.set('#d6ebff');
-    const lamp=mesh(root,block(18,1.2,2),led,x+39,200,z-73.9);
+    const lamp=mesh(root,block(18,1.2,1.2),led,x+39,199.4,z-71.8);
     lamp.castShadow=false;
     lamp.visible=index<=count;
-    return {platform,led};
+    // The outer sleeve is attached to the base, the inner sleeve to the
+    // pallet. The intermediate sleeve travels half the 108 mm stroke.
+    let move=(y:number)=>{platform.position.y=y;};
+    if(index<=count){
+      const tube=(parent:THREE.Object3D,radius:number,high:number,m:THREE.Material,at:number)=>{
+        const part=mesh(parent,new THREE.CylinderGeometry(radius*mm,radius*mm,high*mm,16,1,true),m,0,at,0);
+        part.castShadow=false;return part;
+      };
+      const stage=new THREE.Group();stage.position.set(x*mm,0,z*mm);
+      stage.name='LiftStage_'+(index-1);root.add(stage);
+      tube(stage,23,62,black,43);
+      tube(stage,24,6,anodized,71);
+      const guide=tube(stage,19,62,alloy,48);
+      tube(guide,20,5,ring,28);
+      tube(platform,15,62,graphite,-35);
+      tube(platform,17,5,amber,-7);
+      const drive=mesh(stage,block(22,40,22,3),anodized,38,35,0);
+      drive.name='LiftDrive_'+(index-1);
+      mesh(stage,block(47,9,18),graphite,26,59,0);
+      move=(y:number)=>{
+        platform.position.y=y;
+        guide.position.y=.048+(y-liftY+.108)*.5;
+      };
+      move(liftY);
+    }
+    return {platform,led,move};
   });
   // There is no transmitter on the side facing the central rune.
   const cameras=[0,1,2].map(index=>{
     const bracket=new THREE.Group();
     bracket.rotation.y=(1-index)*Math.PI/2;
     root.add(bracket);
-    fixed(black,0,156,153,53,49,8,3,bracket.rotation.y);
-    fixed(alloy,0,139,170,31,18,34,2,bracket.rotation.y);
+    fixed(black,0,43,110,29,25,8,2,bracket.rotation.y);
+    fixed(alloy,0,20,122,33,8,26,2,bracket.rotation.y);
     const head=new THREE.Group();bracket.add(head);
-    head.position.set(0,.156,.188);
+    head.position.set(0,.044,.129);
+    head.scale.setScalar(.68);
     head.name='Gimbal-'+team+'-'+index;
     mesh(head,block(38,33,25,6),graphite);
     for(const [r,z,m] of [[14,14,black],[11,17,ring],[9,19,glass]] as const){
@@ -267,11 +300,11 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
     if(shellOnly)return;
     const prev=previous?.robots.find(o=>o.id===r.id);
     const alpha=liveAlpha(feed.current);
-    deck.pads.forEach(({platform,led},k)=>{
+    deck.pads.forEach(({move,led},k)=>{
       const d=r.drones?.[k];
       if(!d)return;
       const drop=d.lift_drop_m??0;
-      platform.position.y=liftY-THREE.MathUtils.lerp(prev?.drones?.[k]?.lift_drop_m??drop,drop,alpha);
+      move(liftY-THREE.MathUtils.lerp(prev?.drones?.[k]?.lift_drop_m??drop,drop,alpha));
       const moving=d.state==='docked'&&drop>.0001&&drop<.1079;
       led.emissive.set(moving?'#ffad27':d.state==='disabled'?'#fb4028':d.state==='flying'?'#76fbb3':'#d6ebff');
       led.emissiveIntensity=moving?1.6+Math.sin(11*frame.time):.9;
@@ -325,14 +358,15 @@ export function DeckPreview({model,team,demo,clock}:{clock?:import('./player/sho
       const {platform}=deck.pads[i];
       const spin=clock?.action==='旋翼对转';
       const chosen=(!clock||clock.action==='机位 '+(i+1)+' 起降')&&i===(Math.floor(t/8)+(clock?0:1))%count;
-      const rise=!demo||spin?1:clock?.action==='平台升降'?Math.sin(Math.PI*clock.phase)**2:chosen?smooth(phase,0,2.2)-smooth(phase,5.8,8):0;
+      const rise=!demo?1:clock?.action==='平台升降'?1-Math.sin(Math.PI*clock.phase)**2:
+        clock&&!chosen?1:chosen?smooth(phase,0,2.2)-smooth(phase,5.8,8):0;
       const flight=chosen&&demo?smooth(phase,2.5,3.8)-smooth(phase,4.2,5.5):0;
-      platform.position.y=liftY-.108*(1-rise);
+      deck.pads[i].move(liftY-.108*(1-rise));
       body.position.copy(platform.position);
-      body.position.y+=halfPlate+seat+.103*flight;
+      body.position.y+=halfPlate+paintHeight+seat+.103*flight;
       for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?spin?clock.phase*Math.PI*16*(k%2?1:-1):(chosen?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
     });
-  });
+  },-.5);
   return <group scale={4.65}>
     <primitive object={deck.root}/>
     {craft.map(({body},i)=><primitive key={i} object={body}/>)}

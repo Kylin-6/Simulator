@@ -56,6 +56,19 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
 
 type FiveBarRig={kind:'five_bar';upper:THREE.Object3D[];lower:THREE.Object3D[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;pivot_x_m:number;pivot_above_hip_m:number}};
 type SerialRig={kind:'serial';thigh:THREE.Object3D[];shank:THREE.Object3D[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;cadRadiusDelta?:number;cadForwardKnee?:boolean}};
+// Simulation order is rear left, rear right, front left, front right.
+// A mirrored axle also reverses the local rotation for forward travel.
+export function wheelChannels(asset:THREE.Object3D,wheels:THREE.Object3D[]){
+  const kind=asset.getObjectByName('Chassis')?.userData.rm27;
+  const leftFirst=kind==='NJUST'||kind==='TDT'||kind==='A234';
+  const outward=kind==='NJUST'||kind==='TDT'||kind==='Taurus3'||kind==='Taurus7'||
+    kind==='TCR4'||kind==='DreamChaser7';
+  return wheels.map((_,i)=>{
+    const channel=leftFirst?i:i^1;
+    return {channel,forward:outward&&channel%2===0?1:-1};
+  });
+}
+
 // Absolute shaft angles keep a paused replay and a scrubbed preview identical.
 export function bindLauncherRollers(asset:THREE.Object3D){
   const kind=asset.getObjectByName('Chassis')?.userData.rm27;
@@ -92,8 +105,8 @@ export function bindLauncherRollers(asset:THREE.Object3D){
 }
 
 export type LegRig=FiveBarRig|SerialRig;
-export function legRig(asset:THREE.Object3D):LegRig|null{
-  const raw=asset.userData?.leg_geometry??asset.getObjectByName('Robot')?.userData?.leg_geometry;if(!raw)return null;
+export function legRig(asset:THREE.Object3D,raw=asset.userData?.leg_geometry??asset.getObjectByName('Robot')?.userData?.leg_geometry):LegRig|null{
+  if(!raw)return null;
   const geometry=typeof raw==='string'?JSON.parse(raw):raw;
   // Model side 0 = R (Wheel_0), 1 = L (Wheel_1).
   if(geometry.type==='serial'){

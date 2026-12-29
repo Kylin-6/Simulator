@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type {Court,RenderFeed,Robot} from './types';
-import {BALANCE_CAD} from './rmCad';
-import {poseLegs,type LegRig} from './robotRig';
+import {BALANCE_CAD,BALANCE_THREE} from './rmCad';
+import {legRig,poseLegs,type LegRig} from './robotRig';
 import {terrainHeight} from './terrain';
 
 const smooth=(x:number)=>x*x*(3-2*x);
@@ -20,7 +20,7 @@ function direction(r:Robot){
 
 // Capture physical links before the renderer hides them behind joint batches.
 // The batch's local vertices have no joint transforms until the vertex shader.
-function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
+function bindSupports(asset:T.Object3D,wheels:T.Object3D[],thighs:T.Object3D[]=[]){
   const parts:T.Mesh[]=[];
   asset.traverse(o=>{
     if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh||o.geometry.hasAttribute('aJoint'))return;
@@ -31,9 +31,13 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
     for(let j:T.Object3D|null=o;j;j=j.parent)if(wheels.includes(j))return false;
     return true;
   });
+  const body=hull.filter(o=>{
+    for(let j:T.Object3D|null=o;j;j=j.parent)if(thighs.includes(j))return false;
+    return true;
+  });
   const box=new T.Box3(),nearby:Court['terrain']=[];
   let last=0;
-  function support(court:Court){
+  function support(court:Court,released=false){
     asset.updateWorldMatrix(true,true);
     const dx=court.width/2,dz=court.height/2;
     const slope=Math.tan((court.floor_slope_deg??(court.name==='rmuc2026'?1.5:0))*Math.PI/180);
@@ -41,9 +45,9 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
     // The same link usually supports consecutive poses. Check it first and
     // reject whole links whose lowest point cannot touch even the highest
     // ground in their footprint. Only actual vertices determine the lift.
-    const start=last;
-    for(let k=0;k<parts.length;k++){
-      const index=(start+k)%parts.length,o=parts[index],g=o.geometry;
+    const start=last,links=released?body:parts;
+    for(let k=0;k<links.length;k++){
+      const index=(start+k)%links.length,o=links[index],g=o.geometry;
       // A shared LOD may have been prepared before the first bounds pass.
       if(!g.boundingBox)g.computeBoundingBox();
       box.copy(g.boundingBox!).applyMatrix4(o.matrixWorld);
@@ -99,17 +103,21 @@ function contactAngle(asset:T.Object3D,wheels:T.Object3D[],hull:T.Mesh[],sign:nu
   return -sign*angle;
 }
 
-export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,wheels:T.Object3D[]){
+export function bindBalanceFall(url:string,asset:T.Object3D,legs:LegRig|null,wheels:T.Object3D[]){
   const turret=asset.getObjectByName('Turret'),gun=asset.getObjectByName('GunPitch');
-  if(url!==BALANCE_CAD||asset.getObjectByName('Chassis')?.userData.rm27!=='balance'||
-    rig?.kind!=='serial'||wheels.length!==2||!turret||!gun)return null;
+  const model=asset.getObjectByName('Chassis')?.userData.rm27;
+  const origin=model==='ORIGIN';
+  if(!origin&&((url!==BALANCE_CAD&&url!==BALANCE_THREE)||model!=='balance'))return null;
+  const rig=origin?legRig(asset,asset.getObjectByName('Robot')?.userData.originLeg):legs;
+  if(rig?.kind!=='serial'||wheels.length!==2||!turret||!gun)return null;
   const axis=new T.Vector3(0,1,0),pivot=new T.Vector3(),pos=new T.Vector3();
   const level=new T.Quaternion(),original=new T.Quaternion();
   const chassis=asset.getObjectByName('Chassis_CAD')!;
-  const sole=new T.Box3().setFromObject(chassis,true).min.y;
+  const sole=origin?0:new T.Box3().setFromObject(chassis,true).min.y;
   const radius=new T.Box3().setFromObject(wheels[0],true).getSize(new T.Vector3()).y/2;
-  const {support,hull}=bindSupports(asset,wheels);
+  const {support,hull}=bindSupports(asset,wheels,rig.thigh);
   const {hip_height_m:hip,cadRadiusDelta:delta=0}=rig.geometry;
+  const releasedLengths=[0,0],angles=[0,0],hub=new T.Vector3();
   const lerp=T.MathUtils.lerp;
   const ease=(x:number)=>smooth(T.MathUtils.clamp(x,0,1));
   const powered=(r:Robot)=>r.alive&&r.powered!==false&&(!r.tipped||r.self_righting===true);
@@ -125,6 +133,32 @@ export function bindBalanceFall(url:string,asset:T.Object3D,rig:LegRig|null,whee
     const time=frame.time+(alpha-1)*span;
     generation=feed.generation;lastTime=frame.time;
     if(reset){clear();on=true;saved=null;prior=null;settled=false;}
+    if(!r.alive&&r.quaternion){
+      // Only the rigid parts can move the body. Linear interpolation of
+      // stroke and hip angle between two contacts cuts across the rolling
+      // arc. Resolve that error at the free hip, including the folded deck.
+      const lift=Math.max(0,support(court,true));
+      group.position.y+=lift;
+      for(let k=0;k<2;k++){
+        const wheel=wheels[1-k],{x,y,z}=wheel.position;
+        const matrix=wheel.parent!.matrixWorld,m=matrix.elements;
+        const reach=Math.hypot(x,hip-y),scale=Math.hypot(m[1],m[5]);
+        releasedLengths[k]=reach-delta;
+        const angle=Math.atan2(-x,hip-y);
+        angles[k]=angle;
+        if(scale<1e-6||reach<1e-6)continue;
+        hub.copy(wheel.position).applyMatrix4(matrix);
+        const floor=terrainHeight(court,hub.x+court.width/2,hub.z+court.height/2);
+        const gap=hub.y+lift-floor-radius;
+        if(gap>=0&&(!r.grounded||gap>.01))continue;
+        const drop=m[5]*hip+m[9]*z+m[13]+lift-floor-radius;
+        const vertical=Math.atan2(m[1],m[5]);
+        angles[k]=vertical+Math.acos(T.MathUtils.clamp(drop/(reach*scale),-1,1));
+      }
+      poseLegs(rig,releasedLengths,wheels,angles);
+      return;
+    }
+    if(origin)return;
     if(r.quaternion){
       // Live physics and current replays already contain the entire tip and
       // recovery. A second wheel-pivot animation froze the head, discarded

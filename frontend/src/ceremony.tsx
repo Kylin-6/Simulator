@@ -1,14 +1,18 @@
-import {useEffect,useMemo,useState,type CSSProperties} from 'react';
+import {useEffect,useState,type CSSProperties,type RefObject} from 'react';
 import type {Frame,Metadata,Robot,RobotHardware,Standing,TeamId} from './types';
-import {MODE_LABELS,formatControl,frameSeason} from './types';
+import {MODE_LABELS,formatControl,frameSeason,isLeague,outpostHolder} from './types';
 import {ControlScore} from './ControlScore';
 import {TEAM_LABEL,TEAMS,nickname,robotName,verdict,type MatchStats,type Mvp} from './matchStats';
 import {ROLE_NAMES} from './types';
-import {CLIP_SECONDS,clipClock,clipRole,clipStar,type HighlightClip} from './highlights';
+import {clipClock,clipRole,clipStar,type HighlightClip} from './highlights';
+import {awardCrew,type Character} from './player/crew';
+import {CrewArt,characterName} from './player/CrewArt';
 import {Stage,TeamCrest,teamName} from './broadcast';
 import {LineupIntro} from './LineupIntro';
 import type {IntroCut} from './intro';
 import {Sweep,SplitClock} from './MatchGraphics';
+import {gameUrl} from './mobile/device';
+import './finale.css';
 
 const fmt=(n:number)=>Math.round(n).toLocaleString('en-US');
 // One beat of the highlight reel: five seconds is long enough for the overlay to land and the
@@ -29,25 +33,57 @@ export function Prematch({stage,remaining,duration,offset=0,frame,metadata,stand
 export function StartFlash(){return <Stage className="cer-start"><div className="start-flash"/><div className="start-text">比赛开始</div></Stage>;}
 
 // ---------------------------------------------------------------- victory
-// Shards converge into a hexagonal crystal, wings unfold and the winner title sweeps in, tinted in the winning colour.
-export function Victory({frame}:{frame:Frame}){
-  const w=frame.winner,c=w||'draw',title=w?`${TEAM_LABEL[w]}胜利`:'双方平局',{headline}=verdict(frame);
-  const shards=useMemo(()=>Array.from({length:22},(_,i)=>({a:i/22*360+Math.random()*12,d:520+Math.random()*420,s:24+Math.random()*60,r:Math.random()*360,delay:Math.random()*.25})),[]);
-  return <Stage className={`cer-victory ${c}`}>
-    <div className="vic-tint"/><div className="vic-flash"/>
-    <svg className="vic-bolts" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden><polyline className="b1" points="0,260 300,330 520,300 760,420 900,470"/><polyline className="b2" points="1920,820 1620,760 1400,800 1150,640 1020,600"/></svg>
-    <div className="vic-shards">{shards.map((s,i)=><i key={i} style={{'--a':`${s.a}deg`,'--d':`${s.d}px`,'--s':`${s.s}px`,'--r':`${s.r}deg`,'--delay':`${s.delay}s`} as CSSProperties}/>)}</div>
-    <div className="vic-emblem">
-      <svg viewBox="-260 -160 520 320" aria-hidden><defs>
-        <linearGradient id="vic-face" x1="0" y1="-1" x2="0" y2="1"><stop offset="0" className="s0"/><stop offset="1" className="s1"/></linearGradient>
-        <linearGradient id="vic-wing" x1="0" y1="0" x2="1" y2="0"><stop offset="0" className="w0"/><stop offset="1" className="w1"/></linearGradient></defs>
-        <g className="vic-wings"><path className="wing l" d="M-70 -40 L-250 -88 L-220 -52 L-248 -40 L-205 -14 L-232 -2 L-150 22 L-70 10 Z"/><path className="wing r" d="M70 -40 L250 -88 L220 -52 L248 -40 L205 -14 L232 -2 L150 22 L70 10 Z"/></g>
-        <g className="vic-hex">{w?<g transform="translate(-128 -128)"><TeamCrest team={w} size={256}/></g>:<><polygon points="0,-128 108,-64 108,64 0,128 -108,64 -108,-64" className="hex-edge"/><polygon points="0,-112 94,-56 94,56 0,112 -94,56 -94,-56" fill="url(#vic-face)"/>
-          <polygon points="0,-112 94,-56 0,0 -94,-56" className="hex-hi"/><path d="M-40 70 L-40 -62 L22 -62 Q56 -62 56 -26 Q56 6 24 10 L60 70 L30 70 L0 14 L-12 14 L-12 70 Z M-12 -36 L-12 -10 L18 -10 Q28 -10 28 -23 Q28 -36 18 -36 Z" className="hex-r"/></>}</g>
-      </svg>
+// RMUC 2025 operator guide, printed page 26. Each plate carries its own
+// lettering and transparent fire. Keep the two passes outside the wing tips.
+const plates={
+  red:gameUrl('/assets/rmuc-finish-red.webp'),
+  blue:gameUrl('/assets/rmuc-finish-blue.webp'),
+  draw:gameUrl('/assets/rmuc-finish-draw.webp'),
+};
+export function preloadVerdicts(){
+  for(const url of Object.values(plates)){
+    const image=new Image();
+    image.fetchPriority='low';
+    image.src=url;
+  }
+}
+
+function WinnerCrest({team}:{team:TeamId|null}){
+  const plate=plates[team||'draw'];
+  return <div className="vic-clash" aria-hidden>
+    <div className="vic-frame">
+      {team&&<>
+        <div className="vic-trail"><img src={plates.red} alt=""/></div>
+        <div className="vic-trail reverse"><img src={plates.blue} alt=""/></div>
+        <img className="vic-surge" src={plate} alt=""/>
+      </>}
+      <img className="vic-plate" src={plate} alt=""/>
     </div>
-    <div className="vic-title"><span>{title}</span></div>
-    <div className="vic-reason">{headline}<ControlScore frame={frame}/></div>
+  </div>;
+}
+
+export function Victory({frame,metadata,image,onNext}:{frame:Frame;metadata:Metadata|null;image?:string;onNext:()=>void}){
+  const w=frame.winner,title=w?`${TEAM_LABEL[w]}胜利`:'双方平局';
+  const {headline,detail}=verdict(frame);
+  return <Stage className={`cer-victory ${w||'draw'}`} minHeight={960}>
+    <WinnerCrest team={w}/>
+    <div className="vic-poster">
+      <div className="vic-shade"/>
+      <div className="vic-banner" aria-hidden><i/><i/><i/></div>
+      {w&&<div className="vic-machine">{image&&<img src={image} alt=""/>}</div>}
+      <div className="vic-copy" role="status">
+        <div className="vic-team">{w?<><TeamCrest team={w} size={86}/><b>{teamName(metadata,w)}</b></>:
+          <><TeamCrest team="red" size={78}/><TeamCrest team="blue" size={78}/></>}</div>
+        <div className="vic-title"><strong>{title}</strong></div>
+        <div className="vic-kicker" aria-hidden>{w?'VICTORY':'DRAW'}</div>
+        <div className="vic-reason">
+          <div>{headline===title?detail:headline}</div>
+          <ControlScore frame={frame}/>
+        </div>
+      </div>
+      <div className="vic-glint" aria-hidden/>
+      <button className="vic-next" onClick={onNext}>查看数据　›</button>
+    </div>
   </Stage>;
 }
 
@@ -60,6 +96,8 @@ function Diverge({label,red,blue,format=fmt}:{label:string;red?:number|null;blue
 function Tile({icon,value,label}:{icon:string;value:string;label:string}){return <div className="res-tile"><span>{icon}</span><b>{value}</b><small>{label}</small></div>;}
 
 export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=false,closeLabel='继续查看战场'}:{paused?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;images:Record<string,string>;onNext:()=>void;onClose:()=>void;auto:boolean;closeLabel?:string}){
+  const league=isLeague(frame);
+  const health=(team:TeamId)=>Math.ceil(frame.robots.reduce((n,r)=>r.team===team?n+Math.max(0,r.hp):n,0));
   const v=verdict(frame),w=frame.winner,hero=(t:TeamId)=>frame.robots.find(r=>r.team===t&&r.role==='hero')||frame.robots.find(r=>r.team===t);
   const [left,setLeft]=useState(auto?10:0);
   useEffect(()=>{if(!auto||paused)return;const id=window.setInterval(()=>setLeft(n=>Math.max(0,n-1)),1000);return()=>window.clearInterval(id);},[auto,paused]);
@@ -73,21 +111,25 @@ export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=
       <header className="res-head">{TEAMS.map(t=><div key={t} className={`res-team ${t}`}>{w===t&&<span className="res-win">WIN</span>}<div><h2>{teamName(metadata,t)}</h2><small>{metadata?MODE_LABELS[metadata.teams[t].mode]:''}</small></div><TeamCrest team={t} size={112}/></div>)}
         <div className="res-score"><b className="red">{w==='red'?1:0}</b><span>VS</span><b className="blue">{w==='blue'?1:0}</b></div></header>
       <section className="res-verdict"><h3>胜利判定条件</h3>
-        <div className="res-structures">{TEAMS.map(t=>{const b=frame.bases[t],o=frame.outposts?.[t];return <div key={t} className={`res-struct ${t}`}>
+        <div className="res-structures">{league?TEAMS.map(t=><div key={t} className={'res-struct '+t}>
+          <div className="res-base"><small>剩余控制度</small><b>{formatControl(frame.teams[t].control)}</b>
+            <i style={{width:(frame.teams[t].control??0)/6+'%'}}/></div>
+        </div>):TEAMS.map(t=>{const b=frame.bases[t],o=frame.outposts?.[t];return <div key={t} className={`res-struct ${t}`}>
           <div className="res-outpost"><small>前哨站</small><b>{o?Math.ceil(Math.max(0,o.hp)):'—'}</b><i style={{width:`${o?Math.max(0,o.hp)/o.max_hp*100:0}%`}}/></div>
           <div className="res-base"><small>基地</small><b>{Math.ceil(Math.max(0,b.hp))}</b><i style={{width:`${Math.max(0,b.hp)/b.max_hp*100}%`}}/></div></div>;})}
           <div className="res-reason"><b>{v.headline}</b><span>{v.detail}</span></div></div>
       </section>
       <section className="res-detail"><h3>详细数据</h3>
-        {frameSeason(frame)==='2027'&&<Diverge label="累计控制度" red={frame.teams.red.control} blue={frame.teams.blue.control} format={formatControl}/>}
-        <Diverge label="经济总量" red={stats.teams.red.economy} blue={stats.teams.blue.economy}/>
+        {frameSeason(frame)==='2027'&&<Diverge label={league?'剩余控制度':'累计控制度'} red={frame.teams.red.control} blue={frame.teams.blue.control} format={formatControl}/>}
+        {league?<Diverge label="总剩余血量" red={health('red')} blue={health('blue')}/>:<Diverge label="经济总量" red={stats.teams.red.economy} blue={stats.teams.blue.economy}/>}
         <Diverge label="总伤害量" red={dmg('red')} blue={dmg('blue')}/>
         <Diverge label="击杀对手" red={frame.teams.red.kills} blue={frame.teams.blue.kills}/>
         <div className="res-row"><b className="red">{stats.teams.red.shots42}/{stats.teams.red.shots17}</b><div className="res-bar"><span>大/小弹丸数</span><div><i className="red" style={{width:`${(stats.teams.red.shots42*10+stats.teams.red.shots17)/Math.max(1,stats.teams.red.shots42*10+stats.teams.red.shots17+stats.teams.blue.shots42*10+stats.teams.blue.shots17)*50}%`}}/><i className="blue" style={{width:`${(stats.teams.blue.shots42*10+stats.teams.blue.shots17)/Math.max(1,stats.teams.red.shots42*10+stats.teams.red.shots17+stats.teams.blue.shots42*10+stats.teams.blue.shots17)*50}%`}}/></div></div><b className="blue">{stats.teams.blue.shots42}/{stats.teams.blue.shots17}</b></div>
       </section>
       {TEAMS.map(t=>{const s=stats.teams[t];return <aside key={t} className={`res-tiles ${t}`}>
-        <Tile icon="✷" value={`大×${s.runes.large} 小×${s.runes.small}`} label="能量机关"/><Tile icon="⚙" value={maxAssembly(t)?`Lv.${maxAssembly(t)}`:'—'} label="最高装配"/>
-        <Tile icon="▲" value={`Lv.${s.levelMax}`} label="最高等级"/><Tile icon="◆" value={`×${stats.teams[t==='red'?'blue':'red'].outpostsLost}`} label="击毁前哨站"/></aside>;})}
+        {league?<><Tile icon="⚑" value={fmt(frame.teams[t].captured_seconds)+' s'} label="累计控制时长"/>
+          <Tile icon="◎" value={fmt(frame.teams[t].resources)} label="剩余金币"/></>:<><Tile icon="✷" value={`大×${s.runes.large} 小×${s.runes.small}`} label="能量机关"/><Tile icon="⚙" value={maxAssembly(t)?`Lv.${maxAssembly(t)}`:'—'} label="最高装配"/>
+        <Tile icon="▲" value={`Lv.${s.levelMax}`} label="最高等级"/><Tile icon="◆" value={`×${stats.teams[t==='red'?'blue':'red'].outpostsLost}`} label="击毁前哨站"/></>}</aside>;})}
       <footer className="res-actions"><button onClick={onNext}>查看对局高光{left>0?` · ${left}s`:''}</button><button onClick={onClose}>{closeLabel}</button></footer>
     </div>
   </Stage>;
@@ -96,37 +138,25 @@ export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=
 // ---------------------------------------------------------------- highlights
 // The reel is played back from the match's own replay file, so what a viewer sees is the real
 // engagement — the same frame stream the broadcast used — with a broadcast-style lower third on top.
-export function HighlightHud({clips,index,frame,side,onDone}:{clips:HighlightClip[];index:number;frame:Frame|null;side:'output'|'input';onDone:()=>void}){
-  const clip=clips[Math.min(index,clips.length-1)];
-  if(!clip)return null;
-  const star=frame?clipStar(clip,frame.robots):null;
-  const rival=frame&&clip.rival?frame.robots.find(r=>r.id===clip.rival)??null:null;
-  const victims=frame?clip.victims.map(id=>frame.robots.find(r=>r.id===id)).filter(Boolean) as Robot[]:[];
-  const receiving=clip.rival
-    ?rival?`${TEAM_LABEL[rival.team]} ${rival.slot} 号 · ${ROLE_NAMES[rival.role]}`:`${clip.rival.startsWith('red')?'红方':'蓝方'} ${clip.rival.split('-')[1]??''} 号`
-    :clip.rivalTeam?`${TEAM_LABEL[clip.rivalTeam]} 建筑`:'';
-  const team=star?.team??frame?.winner??'red';
-  return <div className={`hl-hud ${team}`} aria-live="polite">
-    <Sweep key={clip.key}/>
-    <div className="hl-lower">
-      <div className="hl-hud-top">
-        <span className="hl-badge">HIGHLIGHTS</span>
-        <b>{String(index+1).padStart(2,'0')}<small>/{String(clips.length).padStart(2,'0')}</small></b>
-        <span className={`hl-side ${side}`}>{side==='input'?'承受视角':'输出视角'}</span>
-        <span className="hl-clock">{clipClock(clip.time)}</span>
-      </div>
-      <div key={clip.key} className="hl-hud-card">
-        <div className="hl-hud-title"><span>{clip.title}</span><small>{clip.caption}</small></div>
-        <div className="hl-hud-meta">
-          {star&&<span className="hl-hud-star">输出 {TEAM_LABEL[star.team]} {star.slot} 号 · {clipRole(clip,frame!.robots)}</span>}
-          {receiving&&<span className="hl-hud-rival">承受 {receiving}</span>}
-          <span>{clip.kind==='siege'||clip.kind==='air'?'建筑伤害':clip.kind==='output'?'峰值伤害':'本段伤害'}<b>{Math.round(clip.damage)}</b></span>
-          <span>击毁<b>{victims.length}</b></span>
-          {victims.length>0&&<span className="hl-hud-down">被击毁 {victims.map(v=>`${v.slot} 号`).join(' / ')}</span>}
-        </div>
-        <div className="hl-hud-pips">{clips.map((c,i)=><i key={c.key} className={i<index?'done':i===index?'now':''}/>)}</div>
-        <div className="hl-hud-progress"><i style={{animationDuration:`${CLIP_SECONDS}s`}}/></div>
-      </div>
+export function HighlightHud({clips,index,frame,strip,onDone}:{clips:HighlightClip[];index:number;frame:Frame;strip:RefObject<HTMLDivElement|null>;onDone:()=>void}){
+  const clip=clips[index];
+  const star=clipStar(clip,frame.robots);
+  const rival=frame.robots.find(r=>r.id===clip.rival);
+  const team=star?.team??clip.team;
+  const holder=clip.subject==='outpost'&&clip.rivalTeam?outpostHolder(frame,clip.rivalTeam):null;
+  const receiver=rival?`${TEAM_LABEL[rival.team]} ${rival.slot} 号`:
+    holder&&holder!==clip.rivalTeam?`${TEAM_LABEL[holder]}占领的${TEAM_LABEL[clip.rivalTeam!]}前哨站`:
+    clip.rivalTeam&&clip.subject?`${TEAM_LABEL[clip.rivalTeam]}${clip.subject==='base'?'基地':'前哨站'}`:null;
+  const source=star?`${TEAM_LABEL[star.team]} ${star.slot} 号${clip.drone?'无人机':robotName(star)}`:team?TEAM_LABEL[team]:'';
+  return <div className={`hl-hud ${team??''}`} ref={strip} aria-live="polite">
+    <div className="reel-tag"><b>HIGHLIGHTS</b><span>{String(index+1).padStart(2,'0')} / {String(clips.length).padStart(2,'0')}</span>
+      <time>{clipClock(clip.time)}</time></div>
+    <div className="reel-caption" title={clip.caption}>
+      <div><strong>{clip.title}</strong>
+        {clip.kind!=='objective'&&clip.kind!=='structure'&&clip.kind!=='damage'&&<b>{clip.victims.length?
+          `击毁 ${clip.victims.length}`:`伤害 ${Math.round(clip.damage)}`}</b>}</div>
+      <small>{source}{source&&receiver&&<i>›</i>}{receiver}</small>
+      <div className="reel-track"><i/></div>
     </div>
     <button className="hl-hud-skip" onClick={onDone}>跳过高光</button>
   </div>;
@@ -200,9 +230,11 @@ export function Highlights({clips,frame,metadata,images,onDone}:{clips:Highlight
   </Stage>;
 }
 
-// Temporary studio stand-ins. Keep the two roles independent of player
-// names or identity data, including in AI-only games and old replays.
-function AwardPortrait({role}:{role:string}){
+function AwardPortrait({role,character,name}:{role:string;character?:Character;name?:string}){
+  if(character)return <figure className="award-portrait" aria-label={role+' · '+characterName(character)}>
+    <div className="award-art"><CrewArt character={character}/></div>
+    <figcaption>{role}<small title={name}>{name||characterName(character)}</small></figcaption>
+  </figure>;
   return <figure className="award-portrait" aria-label={role+'肖像占位'}>
     <svg viewBox="0 0 390 680" aria-hidden>
       <path className="award-head" d="M146 202Q122 179 121 135L110 111Q105 90 117 94L114 69Q109 8 189 4Q274 4 268 73L265 94Q280 91 272 117L261 141Q253 185 234 202L239 234 203 285 141 230Z"/>
@@ -215,10 +247,14 @@ function AwardPortrait({role}:{role:string}){
 
 export function MvpCard({mvp,metadata,image,onBack,onClose,closeLabel='回到战场'}:{mvp:Mvp;metadata:Metadata|null;image?:string;onBack:()=>void;onClose:()=>void;closeLabel?:string}){
   const r:Robot=mvp.robot,team=r.team,{code,name}=nickname(r);
+  const crew=awardCrew(metadata,r);
   return <Stage className={`cer-mvp ${team}`} minHeight={1080}>
     <Sweep/><div className="mvp-bg"/><div className="mvp-streak"/>
     <div className="mvp-content">
-      <div className="award-crew"><AwardPortrait role="操作手"/><AwardPortrait role="研发代表"/></div>
+      <div className="award-crew">
+        <AwardPortrait role="操作手" character={crew?.operator} name={crew?.name}/>
+        <AwardPortrait role="研发代表" character={crew?.developer}/>
+      </div>
       <div className="mvp-word">MVP</div>
       <div className="mvp-team"><TeamCrest team={team} size={244}/><h2>{teamName(metadata,team)}</h2></div>
       <div className="mvp-robot">{image&&<img src={image} alt=""/>}</div>

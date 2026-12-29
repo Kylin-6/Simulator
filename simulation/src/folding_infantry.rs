@@ -37,14 +37,13 @@ const ORIGIN_HULL: (f64,f64,f64,f64) = (0.202,0.106,0.052,0.053);
 pub(super) const ORIGIN_HALF_TREAD: f64 = 0.01365;
 pub(super) const ROLLER_HALF_TREAD: f64 = 0.007;
 
-// Vertical distance from the standing axle pivot to the pitched front deck corner.
-pub(super) fn origin_clearance(hip: f64, pitch: f64) -> f64 {
-    let a = pose(2735, 0.);
-    let (hx, _, hz, _) = ORIGIN_HULL;
-    (hip - a[1] + hz) * pitch.cos() + (hx - a[4]) * pitch.sin()
-}
-
 pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder {
+    chassis(slot,p,legs,hip,false)
+}
+pub(super) fn released_origin(p:f64)->ColliderBuilder {
+    chassis(2735,p,None,0.,true)
+}
+fn chassis(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64,released:bool)->ColliderBuilder {
     let a=pose(slot,p);
     let origin=slot==2735;
     let (hx,hy,hz,rad)=if let Some(model)=index(slot) {
@@ -56,6 +55,15 @@ pub(super) fn hull(slot:u32,p:f64,legs:Option<[f64;2]>,hip:f64)->ColliderBuilder
         (Isometry::translation(0.,0.,a[0]-0.06),SharedShape::cuboid(0.09,0.10,0.06)),
     ];
     for (i,s) in [-1.,1.].into_iter().enumerate() {
+        if released {
+            // Both ends of the deck can land on their Ø34 casters. The large
+            // wheels swing independently and must not become rigid stilts.
+            for x in [-0.235, 0.235] {
+                let centre=parts[0].0 * point![x, s*0.103, -0.063];
+                parts.push((Isometry::from(Translation::from(centre.coords)), SharedShape::ball(0.017)));
+            }
+            continue;
+        }
         let (x,z)=if origin && p==0. {
             let l=legs.map_or(0.125,|v|v[i]);
             (a[4]-l*hip.sin(),0.178-l*hip.cos())

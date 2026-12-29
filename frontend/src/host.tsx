@@ -6,7 +6,7 @@ import {Cpu,MemoryStick,Users,Eye} from 'lucide-react';
 import {Mark,Signature} from './player/Identity';
 import {clock,roleTitle,sides,teamTitle} from './player/formation';
 import {request} from './player/transport';
-import {PLAYER_TEAM_NAMES,formatControl,type TeamId} from './types';
+import {PLAYER_TEAM_NAMES,competitionTitle,RMUL_MAP,formatControl,type TeamId} from './types';
 import {secondsLeft,type Live,type Panel,type Unit} from './hostTypes';
 import {RefereeControls,RulingLog} from './RefereeControls';
 import './player/identity.css';
@@ -31,10 +31,10 @@ function Score({live,team}:{live:Live;team:TeamId}){
   const s=live.teams[team];
   return <div className="score">
     {s.control!=null&&<span>控制度 <b>{formatControl(s.control)}</b></span>}
-    <span>基地 <b>{int(s.base)}</b></span><span>前哨站 <b>{int(s.outpost)}</b></span>
+    {live.map!==RMUL_MAP&&<><span>基地 <b>{int(s.base)}</b></span><span>前哨站 <b>{int(s.outpost)}</b></span></>}
     <span>金币 <b>{s.resources}</b></span><span>击杀 <b>{s.kills}</b></span>
-    <span>伤害 {int(s.attack_damage)}</span><span>等级上限 {s.level_cap}</span>
-    <span>能量单元 {s.energy_units_left}</span><span>堡垒弹量 {s.fortress_ammo}/{s.fortress_capacity}</span>
+    <span>伤害 {int(s.attack_damage)}</span>{live.map!==RMUL_MAP&&<><span>等级上限 {s.level_cap}</span>
+    <span>能量单元 {s.energy_units_left}</span><span>堡垒弹量 {s.fortress_ammo}/{s.fortress_capacity}</span></>}
   </div>;
 }
 
@@ -43,7 +43,7 @@ function Squad({state,team}:{state:Panel;team:TeamId}){
   const seats=state.seats.filter(p=>p.team===team);
   return <section className={'squad '+team}>
     <header><strong>{PLAYER_TEAM_NAMES[team]}</strong> {teamTitle(team)}
-      <small>{seats.filter(p=>p.name&&!p.left).length} / {seats.length} 名玩家</small></header>
+      <small>{seats.filter(p=>p.name&&!p.left).length} / {state.map===RMUL_MAP?2:seats.length} 名玩家</small></header>
     {live&&<Score live={live} team={team}/>}
     {seats.map(p=>{
       const r=live?.robots.find(r=>r.team===team&&r.slot===p.slot);
@@ -57,7 +57,7 @@ function Squad({state,team}:{state:Panel;team:TeamId}){
           <div><b>{condition(r,live.time)}</b>{r.role!=='aerial'&&<span>HP {int(r.hp)} / {int(r.max_hp)}</span>}</div>
           {r.drones&&<small>无人机在空 {r.drones.filter(d=>d==='flying').length} / {r.drones.length}　报废 {r.drones.filter(d=>d==='disabled').length}</small>}
           {r.role!=='aerial'&&<><meter min={0} max={Math.max(1,r.max_hp)} value={r.hp}/>
-          <small>{r.role==='infantry'?'Lv.'+r.level+'　':''}弹量 {r.ammo}　热量 {int(r.heat)}/{r.max_heat}　击杀 {r.kills}</small></>}
+          <small>{live.map!==RMUL_MAP&&r.role==='infantry'?'Lv.'+r.level+'　':''}弹量 {r.ammo}　热量 {int(r.heat)}/{r.max_heat}　击杀 {r.kills}</small></>}
         </div>}
       </div>;
     })}
@@ -66,11 +66,12 @@ function Squad({state,team}:{state:Panel;team:TeamId}){
 
 function Occupancy({panel,offline}:{panel:Panel;offline:boolean}){
   const {usage,total,seats,watching,watch_limit}=panel;
+  const capacity=panel.map===RMUL_MAP?4:seats.length;
   const gib=(n:number)=>(n/2**30).toFixed(2);
   const meters=[
     {Icon:Cpu,label:'服务器 CPU',value:usage?.cpu??null,max:100,text:usage?.cpu==null?'—':usage.cpu.toFixed(1)+'%'},
     {Icon:MemoryStick,label:'服务器内存',value:usage?.used??null,max:usage?.total??1,text:usage?gib(usage.used)+' / '+gib(usage.total)+' GiB':'—'},
-    {Icon:Users,label:'玩家机位',value:total,max:seats.length,text:total+' / '+seats.length},
+    {Icon:Users,label:'玩家机位',value:total,max:capacity,text:total+' / '+capacity},
     {Icon:Eye,label:'观战席',value:watching,max:watch_limit,text:watching+' / '+watch_limit},
   ];
   return <section className="occupancy" aria-label="服务器与房间占用">
@@ -155,7 +156,7 @@ function Host(){
   const notice=offline?'主持服务连接中断，正在重连':error||panel?.error;
   const canStart=!!panel&&panel.total>0&&panel.ready===panel.total&&!panel.busy&&!offline&&!busy;
   return <main className="bay host">
-    <header className="mast"><Mark/><div><small>ARTINX-SOUL　 /　 RMUC 2027</small><h1>{cloudDesk?'云房间管理':'局域网主持'}</h1></div>
+    <header className="mast"><Mark/><div><small>ARTINX-SOUL　 /　 {competitionTitle('2027',panel?.map)}</small><h1>{cloudDesk?'云房间管理':'局域网主持'}</h1></div>
       <nav>{(['observer','referee'] as const).map(k=><button key={k} disabled={busy||offline} aria-pressed={role===k}
         onClick={()=>void changeRole(k)}>{k==='observer'?'观众':'裁判'}</button>)}
         {panel?.browser&&<button disabled={busy} onClick={()=>void logout()}>退出登录</button>}</nav>
@@ -181,7 +182,7 @@ function Host(){
       </section>
       {live&&!panel.busy&&<section className="result"><strong>上局 · {live.reason==='stopped'?'比赛中止':live.winner?
         PLAYER_TEAM_NAMES[live.winner]+' 获胜':panel.error?'比赛中断':'平局'}</strong>
-        {sides.map(s=><span key={s}>{teamTitle(s)}{live.teams[s].control!=null&&'　控制度 '+formatControl(live.teams[s].control)}　基地 {int(live.teams[s].base)}　伤害 {int(live.teams[s].attack_damage)}　击杀 {live.teams[s].kills}</span>)}</section>}
+        {sides.map(s=><span key={s}>{teamTitle(s)}{live.teams[s].control!=null&&'　控制度 '+formatControl(live.teams[s].control)}{live.map!==RMUL_MAP&&'　基地 '+int(live.teams[s].base)}　伤害 {int(live.teams[s].attack_damage)}　击杀 {live.teams[s].kills}</span>)}</section>}
       {live&&panel.busy&&watch&&!judging&&visible&&!offline&&<Suspense fallback={<p>正在加载战场…</p>}>
         <Watch key={live.match_id} match={live.match_id} thresholds={panel.thresholds}/>
       </Suspense>}

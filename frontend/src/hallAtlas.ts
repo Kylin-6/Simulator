@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import type {Court} from './types';
+import {RMUL_MAP,type Court} from './types';
 
 // Single static atlas for the entire building. No second render of the
 // match and no live enemy positions on the overhead screens.
 export function hallAtlas(year:string,court?:Court){
+  const league=court?.name===RMUL_MAP;
+  const eventLabel=league?'RMUL 3V3':'THE FINALS';
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=2048;
   const c=canvas.getContext('2d')!;
@@ -41,21 +43,26 @@ export function hallAtlas(year:string,court?:Court){
       const v=Math.round(53+rand()*46);
       fill(x,y+5,37,34,'rgb('+v+',24,29)');
       fill(x,y+5,37,2,'#a54b48');fill(x,y+29,37,7,'#341820');
-      if(rand()<.62){
+      if(rand()<.9){
         const dx=x+17+(rand()-.5)*8,dy=y+11+rand()*6;
-        dot(dx,dy+23,16,['#181724','#0f101a','#463947','#252334','#393146'][Math.floor(rand()*5)]);
-        dot(dx,dy,9,'#171319');dot(dx,dy+3,6,'#594042');
-        if(rand()<.045)fill(dx+6,dy+12,3,5,'#b6d7ff');
+        dot(dx,dy+23,16,['#262033','#161421','#544856','#242538','#827786'][Math.floor(rand()*5)]);
+        dot(dx,dy,9,'#18131c');dot(dx,dy+3,6,'#735258');
+        if(rand()<.064)fill(dx+6,dy+12,4,6,'#c6dcff');
       }
     }
   }
-  fill(0,0,2048,512,fade(0,512,'#080610ba','#170c1930'));
+  fill(0,0,2048,512,fade(0,512,'#0806108c','#120d202b'));
   // The seating banks are dim between the lit aisles. Bake this into
   // the atlas so it stays still under a moving broadcast camera.
   const aisle=c.createLinearGradient(0,0,2048,0);
   for(const [x,a] of [[0,.05],[.22,.58],[.5,.09],[.7,.48],[.83,.38],[1,.05]])
     aisle.addColorStop(x,'rgba(6,5,13,'+a+')');
   fill(0,0,2048,512,aisle);
+  for(let i=0;i<22;i++){
+    const x=rand()*2048,y=rand()*493;
+    if(x%1024<130)continue;
+    dot(x,y,3,'#8cb8ff');dot(x,y,1.5,'white');
+  }
   // Glazed concourse, doorways and glass rail.
   fill(0,512,2048,256,fade(512,256,'#453c41','#151319'));
   for(let i=0;i<8;i++){
@@ -72,11 +79,11 @@ export function hallAtlas(year:string,court?:Court){
   for(let x=0;x<2048;x+=64)fill(x,668,3,79,'#29252b');
   fill(0,512,2048,256,fade(512,256,'#ffe2b82c','#09091657'));
   // Midnight blue and gold in the supplied finals photograph.
-  fill(0,768,2048,128,fade(768,128,'#7958ae','#372b68'));
-  for(const y of [775,885])fill(0,y,2048,4,'#ffda95');
-  label('ROBOMASTER  '+year,429,837,76,'#fff9ef',true);
-  fill(862,795,457,74,'#ffcf7e');label('THE FINALS',1086,836,61,'#242140',true);
-  label('机器人大师赛',1667,834,68,'#ffdc97',true);
+  fill(0,768,2048,128,fade(768,128,'#483497','#181940'));
+  for(const y of [775,885])fill(0,y,2048,4,'#d6bef9');
+  label('ROBOMASTER  '+year,422,837,72,'#fff9ef',true);
+  fill(873,795,449,74,'#ffcf7e');label(eventLabel,1092,836,56,'#242140',true);
+  label(league?'高校联盟赛':'机甲大师全国赛',1680,834,66,'#fff2df',true);
   fill(0,896,2048,128,fade(896,128,'#342848','#101126'));
   for(let i=0;i<2;i++){
     label('ROBOMASTER',335+i*1024,963,74,'#afc2e4',true);
@@ -105,6 +112,12 @@ export function hallAtlas(year:string,court?:Court){
     fill(-w.w/2,-w.h/2,w.w,w.h,'#24293a');c.strokeRect(-w.w/2,-w.h/2,w.w,w.h);c.restore();
   }
   for(const z of court.zones){
+    if(league){
+      if(!z.polygon)continue;
+      c.strokeStyle='#c2edd7';c.lineWidth=.048;c.beginPath();
+      for(const [x,y] of z.polygon)c.lineTo(x,y);
+      c.closePath();c.stroke();continue;
+    }
     if(!z.radius||z.radius>3)continue;
     c.strokeStyle=z.x<court.width/2?'#ff9481':'#94caff';
     c.lineWidth=.1;c.beginPath();c.arc(z.x,z.y,z.radius,0,Math.PI*2);c.stroke();
@@ -118,7 +131,7 @@ export function hallAtlas(year:string,court?:Court){
       for(let k=0;k<3;k++)fill(x+9,y+12+k*13,42-k*8,6,'#d7deeb');
     }
   }
-  label('RMUC     /     THE FINALS',512,541,31,'#ffda96',true);
+  label(league?'RMUL     /     3V3':'RMUC     /     THE FINALS',512,541,31,'#ffda96',true);
   c.restore();
   // Pennants and underside medallion.
   for(let i=0;i<2;i++){
@@ -135,7 +148,26 @@ export function hallAtlas(year:string,court?:Court){
     c.beginPath();c.ellipse(430,1830,309+i*19,125+i*11,0,0,Math.PI*2);
     c.strokeStyle=i===2?'#e2b363':'#776689';c.lineWidth=i===2?6:2;c.stroke();
   }
-  label('RM',430,1801,174,'#ffc762',true);label('THE FINALS',430,1910,52,'#fff0bf',true);
+  label('RM',430,1801,174,'#ffc762',true);label(eventLabel,430,1910,52,'#fff0bf',true);
+  // LED wall and the narrower illuminated returns over the portals.
+  c.save();c.translate(874,1684);
+  c.beginPath();c.rect(0,0,780,232);c.clip();
+  fill(0,0,780,232,fade(0,232,'#272051','#0a0a1d'));
+  for(const side of [-1,1]){
+    c.save();c.translate(390,116);c.scale(side,1);
+    for(let i=0;i<12;i++){
+      const x=208+19*i;
+      c.beginPath();c.moveTo(x+84,-128);c.lineTo(x,0);c.lineTo(x+84,128);
+      c.lineWidth=i%4===0?8:2;c.strokeStyle=i%4===0?'#705db2':'#40346d';c.stroke();
+    }
+    c.restore();
+  }
+  label('ROBOMASTER',390,70,46,'#bcb8ec',true);
+  label(eventLabel,390,145,64,'#ffe4ab',true);
+  for(let i=0;i<232;i+=4)fill(0,i,780,1,'#0b0d263d');
+  c.restore();
+  fill(870,1926,792,112,'#211d49');
+  label('ROBOMASTER     '+year,1264,1984,60,'#e9e6ff',true);
   fill(1670,1700,360,332,'#ffffff');
   // Work lane under the court skirt. Five atlas pixels per metre. The
   // partition lights face inwards, the desks cut off the overhead pools.

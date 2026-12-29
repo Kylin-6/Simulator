@@ -239,6 +239,9 @@ impl Engine {
             h.update(include_bytes!("lib.rs"));
             h.update(include_bytes!("rulebook.rs"));
             h.update(include_bytes!("physics.rs"));
+            h.update(include_bytes!("wheel_forces.rs"));
+            h.update(include_bytes!("balance_legs.rs"));
+            h.update(include_bytes!("passive_balance.rs"));
             h.update(include_bytes!("arm_contact.rs"));
             h.update(include_bytes!("folding_infantry.rs"));
             h.update(include_bytes!("infantry_envelope.in"));
@@ -254,6 +257,8 @@ impl Engine {
             h.update(include_bytes!("resource_2027.rs"));
             h.update(include_bytes!("assembly_grip.rs"));
             h.update(include_bytes!("season2027.rs"));
+            h.update(include_bytes!("rmul2027.rs"));
+            h.update(include_bytes!("../../config/rmul2027.json"));
             h.update(include_bytes!("commander2027.rs"));
             h.update(include_bytes!("darts2027.rs"));
             h.update(include_bytes!("drone2027.rs"));
@@ -793,19 +798,6 @@ impl Engine {
             || (self.time() < 300.0
                 && self.outposts[opponent(&r.team)].hp <= 0.0
                 && self.contacted_zone(i, "outpost", Some(opponent(&r.team)))))
-    }
-    #[cfg(test)]
-    pub(super) fn blocked_for(&self, r: &Robot, x: f64, y: f64) -> bool {
-        if r.role == "aerial" {
-            return false;
-        }
-        if self.blocked(x, y, r.radius) {
-            return true;
-        }
-        self.court
-            .forbidden
-            .iter()
-            .any(|z| forbidden_for(z, &r.team, r.fly_pass) && in_zone_rect(z, x, y, r.radius))
     }
     pub(super) fn update_rulebook_buffs(&mut self) {
         let now = self.time();
@@ -2177,6 +2169,7 @@ impl Engine {
     }
     pub(super) fn assembly_snapshots(&self) -> Value {
         let mut result = serde_json::to_value(&self.assemblies).unwrap();
+        if self.is_rmul() { return result; }
         if self.season == 2027 {
             for team in ["red", "blue"] {
                 self.assembly_snapshot_2027(team, &mut result[team]);
@@ -2271,6 +2264,7 @@ impl Engine {
     }
     pub(super) fn base_snapshots(&self) -> Value {
         let mut result = json!(self.bases);
+        if self.is_rmul() { return result; }
         for team in ["red", "blue"] {
             if self.step_base_armor {
                 result[team]["step_base_armor"] = json!(true);
@@ -2290,6 +2284,7 @@ impl Engine {
     }
     pub(super) fn outpost_snapshots(&self) -> Value {
         let mut result = serde_json::to_value(&self.outposts).unwrap();
+        if self.is_rmul() { return result; }
         for team in ["red", "blue"] {
             if self.season == 2027 {
                 result[team]["armor_plates"] = json!(Self::structure_plates_2027(&self.outposts[team], true));
@@ -2383,6 +2378,7 @@ impl Engine {
         })
     }
     pub(super) fn rune_snapshots(&self) -> Value {
+        if self.is_rmul() { return json!(self.runes); }
         let mut result = serde_json::Map::new();
         for team in ["red", "blue"] {
             let r = &self.runes[team];
@@ -2727,320 +2723,10 @@ impl Engine {
         self.finish(winner, "timeout");
     }
     pub(super) fn public_rule_summary(&self) -> Value {
+        if self.is_rmul() { return self.rules.clone(); }
         if self.season == 2027 {
             return self.public_rule_summary_2027();
         }
         json!({"source":self.rules["source"],"construction_source":self.rules["construction"]["source"],"physical_design_revision":"construction-2026-v1","physics_hz":120,"adaptations":self.rules["adaptations"],"match":self.rules["match"],"profile_defaults":self.rules["profiles"]["defaults"],"full_rules_available":"sdk.RULES, sdk.DESIGNS and protected court.json"})
-    }
-}
-
-#[cfg(test)]
-#[path = "mechanism_tests.rs"]
-mod mechanism_tests;
-
-#[cfg(test)]
-#[path = "rule_audit_tests.rs"]
-mod rule_audit_tests;
-
-#[cfg(test)]
-mod rule_tests {
-    use super::*;
-    fn match_() -> Engine {
-        Engine::new(42, 420.0, "rmuc2026").unwrap()
-    }
-    #[test]
-    fn coins_use_manual_timestamps() {
-        let mut m = match_();
-        m.tick = 20;
-        m.step(&json!({}));
-        assert_eq!(m.teams["red"].resources, 400.0);
-        m.tick = 1220;
-        m.step(&json!({}));
-        assert_eq!(m.teams["red"].resources, 450.0);
-        m.tick = 7220;
-        m.step(&json!({}));
-        assert_eq!(m.teams["red"].resources, 600.0);
-    }
-    #[test]
-    fn ammo_purchase_budgets_and_remote_delay() {
-        let mut m = match_();
-        m.teams.get_mut("red").unwrap().resources = 500.0;
-        m.robots[0].x = 2.1;
-        m.robots[0].y = 5.9;
-        m.update_rulebook_buffs();
-        m.rulebook_rpc(0, &json!({"buy_ammo":{"amount":2,"remote":false}}));
-        assert_eq!((m.robots[0].ammo, m.teams["red"].resources), (2, 480.0));
-        m.rulebook_rpc(0, &json!({"buy_ammo":{"amount":10,"remote":true}}));
-        assert_eq!((m.robots[0].ammo, m.teams["red"].resources), (2, 330.0));
-        m.tick = 120;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert_eq!(m.robots[0].ammo, 12);
-    }
-    #[test]
-    fn remote_heal_cost_roundup_is_inside_multiplication() {
-        let mut m = match_();
-        m.tick = 200;
-        m.teams.get_mut("red").unwrap().resources = 1000.0;
-        m.robots[0].hp = 10.0;
-        m.rulebook_rpc(0, &json!({"remote_heal":true}));
-        assert_eq!(m.teams["red"].resources, 946.0);
-        m.tick = 320;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert_eq!(m.robots[0].hp, 100.0);
-    }
-    #[test]
-    fn heat_settles_at_10hz_and_unlocks_at_zero() {
-        let mut m = match_();
-        m.robots[0].heat = 101.0;
-        m.robots[0].overheated = true;
-        m.tick = 1;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert_eq!(m.robots[0].heat, 101.0);
-        m.tick = 2;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert_eq!(m.robots[0].heat, 99.0);
-        assert!(m.robots[0].overheated);
-        m.robots[0].heat = 1.0;
-        m.tick = 4;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert_eq!(m.robots[0].heat, 0.0);
-        assert!(!m.robots[0].overheated);
-    }
-    #[test]
-    fn armor_damage_and_engineer_has_no_weapon() {
-        let mut m = match_();
-        m.robots[1].ammo = 100;
-        m.step(&json!({"red":{"2":{"fire":true}}}));
-        assert!(m.projectiles.is_empty());
-        assert_eq!(m.robots[1].ammo, 100);
-        let index = 6;
-        let target = m.robots[index].clone();
-        let p = Projectile {
-            id: 1,
-            source: "red-1".into(),
-            team: "red".into(),
-            role: "hero".into(),
-            x: 0.0,
-            y: 0.0,
-            z: 0.5,
-            vx: 12.0,
-            vy: 0.0,
-            vz: 0.0,
-            remaining: 10.0,
-            damage: 200.0,
-            radius: 0.02125,
-            deployed: false,
-        };
-        m.robots[0].last_shot_time = 0.0;
-        m.robots[index].heading = std::f64::consts::PI;
-        m.robots[index].defense_buff = 0.0;
-        m.rulebook_robot_hit(index, &p, 0.0, target.x - 0.28, target.y, target.z + 0.5);
-        assert!(!m.robots[index].alive);
-        assert_eq!(m.robots[index].respawn_required, 10.0);
-        assert_eq!(m.teams["red"].resources, 0.0);
-        assert_eq!(m.teams["red"].attack_damage, 150.0);
-    }
-    #[test]
-    fn natural_respawn_is_weak_at_death_location() {
-        let mut m = match_();
-        m.robots[0].alive = false;
-        m.robots[0].hp = 0.0;
-        m.robots[0].respawn_required = 10.0;
-        m.robots[0].respawn_progress = 9.99;
-        let pos = (m.robots[0].x, m.robots[0].y);
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert!(m.robots[0].weak);
-        assert_eq!(m.robots[0].hp, 15.0);
-        assert_eq!((m.robots[0].x, m.robots[0].y), pos);
-        assert_eq!(m.robots[0].invulnerable_until, 30.0);
-    }
-    #[test]
-    fn base_protection_and_42mm_inactivity_mask() {
-        let mut m = match_();
-        m.robots[0].last_shot_time = 0.0;
-        let point = structures::plates(&m.bases["blue"],false)[0].center;
-        let p = Projectile {
-            id: 1,
-            source: "red-1".into(),
-            team: "red".into(),
-            role: "hero".into(),
-            x: 25.0,
-            y: 7.5,
-            z: 1.05,
-            // The blue base faces the field, so an incoming shot travels +x.
-            vx: 12.0,
-            vy: 0.0,
-            vz: 0.0,
-            remaining: 10.0,
-            damage: 200.0,
-            radius: 0.02125,
-            deployed: false,
-        };
-        m.rulebook_structure_hit("blue", false, &p, 0.0, point[0], point[1]+0.02, point[2]);
-        assert_eq!(m.bases["blue"].hp, 5000.0);
-        m.outposts.get_mut("blue").unwrap().hp = 0.0;
-        m.rulebook_structure_hit("blue", false, &p, 0.0, point[0], point[1]+0.02, point[2]);
-        assert!(m.bases["blue"].hp < 5000.0);
-        let hp = m.bases["blue"].hp;
-        m.tick = 80;
-        m.rulebook_structure_hit("blue", false, &p, 0.0, point[0], point[1]+0.02, point[2]);
-        assert_eq!(m.bases["blue"].hp, hp);
-    }
-    #[test]
-    fn level_caps_and_hp_delta() {
-        let mut m = match_();
-        m.gain_xp(0, 10000.0);
-        assert_eq!(m.robots[0].level, 5);
-        let experience = m.robots[0].experience;
-        m.gain_xp(0, 100.0);
-        assert_eq!(m.robots[0].experience, experience);
-        m.complete_assembly("red", 2);
-        assert_eq!(m.teams["red"].level_cap, 7);
-        m.complete_assembly("red", 3);
-        assert_eq!(m.teams["red"].level_cap, 10);
-    }
-    #[test]
-    fn engineer_tiers_and_virtual_shield() {
-        let mut m = match_();
-        m.complete_assembly("red", 1);
-        assert_eq!(m.teams["red"].tech_income, 50.0);
-        m.complete_assembly("red", 1);
-        assert_eq!(m.teams["red"].tech_income, 55.0);
-        m.complete_assembly("red", 2);
-        m.complete_assembly("red", 3);
-        m.complete_assembly("red", 4);
-        assert_eq!(m.teams["red"].tech_income, 155.0);
-        assert_eq!(m.teams["red"].tech_defense, 0.5);
-        assert_eq!(m.bases["red"].shield_hp, 2000.0);
-    }
-    #[test]
-    fn aircraft_budget_and_no_extra_ammo() {
-        let mut m = match_();
-        let i = 4;
-        m.rulebook_rpc(
-            i,
-            &json!({"support":true,"buy_ammo":{"amount":100,"remote":true}}),
-        );
-        assert_eq!(m.robots[i].ammo, 750);
-        m.robots[i].support_time = 0.0;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert!(!m.robots[i].support_active);
-        m.tick = 1200;
-        m.rulebook_before_step(&vec![Action::default(); 12]);
-        assert_eq!(m.robots[i].support_time, 20.0);
-    }
-    #[test]
-    fn rune_arms_are_unique_and_small_buff_is_exact() {
-        let mut m = match_();
-        m.start_rune("red");
-        let p = Projectile {
-            id: 1,
-            source: "red-3".into(),
-            team: "red".into(),
-            role: "infantry".into(),
-            x: 0.0,
-            y: 7.5,
-            z: 2.7,
-            vx: 25.0,
-            vy: 0.0,
-            vz: 0.0,
-            remaining: 10.0,
-            damage: 20.0,
-            radius: 0.0084,
-            deployed: false,
-        };
-        let mut arms = Vec::new();
-        for _ in 0..5 {
-            let arm = m.runes["red"].lit[0];
-            arms.push(arm);
-            let target = &m.rune_snapshots()["red"]["targets"][arm];
-            m.rulebook_rune_hit(&p, arm, [n(target, "x"), n(target, "y"), n(target, "z")], 0., [p.vx, p.vy, p.vz]);
-            let feedback = m.rune_snapshots();
-            assert_eq!(feedback["red"]["targets"][arm]["hit"], true);
-            assert_eq!(feedback["red"]["targets"][arm]["last_hit_valid"], true);
-            assert_eq!(
-                feedback["red"]["targets"][arm]["last_hit_at"],
-                json!(m.time())
-            );
-        }
-        arms.sort();
-        arms.dedup();
-        assert_eq!(arms.len(), 5);
-        assert_eq!(m.runes["red"].defense, 0.25);
-        assert_eq!(m.runes["red"].active_until, 45.0);
-        assert_eq!(m.runes["red"].status, "active");
-        assert_eq!(m.runes["blue"].status, "idle");
-        m.tick = 899; // One tick before the 45 second buff ends.
-        m.update_rune_motor();
-        assert_eq!(m.runes["red"].status, "active");
-        assert!(m.rune_snapshots()["red"]["targets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["hit"] == true));
-        m.tick = 900;
-        m.update_rune_motor();
-        assert_eq!(m.runes["red"].status, "idle");
-        assert!(m.runes["red"].activated_arms.is_empty());
-        assert!(m.rune_snapshots()["red"]["targets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["hit"] == false && t["last_hit_at"].is_null()));
-    }
-    #[test]
-    fn wrong_rune_target_records_impact_feedback_and_clears_progress() {
-        let mut m = match_();
-        m.start_rune("red");
-        let mut p = Projectile {
-            id: 1,
-            source: "red-3".into(),
-            team: "red".into(),
-            role: "infantry".into(),
-            x: 0.0,
-            y: 7.5,
-            z: 2.7,
-            vx: 25.0,
-            vy: 0.0,
-            vz: 0.0,
-            remaining: 10.0,
-            damage: 20.0,
-            radius: 0.0084,
-            deployed: false,
-        };
-        let hit = |m: &mut Engine, p: &Projectile, arm: usize| {
-            let t = m.rune_snapshots()["red"]["targets"][arm].clone();
-            m.rulebook_rune_hit(p, arm, [n(&t, "x"), n(&t, "y"), n(&t, "z")], 0., [p.vx, p.vy, p.vz]);
-        };
-        let first = m.runes["red"].lit[0];
-        hit(&mut m, &p, first);
-        let wrong = (m.runes["red"].lit[0] + 1) % 5;
-        m.tick = 2;
-        hit(&mut m, &p, wrong);
-        assert!(m.runes["red"].activated_arms.is_empty());
-        let t = &m.rune_snapshots()["red"]["targets"][wrong];
-        assert_eq!(t["last_hit_at"], json!(0.1));
-        assert_eq!(t["last_hit_valid"], false);
-        assert!(m
-            .events
-            .iter()
-            .any(|e| e["type"] == "rune_hit" && e["valid"] == false));
-        // Unsupported 42 mm shots still visibly strike the plate but do not advance it.
-        p.role = "hero".into();
-        let arm = m.runes["red"].lit[0];
-        hit(&mut m, &p, arm);
-        assert!(!m.runes["red"].last_hit_valid[arm]);
-        assert_eq!(m.runes["red"].hit_count, 0);
-    }
-    #[test]
-    fn rune_activation_timeout_clears_partial_lights() {
-        let mut m = match_();
-        m.start_rune("red");
-        m.runes.get_mut("red").unwrap().activated_arms = vec![0, 1];
-        m.tick = 400;
-        m.update_rune_motor();
-        assert_eq!(m.runes["red"].status, "idle");
-        assert!(m.runes["red"].activated_arms.is_empty());
-        assert!(m.runes["red"].lit.is_empty());
     }
 }

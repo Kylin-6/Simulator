@@ -41,6 +41,8 @@ for(const n of ['Station','Level4Station'])scene.getObjectByName(n).removeFromPa
 for(const [node] of tracks)node.userData.motionBoundary=true;
 for(const key of ['DualBar','ChestSeat'])scene.getObjectByName(key).userData.motionBoundary=true;
 for(const n of ['ChestModule','LeftUnit','RightUnit'])scene.getObjectByName(n).scale.setScalar(1);
+// The game populates both grip frames from its shared energy-unit template.
+for(const n of ['LeftUnit','RightUnit'])scene.getObjectByName(n).clear();
 const runtime=await new GLTFExporter().parseAsync(scene,{binary:true,trs:true});
 if(compare){
   writeFileSync(new URL('frames.glb',out),new Uint8Array(runtime));

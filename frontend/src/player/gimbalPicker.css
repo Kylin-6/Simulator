@@ -1,0 +1,48 @@
+.gimbal-picker{min-width:0;width:100%;text-align:center}
+.gimbal-picker>div{
+  display:grid;grid-template-columns:1fr 1fr;isolation:isolate;position:relative;
+  padding:3px;background:#100a21;border:1px solid #ba9aff55;clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);
+}
+.gimbal-picker>div:before{
+  content:"";position:absolute;inset:3px 50% 3px 3px;
+  background:linear-gradient(112deg,#8140fd,#4b21a0 60%,#7746dd);
+  box-shadow:inset 0 -2px var(--signal),inset 0 0 11px #c490ff88;
+  transition:translate .39s cubic-bezier(.18,.84,.18,1);z-index:-1;
+}
+.gimbal-picker>div:after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(112deg,transparent 39%,#c8a0ff80 47%,#e8ff9e 49%,transparent 50% 52%,#afff00 52% 53%,transparent 53%);
+  animation:head-sweep .73s ease-out both;
+}
+.gimbal-picker[data-three=false]>div:after{animation-name:head-return}
+.gimbal-picker[data-three=true]>div{border-color:#bc93ffbf}
+.gimbal-picker button[aria-pressed=true] svg{filter:drop-shadow(0 0 4px #b3ff0060)}
+.gimbal-picker [aria-pressed=true] g:nth-child(2){animation-direction:reverse}
+.gimbal-picker [aria-pressed=true] g:nth-child(3){animation-delay:.12s}
+@keyframes head-sweep{from{transform:translateX(-68%)}to{transform:translateX(68%)}}
+@keyframes head-return{from{transform:translateX(68%)}to{transform:translateX(-68%)}}
+.gimbal-picker[data-three=true]>div:before{translate:100%}
+.bay .gimbal-picker button{
+  display:flex;align-items:center;justify-content:center;gap:.45em;background:none;border:0;box-shadow:none;
+  white-space:nowrap;font-size:clamp(12px,.96vw,18px);height:clamp(40px,5vh,68px);padding:0 .45em;color:var(--soft);
+}
+.bay .gimbal-picker button:hover{background:#ffffff14}
+.bay .gimbal-picker button[aria-pressed=true]{color:white;background:transparent;box-shadow:none}
+.gimbal-picker svg{width:1.7em;height:1.7em;flex:none}
+.gimbal-picker button[aria-pressed=true] svg{color:var(--signal);animation:head-engage .52s ease-out}
+.gimbal-picker g{transform-box:fill-box;transform-origin:center}
+.gimbal-picker [aria-pressed=true] g{animation:head-spin 1.22s cubic-bezier(.15,.6,.2,1)}
+.gimbal-picker small{display:block;color:var(--glow);margin-top:.5em;font-size:.9em;animation:bay-name .25s ease-out}
+.atlas .gimbal-picker{margin-top:1em}
+.bay-equipment:has(.gimbal-picker){justify-content:stretch}
+@keyframes head-engage{from{opacity:.35;scale:.7}70%{scale:1.12}}
+@keyframes head-spin{from{rotate:-690deg}}
+@media(max-width:960px),(max-height:580px){
+  .bay-equipment:has(.gimbal-picker){width:22vw}
+  .bay-equipment .gimbal-picker button{height:clamp(28px,9vh,38px);font-size:11px;padding:0;gap:.25em}
+  .bay-equipment .gimbal-picker small{display:none}
+}
+@media(max-width:600px){
+  .bay-equipment .gimbal-picker svg{display:none}
+  .bay-equipment:has(.gimbal-picker){width:26vw}
+}

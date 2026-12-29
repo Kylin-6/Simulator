@@ -170,13 +170,17 @@ pub struct PositionState {
 }
 
 impl Engine {
-    // Only 2771 has interchangeable heads. Keep the shared design unchanged
+    // 305 and 2771 have interchangeable heads. Keep the shared design unchanged
     // when opposite teams field the same chassis with different gimbals.
-    pub fn configure_dogleg_gimbals(&mut self, skins: &Value) {
+    pub fn configure_gimbals(&mut self, skins: &Value) {
         for r in &mut self.robots {
-            if r.design_slot() != 2771 { continue; }
-            let head = &skins[&r.team]["2771"];
-            r.friction_wheels = (head["id"] == "dogleg-three" && head["friction_wheels"] == 3).then_some(3);
+            let (key, id) = match r.design_slot() {
+                305 => ("305", "balance-three"),
+                2771 => ("2771", "dogleg-three"),
+                _ => continue,
+            };
+            let head = &skins[&r.team][key];
+            r.friction_wheels = (head["id"] == id && head["friction_wheels"] == 3).then_some(3);
         }
     }
 
@@ -213,6 +217,7 @@ impl Engine {
     // ---- Attributes -------------------------------------------------------------------
     fn heavy_stage(&self, i: usize) -> usize {
         let r = &self.robots[i];
+        if self.is_rmul() { return usize::from(r.launcher == "installed"); }
         let done = &self.teams[&r.team].completed_difficulties;
         if done.contains(&3) || r.launcher == "installed" {
             3
@@ -765,7 +770,7 @@ impl Engine {
     fn buffer_capacity_2027(&self) -> f64 {
         n(&self.rules["power"], "buffer_capacity_j")
     }
-    fn settle_heat_power_2027(&mut self, i: usize) {
+    pub(super) fn settle_heat_power_2027(&mut self, i: usize) {
         let now = self.time();
         let r = &self.robots[i];
         let capacity = self.buffer_capacity_2027();
@@ -911,7 +916,7 @@ impl Engine {
             r.z + mount * (1.0 - 2.0 * (qx * qx + qy * qy)),
         ]
     }
-    fn card_contact_2027(&self, i: usize, zone: &Zone) -> bool {
+    pub(super) fn card_contact_2027(&self, i: usize, zone: &Zone) -> bool {
         self.robots[i].role != "aerial" && self.card_contact_at_2027(self.card_receiver_2027(i), zone)
     }
     fn card_contact_at_2027(&self, receiver: [f64; 3], zone: &Zone) -> bool {
@@ -945,7 +950,7 @@ impl Engine {
         self.court.zones.iter().any(|z| {
             z.kind == kind
                 && owner.map(|o| z.owner.as_deref() == Some(o)).unwrap_or(true)
-                && (r.zone_contacts.get(&z.id).map(|t| self.time() - t <= release + 1e-8).unwrap_or(false)
+                && (r.zone_contacts.get(&z.id).map(|t| if self.is_rmul() { self.time() - t < release - 1e-8 } else { self.time() - t <= release + 1e-8 }).unwrap_or(false)
                     || self.card_contact_2027(i, z))
         })
     }
@@ -1069,7 +1074,7 @@ impl Engine {
         self.event("posture", json!({"robot":self.robots[i].id,"team":self.robots[i].team,"posture":next,"enhanced":next_enhanced}));
         Ok(fee)
     }
-    fn workbench_docked(&self, i: usize) -> bool {
+    pub(super) fn workbench_docked(&self, i: usize) -> bool {
         let r = &self.robots[i];
         let tol = &self.sim["launcher_install"];
         self.court.zones.iter().any(|z| {
@@ -1100,7 +1105,7 @@ impl Engine {
             })
             .unwrap_or(true)
     }
-    fn install_launcher(&mut self, i: usize) {
+    pub(super) fn install_launcher(&mut self, i: usize) {
         let r = self.robots[i].clone();
         // Bolting the module on is allowed at any point in the match; whether it may *shoot* is what
         // the rules' unlock (difficulty 3 or 300 - M/50 - 2N/3 s) decides, in `fire_2027`.
@@ -1123,7 +1128,8 @@ impl Engine {
             .as_f64().unwrap_or(n(&self.sim["launcher_install"], "stationary_s")).max(0.5);
         let actor = &mut self.robots[i];
         actor.launcher = "installing".into();
-        actor.launcher_progress = (actor.launcher_progress + 0.1 / duration).min(1.0);
+        let sample = if actor.rmul.is_some() { DT } else { 0.1 };
+        actor.launcher_progress = (actor.launcher_progress + sample / duration).min(1.0);
         if actor.launcher_progress >= 1.0 - 1e-9 {
             actor.launcher = "fitted".into();
             actor.launcher_progress = 1.0;
@@ -1441,6 +1447,10 @@ impl Engine {
         if active_until(r.invulnerable_until, self.time()) {
             return true;
         }
+        if self.is_rmul() {
+            return r.role == "heavy" && r.launcher != "installed" && !r.rmul_offline()
+                && self.contacted_zone_2027(i, "supply", Some(&r.team));
+        }
         if r.role != "heavy" || r.weak {
             return false;
         }
@@ -1521,6 +1531,7 @@ impl Engine {
     // ---- Firing, hits and damage ------------------------------------------------------
     fn heavy_42_enabled(&self, team: &str) -> bool {
         let now = self.time();
+        if self.is_rmul() { return self.heavy_enabled_rmul(team); }
         self.robots.iter().filter(|r| r.team == team && r.role == "heavy").any(|h| {
             now - h.last_shot_time < n(&self.rules["damage"], "heavy_idle_42_mask_s") - 1e-9
                 && (h.alive || now - h.death_time < n(&self.rules["damage"], "heavy_dead_42_mask_s") - 1e-9)
@@ -1528,18 +1539,19 @@ impl Engine {
     }
     // Return the mount request separately from the round available to fire.
     // The dual mount can stay raised while waiting for the next reload.
-    fn launcher_order_2027(&self, i: usize, a: &Action, now: f64) -> (bool, Option<u32>) {
+    pub(super) fn launcher_order_2027(&self, i: usize, a: &Action, now: f64) -> (bool, Option<u32>) {
         let r = &self.robots[i];
         let tracking = r.dual_launcher.is_some() && a.rpc["track_launcher"] == true;
         if !(a.fire || tracking) || (r.cooldown > 1e-8 && r.dual_launcher.is_none()) { return (false, None); }
         // Fitting the module early does not bypass the difficulty 3 or timer unlock.
         let launcher_ready = r.role != "heavy"
             || (["fitted", "installed"].contains(&r.launcher.as_str()) && self.launcher_unlocked(&r.team));
-        if !r.alive || r.red_card || r.role == "aerial" || r.weak || !launcher_ready
+        if !r.alive || r.red_card || r.role == "aerial" || r.weak || !launcher_ready || r.rmul_offline() || r.launcher_fault
             || r.overspeed_permanent_lock || active_until(r.overspeed_lock_until, now) || r.overheated || r.heat_permanent_lock
             || (r.transform_allowed && r.transform_progress > 1e-8 && r.transform_progress < 1.0 - 1e-8)
             || self.assembling_on_card_2027(i) { return (false, None); }
         if !a.fire { return (tracking, None); }
+        if self.is_rmul() { return (tracking || r.ammo > 0, (r.ammo > 0).then_some(0)); }
         // Zero reserve spends one onboard round. None never spends either source.
         let per_shot = if is_42(&r.role) { n(&self.rules["buffs"]["fortress"], "heavy_reserve_per_42mm") as u32 } else { 1 };
         if self.fortress_active(&r.team)
@@ -1567,6 +1579,14 @@ impl Engine {
             let r = &self.robots[i];
             let Some(reserve) = loaded else { continue };
             if !a.fire || r.cooldown > 1e-8 { continue; }
+            // RMUL §§3.3.1, 3.3.6 count every detected shot. In particular the
+            // confirmation round consumes heat and is subject to speed checks.
+            if self.is_rmul() && r.launcher == "fitted" {
+                self.robots[i].launcher = "installed".into();
+                self.apply_performance_2027(i, true);
+                self.event("launcher_installed", json!({"robot":self.robots[i].id,"team":self.robots[i].team}));
+            }
+            let r = &self.robots[i];
             // A held input or a cached AI order can span multiple physics steps.
             // Recheck the live barrel at emission, before consuming any ammo.
             // Keep ordinary rulebook matches and their overheat penalties intact.
@@ -1617,7 +1637,7 @@ impl Engine {
                     self.event("overheat", json!({"robot":r.id,"heat":self.robots[i].heat,"limit":r.max_heat}));
                 }
             }
-            if r.role == "infantry" {
+            if r.role == "infantry" && !self.is_rmul() {
                 self.gain_xp_2027(i, n(&self.rules["experience"], "shot_xp_17"));
             }
             if install_shot {
@@ -1650,7 +1670,7 @@ impl Engine {
             if let Some(seconds) = penalty {
                 self.record_overspeed(i, speed, seconds);
             }
-            let mass = if heavy { 0.0445 } else { 0.0032 };
+            let mass = if !heavy { 0.0032 } else if self.is_rmul() { 0.041 } else { 0.0445 };
             if let Some(world) = self.physics.as_mut() {
                 world.recoil(i, rapier3d::na::Vector3::new(-direction[0] * speed * mass, -direction[1] * speed * mass, -direction[2] * speed * mass),
                              rapier3d::na::Point3::new(origin[0], origin[1], origin[2]));
@@ -1666,6 +1686,10 @@ impl Engine {
             return None;
         }
         if heavy {
+            if self.is_rmul() {
+                // RMUL table 3-9 has two relative thresholds for 42 mm.
+                return Some(if speed <= 1.1 * limit { 15.0 } else if speed <= 1.2 * limit { 20.0 } else { f64::INFINITY });
+            }
             return Some(if speed > 18.0 { f64::INFINITY } else { 15.0 });
         }
         let excess = speed - limit;
@@ -1673,7 +1697,7 @@ impl Engine {
     }
     pub(super) fn robot_hit_2027(&mut self, index: usize, p: &Projectile, x: f64, y: f64, z: f64) {
         let target = &self.robots[index];
-        if !target.alive || target.role == "aerial" || self.robot_invulnerable_2027(index) || p.damage <= 0.0 {
+        if !target.alive || target.rmul_offline() || target.role == "aerial" || self.robot_invulnerable_2027(index) || p.damage <= 0.0 {
             return;
         }
         let heavy = is_42(&p.role);
@@ -1718,14 +1742,15 @@ impl Engine {
                 self.robots[source].kills += 1;
             }
             self.teams.get_mut(&attacker).unwrap().kills += 1;
-            self.award_kill_xp_2027(source, &attacker, victim_level, caliber);
-            if self.robots[index].role == "heavy" {
+            if !self.is_rmul() { self.award_kill_xp_2027(source, &attacker, victim_level, caliber); }
+            if self.robots[index].role == "heavy" && !self.is_rmul() {
                 self.heavy_down(index);
             }
             self.event("destroy", json!({"robot":self.robots[index].id,"killer":p.source,"team":p.team,"x":x,"y":y,"z":z}));
         }
     }
     pub(super) fn ground_death_2027(&mut self, index: usize) {
+        if self.is_rmul() { return self.death_rmul(index); }
         let now = self.time();
         let capacity = self.buffer_capacity_2027();
         // Rulebook p.74: the bar is 10 + (420 − remaining)/10 + 20 × paid revives, rounded.
@@ -1756,7 +1781,7 @@ impl Engine {
         let t = self.teams.get_mut(team).unwrap();
         t.attack_damage += amount;
         t.score = t.attack_damage;
-        self.award_damage_xp_2027(source, team, amount * xp_rate, caliber);
+        if !self.is_rmul() { self.award_damage_xp_2027(source, team, amount * xp_rate, caliber); }
     }
     /// Base 100% defense while its outpost position is fully held by its own team; team
     /// assembly and rune defense apply to both structures.

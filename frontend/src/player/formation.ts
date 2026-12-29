@@ -1,10 +1,10 @@
 import {tr} from './options';
-import {BALANCE_CAD} from '../rmCad';
-import {ROLE_NAMES,type Frame,type RobotHardware,type RobotSkin,type Role,type TeamId,type TeamLineup} from '../types';
+import {BALANCE_CAD,BALANCE_THREE} from '../rmCad';
+import {RMUL_MAP,ROLE_NAMES,competitionTitle,type Frame,type RobotHardware,type RobotSkin,type Role,type TeamId,type TeamLineup} from '../types';
 import playerModels from '../../../config/player_models_2027.json';
 import type {ControlMode,Formation} from './transport';
 
-export type Rules={label:string;roles:Record<string,Role>;slots:number[];legal_models:number[];default_lineup:TeamLineup};
+export type Rules={map?:string;label:string;roles:Record<string,Role>;slots:number[];legal_models:number[];default_lineup:TeamLineup};
 export type Hardware={models:Record<string,RobotHardware>;default_season:'2027';seasons:Record<'2027',Rules>;builtin_skins?:RobotSkin[]};
 export type Catalog=Hardware&{skins:RobotSkin[];duration:number;version:string;engine:string;simulation_hz:number};
 export type Squad={sentryMode?:'automatic'|'semi_automatic';lineup:TeamLineup;skins:Record<string,string>;focus:number;seat:number;modes:Record<string,ControlMode>};
@@ -13,6 +13,10 @@ export type Plan={season:'2027';team:TeamId;squads:Record<'2027',Record<TeamId,S
 export const DOGLEG='/assets/rm27/robot-2771-spec2027.glb';
 export const THREE_GIMBAL='dogleg-three';
 export const DOGLEG_THREE='/assets/rm27/robot-2771-three.glb';
+export const gimbals:Record<number,{two:string;three:string;base:string;alternate:string}>={
+  305:{two:'balance',three:'balance-three',base:BALANCE_CAD,alternate:BALANCE_THREE},
+  2771:{two:'dogleg',three:THREE_GIMBAL,base:DOGLEG,alternate:DOGLEG_THREE},
+};
 const identities:Record<string,{name:string;focus:string}>=playerModels;
 
 // Live games, highlights and old player replays use the same presentation
@@ -22,10 +26,10 @@ export function applyPlayerModels(frame:Frame){
   for(const r of frame.robots){
     const info=identities[r.model_slot??r.slot];
     if(info){r.design_name=info.name;r.design_focus=info.focus;}
-    if(r.model_slot===305)r.model_asset=BALANCE_CAD;
-    if(r.model_slot===2771){
-      const three=r.friction_wheels===3||r.model_asset===DOGLEG_THREE;
-      r.model_asset=three?DOGLEG_THREE:DOGLEG;
+    const heads=gimbals[r.model_slot??r.slot];
+    if(heads){
+      const three=r.friction_wheels===3||r.model_asset===heads.alternate;
+      r.model_asset=three?heads.alternate:heads.base;
       if(three)r.design_name=info.name+' · 三摩擦';
     }
   }
@@ -59,10 +63,21 @@ export function modelsFor(hardware:Hardware,season:'2027',slot:number){
   return rules.legal_models.map(id=>hardware.models[id]).filter(model=>model.role===rules.roles[slot]);
 }
 
+// RMUL 2027 table 3-1. Keep a distinct saved squad so choosing the league
+// cannot rewrite a five-robot lineup or its saved driving seat.
+export function leagueCatalog(catalog:Catalog):Catalog{
+  const rules=catalog.seasons['2027'],slots=[1,3,7];
+  const select=<T,>(data:Record<string,T>)=>Object.fromEntries(slots.map(n=>[n,data[n]]));
+  return {...catalog,duration:300,seasons:{'2027':{...rules,map:RMUL_MAP,label:competitionTitle('2027',RMUL_MAP),
+    slots,roles:select(rules.roles),default_lineup:select(rules.default_lineup),
+    legal_models:rules.legal_models.filter(id=>slots.some(n=>catalog.models[id].role===rules.roles[n]))}}};
+}
+export const canPilot=(rules:Rules,slot:number)=>rules.slots.includes(slot)&&!(rules.map===RMUL_MAP&&slot===7);
+
 export function newPlan(hardware:Hardware):Plan{
   function squad(season:'2027'):Squad{
     const rules=hardware.seasons[season],lineup={...rules.default_lineup};
-    const seat=rules.slots.find(slot=>rules.roles[slot]==='sentry')??rules.slots.find(slot=>rules.roles[slot]==='infantry')!;
+    const seat=rules.slots.find(slot=>canPilot(rules,slot)&&rules.roles[slot]==='sentry')??rules.slots.find(slot=>rules.roles[slot]==='infantry')!;
     const balance=hardware.builtin_skins?.find(s=>s.base_model===305&&s.id==='balance');
     const skins:Record<string,string>=balance?{305:balance.id}:{};
     if(rules.legal_models.includes(2711))skins[2711]='heavy-concept';
@@ -74,17 +89,21 @@ export function newPlan(hardware:Hardware):Plan{
 }
 
 export const PLAN_KEY='soul.player.plan.v3';
+export const planKey=(plan:Plan,catalog:Catalog)=>catalog.seasons[plan.season].map===RMUL_MAP?'soul.player.rmul2027.plan.v1':PLAN_KEY;
 export const sides:TeamId[]=['red','blue'];
 export const modes:ControlMode[]=['ai','idle','off'];
 export function playerSeat(rules:Rules,squad:Squad){
-  const canDrive=(slot:number)=>rules.slots.includes(slot)&&squad.modes[slot]!=='off';
+  const canDrive=(slot:number)=>canPilot(rules,slot)&&squad.modes[slot]!=='off';
   return canDrive(squad.seat)?squad.seat:rules.slots.find(canDrive);
 }
 
 export function savedPlan(catalog:Catalog):Plan{
   const plan=newPlan(catalog),season=plan.season,rules=catalog.seasons[season];
   try{
-    const current=localStorage.getItem(PLAN_KEY),v2=localStorage.getItem('soul.player.plan.v2');
+    const league=rules.map===RMUL_MAP;
+    const current=localStorage.getItem(planKey(plan,catalog));
+    if(league&&!current)return plan;
+    const v2=localStorage.getItem('soul.player.plan.v2');
     const value=current??v2??localStorage.getItem('soul.player.plan.v1');
     if(!value)return plan;
     const saved=JSON.parse(value);
@@ -95,11 +114,15 @@ export function savedPlan(catalog:Catalog):Plan{
       const source:Squad=current?old[team]:old;
       const squad=plan.squads[season][team];
       if(rules.slots.includes(source.focus))squad.focus=source.focus;
-      if(rules.slots.includes(source.seat))squad.seat=source.seat;
+      if(canPilot(rules,source.seat))squad.seat=source.seat;
       if(source.sentryMode==='semi_automatic')squad.sentryMode=source.sentryMode;
       for(const slot of rules.slots){
         if(modelsFor(catalog,season,slot).some(model=>model.slot===source.lineup[slot]))squad.lineup[slot]=source.lineup[slot];
         if(current&&modes.includes(source.modes[slot]))squad.modes[slot]=source.modes[slot];
+      }
+      if(league){
+        if(squad.modes[7]==='idle')squad.modes[7]='ai';
+        if(rules.slots.filter(slot=>squad.modes[slot]!=='off').length<2)for(const slot of rules.slots)squad.modes[slot]='ai';
       }
       if(team===plan.team||rules.slots.every(slot=>squad.modes[slot]==='off')){
         if(squad.modes[squad.seat]==='off')squad.modes[squad.seat]='ai';
@@ -127,13 +150,14 @@ export function formation(plan:Plan,catalog:Catalog):Formation{
       if(skin)selected[model]=skin.id;
       if(model===2711)selected[model]='heavy-concept';
       if(model===2712)selected[model]='heavy-dual';
-      if(model===2771)selected[model]=skin?.id===THREE_GIMBAL?THREE_GIMBAL:'dogleg';
+      const heads=gimbals[model];
+      if(heads)selected[model]=skin?.id===heads.three?heads.three:heads.two;
     }
     return selected;
   }
   const modes={red:{...teams.red.modes},blue:{...teams.blue.modes}};
   delete modes[team][seat];
-  return {season,team,lineup,...(catalog.seasons[season].roles[seat]==='aerial'?{sentry_mode:teams[team].sentryMode??'automatic'}:{}),opponent_lineup:teams[opponent].lineup,slot:seat,modes,
+  return {season,team,lineup,...(catalog.seasons[season].map===RMUL_MAP?{map:RMUL_MAP}:{}),...(catalog.seasons[season].roles[seat]==='aerial'?{sentry_mode:teams[team].sentryMode??'automatic'}:{}),opponent_lineup:teams[opponent].lineup,slot:seat,modes,
     red_skins:skinsFor('red'),blue_skins:skinsFor('blue')};
 }
 

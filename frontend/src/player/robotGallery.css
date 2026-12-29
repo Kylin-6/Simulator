@@ -5,7 +5,7 @@
   --edge:#cbb8ff38;--glass:#100922ea
 }
 .atlas :is(header,nav,aside,main){position:relative;min-height:0;min-width:0}
-.atlas header,.atlas footer,.atlas-play>div,.atlas-options{display:flex;align-items:center;gap:.5em}
+.atlas header,.atlas footer,.pose-tools,.pose-tools label,.pose-tools h3,.atlas-tools>div{display:flex;align-items:center;gap:.5em}
 .atlas header{grid-column:1/-1;gap:1.3em}
 .atlas header b{margin-left:auto;color:var(--signal);font-variant-numeric:tabular-nums}
 .atlas h1,.atlas h2,.atlas h3,.atlas p,.atlas dl,.atlas dd{margin:0}
@@ -16,12 +16,19 @@
 .atlas button{font-size:inherit;background:transparent;border:1px solid transparent;padding:.48em .7em;cursor:pointer;line-height:1.35}
 .atlas button:hover{background:#784cf636;border-color:#cbb8ff80}
 .atlas button[aria-pressed=true]{background:#784cf642;border-color:#bb9eff70;box-shadow:inset 3px 0 var(--signal)}
-.atlas nav,.atlas aside,.atlas-play{background:linear-gradient(115deg,#231638ed,var(--glass));border:1px solid var(--edge)}
-.atlas nav,.atlas aside>div,.atlas-play{overflow:auto;scrollbar-width:thin;scrollbar-color:#80669f transparent}
+.atlas nav,.atlas aside,.atlas-pose{background:linear-gradient(115deg,#231638ed,var(--glass));border:1px solid var(--edge)}
+.atlas nav,.atlas aside>div,.atlas-pose{overflow:auto;scrollbar-width:thin;scrollbar-color:#80669f transparent}
 .atlas nav{padding:.35em .45em}
 .atlas nav button{display:flex;width:100%;align-items:baseline;justify-content:flex-start;gap:.55em;text-align:left;font-size:.94em}
 .atlas nav small{min-width:3em;font-variant-numeric:tabular-nums}
 .atlas nav h3{padding:.65em .65em .25em}
+.atlas nav button[aria-pressed=true]{animation:atlas-select .32s ease-out}
+.atlas aside>div,.atlas aside footer,.atlas .pose-list,.pose-tools label{animation:atlas-enter .32s ease-out backwards}
+.atlas aside footer{animation-delay:.08s}
+.atlas :is(.atlas-tools,.pose-list) button[aria-pressed=true]{animation:atlas-press .28s ease-out}
+@keyframes atlas-select{from{box-shadow:inset 16px 0 var(--signal);background:#784cf6a8}}
+@keyframes atlas-enter{from{opacity:.25;transform:translateY(8px)}}
+@keyframes atlas-press{from{scale:.93}65%{scale:1.035}}
 .atlas aside,.atlas main{display:flex;flex-direction:column}
 .atlas aside>div{padding:1.25em;user-select:text;flex:1}
 .atlas aside strong{color:#d1baff}
@@ -34,39 +41,80 @@
 .atlas footer button{flex:1;background:var(--signal);color:#100922;padding:.75em .25em}
 .atlas footer button:hover{background:#d2ff70}
 .atlas footer button:disabled{opacity:.5;cursor:default}
+.atlas .soul-globe{opacity:.3}
+.atlas .soul-sky{--cx:48%;--cy:41%}
 .atlas-view{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:space-between}
-.atlas-view button,.atlas-play button,.atlas-options button{display:grid;place-items:center;border-color:var(--edge);background:#160d2ccd}
-.atlas-view button{position:relative;padding:.55em}
-.atlas-view small{position:absolute;bottom:2%;width:100%;text-align:center;pointer-events:none;text-shadow:0 1px 5px #000}
-.atlas-view .atlas-zoom{position:absolute;right:0;top:.5em;display:flex;gap:.3em}
-.atlas-view .atlas-zoom button{padding:.4em .7em}
-.atlas-play{padding:1em;max-height:46%}
-.atlas-play>div:first-child{justify-content:space-between;font-variant-numeric:tabular-nums}
-.atlas-play>div+div{margin-top:.65em}
-.atlas-play>div:last-child{flex-wrap:wrap}
-.atlas-play input{min-width:0;flex:1;accent-color:var(--signal);cursor:pointer}
-.atlas-play svg{width:1.2em;height:1.2em}
+.atlas-view button,.atlas-pose button{display:flex;align-items:center;justify-content:center;gap:.45em;border-color:var(--edge);background:#160d2ccd;transition:background .18s,box-shadow .18s}
+.atlas-view>button{position:relative;padding:.55em}
+.atlas-view small{position:absolute;bottom:2%;width:100%;text-align:center;pointer-events:none;color:#eee7ff;text-shadow:0 1px 5px #000}
+.atlas-tools{position:absolute;inset:.5em 0 auto;display:flex;justify-content:space-between;pointer-events:none}
+.atlas-tools>div{gap:2px;pointer-events:auto}
+.atlas-tools button{padding:.48em .78em;font-size:.95em;background:#170f2dc9}
+.atlas-tools button[aria-pressed=true],.pose-list button[aria-pressed=true]{background:#513198;box-shadow:inset 0 -2px var(--signal)}
+.atlas-tools>div:last-child button:nth-child(2){font-family:var(--mono);width:4.2em}
+.atlas button:disabled{opacity:.58;cursor:default}
+.atlas-pose{padding:.85em 1em 1em;max-height:35%;flex:none}
+.pose-tools{gap:1em;min-height:2.45em}
+.pose-tools h3{white-space:nowrap}
+.pose-tools small{flex:1}
+.pose-tools button{font-size:.9em;white-space:nowrap}
+.pose-tools label{flex:1;min-width:0;gap:.85em;font-size:.93em}
+.pose-tools output{font-family:var(--mono);width:4ch;text-align:right;color:var(--signal)}
+.pose-tools input{
+  min-width:0;flex:1;height:2em;appearance:none;cursor:ew-resize;border:0;padding:0;margin:0;
+  background:repeating-linear-gradient(90deg,#c9b8ff 0 1px,transparent 1px 10%) left center/100% 75% no-repeat,
+    repeating-linear-gradient(90deg,#ae93f8a8 0 1px,transparent 1px 2%) left center/100% 40% no-repeat;
+}
+.pose-tools input::-webkit-slider-thumb{appearance:none;background:var(--signal);height:1.7em;width:9px;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%)}
+.pose-tools input::-moz-range-thumb{background:var(--signal);height:1.7em;width:9px}
+.pose-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.2em,1fr));gap:.38em;margin-top:.7em}
+.pose-list button{font-size:.91em;padding:.65em .2em;white-space:nowrap}
+.atlas .pose-list button[data-ore=true]:not([aria-pressed=true]){
+  background:linear-gradient(112deg,#482295,#2d1954);color:#ccff6c;border-color:#8d6dd8;
+}
+.atlas-steps{
+  position:absolute;bottom:.45em;inset-inline:0;display:flex;justify-content:safe center;gap:3px;
+  overflow:auto;scrollbar-width:thin;padding:2px;animation:atlas-enter .24s ease-out;
+}
+.atlas .atlas-steps button{
+  padding:.45em .82em;background:#160e2def;border:1px solid #bc98ff63;
+  font-size:.91em;white-space:nowrap;clip-path:polygon(6px 0,100% 0,calc(100% - 6px) 100%,0 100%);
+}
+.atlas .atlas-steps button[aria-current=step]{color:#180e30;background:var(--signal)}
+.atlas .atlas-steps button:hover{box-shadow:inset 0 -2px var(--signal)}
+@media(max-height:540px),(max-width:700px){
+  .atlas .atlas-steps button{font-size:11px;padding:.45em .62em}
+  .atlas-steps{bottom:0}
+}
 @media(max-width:1080px){
   .bay.atlas{grid-template-columns:minmax(0,1fr) 32%;grid-template-rows:52px auto minmax(0,1fr)}
   .atlas nav{grid-column:1/-1;display:flex;gap:.35em;margin-bottom:.5em}
   .atlas nav button{white-space:nowrap}
   .atlas nav h3{display:none}
-  .atlas-play,.atlas aside>div,.atlas footer{padding:.65em}
+  .atlas-pose,.atlas aside>div,.atlas footer{padding:.65em}
 }
-@media(max-aspect-ratio:4/5),(max-width:660px){
+@media(max-aspect-ratio:4/5),(max-width:660px) and (orientation:portrait){
   .bay.atlas{grid-template-columns:100%;grid-template-rows:48px auto minmax(0,1.7fr) minmax(0,1fr)}
   .atlas header{gap:.65em}
   .atlas header small,.atlas-view small{display:none}
   .atlas aside{margin-top:.45em}
-  .atlas-play{max-height:48%}
-  .atlas-play>div:last-child{overflow:auto;flex-wrap:nowrap}
-  .atlas-play button{white-space:nowrap}
+}
+@media(max-height:610px),(max-width:700px){
+  .bay.atlas{font-size:12px}
+  .atlas nav,.atlas-pose,.atlas footer{padding:.25em}
+  .atlas-view small,.pose-tools h3{display:none}
+  .pose-tools{gap:.5em}
+  .pose-list{display:flex;overflow:auto;scrollbar-width:thin;margin-top:.2em}
+  .pose-list button{padding:.55em .8em}
+  .pose-tools small{padding-left:.5em}
+  .atlas-tools button{font-size:11px;padding:.5em .55em}
+  .atlas-view>button{padding:.3em}
+  .atlas-pose{max-height:45%}
 }
 @media(max-height:520px) and (orientation:landscape){
-  .bay.atlas{grid-template-rows:40px auto minmax(0,1fr);font-size:12px}
-  .atlas nav,.atlas-play,.atlas footer{padding:.25em}
-  .atlas-view small{display:none}
-  .atlas-play>div:last-child{overflow:auto;flex-wrap:nowrap}
-  .atlas-play button{white-space:nowrap}
-  .atlas-play>div+div{margin-top:.22em}
+  .bay.atlas{grid-template-rows:40px auto minmax(0,1fr)}
+}
+@media(max-width:610px){
+  .atlas-tools svg{display:none}
+  .atlas-tools button{padding:.5em .35em}
 }

@@ -7,10 +7,13 @@ import {SeatSettings,type SeatControls} from '../DriveHud';
 import {performanceProfile} from './PerformanceSettings';
 import {CHECKS} from '../inspection';
 import type {GimbalSetting} from '../GimbalSensitivity';
-export function EntryControls({robot,season,seat,onSelection,stage,check,paused,connection,report,sensitivity}:{
-  seat:SeatControls;sensitivity:GimbalSetting;onSelection:(value:PerformanceProfile)=>void;
+export function EntryControls({league,robot,season,seat,onSelection,stage,check,paused,connection,report,sensitivity}:{
+  league?:boolean;seat:SeatControls;sensitivity:GimbalSetting;onSelection:(value:PerformanceProfile)=>void;
   robot:Robot;season:Season;check:Prematch;stage:'self_check'|'countdown';paused:boolean;connection:DriverConnection;report:(e:Error)=>void;
 }){
+  if(league&&stage==='countdown')return <div className="drive-countdown-rule" role="status">
+    倒计时期间锁定操控 · 开赛后在己方补给区{touch?'点「购弹」':'按 O 购弹'}
+  </div>;
   if(stage==='countdown')return <div className={'drive-countdown-rule'+(check.outside&&robot.role!=='aerial'?' penalty':'')} role="status">
     {robot.role==='aerial'?(touch?'指挥席就绪 · 开赛后点「指挥」下达任务':'指挥席就绪 · M 切换地图，J 指挥哨兵，L 选靶，再按 L 确认开舱'):check.outside?<strong style={{color:'#ff7373'}}>{robot.slot}{tr(' 号超出己方基地 5 米范围，开赛红牌生效',' 號超出己方基地 5 公尺範圍，開賽紅牌生效',' is beyond 5 m. Red card at match start.',' 番機は基地から5 mを超えています。開始時にレッドカードが適用されます。')}</strong>:
       tr('可自由驾驶 · 距己方基地超过 5 米判红牌','可自由駕駛 · 距己方基地超過 5 公尺判紅牌','Drive within 5 m of your base to avoid a red card.','自軍基地から5 mを超えるとレッドカードになります。')}

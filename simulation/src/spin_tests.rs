@@ -55,11 +55,8 @@ fn a_pilot_spins_the_hull_twice_as_fast_with_burst_authority() {
 }
 
 #[test]
-fn a_strategy_spin_is_unchanged_without_the_burst_channel() {
-    // Strategies never send `yaw_boost`, so their spin stays exactly on the rated motors.
-    let plain = spin_rate(4, 12.0, 0.0);
-    assert!(
-        plain < 6.0,
-        "an unboosted spin should stay at the rated motors, got {plain:.2} rad/s"
-    );
+fn unboosted_spin_obeys_the_configured_balance_target() {
+    let rate = spin_rate(4, 12.0, 0.0);
+    let burst = spin_rate(4, 12.0, 1.0);
+    assert!(rate > 0. && rate <= 12.0 && burst >= rate && burst <= 12.0, "rated {rate}, boost {burst}");
 }

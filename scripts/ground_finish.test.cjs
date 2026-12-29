@@ -93,6 +93,23 @@ for(const [file,faces,vertices] of budgets){
       }
       assert.ok(driveFaces<=67000&&drivePoints<=82000);
     }
+    // The 305 frame, wheel carriers and moving links replace the original
+    // 16,076-face chassis. Keep the head and unrelated models on their old budgets.
+    if(file==='rm27/balance.glb'){
+      let shellFaces=0,shellPoints=0,batches=0;
+      for(const name of ['Chassis_CAD','LegR_Thigh','LegL_Thigh','Wheel_0','Wheel_1']){
+        root.getObjectByName(name).traverse(o=>{
+          if(!o.isMesh)return;
+          shellFaces+=o.geometry.index.count/3;
+          shellPoints+=o.geometry.attributes.position.count;
+          batches++;
+        });
+      }
+      assert.equal(batches,36);
+      assert.ok(shellFaces<=181000&&shellPoints<=229000);
+      driveFaces+=shellFaces-16076;
+      drivePoints+=shellPoints-21928;
+    }
     // Seven panels and the Orin enclosure replace the low-poly shell and box.
     const bay=file.startsWith('rm27/');
     assert.ok(triangles-driveFaces<=faces+(sm01?11174:0)+(bay?7600:0));

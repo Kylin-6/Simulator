@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {clips,spec,upper,fore,tool,V,name,sides,axis,steering} from './motion.mjs';
+import {clips,spec,upper,fore,tool,V,name,sides,axis,steering,jawLink,jawSlotZ} from './motion.mjs';
 
 const bytes=readFileSync(new URL('../../build/dual-heavy/robot-heavy-dual.glb',import.meta.url));
 const {scene,animations}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');
@@ -32,6 +32,12 @@ test('six independently seekable clips and fourteen revolute joints in the GLB',
     sweep(i,()=>{
       for(const s of sides){
         const prefix=name(s),j=k=>pos(prefix+'J'+k);
+        for(const [i,sign] of sides.entries()){
+          const link=get(prefix+'JawLink'+i),pad=get(prefix+'Pad'+i);
+          const pin=pad.worldToLocal(link.localToWorld(V(jawLink,0,0)));
+          near(pin.z,sign*jawSlotZ,.0001);
+          assert.ok(pin.x>-.036&&pin.x<-.007,'link pin left finger slot');
+        }
         const input=get(prefix+'WristPinion'),output=get(prefix+'J6');
         near(input.quaternion.angleTo(output.quaternion.clone().invert()),0,.001);
         near(j(1).distanceTo(j(4)),upper);near(j(4).distanceTo(j(5)),fore);

@@ -1,0 +1,41 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {characters,awardCrew,readCrew}=require('../frontend/src/player/crew.ts');
+const {trainingSetup}=require('../frontend/src/mobile/training.ts');
+
+const red={team:'red',slot:1,name:'R',crew:{style:'portrait',operator:'mecha',developer:'engineer'}};
+const blue={team:'blue',slot:1,name:'B',crew:{style:'portrait',operator:'console',developer:'stand'}};
+const roster=(...players)=>({driver:{players}});
+
+test('award belongs to the unique starting team and slot even when two players share a slot number',()=>{
+  const metadata=roster(blue,{...red,slot:2,crew:blue.crew},red);
+  assert.deepEqual(awardCrew(metadata,red),{name:'R',...red.crew});
+  assert.deepEqual(awardCrew(metadata,blue),{name:'B',...blue.crew});
+  assert.equal(awardCrew(metadata,{team:'blue',slot:2}),undefined);
+  assert.equal(awardCrew(roster(red,red),red),undefined);
+});
+
+test('old games, missing seats and bad IDs do not use a viewer preset',()=>{
+  for(const metadata of [null,{},roster(),roster({...red,crew:null}),roster({...red,slot:'1'}),
+    roster({...red,crew:{...red.crew,operator:'Mecha'}})])assert.equal(awardCrew(metadata,red),undefined);
+  assert.equal(readCrew({style:'mini',operator:'mecha'}),undefined);
+  assert.equal(readCrew({style:'portrait',operator:'../file'}),undefined);
+  assert.deepEqual(readCrew({...red.crew,developer:'unknown',name:'other',url:'file'}),
+    {style:'portrait',operator:'mecha'});
+});
+
+test('all six characters work in either role and can leave the partner empty',()=>{
+  assert.deepEqual(characters,['mecha','pilot','engineer','console','signal','stand']);
+  for(const operator of characters)for(const developer of [...characters,undefined]){
+    const crew={style:'portrait',operator,...(developer?{developer}:{})};
+    assert.deepEqual(readCrew(crew),crew);
+  }
+});
+
+test('offline training records only the human seat',()=>{
+  const lineup={1:1},modes={red:{},blue:{}};
+  const {metadata}=trainingSetup({...blue,season:'2027',lineup,opponent_lineup:lineup,modes,red_skins:{},blue_skins:{}},
+    {seasons:{2027:{slots:[1]}},skins:[]});
+  assert.deepEqual(awardCrew(metadata,blue),{name:'本地玩家',...blue.crew});
+  assert.equal(awardCrew(metadata,red),undefined);
+});

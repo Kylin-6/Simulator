@@ -65,44 +65,74 @@ export function sortMatchSurfaces(gl:THREE.WebGLRenderer,scene:THREE.Scene){
 }
 
 // A CAD export frequently puts the entire transform on a parent joint.
-// A leaf at the origin can inherit that matrix directly. Revert immediately
-// if a controller takes ownership of the leaf or attaches another object.
+// An identity node can inherit that matrix directly. Its children still
+// update every frame, including pivots moved by an animation controller.
 const standardWorld=THREE.Object3D.prototype.updateMatrixWorld;
-function identityLeaf(o:THREE.Object3D){
+function identityLocal(o:THREE.Object3D){
   const p=o.position,q=o.quaternion,s=o.scale;
-  return o.children.length===0&&o.matrixAutoUpdate&&o.matrixWorldAutoUpdate&&
+  return o.matrixAutoUpdate&&o.matrixWorldAutoUpdate&&o.updateMatrix===THREE.Object3D.prototype.updateMatrix&&
     p.x===0&&p.y===0&&p.z===0&&q.x===0&&q.y===0&&q.z===0&&q.w===1&&s.x===1&&s.y===1&&s.z===1;
 }
 function inheritWorld(this:THREE.Object3D,force?:boolean){
-  if(!this.parent||!identityLeaf(this)){
+  if(!this.parent||!identityLocal(this)){
     this.updateMatrixWorld=standardWorld;
     standardWorld.call(this,force);
     return;
   }
   this.matrixWorld.copy(this.parent.matrixWorld);
   this.matrixWorldNeedsUpdate=false;
+  for(const child of this.children)child.updateMatrixWorld(true);
 }
-function bindIdentityLeaves(root:THREE.Object3D){
-  const leaves:THREE.Mesh[]=[];
+function bindIdentityNodes(root:THREE.Object3D){
+  const nodes:THREE.Object3D[]=[];
   root.traverse(o=>{
-    if(o instanceof THREE.Mesh&&o.updateMatrixWorld===standardWorld&&identityLeaf(o)){
+    if(o.parent&&o.updateMatrixWorld===standardWorld&&
+      (o instanceof THREE.Mesh||o instanceof THREE.Group||o.constructor===THREE.Object3D)&&identityLocal(o)){
       o.updateMatrix();
       o.updateMatrixWorld=inheritWorld;
-      leaves.push(o);
+      nodes.push(o);
     }
   });
-  return ()=>{for(const o of leaves)if(o.updateMatrixWorld===inheritWorld)o.updateMatrixWorld=standardWorld;};
+  return ()=>{for(const o of nodes)if(o.updateMatrixWorld===inheritWorld)o.updateMatrixWorld=standardWorld;};
 }
+
+// Project the local box directly onto the six camera planes. Each axis
+// contributes its supporting endpoint. This avoids transforming eight
+// corners and enclosing a long tilted link in a larger world-axis box.
+// Only the colour pass uses this result. Keep the shadow range independent.
+export function inHandsetView(lens:THREE.Frustum,box:THREE.Box3,matrix:THREE.Matrix4){
+  const {min,max}=box,e=matrix.elements;
+  for(let i=0;i<6;i++){
+    const {normal:{x,y,z},constant}=lens.planes[i];
+    const a=x*e[0]+y*e[1]+z*e[2],b=x*e[4]+y*e[5]+z*e[6],c=x*e[8]+y*e[9]+z*e[10];
+    const d=x*e[12]+y*e[13]+z*e[14]+constant;
+    if(d+a*(a<0?min.x:max.x)+b*(b<0?min.y:max.y)+c*(c<0?min.z:max.z)<-1e-6)return false;
+  }
+  return true;
+}
+
+// Three keys vertex arrays by geometry and program. Two instanced meshes
+// sharing that pair otherwise replace each other's matrix binding every draw.
+// The baked LODs share their position attribute, even across index changes.
+const mountedStreams=new WeakSet<THREE.BufferAttribute|THREE.InterleavedBufferAttribute>();
 
 // Keep original mounts for pose and halo updates. The instances perform
 // both drawing and picking at their current world transforms.
 class MountedInstances extends THREE.InstancedMesh {
   private inverse=new THREE.Matrix4();
   private relative=new THREE.Matrix4();
-  private bounds=new THREE.Box3();
+  private stream:THREE.BufferAttribute|THREE.InterleavedBufferAttribute;
+  private variants?:Map<THREE.BufferGeometry,THREE.BufferGeometry>;
   constructor(private mounts:THREE.Mesh[],name:string,private lens?:THREE.Frustum){
     const first=mounts[0];
     super(first.geometry,first.material,mounts.length);
+    this.stream=first.geometry.attributes.position;
+    if(this.stream){
+      if(mountedStreams.has(this.stream)){
+        this.variants=new Map();
+        this.geometry=this.bindingGeometry(first.geometry);
+      }else mountedStreams.add(this.stream);
+    }
     this.name=name;
     this.receiveShadow=first.receiveShadow;
     this.renderOrder=first.renderOrder;
@@ -111,11 +141,23 @@ class MountedInstances extends THREE.InstancedMesh {
     for(const mesh of mounts)mesh.layers.disableAll();
   }
 
+  private bindingGeometry(source:THREE.BufferGeometry){
+    if(!this.variants)return source;
+    let geometry=this.variants.get(source);
+    if(!geometry){
+      // Own the copied buffers so disposing a batch cannot free another
+      // vehicle's live attributes. Only the small shared parts need copies.
+      geometry=new THREE.BufferGeometry().copy(source);
+      this.variants.set(source,geometry);
+    }
+    return geometry;
+  }
+
   override updateMatrixWorld(force?:boolean){
     super.updateMatrixWorld(force);
     // The baked detail index belongs to the original mount. It can become
     // ready before React has attached this batch. All mounts share one LOD.
-    if(this.lens)this.geometry=this.mounts[0].geometry;
+    if(this.lens)this.geometry=this.bindingGeometry(this.mounts[0].geometry);
     this.inverse.copy(this.matrixWorld).invert();
     const previous=this.count,buffer=this.instanceMatrix.array;
     let changed=this.boundingSphere===null;
@@ -126,7 +168,7 @@ class MountedInstances extends THREE.InstancedMesh {
       if(node!==this.parent)continue;
       if(this.lens){
         if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
-        if(!this.lens.intersectsBox(this.bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld)))continue;
+        if(!inHandsetView(this.lens,mesh.geometry.boundingBox!,mesh.matrixWorld))continue;
       }
       this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld);
       // Both culling and drawing read these Float32 values. Compare at
@@ -147,6 +189,10 @@ class MountedInstances extends THREE.InstancedMesh {
   }
 
   restore(){
+    if(this.variants){
+      for(const geometry of this.variants.values())geometry.dispose();
+      this.variants.clear();
+    }else mountedStreams.delete(this.stream);
     for(const mesh of this.mounts)mesh.layers.mask=this.layers.mask;
     this.removeFromParent();
     this.dispose();
@@ -307,19 +353,22 @@ export function batchMeasuredFloor(root:THREE.Object3D){
 // Keep the original nodes for articulation, LOD selection and picking.
 // 32 mat4s leave room for the camera, shadows and lighting on WebGL2.
 const jointLimit=32;
-// The mobile low-effects path has no shadow pass. Group plain, untextured
+// Keep casters in the light pass even outside the camera. Group plain, untextured
 // hardware across vehicles and fixtures. Keep detector grids, HP masks,
 // decals and any other custom shaders on their original draw paths.
 const mobileHardware=new Set(['DetectorShell','LightBarHousing','SideArmorHousing','TeamGlow',
   'Step27_Mechanism','TeamGlowStep27','ReceiverMetal','TeamGlowReceiver','DartGuideGreen',
-  'TeamGlowOutpost','OutpostGraphite','FieldStation','WarningAmber']);
+  'TeamGlowOutpost','OutpostGraphite','FieldStation','WarningAmber','DartHardware','DartCarbonFibre',
+  'StatusWhite','TeamPrimaryShell','CameraLens','VentGrid','HangarHardware']);
 type Hardware=THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
-export function batchMobileHardware(scene:THREE.Scene,lens:THREE.Frustum,variableDetail:ReadonlySet<string>){
+export function batchMobileHardware(scene:THREE.Scene,lens:THREE.Frustum,variableDetail:ReadonlySet<string>,shadows=false){
   const groups=new Map<string,Hardware[]>();
   scene.traverseVisible(o=>{
     if(!(o instanceof THREE.Mesh)||o instanceof THREE.InstancedMesh||o instanceof THREE.SkinnedMesh||
       variableDetail.has(o.name)||o.layers.mask!==1||o.renderOrder||o.onBeforeRender!==THREE.Object3D.prototype.onBeforeRender)return;
     const m=o.material,g=o.geometry;
+    if(shadows&&o.castShadow&&(o.customDepthMaterial||o.customDistanceMaterial||m.shadowSide!==null||
+      o.onBeforeShadow!==THREE.Object3D.prototype.onBeforeShadow||o.onAfterShadow!==THREE.Object3D.prototype.onAfterShadow))return;
     if(!(m instanceof THREE.MeshStandardMaterial)||m instanceof THREE.MeshPhysicalMaterial||
       !mobileHardware.has(m.name)||m.onBeforeCompile!==THREE.Material.prototype.onBeforeCompile||
       m.transparent||m.alphaTest||m.map||m.normalMap||m.aoMap||m.emissiveMap||m.roughnessMap||
@@ -331,27 +380,31 @@ export function batchMobileHardware(scene:THREE.Scene,lens:THREE.Frustum,variabl
     const c=g.attributes.color;
     if(m.vertexColors&&c&&(!(c instanceof THREE.BufferAttribute)||c.itemSize!==3||
       c.count!==g.attributes.position.count||c.usage!==THREE.StaticDrawUsage))return;
-    const key=[m.side,m.toneMapped,m.fog].join('/');
+    const key=[m.side,m.toneMapped,m.fog,shadows&&o.receiveShadow,shadows&&o.castShadow].join('/');
     const list=groups.get(key)??[];
     list.push(o as Hardware);groups.set(key,list);
   });
   const batches:MobileHardware[]=[];
   for(const meshes of groups.values())for(let i=0;i+2<meshes.length;i+=jointLimit){
-    const batch=new MobileHardware(meshes.slice(i,i+jointLimit),lens);
+    const batch=new MobileHardware(meshes.slice(i,i+jointLimit),lens,shadows&&meshes[i].castShadow);
     batches.push(batch);scene.add(batch);
   }
-  return ()=>{for(const batch of batches)batch.restore();};
+  const restoreLeaves=bindIdentityNodes(scene);
+  return ()=>{restoreLeaves();for(const batch of batches)batch.restore();};
 }
 
 class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>{
   private readonly poses=new Float32Array(jointLimit*16);
   private readonly ink=new Float32Array(jointLimit*8);
-  private readonly sphere=new THREE.Sphere();
-  private readonly parts:{mesh:Hardware;offset:number;geometry:THREE.BufferGeometry;shown:boolean}[];
-  constructor(meshes:Hardware[],private lens:THREE.Frustum){
+  private shadowCount=0;
+  private mainStart=0;
+  private readonly parts:{mesh:Hardware;offset:number;geometry:THREE.BufferGeometry;shown:boolean;clipped:boolean;
+    streams:WeakMap<THREE.BufferGeometry,Uint16Array|Uint32Array>}[];
+  constructor(meshes:Hardware[],private lens:THREE.Frustum,casts:boolean){
     const first=meshes[0].material;
     super(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({side:first.side,toneMapped:first.toneMapped,fog:first.fog}));
     this.name='MobileHardware';
+    this.receiveShadow=meshes[0].receiveShadow;
     this.frustumCulled=false;
     let vertices=0,indices=0;
     this.parts=meshes.map(mesh=>{
@@ -360,7 +413,7 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
       indices+=geometry.index?.count??geometry.attributes.position.count;
       // Leave visibility and transforms available to the lamp controllers.
       mesh.layers.disableAll();
-      return {mesh,geometry,offset,shown:false};
+      return {mesh,geometry,offset,shown:false,clipped:false,streams:new WeakMap()};
     });
     const ids=new Uint8Array(vertices);
     for(const name of ['position','normal']){
@@ -386,6 +439,21 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
     this.geometry.setIndex(new THREE.BufferAttribute(vertices>65535?new Uint32Array(indices):new Uint16Array(indices),1)
       .setUsage(THREE.DynamicDrawUsage));
     this.geometry.setDrawRange(0,0);
+    if(casts){
+      // All parts in this group cast. Off-camera parts occupy the prefix
+      // used only by the light. Both passes use exactly the same transforms.
+      this.castShadow=true;
+      const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+      depth.customProgramCacheKey=()=>'mobile-hardware-depth';
+      depth.onBeforeCompile=shader=>{
+        shader.uniforms.uHardware={value:this.poses};
+        shader.vertexShader='attribute float aPart; uniform mat4 uHardware['+jointLimit+'];\n'+shader.vertexShader
+          .replace('#include <begin_vertex>','vec3 transformed=(uHardware[int(aPart)]*vec4(position,1.)).xyz;');
+      };
+      this.customDepthMaterial=depth;
+      this.onBeforeShadow=()=>this.geometry.setDrawRange(0,this.shadowCount);
+      this.onAfterShadow=()=>this.geometry.setDrawRange(this.mainStart,this.shadowCount-this.mainStart);
+    }
     this.material.customProgramCacheKey=()=>'mobile-hardware';
     this.material.onBeforeCompile=shader=>{
       shader.uniforms.uHardware={value:this.poses};
@@ -416,12 +484,16 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
       const part=this.parts[i],{mesh}=part,m=mesh.material,g=mesh.geometry;
       let node:THREE.Object3D|null=mesh;
       while(node&&node!==this.parent&&node.visible)node=node.parent;
-      if(!g.boundingSphere)g.computeBoundingSphere();
-      const shown=node===this.parent&&m.visible&&this.lens.intersectsSphere(this.sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld));
-      if(shown!==part.shown||part.geometry!==g)changed=true;
-      part.shown=shown;part.geometry=g;
+      if(!g.boundingBox)g.computeBoundingBox();
+      const active=node===this.parent&&m.visible;
+      const inView=active&&inHandsetView(this.lens,g.boundingBox!,mesh.matrixWorld);
+      const clipped=this.castShadow&&active&&!inView;
+      const shown=inView||clipped;
+      if(shown!==part.shown||clipped!==part.clipped||part.geometry!==g)changed=true;
+      part.shown=shown;part.clipped=clipped;part.geometry=g;
       if(!shown)continue;
       mesh.matrixWorld.toArray(this.poses,i*16);
+      if(clipped)continue;
       const j=i*8,k=m.emissiveIntensity;
       m.color.toArray(this.ink,j);this.ink[j+3]=m.roughness;
       this.ink[j+4]=m.emissive.r*k;this.ink[j+5]=m.emissive.g*k;this.ink[j+6]=m.emissive.b*k;
@@ -430,17 +502,30 @@ class MobileHardware extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardM
     if(!changed)return;
     const index=this.geometry.index!;
     let n=0;
-    for(const {shown,geometry,offset} of this.parts)if(shown){
-      const a=geometry.index?.array,length=a?.length??geometry.attributes.position.count;
-      for(let i=0;i<length;i++)index.array[n++]=offset+(a?a[i]:i);
+    this.mainStart=0;
+    for(let pass=this.castShadow?0:1;pass<2;pass++)for(const part of this.parts){
+      if(!part.shown||part.clipped!==(pass===0))continue;
+      const {geometry,offset,streams}=part;
+      let stream=streams.get(geometry);
+      if(!stream){
+        const a=geometry.index?.array,length=a?.length??geometry.attributes.position.count;
+        stream=index.array instanceof Uint16Array?new Uint16Array(length):new Uint32Array(length);
+        for(let i=0;i<length;i++)stream[i]=offset+(a?a[i]:i);
+        streams.set(geometry,stream);
+      }
+      index.array.set(stream,n);
+      n+=stream.length;
+      if(pass===0)this.mainStart=n;
     }
-    this.geometry.setDrawRange(0,n);
+    this.shadowCount=n;
+    this.geometry.setDrawRange(this.mainStart,n-this.mainStart);
     index.clearUpdateRanges();
     if(n){index.addUpdateRange(0,n);index.needsUpdate=true;}
   }
   override raycast(){}
   restore(){
     for(const {mesh} of this.parts)mesh.layers.mask=1;
+    this.customDepthMaterial?.dispose();
     this.removeFromParent();this.geometry.dispose();this.material.dispose();
   }
 }
@@ -453,7 +538,6 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
   private shadowCount=0;
   private mainStart=0;
   private mainCount=Infinity;
-  private clipBox=new THREE.Box3();
   private parts:{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;offset:number;shown:boolean;clipped:boolean;
     streams:WeakMap<THREE.BufferGeometry,Uint16Array|Uint32Array>}[];
 
@@ -536,9 +620,12 @@ class JointBatch extends THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMater
       // shadow indices, but do not run the colour pass on hidden links.
       if(this.lens){
         if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
-        const clipped=!this.lens.intersectsBox(this.clipBox.copy(part.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld));
+        const clipped=!inHandsetView(this.lens,part.geometry.boundingBox!,mesh.matrixWorld);
         if(clipped!==part.clipped)changed=true;
         part.clipped=clipped;
+        // Neither pass references this transform. Recompute it on the first
+        // frame in view, along with the draw range and the bounding sphere.
+        if(clipped&&!mesh.castShadow)continue;
       }
       if(!part.geometry.boundingSphere)part.geometry.computeBoundingSphere();
       this.relative.multiplyMatrices(this.inverse,mesh.matrixWorld).toArray(this.poses,i*16);
@@ -643,7 +730,7 @@ export function batchMatchJoints(root:THREE.Object3D,dual=false,lens?:THREE.Frus
       root.add(batch);
     }
   }
-  const restoreLeaves=bindIdentityLeaves(root);
+  const restoreLeaves=bindIdentityNodes(root);
   return ()=>{restoreLeaves();for(const batch of batches){batch.removeFromParent();batch.dispose();}};
 }
 

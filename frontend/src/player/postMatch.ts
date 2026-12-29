@@ -1,4 +1,4 @@
-import {CLIP_PREROLL,CLIP_SECONDS,CLIP_SECOND_SHOT,clipRival,type HighlightClip} from '../highlights';
+import {CLIP_PREROLL,CLIP_SECONDS,type HighlightClip} from '../highlights';
 import type {Frame,Replay,ServerState} from '../types';
 
 export function completedMatch(live:ServerState|undefined,ending:boolean){
@@ -20,12 +20,4 @@ export async function loadHighlights(id:string,clips:HighlightClip[],signal:Abor
       throw Error('回放帧不完整');
     return data.frames.slice(start,start+count).map(f=>({...data.static,...f}));
   });
-}
-
-export function clipView(clip:HighlightClip,frame:Frame,elapsed:number){
-  const rival=elapsed>=CLIP_SECOND_SHOT?clipRival(clip):null;
-  const receiving=rival&&frame.robots.find(r=>r.id===rival);
-  if(receiving)return {selected:receiving.id,side:'input',mode:receiving.alive?'fpv':'follow'} as const;
-  const star=clip.drone??clip.star;
-  return {selected:star??'',side:'output',mode:star?'follow':'orbit'} as const;
 }

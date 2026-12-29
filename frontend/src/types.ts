@@ -6,6 +6,9 @@ export type Season='2026'|'2027';
 export const DEFAULT_SEASON:Season='2027';
 export const SEASON_SLOTS:Record<Season,readonly number[]>={'2026':[1,2,3,4,6,7],'2027':[1,3,4,6,7]};
 export const SEASON_MAPS:Record<Season,string>={'2026':'rmuc2026','2027':'rmuc2027'};
+export const RMUL_MAP='rmul2027';
+export const isLeague=(frame?:{court?:{name:string}}|null)=>frame?.court?.name===RMUL_MAP;
+export const competitionTitle=(season:Season,map?:string)=>map===RMUL_MAP?'RMUL 2027 · 3V3':SEASON_LABELS[season];
 export const SEASON_LABELS:Record<Season,string>={'2026':'RMUC 2026','2027':'RMUC 2027'};
 export const seasonOfMap=(map?:string|null):Season=>map==='rmuc2026'?'2026':'2027';
 export interface SeasonLegality{legal:boolean;role:string;issues:{code:string;zh:string;en:string}[]}
@@ -16,7 +19,7 @@ export type SentryMode='automatic'|'semi_automatic';
 export type TeamLineup=Record<string,number>;
 export interface ArmHardware {base_m:number[];shoulder_rest_z_m:number;stowed:number[];limits:number[][];workspace_half_m?:number;tool_length_m:number;jaw_travel_m:number;grasp_tolerance_m?:number}
 export interface DroneHardware{mass_kg:number;size_m:number;battery_wh:number;speed_reference_mps:number;impact_integrity:number;rotor_count:number}
-export interface RobotHardware {slot:number;role:Role;season?:Season;seasons?:Partial<Record<Season,SeasonLegality>>;base_model?:number;drone?:DroneHardware;drone_count?:number;launcher?:string;launcher_module_kg?:number;step_climb_m?:number;initial_stats_by_season?:Partial<Record<Season,{hp:number;power_w:number;max_heat:number;cooling:number;damage:number;ammo:number}>>;name:string;focus:string;asset:string;bare_mass_kg:number;mass_kg:number;battery_wh:number;stowed_m:number[];extended_m:number[];chassis_type:string;wheel_radius_m:number;suspension_rest_m:number;arm_count:number;rotor_count:number;deploy_allowed:boolean;transform_allowed:boolean;muzzle_z_m:number;muzzle_reach_m?:number;muzzle_speed_mps?:number;folded_muzzle_z_m?:number;folded_height_m?:number;capabilities:Record<string,unknown>;speed_reference_mps:number;flight_power_max_w?:number;turret_yaw_rate_rad_s?:number;steer_rate_rad_s?:number;leg_min_m?:number;leg_max_m?:number;leg_nominal_m?:number;leg_type?:string;hip_speed_rad_s?:number;hero_profile?:string;chassis_profile?:string;weapon_profile?:string;arm?:ArmHardware;arm2?:ArmHardware;initial_stats?:{hp:number;power_w:number;max_heat:number;cooling:number;damage:number;ammo:number}}
+export interface RobotHardware {slot:number;role:Role;season?:Season;seasons?:Partial<Record<Season,SeasonLegality>>;base_model?:number;drone?:DroneHardware;drone_count?:number;launcher?:string;launcher_module_kg?:number;step_climb_m?:number;initial_stats_by_season?:Partial<Record<Season,{hp:number;power_w:number;max_heat:number;cooling:number;damage:number;ammo:number}>>;name:string;focus:string;asset:string;bare_mass_kg:number;mass_kg:number;battery_wh:number;stowed_m:number[];extended_m:number[];chassis_type:string;wheel_radius_m:number;suspension_rest_m:number;arm_count:number;rotor_count:number;deploy_allowed:boolean;transform_allowed:boolean;pitch_limits_rad?:[number,number];muzzle_z_m:number;muzzle_reach_m?:number;muzzle_speed_mps?:number;folded_muzzle_z_m?:number;folded_height_m?:number;capabilities:Record<string,unknown>;speed_reference_mps:number;flight_power_max_w?:number;turret_yaw_rate_rad_s?:number;steer_rate_rad_s?:number;leg_min_m?:number;leg_max_m?:number;leg_nominal_m?:number;leg_type?:string;hip_speed_rad_s?:number;hero_profile?:string;chassis_profile?:string;weapon_profile?:string;arm?:ArmHardware;arm2?:ArmHardware;initial_stats?:{hp:number;power_w:number;max_heat:number;cooling:number;damage:number;ammo:number}}
 export type Role='hero'|'engineer'|'infantry'|'sentry'|'scout'|'aerial'|'heavy';
 // 42 mm launchers: the 2026 hero and the 2027 heavy robot.
 export const is42=(role?:Role)=>role==='hero'||role==='heavy';
@@ -49,6 +52,7 @@ export interface Robot {
   // Final buff values the engine applied this tick (same-kind gains already took the maximum).
   attack_multiplier?:number;defense_buff?:number;vulnerability?:number;cooling_multiplier?:number;cooling_bonus?:number}
 export interface MatchEvent {
+  previous?:TeamId;previous_control?:ControlPosition['control'];
   total?:number;
   coins?:number;amount?:number;remote?:boolean;
   fired?:number;
@@ -68,7 +72,7 @@ export interface Terrain{x:number;y:number;w:number;h:number;kind:string;elevati
 export interface ControlPosition{owner:TeamId;kind:'outpost'|'base';zones:string[];controller:TeamId;control:'full'|'temporary';progress:number;active:TeamId[]}
 export interface Court{name:string;width:number;height:number;asset:string;layout_revision?:string;season?:Season;floor_slope_deg?:number;hangars?:Record<TeamId,{x:number;y:number;z:number;yaw:number}>;structure_assets?:{base:string;outpost:string;rune?:string;core?:string};rune?:{x:number;y:number;z:number;axis_yaw?:number;face_offset_m?:number;arm_radius_m?:number};assembly_frames?:Record<TeamId,{origin:number[];x_axis:number[];y_axis:number[];z0_m:number;initial_pose:number[]}>;obstacles:{id?:string;x:number;y:number;w:number;h:number;height:number;kind:string;rotation?:number;bottom?:number}[];terrain:Terrain[];zones:{id:string;x:number;y:number;radius:number;polygon?:number[][]}[]}
 export const CURRENT_SLOTS=[1,2,3,4,6,7] as const;
-export const frameSeason=(f?:{season?:string;court?:{name:string}}|null):Season=>f?.season==='2027'||f?.court?.name==='rmuc2027'?'2027':'2026';
+export const frameSeason=(f?:{season?:string;court?:{name:string}}|null):Season=>f?.season==='2027'||f?.court?.name==='rmuc2027'||isLeague(f)?'2027':'2026';
 export const formatControl=(value?:number|null)=>value==null?'—':String(Math.trunc(value));
 // The base's outpost protection: in 2026 while its outpost stands (5.5.1); in 2027 while the team
 // fully controls its own outpost position (5.6.1), which an outpost rebuilt by the enemy does not give.
@@ -99,15 +103,16 @@ export interface Frame {
   radar?:Partial<Record<TeamId,RadarStation>>;
   adaptive_armor?:import('./player/armorState').ArmorState;
   simulation_assumptions?:{ground_camera_fov_deg?:{horizontal:number;vertical:number}};
-  api_version:number;engine:string;rules:string;season?:Season;positions?:Record<string,ControlPosition>;tick:number;time:number;dt:number;remaining:number;duration:number;seed:number;outposts:Frame['bases'];runes:Record<TeamId,any>;assemblies:Record<TeamId,any>;rulebook_rules:any;roster?:number[]|Record<TeamId,number[]>;status:'ready'|'running'|'finished';winner:TeamId|null;reason:string|null;court:Court;robots:Robot[];robot_models?:Record<string,RobotHardware>;bases:Record<TeamId,Structure>;teams:Record<TeamId,{resource_units?:ResourceUnit[];resource_target?:string|null;score:number;resources:number;kills:number;captured_seconds:number;control?:number|null;attack_damage?:number;launcher_unlock_s?:number|null;completed_difficulties?:number[];next_tech_income?:number;tech_income?:number;purchased_17?:number;purchased_42?:number}>;zones:Record<string,{owner:TeamId|null;progress:number;contested:boolean;occupants?:string[]}>;projectiles:Projectile[];events:MatchEvent[]}
-export interface Metadata {driver?:{season:Season;team:TeamId;slot:number;lineup:TeamLineup};battle_settings?:Record<string,number>;save_mp4?:boolean;match_mode?:'standard'|'deck';season?:Season;roster?:number[]|Record<TeamId,number[]>;lineups?:Record<TeamId,{slot:number;model:number}[]>;team_lineup?:TeamLineup;red_lineup?:TeamLineup;blue_lineup?:TeamLineup;seed:number;duration:number;map:string;dt?:number;match_id?:string;engine?:string;rules?:string;teams:Record<TeamId,{name:string;version:string;mode:ControlMode;agent?:AgentInfo|null;display_name?:string;cards?:{name:string;version:string;model:number;agent?:AgentInfo|null}[]}>;
+  api_version:number;engine:string;rules:string;season?:Season;positions?:Record<string,ControlPosition>;tick:number;time:number;dt:number;remaining:number;duration:number;seed:number;outposts:Frame['bases'];runes:Record<TeamId,any>;assemblies:Record<TeamId,any>;rulebook_rules:any;roster?:number[]|Record<TeamId,number[]>;status:'ready'|'running'|'finished';winner:TeamId|null;reason:string|null;court:Court;robots:Robot[];robot_models?:Record<string,RobotHardware>;bases:Record<TeamId,Structure>;teams:Record<TeamId,{resource_units?:ResourceUnit[];resource_target?:string|null;score:number;resources:number;kills:number;captured_seconds:number;control?:number|null;attack_damage?:number;launcher_unlock_s?:number|null;completed_difficulties?:number[];next_tech_income?:number;tech_income?:number;purchased_17?:number;purchased_42?:number}>;zones:Record<string,{owner:TeamId|null;progress:number;contested:boolean;capture?:Record<TeamId,number>;occupants?:string[]}>;projectiles:Projectile[];events:MatchEvent[]}
+export interface Metadata {driver?:{players?:import('./player/transport').LanPlayer[];season:Season;team:TeamId;slot:number;lineup:TeamLineup};battle_settings?:Record<string,number>;save_mp4?:boolean;match_mode?:'standard'|'deck';season?:Season;roster?:number[]|Record<TeamId,number[]>;lineups?:Record<TeamId,{slot:number;model:number}[]>;team_lineup?:TeamLineup;red_lineup?:TeamLineup;blue_lineup?:TeamLineup;seed:number;duration:number;map:string;dt?:number;match_id?:string;engine?:string;rules?:string;teams:Record<TeamId,{name:string;version:string;mode:ControlMode;agent?:AgentInfo|null;display_name?:string;cards?:{name:string;version:string;model:number;agent?:AgentInfo|null}[]}>;
   sentry_modes?:Partial<Record<TeamId,SentryMode>>;sentry_manual_confirmation?:Partial<Record<TeamId,boolean>>;
   // Per deployed robot: the agent that generated its strategy, keyed by deployment slot.
   agents?:Record<TeamId,Record<string,AgentInfo&{strategy?:string}>>;
   // Uploaded robot appearances, keyed by hardware model number.
   skins?:Record<TeamId,Record<string,RobotSkin>>}
 export interface Prematch {skipped?:boolean;confirmed?:boolean;stage:'self_check'|'countdown';remaining:number;duration:number;lineup?:boolean;sample?:number;outside?:boolean;
-  profiles?:Record<string,Record<string,{hp:number;power_w:number;max_heat:number;cooling:number}>>;
+  technical_pause?:{team:TeamId;remaining:number};
+  profiles?:Record<string,Record<string,{hp?:number;power_w?:number;max_heat?:number;cooling?:number}>>;
   selection?:{chassis:'hp'|'power';weapon:'burst'|'cooling'}|'melee'|'ranged'|null}
 export interface ServerState {input_ack?:{sequence:number;tick:number};base_revision?:number;wireChars?:number;jitterMs?:number;loading?:{loaded:number;total:number};frame:Frame;revision:number;paused:boolean;speed:number;error:string|null;metadata:Metadata|null;sandbox:string;match_id:string|null;events:MatchEvent[];busy:boolean;prematch?:Prematch|null;strategy_version?:string|null}
 export interface Replay {format:'rmuc-replay-v1'|'rmuc-replay-v2'|'rmuc-replay-v3'|'rmuc-replay-v4';static?:Partial<Frame>;metadata:Metadata;frames:Frame[];actions:unknown[];diagnostics:unknown[];result:{winner:TeamId|null;reason:string;time:number;digest:string;policy_errors:number}}

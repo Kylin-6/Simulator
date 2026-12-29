@@ -17,12 +17,13 @@ export function trainingSetup(plan:Formation,catalog:Catalog){
     return Object.fromEntries(catalog.skins.filter(s=>selected[s.base_model]===s.id).map(s=>[s.base_model,s]));
   }
   const lineups={red:seats('red'),blue:seats('blue')};
-  const map=SEASON_MAPS[season],seed=42,duration=catalog.duration;
+  const map=plan.map??SEASON_MAPS[season],seed=42,duration=catalog.duration;
   const sentry_modes={red:'automatic',blue:'automatic',[team]:plan.sentry_mode??'automatic'} as const;
-  const metadata:Metadata={seed,map,duration,season,lineups,sentry_modes,driver:{season,team,slot,lineup},
+  const metadata:Metadata={seed,map,duration,season,lineups,sentry_modes,driver:{season,team,slot,lineup,
+    players:[{team,slot,model:lineup[slot],name:'本地玩家',crew:plan.crew}]},
     skins:{red:skins(plan.red_skins),blue:skins(plan.blue_skins)},
     teams:{red:{name:'ARTINX',mode:'robot',version:catalog.version},blue:{name:'BRTINX',mode:'robot',version:catalog.version}}};
-  return {metadata,init:{op:'init',map,seed,duration,lineups,sentry_modes,skins:metadata.skins}};
+  return {metadata,init:{op:'init',map,seed,duration,lineups,sentry_modes,skins:metadata.skins,...(plan.rmul_series?{rmul_series:plan.rmul_series}:{})}};
 }
 
 // Low arc for the training bots and touch assist. Same integration interval, drag

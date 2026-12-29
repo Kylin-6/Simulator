@@ -1,12 +1,15 @@
 import * as T from 'three';
 import type {Frame,Robot,TeamId} from './types';
 import {dualLights} from './dualLights';
-import {blendArm,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin} from './dualKinematics';
-import {armServo,heavyUnit,stationOrientation,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
-import {axis,bay,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
+import {heavyRound} from './heavyFeed';
+import {blendArm,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin,jawAngle} from './dualKinematics';
+import {armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
+import {axis,bay,bayCentre,bayFold,bayLift,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
 
 const {lerp,clamp,degToRad}=T.MathUtils;
 const UP=V(0,1,0), X=V(1,0,0);
+const bayPoint=(side:number,lift=0)=>V(seat,bayCentre+lift,side*bay);
+const bayFrame=(side:number)=>new T.Quaternion().setFromAxisAngle(UP,side*Math.PI/2);
 const folded=degToRad(80);
 const closed=.030; // Ø60 waist on the same 150 mm unit as the pin and dispenser.
 const stowed=sides.map(s=>deploy(0,s)),braced=sides.map(tucked);
@@ -71,6 +74,16 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     if(!extra.parent)waist.add(extra);
     rounds.push(extra);
   }
+  // Retain the per-pocket transforms for animation and replay seeking.
+  // Draw all visible balls in one batch in the same waist frame.
+  const {geometry,material}=heavyRound();
+  const feedBalls=new T.InstancedMesh(geometry,material,rounds.length);
+  feedBalls.name='HCFeedRounds';
+  feedBalls.frustumCulled=false;
+  feedBalls.count=0;
+  for(const ball of rounds)ball.clear();
+  waist.add(feedBalls);
+  const ballMatrix=new T.Matrix4();
   let previousCount=-1,previousShift=0,previousFold=0,previousPitch=0;
   function feed(count=rounds.length,engaged=false,age=Infinity){
     count=clamp(count,0,rounds.length);
@@ -78,10 +91,14 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const shift=engaged?1-heavyFeedTravel(age)-extension:0;
     if(count===previousCount&&shift===previousShift&&fold===previousFold&&pitch===previousPitch)return;
     previousCount=count;previousShift=shift;previousFold=fold;previousPitch=pitch;
+    feedBalls.count=0;
     rounds.forEach((ball,i)=>{
       ball.visible=i<count&&i+shift<=feedCapacity-.65;
-      if(ball.visible)feedPointAt(i,shift,fold,ball.position,pitch);
+      if(!ball.visible)return;
+      feedPointAt(i,shift,fold,ball.position,pitch);
+      feedBalls.setMatrixAt(feedBalls.count++,ballMatrix.setPosition(ball.position));
     });
+    feedBalls.instanceMatrix.needsUpdate=true;
   }
   function elevate(angle:number){
     module.rotation.z=carrier.rotation.z=pitchInput.rotation.z=angle;
@@ -95,9 +112,9 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   const arms=sides.map(s=>{
     const n=name(s),joints=axis.map((_,i)=>get(n+'J'+(i+1))),pads=[get(n+'Pad0'),get(n+'Pad1')];
     const tcp=get(n+'TCP'),unit=get(n+'Unit'),pinion=get(n+'WristPinion');
+    const links=[get(n+'JawLink0'),get(n+'JawLink1')];
     // Keep the two chassis slots separate from the two moving grip frames.
-    // Replace the early demo cylinder once. The axis from bore to cap follows
-    // the pin's +X axis, which is +Y in the two jaw frames.
+    // The bore's +X axis points along +Y in the two jaw frames.
     if(!unit.getObjectByName('HeavyEnergyUnit')){
       const mineral=heavyUnit();
       mineral.position.set(0,-.075,0);
@@ -105,7 +122,8 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       unit.clear().add(mineral);
     }
     const parked=root.getObjectByName(n+'BayUnit')??unit.clone();
-    parked.name=n+'BayUnit';parked.position.set(seat,.431,s*bay);parked.quaternion.identity();
+    const seated=bayFrame(s);
+    parked.name=n+'BayUnit';parked.position.copy(bayPoint(s));parked.quaternion.copy(seated);
     if(!parked.parent)root.add(parked);
     if(unit.parent!==tcp)tcp.add(unit);
     unit.position.setScalar(0);unit.quaternion.identity();
@@ -119,8 +137,10 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       joints.forEach((j,k)=>j.quaternion.setFromAxisAngle(axis[k],q[k]));
       pinion.rotation.z=-q[5];
       pads[0].position.z=gap;pads[1].position.z=-gap;
+      const angle=jawAngle(gap);
+      links[0].rotation.y=-angle;links[1].rotation.y=angle;
     }
-    return {s,k:s<0?0:1,set,tcp,unit,parked,grip};
+    return {s,k:s<0?0:1,set,tcp,unit,parked,grip,seated};
   });
   function posture(fold:number,yaw=0){
     driveYaw(yaw);
@@ -132,24 +152,31 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     module.visible=true;module.position.copy(state.origin).sub(hub());module.quaternion.identity();
     arms.forEach((a,i)=>a.set(state.arms[i].q,state.arms[i].gap));
   }
+  function workshopPose(fold:number,time:number){
+    module.visible=false;posture(fold);feed();light(time,true,0);
+  }
   // Use the match wrist solver and the two independent storage positions.
   function transfer(progress:number,unload:boolean){
     const t=unload?progress:1-progress;
     const raise=ease(t,.2,.37),reach=ease(t,.39,.75);
     const held=t>=.2&&t<.8;
-    module.visible=false;posture(0);feed();
-    light(t,true,0);
+    const fold=bayFold*(1-ease(reach,.18,.65));
+    workshopPose(fold,t);
     for(const arm of arms){
       const {s}=arm;
-      const goal={s,point:V(seat+.32*reach,.431+.12*raise+.07*reach,s*(bay+.09*reach)),
-        orientation:new T.Quaternion().setFromAxisAngle(UP,s*Math.PI/2).slerp(arm.grip,reach)};
-      const wrist=gripOrientation(goal,0);
-      const q=solve(s,goal.point,wrist,0,true);
-      const weight=ease(t,0,.14)-ease(t,.86,1);
-      arm.set(mix(openPose(s),q,weight),lerp(.043,closed,ease(t,.14,.2)-ease(t,.8,.86)));
+      const goal={s,point:V(seat+.30*reach,bayCentre+bayLift*raise+.07*reach,s*(bay+.09*reach)),
+        orientation:arm.seated.clone().slerp(arm.grip,reach)};
+      const wrist=gripOrientation(goal,fold);
+      // Clear the cap along the tool axis before swinging the wrist out.
+      const back=1-ease(t,.065,.14)+ease(t,.86,.935);
+      const tip=goal.point.clone().addScaledVector(X.clone().applyQuaternion(wrist),-.095*back);
+      tip.x-=.195*ease(t,.915,.96);
+      const q=solve(s,tip,wrist,fold,true);
+      const weight=ease(t,0,.065)-ease(t,.96,1);
+      arm.set(blendArm(openPose(s),q,weight),lerp(.043,closed,ease(t,.14,.2)-ease(t,.8,.86)));
       arm.parked.visible=!held;
       arm.parked.quaternion.copy(goal.orientation);
-      arm.parked.position.set(t<.2?seat:seat+.32,t<.2?.431:.621,s*(t<.2?bay:bay+.09));
+      arm.parked.position.copy(goal.point);
       arm.unit.visible=held;
       arm.unit.quaternion.copy(wrist).invert().multiply(goal.orientation);
     }
@@ -199,7 +226,9 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   }
   // Blend a released hand back to its own waiting pose. Discard the
   // transition on a seek, a camera model reset or a gap in playback.
-  const motion=arms.map(()=>({time:-Infinity,working:false,q:[] as number[],from:[] as number[],start:-Infinity}));
+  type Grip={point:T.Vector3,wrist:T.Quaternion,swivel:number};
+  const motion=arms.map(()=>({time:-Infinity,working:false,q:[] as number[],from:[] as number[],start:-Infinity,
+    grip:undefined as Grip|undefined,withdraw:undefined as Grip|undefined}));
   let releaseTime=-Infinity,releasePitch=0;
   const lastGrip:(T.Quaternion|undefined)[]=[];
   function live(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,_yaw:number,_pitch:number,hidden:boolean,seats?:Seats){
@@ -217,23 +246,32 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const fitted=fit(r),cargo=r.dual_cargo,installing=r.launcher==='installing';
     const picking=pick&&pick.stage!=='carrying'?pick:null;
     const working=r.alive&&(active||!!picking);
-    if(!previous||installing||!working&&cargo?.extension===0)
-      for(const m of motion)m.time=-Infinity;
+    const time=sampleTime;
+    const continuous=!!previous&&time>=motion[0].time&&time-motion[0].time<=.15;
+    // Older recordings can drop extension directly to zero on confirmation.
+    // Keep the last grip long enough to clear the pin even in that case.
+    const releasing=continuous&&r.alive&&!working&&motion.some(m=>m.grip||m.withdraw&&time-releaseTime<1);
     const extension=cargo?.extension??Number(working);
     const deployed=ease(lerp(old.dual_cargo?.extension??extension,extension,t),0,1);
     // The jaw must be fully deployed by closure even on a short approach.
-    const amount=picking?.instance?Math.max(deployed,ease(picking.progress,0,.25)):deployed;
+    const prior=old.unit_pickup;
+    const samePickup=picking&&prior&&prior.instance===picking.instance;
+    const pickupProgress=picking?lerp(samePickup?prior.progress:0,picking.progress,previous?t:1):0;
+    const elapsedPickup=picking?lerp(samePickup?prior.elapsed:0,picking.elapsed,previous?t:1):0;
+    const amount=picking?.instance?Math.max(deployed,ease(pickupProgress,0,.25),
+      Number.isFinite(elapsedPickup)?ease(elapsedPickup,0,.8):0):deployed;
     light(f.time,r.alive,install(r));
     module.visible=fitted&&!hidden;
     module.position.set(dock,0,0);module.rotation.z=0;
     let stock=r.carried_units;
     for(const [i,a] of arms.entries()){
       a.unit.quaternion.identity();
-      a.parked.position.set(seat,.431,a.s*bay);a.parked.quaternion.identity();
+      a.parked.position.set(seat,bayCentre,a.s*bay);a.parked.quaternion.copy(a.seated);
       a.unit.visible=cargo?cargo.hands[a.k]!=null:pick?.stage==='carrying'&&(pick.arm??0)===a.k;
       a.parked.visible=cargo?cargo.bays[a.k]!=null:i<stock-Number(!!pick?.from_bay);
     }
     if(installing){
+      for(const m of motion)m.time=-Infinity;
       posture(folded);
       attach(6*lerp(install(old),install(r),t),folded);
       feed(r.ammo);
@@ -247,7 +285,8 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const elapsed=sampleTime-(r.last_shot_time??-Infinity);
     const phaseGun=gun?.ready&&r.last_shot_time!==old.last_shot_time?1:t;
     const rise=gun&&last?ease(lerp(last.rise,gun.rise,phaseGun),0,1):0;
-    if((!working&&amount===0)||rise>0){
+    if((!working&&!releasing&&amount===0)||rise>0){
+      for(const m of motion)m.time=-Infinity;
       let turn=0,elevation=0;
       if(gun&&last&&rise>0){
         const delta=gun.yaw-last.yaw;
@@ -257,31 +296,47 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       posture(folded*(1-rise),turn);
       elevate(elevation);
       feed(elapsed<0?old.ammo:r.ammo,fitted,gun?elapsed:Infinity);
-      arms.forEach((a,i)=>a.set(rise?mix(stowed[i],braced[i],rise):stowed[i],a.unit.visible?closed:.009));
+      // Both level-four heads tip down after the hands have already
+      // parked. Sweep empty wrists outboard while still beside the heads,
+      // including when the chest rises. Keep the launcher axes unchanged.
+      let clearance=0;
+      if(core?.stage==='complete'&&core.difficulty===4&&seats){
+        for(const pin of Object.values(seats)){
+          if(!pin)continue;
+          const centre=root.worldToLocal(pin.localToWorld(V(.075)));
+          clearance=Math.max(clearance,1-ease(Math.hypot(centre.x,centre.z),.96,1.16));
+        }
+      }
+      arms.forEach((a,i)=>{
+        const q=rise?mix(stowed[i],braced[i],rise):stowed[i].slice();
+        if(!a.unit.visible)q[0]-=a.s*clearance*degToRad(lerp(18,60,rise));
+        a.set(q,a.unit.visible?closed:.009);
+      });
       return;
     }
     const inverse=root.getWorldQuaternion(new T.Quaternion()).invert();
     const local=(v:T.Vector3)=>root.worldToLocal(v.sub(V(f.court.width/2,0,f.court.height/2)));
-    const time=lerp(previous?.time??f.time,f.time,t);
-    const targets=arms.map((a,i)=>{
+    const lastCore=previous?.assemblies?.[r.team];
+    const transit=active&&core.stage==='moving'&&Number.isFinite(core.operation_progress)?
+      lerp(lastCore?.stage==='moving'?lastCore.operation_progress:0,core.operation_progress,t):undefined;
+    const targets=arms.map(a=>{
       const {s,k}=a,left=k===0;
       const tip=left?r.arm_tip:r.arm2_tip,was=left?old.arm_tip:old.arm2_tip;
       const joints=left?r.arm_joints:r.arm2_joints;
       const progress=active&&(left||core.difficulty===4)?(left?core:core.second):null;
       const item=picking&&(picking.arm??0)===k?picking:null;
-      const inward=new T.Quaternion().setFromAxisAngle(UP,s*Math.PI/2);
+      const inward=a.seated;
       const point=()=>tip?local(xyz(was??tip).lerp(xyz(tip),t)):null;
       if(progress&&core.stage==='unloading'){
-        const lastCore=previous?.assemblies?.[r.team];
         const u=lastCore?.stage==='unloading'?lerp(lastCore.operation_progress,core.operation_progress,t):core.operation_progress;
-        const pos=V(seat,.431+.12*ease(u,.6,1),s*bay);
-        inward.slerp(new T.Quaternion(),1-ease(u,.6,1));
+        const pos=bayPoint(s,bayLift*ease(u,.6,1));
         if(!cargo&&u>=.6&&stock>0){a.unit.visible=true;stock--;}
-        return {s,point:pos,orientation:inward,gap:lerp(.043,closed,ease(u,1/3,.6)),weight:ease(u,0,1/3)};
+        return {s,point:pos,orientation:inward,gap:lerp(.043,closed,ease(u,1/3,.6)),weight:ease(u,0,1/3),contact:u>=1/3};
       }
       if(progress){
         const socket=seats?.[left?r.team:r.team==='red'?'blue':'red'];
-        const near=core.cores?.[k]?.alignment?.position_error_m<=core.requirements?.tip_tolerance_m;
+        const error=core.cores?.[k]?.alignment?.position_error_m,tolerance=core.requirements?.tip_tolerance_m;
+        const near=error<=tolerance;
         const selected=core.assembly_core==null||core.assembly_core===2||core.assembly_core===k;
         const contact=socket&&core.stage==='inserting'&&selected&&(near||progress.inserted>0);
         // During a side change the previous pin supports its own unit. An
@@ -289,20 +344,23 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
         if(!selected)return;
         const release=progress.confirmed?ease(time-(progress.step_times?.[4]??time),0,.65):0;
         const orientation=socket?inverse.clone().multiply(socket.getWorldQuaternion(new T.Quaternion())).multiply(a.grip):inward;
-        const pos=contact?root.worldToLocal(socket.localToWorld(V(.075,0,0))):point();
+        const guided=socket&&error!=null&&tolerance!=null;
+        const pos=socket&&(contact||guided)?root.worldToLocal(socket.localToWorld(V(.075,0,0))):point();
         if(!cargo){
           a.unit.visible=!progress.inserted&&!progress.confirmed&&stock>0;
           if(a.unit.visible)stock--;
         }
         if(pos){
-          if(!contact&&cargo)pos.z=s*Math.max(bay,s*pos.z);
+          if(guided&&!progress.inserted){
+            const priorError=previous?.assemblies?.[r.team]?.cores?.[k]?.alignment?.position_error_m;
+            const gap=lerp(priorError??error,error,t);
+            pos.addScaledVector(UP.clone().applyQuaternion(orientation),.12*ease(gap,tolerance,tolerance+.23));
+          }else if(!contact&&cargo)pos.z=s*Math.max(bay,s*pos.z);
           // Hand off from the bay to the moving pin without snapping the
           // gripper to the simulation mast when the unload step ends.
-          if(cargo&&core.stage==='moving'&&Number.isFinite(core.operation_progress)){
-            const lastCore=previous?.assemblies?.[r.team];
-            const u=lerp(lastCore?.stage==='moving'?lastCore.operation_progress:0,core.operation_progress,t);
-            const hold=1-ease(u,0,1);
-            pos.lerp(V(seat,.431+.12,s*bay),hold);
+          if(cargo&&transit!=null){
+            const hold=1-ease(transit,0,1);
+            pos.lerp(bayPoint(s,bayLift),hold);
             orientation.slerp(inward,hold);
           }
           pos.addScaledVector(X.clone().applyQuaternion(orientation),-.069*release);
@@ -310,14 +368,11 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
         }
       }
       if(item){
+        const progress=pickupProgress;
         const pos=point();
         if(!pos)return;
         const orientation=new T.Quaternion().setFromEuler(new T.Euler(-(joints?.[5]??0),-(joints?.[0]??0)-(joints?.[3]??0),-(joints?.[4]??0),'YZX'));
         const source=f.teams[r.team].resource_units?.find(u=>u.instance===item.instance);
-        const prior=old.unit_pickup;
-        const progress=prior&&prior.instance===item.instance
-          ?lerp(prior.progress,item.progress,t):item.progress;
-        const deposit=ease(progress,.75,1);
         const slot=cargo&&cargo.bays[k]!=null?-s:s;
         let mineral:T.Quaternion|undefined;
         if(source){
@@ -327,28 +382,31 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
           const centre=local(xyz(source.bore)).addScaledVector(dir,.075);
           // Approach the waist from the feed side, then clear the pin before lifting.
           orientation.setFromRotationMatrix(new T.Matrix4().makeBasis(feed,dir,feed.clone().cross(dir)));
-          const entry=ease(progress,0,.25);
+          // The engine's telescopic arm sweeps through the rack before
+          // alignment. Stage the actual pads on the feed side instead.
+          const entry=ease(progress,.015,.25);
           // Same 42% axial / 22% lateral / 36% upward sequence as H01.
           const stroke=(progress-.5)*4;
           const lift=ease(stroke,.64,1);
           centre.addScaledVector(dir,.12*ease(stroke,0,.42))
-            .addScaledVector(feed,-2*.04755*ease(stroke,.42,.64))
+            .addScaledVector(feed,-RACK_CLEARANCE*ease(stroke,.42,.64))
             .addScaledVector(UP.clone().applyQuaternion(inverse),.18*lift);
-          if(item.stage==='approaching'){
-            const outside=centre.clone().addScaledVector(feed,-2*.04755*(1-entry));
-            pos.lerp(outside,ease(progress,0,.125));
-          }
-          else pos.copy(centre);
+          pos.copy(centre).addScaledVector(feed,-RACK_CLEARANCE*(1-entry));
           // Preserve the station's keyed flats at handoff.
           mineral=station.multiply(a.grip).slerp(orientation,lift);
         }
         if(item.stage==='stowing'&&progress>=.75){
-          pos.lerp(V(seat,.431,slot*bay),deposit);
-          orientation.slerp(inward,deposit);
-          mineral=orientation;
+          // Finish the wrist turn above the post. Only the axial stroke
+          // may continue once the post is inside the blind bore.
+          const align=ease(progress,.75,.915),lower=ease(progress,.915,1);
+          pos.lerp(bayPoint(slot,bayLift*(1-lower)),align);
+          const target=slot===s?inward:bayFrame(slot).multiply(gripFrame(slot).invert()).multiply(a.grip);
+          mineral=slot===s?orientation:orientation.clone().slerp(target,align);
+          orientation.slerp(inward,align);
         }
         a.unit.visible=item.held;
-        return {s,point:pos,orientation,mineral,contact:!!source&&(item.held||item.stage==="gripping"),gap:item.held?closed:lerp(closed,.043,joints?.[6]??1),weight:1};
+        const gap=item.held?closed:item.stage==='approaching' ? .043 : lerp(closed,.043,joints?.[6]??1);
+        return {s,point:pos,orientation,mineral,contact:!!source&&(item.held||item.stage==='gripping'),gap,weight:1};
       }
     });
     const goals=targets.filter(goal=>goal!=null);
@@ -356,14 +414,36 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const lean=forwardPitch(touching.length?touching:goals,active);
     // Retract the shared shoulder support together with the two elbows.
     // Dropping the lean immediately at confirmation displaced both wrists.
-    const continuous=previous&&time>=motion[0].time&&time-motion[0].time<=.15;
-    if(!continuous||goals.length)releaseTime=-Infinity;
+    if(!continuous){
+      releaseTime=-Infinity;
+      for(const m of motion)m.withdraw=undefined;
+    }
+    else if(goals.length){
+      // A second pickup can start while the spine is still leaving the bay.
+      // Finish blending from the actual pitch instead of snapping upright.
+      if(picking&&!motion.some(m=>m.working)&&time-releaseTime<.32){
+        releasePitch=spine.rotation.z;
+        releaseTime=motion[0].time;
+      }else if(!picking)releaseTime=-Infinity;
+      for(const m of motion)m.withdraw=undefined;
+    }
     else if(motion.some(m=>m.working)){
       releaseTime=motion[0].time;
       releasePitch=spine.rotation.z;
+      for(const m of motion)m.withdraw=m.grip;
     }
-    const requested=lerp(folded,touching.length===1?reachPitch(touching[0],lean):lean,amount);
-    const fold=lerp(releasePitch,requested,ease(time-releaseTime,0,.32));
+    const elapsedRelease=time-releaseTime;
+    const clearing=motion.some(m=>m.withdraw)&&elapsedRelease<1;
+    // Tip back as the wrist crosses the outer edge of the rack in either
+    // direction. With an upright spine J3 touches J5 on the lower row.
+    const atBay=picking ? .5*(1-ease(pickupProgress,0,.25)+ease(pickupProgress,.605,.66)+ease(pickupProgress,.76,.88)):
+      active&&core.stage==='unloading'?1:
+      transit!=null?1-ease(transit,.35,.78):0;
+    const reach=touching.length===1?reachPitch(touching[0],lean):lean;
+    const requested=lerp(folded,lerp(reach,bayFold,atBay),amount);
+    // Let the shoulder arc carry the wrists back before the elbows spread.
+    // This clearance must come from the linkage even if the chassis parks.
+    const fold=lerp(releasePitch,requested,clearing?ease(elapsedRelease,.3,.84):ease(elapsedRelease,0,.32));
     posture(fold);
     feed(r.ammo,fitted);
     arms.forEach((a,i)=>{
@@ -373,21 +453,48 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
         if(!previous||time<m.time||time-m.time>.15||goal?.contact)m.start=-Infinity;
         else if(m.working!==!!goal){m.start=m.time;m.from=m.q;}
         m.working=!!goal;m.time=time;
-        m.q=blendArm(m.from,q,ease(time-m.start,0,.32));
+        m.q=blendArm(m.from,q,ease(time-m.start,0,picking?.stage==='approaching' ? .48 : .32));
         a.set(m.q,gap,!!goal?.contact||picking?.stage==='gripping'&&picking.arm===a.k);
       };
       if(!goal?.contact||!continuous)lastGrip[i]=undefined;
-      if(!goal){
+      m.grip=undefined;
+      if(clearing&&m.withdraw){
+        // Open first, then back out along the actual tool axis. The chassis
+        // can already be leaving, so never chase a retreating world socket.
+        const {point,wrist,swivel}=m.withdraw;
+        const clear=point.clone().addScaledVector(X.clone().applyQuaternion(wrist),-.125*ease(elapsedRelease,.075,.36));
+        const q=solve(a.s,clear,wrist,releasePitch,true,swivel);
+        m.time=time;m.working=false;m.start=-Infinity;
+        const returnArm=ease(elapsedRelease,.5,1);
+        m.q=blendArm(q,mix(stowed[i],open[i],amount),returnArm);
+        const gap=lerp(closed,.043,ease(elapsedRelease,0,.075));
+        a.set(m.q,lerp(gap,lerp(.009,.028,amount),returnArm),elapsedRelease<.36);
+      }else if(!goal){
         set(mix(stowed[i],open[i],amount),a.unit.visible?closed:lerp(.009,.028,amount));
       }else{
-        const wrist=gripOrientation(goal,fold,active,lastGrip[i],active&&core.difficulty!==4);
-        if(goal.contact)lastGrip[i]=wrist;
-        const q=solve(a.s,goal.point,wrist,fold,true);
+        // Track the bore as it turns toward the bay. Keeping the feed-side
+        // azimuth here folds the wrist into J3 just above the bay post.
+        // The level-three flip carries the cap past the forearm. Approach
+        // from the side and keep the pad centre fixed around the bore.
+        const approach=active&&core.stage!=='unloading'?ease(transit??1,0,1):0;
+        const flip=active&&core.difficulty===3?approach:0;
+        const grip=flip?{...goal,orientation:goal.orientation.clone().multiply(
+          new T.Quaternion().setFromAxisAngle(UP,flip*Math.PI/2))}:goal;
+        const wrist=gripOrientation(grip,fold,active,active?lastGrip[i]:undefined,active&&core.difficulty<3);
+        // With the pin overhead, a low elbow sweeps the forearm across
+        // the MARK plate. Swivel around the shoulder-wrist line, preserving
+        // both link lengths and the full grip frame during withdrawal.
+        const low=active&&core.difficulty===1?-.65*approach:-1.15*flip;
+        const swivel=active&&core.stage!=='unloading'?
+          lerp(low,1.5,ease(goal.point.y-hub(fold).y,.06,.17)):0;
+        if(active&&core.stage==='inserting'&&goal.contact)m.grip={point:goal.point,wrist,swivel};
+        if(active&&goal.contact)lastGrip[i]=wrist;
+        const q=solve(a.s,goal.point,wrist,fold,true,swivel);
         if(a.unit.visible)a.unit.quaternion.copy(wrist).invert().multiply(goal.mineral??goal.orientation);
         set(blendArm(stowed[i],q,amount*goal.weight),goal.gap);
       }
       if(!cargo&&active){a.parked.visible=!a.unit.visible&&stock>0;if(a.parked.visible)stock--;}
     });
   }
-  return {live,preview,transfer,demonstrateAxis,waist,arms,module,travel,corners};
+  return {live,preview,transfer,workshopPose,demonstrateAxis,waist,arms,module,travel,corners};
 }

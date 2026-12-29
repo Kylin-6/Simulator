@@ -305,3 +305,25 @@ test('negotiated levels omit repeated headings without changing precision or los
   await send;
   conn.dispose();
 });
+
+test('ordered binary updates follow a replacement with different fields and preserve previous samples',()=>{
+  const {conn,sockets,states,wireModels}=client(true);
+  const number=n=>{const b=Buffer.alloc(8);b.writeDoubleLE(n);return b;};
+  function update(revision,...changes){
+    const header=Buffer.from(JSON.stringify({type:'snapshot',state:{match_id:'room',busy:true,
+      revision,base_revision:revision-1,frame:{tick:revision,status:'running'}}}));
+    const body=Buffer.concat([Buffer.alloc(4),header,Buffer.from([2]),...changes,Buffer.alloc(2)]);
+    body.writeUInt32LE(header.length);
+    const packet=Buffer.concat([Buffer.alloc(4),require('node:zlib').deflateRawSync(body)]);
+    packet.writeUInt32LE(body.length);
+    sockets[0].onmessage({data:Uint8Array.from(packet).buffer});
+  }
+  for(const tick of [2,3])update(tick,Buffer.from([2,3]),number(200-tick),Buffer.alloc(1));
+  const replacement=Buffer.from(JSON.stringify({model_asset:'unit',hp:150,alive:true}));
+  update(4,Buffer.from([1,replacement.length]),replacement);
+  for(const tick of [5,6])update(tick,Buffer.from([2,11]),number(150-tick),Buffer.alloc(1));
+  assert.deepEqual(states.map(s=>s.frame.robots[0].hp),[200,198,197,150,145,144]);
+  assert.deepEqual(wireModels,['original','original','original','unit','unit','unit']);
+  assert.equal(states.at(-1).frame.robots[0].alive,true);
+  conn.dispose();
+});

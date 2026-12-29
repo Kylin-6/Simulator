@@ -54,9 +54,12 @@ test('A234 display keeps both tyres clear, the belt engaged and the feed joints 
     .map(get).map(m=>[m,tree(m.geometry)]);
   const spin=bindLauncherRollers(root);
   const tyres=['LeftRoller','RightRoller'].map(get).map(m=>{
-    // First 384 indices are the 60 mm tyre. Exclude the two hub caps.
+    // Sweep both annular faces and both walls of the 60 × 46 × 21 mm tyre.
     const g=m.geometry.clone();
-    g.setIndex(Array.from(g.index.array.slice(0,384)));
+    const p=g.attributes.position;
+    const tyre=Array.from(g.index.array).filter(i=>Math.hypot(p.getX(i),p.getZ(i))>.022);
+    assert.equal(tyre.length,48*8*3);
+    g.setIndex(tyre);
     return [m,tree(g)];
   });
   for(let i=0;i<32;i++){

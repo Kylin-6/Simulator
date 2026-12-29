@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict')
-const {MobileFrames,DrawSample}=require('../frontend/src/mobile/frameBudget.ts')
+const {MobileFrames,DrawSample,handsetDpr}=require('../frontend/src/mobile/frameBudget.ts')
 test('draw sampling counts submissions, includes stalls and drops paused time',()=>{
  const stats=new DrawSample()
  stats.draw(100)
@@ -25,15 +25,15 @@ function gpu(){
 test('mobile only acknowledges a finished draw made after the models mounted',()=>{
  const g=gpu(),q=new MobileFrames()
  assert.equal(q.begin(g),true)
+ q.prepared='loading'
  q.submitted(g)
  q.prepared='first'
  for(let i=0;i<6;i++)assert.equal(q.begin(g),false)
  assert.equal(q.completed,'')
- assert.equal(q.overloaded,true)
  assert.equal(g.flushed,1)
  g.waiting=false
  assert.equal(q.begin(g),true)
- assert.equal(q.completed,'')
+ assert.equal(q.completed,'loading')
  q.submitted(g)
  q.prepared='second'
  assert.equal(q.begin(g),true)
@@ -43,7 +43,7 @@ test('mobile only acknowledges a finished draw made after the models mounted',()
  assert.equal(q.completed,'second')
  q.submitted(g)
  q.reset()
- assert.equal(g.deleted.length,4)
+ assert.equal(g.deleted.length,3)
  assert.equal(q.completed,'')
 })
 test('context loss and failed waits cannot ready a match or permanently block drawing',()=>{
@@ -61,7 +61,7 @@ test('context loss and failed waits cannot ready a match or permanently block dr
  assert.equal(q.begin(g),true)
  assert.equal(q.prepared,'')
 })
-test('an acknowledged scene pipelines only three pictures and drains before a new match',()=>{
+test('every visible callback draws after readiness, even during sustained slow frames',()=>{
  const g=gpu(),q=new MobileFrames()
  q.prepared='first'
  q.submitted(g)
@@ -70,63 +70,55 @@ test('an acknowledged scene pipelines only three pictures and drains before a ne
  assert.equal(q.begin(g),true)
  assert.equal(q.completed,'first')
  g.waiting=true
- for(let i=0;i<3;i++){assert.equal(q.begin(g),true);q.submitted(g)}
- assert.equal(q.begin(g),false)
- assert.equal(g.flushed,1)
- q.prepared='next'
- assert.equal(q.begin(g),false)
- g.waiting=false
- assert.equal(q.begin(g),true)
- assert.equal(g.deleted.length,4)
- assert.equal(q.completed,'first')
- q.submitted(g)
- assert.equal(q.begin(g),true)
- assert.equal(q.completed,'next')
- assert.equal(g.flushed,2)
- for(let i=0;i<3;i++){assert.equal(q.begin(g),true);q.submitted(g)}
- q.reset()
- assert.equal(g.deleted.length,8)
-})
-test('sustained long frames lower cost, single hitches and hidden tabs do not',()=>{
- const q=new MobileFrames()
- q.sample(1,false)
- q.sample(.016,false)
- for(let i=0;i<5;i++)q.sample(2,true)
- assert.equal(q.overloaded,false)
- for(let i=0;i<3;i++)q.sample(.45,false)
- assert.equal(q.overloaded,true)
- for(let i=0;i<120;i++)q.sample(1/60,false)
- assert.equal(q.overloaded,false)
-})
-test('a handset hovering around 30 Hz lowers cost and does not oscillate',()=>{
- const g=gpu(),q=new MobileFrames()
- g.waiting=false
- for(let i=0;i<180;i++){q.plan(g,1/30,false);q.submitted(g)}
- assert.equal(q.overloaded,true)
- for(let i=0;i<180;i++){q.plan(g,1/35,false);q.submitted(g)}
- assert.equal(q.overloaded,true)
- for(let i=0;i<120;i++){q.plan(g,1/50,false);q.submitted(g)}
- assert.equal(q.overloaded,false)
-})
-test('the budget follows submitted pictures and carries skipped time into wheel motion',()=>{
- const g=gpu(),q=new MobileFrames()
- for(let i=0;i<32;i++){
-  g.waiting=false
-  q.plan(g,1/60,false)
-  assert.equal(q.drawing,true)
-  if(i)assert.ok(Math.abs(q.drawDelta-.05)<1e-8)
-  q.submitted(g)
-  g.waiting=true
-  for(let j=0;j<2;j++){
-   q.plan(g,1/60,false)
-   assert.equal(q.drawing,false)
+ for(const hz of [120,90,60,45,30,15]){
+  for(let i=0;i<hz*3;i++){
+   q.plan(g,1/hz,false)
+   assert.equal(q.drawing,true)
+   assert.equal(q.drawDelta,1/hz)
+   q.submitted(g)
   }
  }
- assert.equal(q.overloaded,true)
- g.waiting=false
- for(let i=0;i<125;i++){q.plan(g,1/60,false);q.submitted(g)}
- assert.equal(q.overloaded,false)
- q.reset()
+ assert.equal(g.deleted.length,1)
+ assert.equal(g.flushed,1)
+ q.prepared='next'
+ q.submitted(g)
+ q.plan(g,.016,false)
  assert.equal(q.drawing,false)
- assert.equal(q.drawDelta,0)
+ assert.equal(q.completed,'first')
+ g.waiting=false
+ q.plan(g,.017,false)
+ assert.equal(q.completed,'next')
+ assert.equal(q.drawDelta,.033)
+ assert.equal(g.deleted.length,2)
+ assert.equal(g.flushed,2)
+ q.plan(g,10,true)
+ assert.equal(q.drawing,false)
+ q.plan(g,.01,false)
+ assert.equal(q.drawDelta,.01)
+})
+test('unmounted scenes cannot acknowledge a stale fence',()=>{
+ const g=gpu(),q=new MobileFrames()
+ q.prepared='loading'
+ q.submitted(g)
+ q.reset()
+ assert.equal(g.deleted.length,1)
+ assert.equal(q.completed,'')
+ assert.equal(q.prepared,'')
+})
+test('handsets keep physical pixels except for the manually selected performance preset',()=>{
+ for(const density of [1,1.5,2,2.625,3,4]){
+  for(const quality of ['balanced','high'])assert.equal(handsetDpr(density,quality),density)
+  assert.equal(handsetDpr(density,'performance'),.8)
+ }
+})
+
+test('a new WebGL context requires its own first confirmed image',()=>{
+ const g=gpu(),q=new MobileFrames()
+ q.prepared='match'
+ q.submitted(g)
+ g.waiting=false
+ q.begin(g)
+ assert.equal(q.completed,'match')
+ assert.equal(q.begin(gpu()),true)
+ assert.equal(q.completed,'')
 })

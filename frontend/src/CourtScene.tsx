@@ -1,9 +1,10 @@
+import {postCamera,type PostShot} from './player/reelDirector';
 import {installFeedLight} from './feedLight';
 import {options} from './player/options';
 import {touch,webBuild} from './mobile/device';
-import {MobileFrames} from './mobile/frameBudget';
+import {handsetDpr,MobileFrames} from './mobile/frameBudget';
 import {bindBalanceDrive} from './balancePitch';
-import {bindLauncherRollers} from './robotRig';
+import {bindLauncherRollers,wheelChannels} from './robotRig';
 import {bindDogleg} from './dogleg';
 import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchMobileHardware,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
@@ -23,7 +24,8 @@ import {Canvas,useFrame,useThree,type ThreeEvent} from '@react-three/fiber';
 import {OrbitControls,useGLTF,useTexture,Html} from '@react-three/drei';
 import * as THREE from 'three';
 import type {CameraMode,Drone,Frame,RenderFeed,Robot,TeamId} from './types';
-import {frameSeason,is42} from './types';
+import {frameSeason,is42,isLeague} from './types';
+import {createLeagueField} from './leagueField';
 import type {IntroSegment} from './intro';
 import {TEAM_COLORS} from './types';
 import {terrainHeight} from './terrain';
@@ -32,6 +34,7 @@ import {Effects,pulse,shieldSurfaceFor} from './effects';
 import {CombatText,MechanismHud,PickupHud,RobotHud,RuneBoard,RuneBurst,StructureHud,alignBillboards} from './hud';
 import {chassisLighting,cloneForTeam,LED_COLORS,SHELL} from './teamMaterials';
 import {Venue} from './venue';
+import {LeagueVenue} from './leagueVenue';
 import type {SoulAudio} from './media';
 import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld,chassisOrientation} from './world';
 import {fpvResolutionScale} from './logistics';
@@ -52,7 +55,7 @@ import {bindRobotLod,fieldDetailNodes,preloadRobotLod,STEP_FIELD,STEP_OUTPOST} f
 import {DART_ASSET,STATION_ASSET,createDartFleet,createDartStation,removeStaticDartStations} from './dartStations';
 import {BASE_RECEIVER,bindDartDetector,restoreBaseCrown} from './baseCrown';
 import {BASE_STICKER,DETECTOR_STICKER,installBaseStickers} from './baseStickers';
-import {disposeDartFades,updateDartFlights} from './dartScene';
+import {dartShaderVariants,disposeDartFades,updateDartFlights} from './dartScene';
 import {MapDetails,StructureDetails} from './fieldDetails';
 import {createTechCore} from './techCore';
 import {fieldFinish} from './fieldSurfaces';
@@ -112,12 +115,8 @@ const TRANSITION_S=.5;
 const groundLenses=new WeakMap<MutableRefObject<RenderFeed>,GroundPose>();
 const lensClearances=new WeakMap<MutableRefObject<RenderFeed>,ReturnType<typeof bindLensClearance>>();
 // Stable tuples: a fresh array on every React render would make R3F resize the renderer each frame.
-const BROADCAST_DPR:[number,number]=touch?[.9,1.35]:[1,1.2],FPV_DPR:[number,number]=touch?[1,1.5]:[.8,1];
-// Adaptive resolution trades pixels for frames only when frames are genuinely too slow: below this
-// frame time the field keeps its full device-pixel-ratio cap, and a step down never goes past
-// `SLOW_FLOOR` of that cap. The thresholds are absolute wall-clock times so they mean the same on a
-// 60 Hz and a 240 Hz panel.
-const SLOW_FRAME_S=1/45,FAST_FRAME_S=1/70,SLOW_FLOOR=.75,FPV_TARGET=144;
+const BROADCAST_DPR:[number,number]=[1,1.2],FPV_DPR:[number,number]=[.8,1];
+const SLOW_FRAME_S=1/45,FPV_TARGET=144;
 // Zone tints are read every frame; parsing the palette strings there would be pure churn.
 const ZONE_TINTS={red:new THREE.Color(TEAM_COLORS.red),blue:new THREE.Color(TEAM_COLORS.blue),neutral:new THREE.Color('#d4b57c')};
 const point=(r:{x:number;y:number;z?:number},h=0,width=28,height=15)=>new THREE.Vector3(r.x-width/2,(r.z||0)+h,r.y-height/2);
@@ -206,10 +205,6 @@ function useAsset(url:string,team?:TeamId,part?:THREE.Object3D,originalBase?:THR
 }
 
 type FieldLight=ReturnType<typeof fieldLighting>;
-class HandsetScene extends MobileFrames {
-  readonly lens=new THREE.Frustum();
-  readonly projection=new THREE.Matrix4();
-}
 function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCockpit}:{lens?:THREE.Frustum;mobile:MobileFrames|null;lowCockpit:boolean;bounce:FieldLight;id:string;role:string;team:TeamId;url:string;feed:MutableRefObject<RenderFeed>;selected:string;onSelect:(id:string)=>void;hidden?:boolean}){
   const asset=useAsset(url,team),group=useRef<THREE.Group>(null),body=asset.getObjectByName('Chassis'),turret=asset.getObjectByName('Turret'),pitch=asset.getObjectByName('GunPitch');
   const poseNow=useMemo(()=>new THREE.Quaternion(),[]),poseOld=useMemo(()=>new THREE.Quaternion(),[]),posePos=useMemo(()=>new THREE.Vector3(),[]);
@@ -238,6 +233,7 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
   const dual=useMemo(()=>url===HEAVY_DUAL?bindDualHeavy(asset):null,[url,asset]);
   const rotorNodes=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(o.name.startsWith('Rotor_')&&!(o instanceof THREE.Mesh))nodes.push(o);});return nodes;},[asset]);
   const wheelNodes=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(/^Wheel_\d+$/.test(o.name)&&!(o instanceof THREE.Mesh))nodes.push(o);});return nodes.sort((a,b)=>Number(a.name.slice(6))-Number(b.name.slice(6)));},[asset]);
+  const channels=useMemo(()=>wheelChannels(asset,wheelNodes),[asset,wheelNodes]);
   useEffect(()=>{
     const plates:THREE.Mesh[]=[];
     asset.traverse(o=>{
@@ -256,7 +252,7 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
   const ring=useRef<THREE.Mesh>(null),shield=useRef<THREE.Mesh>(null);const lastPosition=useRef(new THREE.Vector3());
   const shieldSurface=useMemo(()=>shieldSurfaceFor(team),[team]);
   const balanceFall=useMemo(()=>bindBalanceFall(url,asset,legs,wheelNodes),[url,asset,legs,wheelNodes]);
-  const updateDetail=useMemo(()=>bindRobotLod(asset,!!lens,isCustomAsset(url)?undefined:()=>options.robotDetail),[asset,lens,url]);
+  const updateDetail=useMemo(()=>bindRobotLod(asset,!!mobile&&!!lens,isCustomAsset(url)?undefined:()=>options.robotDetail),[asset,mobile,lens,url]);
   useLayoutEffect(()=>{
     if(!isCustomAsset(url))return batchMatchJoints(asset,url===HEAVY_DUAL,lens);
   },[asset,url,lens]);
@@ -303,8 +299,10 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     if(r.model_slot===2734||r.model_slot===2735){
       const lengths=r.model_slot===2735?r.legs?.map((l,k)=>l+((old.legs?.[k]??l)-l)*(1-alpha)):undefined;
       const hip=r.hip_angle??0,was=old.hip_angle??hip;
-      foldOmni(fold,lengths,was+yawDelta(was,hip)*alpha,undefined,!r.alive,
-        lengths?{court:f.court,position:posePos,rotation:group.current.quaternion,old,now:r}:undefined);
+      // A lethal hit after the last physics substep still carries the live
+      // suspension reading. The next substep publishes the released linkage.
+      foldOmni(fold,lengths,was+yawDelta(was,hip)*alpha,undefined,!r.alive&&r.powered!==true,
+        lengths?{court:f.court,position:posePos,rotation:group.current.quaternion,old,now:r,alpha}:undefined);
     }else foldOmni(fold,undefined,undefined,sentryFine(old,r,alpha));
     // Visual phase only. A complete number of turns ends at the rest pose.
     const shotAge=THREE.MathUtils.lerp(feed.current.previous?.time??f.time,f.time,alpha)-(r.last_shot_time??-Infinity);
@@ -332,8 +330,15 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     const steerAt=(k:number)=>r.steering_angles?(old.steering_angles?old.steering_angles[k]+yawDelta(old.steering_angles[k],r.steering_angles[k])*alpha:r.steering_angles[k]):0;
     const suspAt=(k:number)=>r.suspension?(old.suspension?old.suspension[k]+(r.suspension[k]-old.suspension[k])*alpha:r.suspension[k]):0;
     steering.forEach((node,i)=>{if(node&&r.steering_angles)node.rotation.y=-steerAt(i^1);});
-    const twoWheel=wheelNodes.length===2;
-    const travel=lastPosition.current.distanceTo(posePos);if(travel<1)for(const [i,node] of wheelNodes.entries()){const k=twoWheel?1-i:i^1;node.rotation.z-=r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075));if(legs||sampledWheelPose)continue;if(r.suspension)node.position.y=(hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075))+(hardware?.suspension_rest_m||.09)-suspAt(k);if(steering[i]&&r.suspension)node.position.y=-suspAt(k)+(hardware?.suspension_rest_m||.09);}lastPosition.current.copy(posePos);
+    const travel=lastPosition.current.distanceTo(posePos);
+    if(travel<1)for(const [i,node] of wheelNodes.entries()){
+      const {channel:k,forward}=channels[i];
+      const radius=hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075);
+      node.rotation.z+=forward*(r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/radius);
+      if(legs||sampledWheelPose||!r.suspension)continue;
+      node.position.y=(steering[i]?0:radius)+(hardware?.suspension_rest_m||.09)-suspAt(k);
+    }
+    lastPosition.current.copy(posePos);
     // Only the rear steering pods slide. The pneumatic command
     // already contributes to rear suspension length. Keep tyre compression
     // local to the wheel without adding the lift twice.
@@ -683,6 +688,27 @@ function DartStations({feed,court}:{feed:MutableRefObject<RenderFeed>;court:Fram
   return <>{bays.map(bay=><primitive key={bay.root.name} object={bay.root}/>)}</>;
 }
 
+function LeagueMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:MutableRefObject<RenderFeed>}){
+  const court=frame.court;
+  const field=useMemo(()=>createLeagueField(court,touch),[court.layout_revision,court.width,court.height]);
+  useLayoutEffect(()=>{
+    const finish=fieldFinish(field.root,court.width,court.height);
+    if(finish)for(const [material,kind] of finish.surfaces){
+      bounce.bind(material,finish,kind);
+      material.needsUpdate=true;
+    }
+    const clearance=bindLensClearance(field.root,court.width,court.height);
+    lensClearances.set(feed,clearance);
+    return ()=>{
+      lensClearances.delete(feed);clearance.dispose();
+      finish?.relief.map.dispose();finish?.grain.dispose();
+    };
+  },[bounce,court.width,court.height,feed,field]);
+  useEffect(()=>()=>field.dispose(),[field]);
+  useFrame(()=>field.update(feed.current.frame?.zones));
+  return <primitive object={field.root}/>;
+}
+
 function CourtMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:MutableRefObject<RenderFeed>}){
   // A replay's asset URL, its terrain flag and the teams' station snapshots
   // are never inputs to map selection. Use one terrain for the whole match.
@@ -749,7 +775,14 @@ export type IntroShot={key:string;segment:IntroSegment;length:number};
 const ease=(u:number)=>u*u*(3-2*u);
 function introCamera(shot:IntroShot,u:number,frame:Frame,camera:THREE.Camera,look:THREE.Vector3){
   const s=shot.segment,e=ease(u);
-  if(s.kind==='open'){const a=-1.05+e*1.25,r=7+e*15,h=(1.6+e*14)*1.15;camera.position.set(Math.sin(a)*r,h,Math.cos(a)*r);look.set(0,1.4*(1-e),-.4*e);}
+  if(isLeague(frame)&&s.kind==='team'){
+    const dir=s.team==='red'?1:-1;
+    const zone=frame.court.zones.find(z=>z.id===s.team+'_supply')!;
+    const x=zone.x-frame.court.width/2,z=zone.y-frame.court.height/2;
+    camera.position.set(x+dir*(3.3-e),2.3-e*.7,z+dir*(2.2+e));
+    look.set(x,.3,z);
+  }
+  else if(s.kind==='open'){const a=-1.05+e*1.25,r=7+e*15,h=(1.6+e*14)*1.15;camera.position.set(Math.sin(a)*r,h,Math.cos(a)*r);look.set(0,1.4*(1-e),-.4*e);}
   else if(s.kind==='team'){const side=s.team==='red'?1:-1;camera.position.set(side*(-3.2-2.8*e),(3.6-1.1*e)*1.15,side*(4.8-1.6*e));look.set(side*-11.2,.35,side*.4);}
   else if(s.kind==='faceoff'){camera.position.set(0,(17.5-3*e)*1.15,21.5-3.5*e);look.set(0,0,-.9);}
   else{
@@ -760,13 +793,15 @@ function introCamera(shot:IntroShot,u:number,frame:Frame,camera:THREE.Camera,loo
     const half={x:frame.court.width/2+1.5,z:frame.court.height/2+1.5};camera.position.x=THREE.MathUtils.clamp(camera.position.x,-half.x,half.x);camera.position.z=THREE.MathUtils.clamp(camera.position.z,-half.z,half.z);
     look.set(p.x,p.y+tall*.42,p.z);
   }
+  if(isLeague(frame)&&(s.kind==='open'||s.kind==='faceoff'))camera.position.multiplyScalar(.53);
   // The command station can leave this camera in its overhead orientation during loading.
   camera.up.set(0,1,0);
   camera.lookAt(look);
 }
-function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:SoulAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|null;pilot?:string|null;mobile:HandsetScene|null}){
+function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,driverLens,driverLight}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:SoulAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|PostShot|null;pilot?:string|null;mobile:MobileFrames|null;driverLens?:THREE.Frustum;driverLight?:FieldLight['cues']['uDriverView']}){
   const {camera,gl,size}=useThree(),controls=useRef<Controls>(null),target=useMemo(()=>new THREE.Vector3(),[]);const previousMode=useRef('');
   const renderSight=useSightRenderer();
+  const projection=useMemo(()=>new THREE.Matrix4(),[]);
   useEffect(()=>{
     if(!mobile)return;
     const reset=()=>mobile.reset();
@@ -786,13 +821,9 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
   useEffect(()=>()=>{if(pilot&&groundSight.id===pilot)groundSight.id='';},[pilot]);
   useEffect(()=>endSceneFrame,[]);
   const shadow=useRef({slot:-1,frame:null as Frame|null,generation:'',paused:false,shown:0,meshes:0,casters:0,geometries:-1});
-  // Adaptive resolution: the scene is heavy enough that a fixed pixel ratio is wrong on both a
-  // 4K desktop and a small laptop. Frame time is sampled and the renderer trades resolution for
-  // frame rate inside a narrow band so the pilot sees a steady image either way.
-  // `shadow`: the shadow map is refreshed on every n-th rendered frame while the field moves.
-  // Sustained frame rate and fast-frame counts are independent. A 60 Hz compositor
-  // must not lose pixels just because it is unable to present 120 frames/s.
-  const perf=useRef({time:0,frames:0,ratio:1.3,ceiling:1.3,shadow:1,fast:0,cool:0,mode:'',stepFrom:1.3,stepAvg:0,verify:false,hz:60,fastFrames:0,highRefresh:false,link:1,applied:1.3,stamp:'',changes:0,miss:0,feed:'',quiet:0,probeWait:4});
+  // Time the frame independently from the chosen rendering resolution.
+  const perf=useRef({time:0,frames:0,ratio:1,shadow:1,mode:'',hz:60,fastFrames:0,highRefresh:false,
+    link:1,applied:1,changes:0,feed:'',lastLink:-1,lastRatio:-1});
   const look=useMemo(()=>new THREE.Vector3(),[]),cut=useRef({key:'',at:0});
   const ear=useMemo(()=>new THREE.Vector3(),[]),ahead=useMemo(()=>new THREE.Vector3(),[]),up=useMemo(()=>new THREE.Vector3(),[]),origin=useMemo(()=>new THREE.Vector3(),[]);
   const sightRay=useMemo(()=>new THREE.Vector3(),[]);
@@ -827,6 +858,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
     // Reset first: every branch below either leaves the camera on a spectator/third-person pose or
     // marks it as the cockpit lens, so the resolution controller reads the truth for this frame.
     firstPerson.current=false;
+    if(driverLight)driverLight.value=0;
     if(pilot)groundSight.id='';
     // Restore the normal depth range even on a cut to the intro or commander view.
     const driving=mode==='fpv'&&!station&&!shot?feed.current.frame:null;
@@ -849,7 +881,20 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       return;
     }
     // The intro owns the camera; the chosen broadcast mode resumes from its default framing afterwards.
-    if(shot){const f=feed.current.frame;if(cut.current.key!==shot.key)cut.current={key:shot.key,at:clock.elapsedTime};if(f)introCamera(shot,Math.min(1,(clock.elapsedTime-cut.current.at)/Math.max(.2,shot.length)),f,camera,look);previousMode.current='intro';return;}
+    if(shot){
+      if('kind' in shot){
+        if(cam.fov!==BROADCAST_FOV||cam.far!==220){cam.fov=BROADCAST_FOV;cam.far=220;cam.updateProjectionMatrix();}
+        if(previousMode.current!==shot.kind)cut.current={key:shot.kind,at:clock.elapsedTime};
+        postCamera(shot,clock.elapsedTime-cut.current.at,cam,look);
+        previousMode.current=shot.kind;
+      }else{
+        const f=feed.current.frame;
+        if(cut.current.key!==shot.key)cut.current={key:shot.key,at:clock.elapsedTime};
+        if(f)introCamera(shot,Math.min(1,(clock.elapsedTime-cut.current.at)/Math.max(.2,shot.length)),f,camera,look);
+        previousMode.current='intro';
+      }
+      return;
+    }
     let boreReference:THREE.Vector3|undefined;
     const scoped=mode==='fpv'&&driver?.alive&&lobScope.active;
     const fov=mode==='fpv'?FPV_FOV:BROADCAST_FOV;
@@ -879,9 +924,20 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       // Entering the follow mode takes the turret's bearing as it is instead of easing across every
       // aim change that happened while another camera was live.
       followYaw.current.ready=false;
-      if(mode==='orbit'){camera.position.set(...BROADCAST_EYE);controls.current?.target.set(...BROADCAST_TARGET);}}
+      if(mode==='orbit'&&!isLeague(feed.current.frame)){
+        camera.position.set(...BROADCAST_EYE);
+        controls.current?.target.set(...BROADCAST_TARGET);
+      }
+    }
     // Reset spectator controls after leaving a rolled cockpit.
     if(mode!=='top'&&mode!=='fpv')camera.up.set(0,1,0);
+    // settle() interpolates from the last view on every frame. Give it a
+    // fixed end pose until the blend completes, then hand back free orbit.
+    if(mode==='orbit'&&isLeague(feed.current.frame)&&blendQ.t<1){
+      camera.position.set(0,7.6,14);
+      controls.current?.target.set(0,.74,-1.5);
+      camera.lookAt(0,.74,-1.5);
+    }
     if(mode==='ghost'&&!pilot&&feed.current.frame){
       blendQ.t=1;
       ghost.step(camera,feed.current.frame.court,dt);
@@ -902,7 +958,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       camera.up.set(0,0,-1);
       camera.lookAt(0,0,0);
     }
-    if(mode==='cinematic'){const a=clock.elapsedTime*.052;camera.position.set(Math.sin(a)*26,CINEMATIC_EYE,Math.cos(a)*24);camera.lookAt(0,0,0);}
+    if(mode==='cinematic'){const a=clock.elapsedTime*.052;camera.position.set(Math.sin(a)*26,CINEMATIC_EYE,Math.cos(a)*24);if(isLeague(feed.current.frame))camera.position.multiplyScalar(.53);camera.lookAt(0,0,0);}
     // The selected rig has already posed its joints, suspension and recovery for this draw.
     if(mode==='fpv'){const f=driving,r=driver;if(f&&r){
       // Wrecks still move. Keep riding the posed lens through the entire fall.
@@ -929,6 +985,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       }
       workEye.current.id='';
       firstPerson.current=true;
+      if(driverLight&&f.status!=='finished')driverLight.value=1;
       if(lens){
         // No second smoothing, world-up lookAt or extra pitch shake on a rigid mount.
         blendQ.t=1;
@@ -1030,69 +1087,36 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       }else marker.style.visibility='hidden';
     }
   });
-  // Adaptive resolution and the 5.6.1 logistics link run in their own frame callback. The first-person
-  // arm and mining views return early from the camera director, but they show the same FPV feed, so
-  // the resolution trade and the base-damage degradation have to apply to every one of them.
-  useFrame(({gl,size},dt)=>{
-    // Sample ~1 s of frames and move the pixel ratio one notch toward the frame-time target.
+  // The camera can return early while mining. Apply the match link separately.
+  useFrame(({gl},dt)=>{
     const p=perf.current;
     // Table 5-19: a damaged own base lowers the *first-person feed* to λ² of its pixels, so each side
     // of the canvas backing store scales by λ. Only the cockpit lens carries that feed: the broadcast,
     // follow cameras, the intro shots and the heavy's third-person mining/feeding chase view
     // all keep full clarity, and the cockpit HUD is DOM above the canvas so it is never scaled either.
-    // `p.ratio` keeps the link-independent adaptive quality and λ multiplies what is actually drawn:
-    // capping the ceiling alone made the damage invisible on a client that had already stepped down
-    // for frame time.
     const fpvFrame=feed.current.frame,fpvTeam=fpvFrame?.robots.find(r=>r.id===selected)?.team;
     const link=mode==='fpv'&&firstPerson.current&&fpvTeam?fpvResolutionScale(fpvFrame,fpvTeam):1;
-    p.ceiling=mode==='fpv'?FPV_DPR[1]:BROADCAST_DPR[1];
-    if(options.quality==='performance')p.ceiling=Math.min(p.ceiling,.8);
-    else if(options.quality==='balanced'&&!touch)p.ceiling=Math.min(p.ceiling,mode==='fpv'?1:1.0625);
-    if(touch){
-      // Bound the drawing buffer on tablets and leave HUD text at native resolution.
-      if(!mobile?.drawing)return;
-      dt=mobile.drawDelta;
-      const pixels=mobile.overloaded?290000:950000;
-      p.ceiling=Math.min(p.ceiling,window.devicePixelRatio,Math.sqrt(pixels/Math.max(1,size.width*size.height)));
-      if(mobile.overloaded)p.ceiling=Math.min(p.ceiling,.75);
-    }
-    if(p.ratio>p.ceiling)p.ratio=p.ceiling;
+    if(mobile&&!mobile.drawing)return;
+    if(mobile)dt=mobile.drawDelta;
+    p.ratio=touch?handsetDpr(window.devicePixelRatio,options.quality):
+      options.quality==='performance'?.8:mode==='fpv'?FPV_DPR[1]:options.quality==='balanced'?1.0625:BROADCAST_DPR[1];
     const applied=p.ratio*link;
-    // The buffer is set on the renderer directly, never through R3F's `setDpr`: the store's dpr is
-    // compared against the `<Canvas dpr>` prop on *every* React render, and this tree re-renders about
-    // eight times a second while a snapshot stream is running — each of those renders put the sharp
-    // prop value back over the degraded one, so the picture only looked blurred for a moment at a
-    // time. Leaving `viewport.dpr` at the prop's own value means `configure()` never disagrees with
-    // it, and nothing but a canvas resize (which three handles through `setPixelRatio`) changes the
-    // ratio underneath us. `setPixelRatio` also re-applies the drawing-buffer size, so the CSS size
-    // stays the viewport's and the browser scales the smaller buffer up with linear filtering.
-    // The target is quantized to 1/32 of a device pixel: a fraction of a per-cent from the link or
-    // the frame-time controller must not rebuild the drawing buffer, because every rebuild is a fresh
-    // GPU allocation that lands as a dropped frame.
-    const setRatio=(value:number)=>{
-      const target=Math.round(value*32)/32;
-      if(Math.abs(gl.getPixelRatio()-target)>.005){gl.setPixelRatio(target);p.changes++;}
-    };
-    setRatio(applied);
+    // Limit reallocations while the base takes damage. A healthy feed is exact.
+    const target=link===1?applied:Math.round(applied*32)/32;
+    if(Math.abs(gl.getPixelRatio()-target)>.005){gl.setPixelRatio(target);p.changes++;}
     p.applied=applied;p.link=link;
     // Published for diagnostics, and only when it changes: writing canvas attributes every frame
     // dirties the element (and its accessibility node) a hundred times a second for no reason.
     // `fpvFeed` names the lens ('fpv' is the cockpit), while `fpvScale` carries the 5.6.1 factor, so
     // a full-health cockpit reads `fpv` with `1.000` rather than looking like a third-person view.
     const feedKind=mode==='fpv'&&firstPerson.current?'fpv':'other';
-    const stamp=`${feedKind}/${link.toFixed(3)}/${applied.toFixed(3)}`;
-    if(stamp!==p.stamp){
-      p.stamp=stamp;
+    if(feedKind!==p.feed||link!==p.lastLink||applied!==p.lastRatio){
+      p.feed=feedKind;p.lastLink=link;p.lastRatio=applied;
       gl.domElement.dataset.fpvFeed=feedKind;
       gl.domElement.dataset.fpvScale=link.toFixed(3);
       gl.domElement.dataset.renderDpr=applied.toFixed(3);
     }
-    // A camera-mode change (or a hidden window resuming) leaves a window of samples that belong to a
-    // different workload; starting fresh keeps the first decision of a mode from being made on the
-    // previous mode's frame times. A hitch (fullscreen resize, shader compile, a replay snapshot being
-    // decoded) poisons the window it lands in, so that window is thrown away instead of averaged: the
-    // only thing a transition used to accomplish here was one step down the resolution ladder.
-    if(p.mode!==mode){p.mode=mode;p.time=0;p.frames=0;p.fastFrames=0;p.fast=0;p.cool=0;p.verify=false;p.highRefresh=false;p.shadow=mode==='fpv'?2:1;p.miss=0;}
+    if(p.mode!==mode){p.mode=mode;p.time=p.frames=p.fastFrames=0;p.highRefresh=false;p.shadow=mode==='fpv'?2:1;}
     // Count sustained overload, but discard a suspended tab or a loading stall.
     if(dt>.25){p.time=0;p.frames=0;p.fastFrames=0;}
     else{
@@ -1104,50 +1128,19 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       p.hz=1/avg;
       // Learn whether the compositor can present high refresh, then target a steady
       // 144 in the cockpit. Keep the original thresholds on slower displays.
-      if(!touch&&p.fastFrames>p.frames/5)p.highRefresh=true;
+      if(touch){
+        p.time=p.frames=p.fastFrames=0;
+        p.shadow=mode==='fpv'?2:1;
+        return;
+      }
+      if(p.fastFrames>p.frames/5)p.highRefresh=true;
       p.time=0;p.frames=0;p.fastFrames=0;
       const high=mode==='fpv'&&p.highRefresh;
-      const slow=high?1/140:SLOW_FRAME_S,fast=high?.88/FPV_TARGET:FAST_FRAME_S;
-      if(p.cool>0)p.cool-=1;
-      // Pixels are only one of the ways to miss the budget. A frame that is bound by draw submission
-      // (or by the browser's own compositing) runs just as slow at half the resolution, so the window
-      // after a step down is checked: when it is not measurably faster the sharper ratio comes back
-      // and further steps wait out a cool-down instead of blurring the field for nothing.
-      if(p.verify){
-        p.verify=false;
-        // On a 144 Hz display a change from 133 to 143 FPS is already
-        // successful. Requiring 10% would undo it and lock out the controller.
-        if(avg>p.stepAvg*.9&&!(high&&avg<=slow)){
-          p.ratio=Math.min(p.stepFrom,p.ceiling);setRatio(p.ratio*link);p.applied=p.ratio*link;p.cool=20;p.fast=0;
-          // The sharper ratio was not faster in practice: wait longer before probing again.
-          p.probeWait=Math.min(32,p.probeWait*2);
-        }
-      }
-      const floor=touch?Math.min(1,p.ceiling):p.ceiling*SLOW_FLOOR;
-      let next=p.ratio;
-      // A single slow window (a snapshot decode, a shader compile, a hitched transition) is never worth
-      // rebuilding the drawing buffer for, in any view: two consecutive windows have to miss.
-      p.miss=avg>slow?p.miss+1:0;
-      if(p.cool>0)p.fast=0;
-      else if(avg>slow&&p.miss>=2){p.fast=0;p.cool=1;next=Math.max(floor,p.ratio-(avg>slow*1.6?.2:.1));}
-      else if(avg<fast){if(++p.fast>=2){p.fast=0;next=Math.min(p.ceiling,p.ratio+.08);}}
-      else p.fast=0;
-      // A ratio between the two thresholds is neither slow nor fast enough to move, so a step down
-      // taken during an earlier hitch would keep the picture soft forever. Every few quiet windows one
-      // step is tried on its own; a failed attempt doubles the wait, so a machine that really cannot
-      // afford the pixels settles instead of stepping up and down in a loop.
-      p.quiet=avg>slow?0:p.quiet+1;
-      if(next<=p.ratio&&p.ratio<p.ceiling-.01&&p.quiet>=(high?Math.max(20,p.probeWait):p.probeWait)){next=Math.min(p.ceiling,p.ratio+.08);p.quiet=0;}
-      if(Math.abs(next-p.ratio)>.01){
-        if(next<p.ratio){p.stepFrom=p.ratio;p.stepAvg=avg;p.verify=true;}
-        if(next>p.ratio)p.probeWait=4;
-        p.ratio=next;setRatio(next*link);p.applied=next*link;
-      }
       // The shadow pass is the first cost to give up when frames are already slow, but only down to
       // every fourth frame: a map refreshed a few times a second leaves each robot's shadow trailing a
       // step behind it, which reads as lag rather than as a cheaper picture. The thresholds are
       // absolute milliseconds so they mean the same thing on a 60 Hz and a 240 Hz panel.
-      p.shadow=touch?(avg>.026?5:avg>.018?4:3):mode==='fpv'?(high&&p.hz>=90?3:2):
+      p.shadow=mode==='fpv'?(high&&p.hz>=90?3:2):
         avg>.026?Math.min(4,p.shadow+1):avg<.018?Math.max(1,p.shadow-1):p.shadow;
       // Keep the moving shadow near 36 Hz on fast displays, with full-rate poses.
       if(options.quality!=='high'&&!touch)
@@ -1189,7 +1182,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
   useFrame(({gl,scene,camera})=>{
     if(mobile&&!mobile.drawing)return;
     const f=feed.current,s=shadow.current;
-    const cadence=mobile?.overloaded?8:perf.current.shadow;
+    const cadence=perf.current.shadow;
     const slot=(s.slot+1)%cadence;
     if(f.generation!==s.generation||f.paused!==s.paused||(f.paused?f.frame!==s.frame:slot===0)){
       gl.shadowMap.needsUpdate=true;s.frame=f.frame;s.generation=f.generation;s.paused=f.paused;
@@ -1205,9 +1198,9 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
     const hangar=station&&f.frame?.robots.find(r=>r.id===pilot);
     if(station&&hangar&&f.frame)station.draw(gl,scene,f.frame,hangar,size.width,size.height,f.hangarGimbal);
     else {
-      if(mobile){
+      if(driverLens){
         camera.updateMatrixWorld();
-        mobile.lens.setFromProjectionMatrix(mobile.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        driverLens.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       }
       renderSight(scene as THREE.Scene,camera as THREE.PerspectiveCamera,size.width,size.height,FPV_FOV,mode==='fpv');
     }
@@ -1233,8 +1226,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile}
       (window as unknown as {soulRender?:unknown}).soulRender={calls:r.calls,triangles:r.triangles,frame:r.frame,dpr:perf.current.ratio,
         feedScale:perf.current.link,effectiveDpr:perf.current.applied,ratioChanges:perf.current.changes,
         refreshHz:Math.round(perf.current.hz),targetHz:high?FPV_TARGET:displayRate(perf.current.hz),
-        // The frame time the resolution controller reacts to, not the panel rate it used to chase.
-        budgetMs:Math.round((high?1/FPV_TARGET:SLOW_FRAME_S)*100000)/100,slowFloor:SLOW_FLOOR,probeWait:perf.current.probeWait,
+        budgetMs:Math.round((high?1/FPV_TARGET:SLOW_FRAME_S)*100000)/100,slowFloor:1,probeWait:0,
         meshes,shadowCasters:casters,materials:gl.info.memory.geometries,textures:gl.info.memory.textures,shadowEvery:cadence,
         eye:[camera.position.x,camera.position.y,camera.position.z].map(v=>Math.round(v*100)/100),up:[camera.up.x,camera.up.y,camera.up.z]};
       // Same census, but the live objects behind it: an ablation in the console (hide the robots,
@@ -1262,9 +1254,9 @@ function sceneSignature(frame:Frame){
   return key;
 }
 
-function MobileBatches({lens,signature}:{lens:THREE.Frustum;signature:string}){
+function DriveBatches({lens,signature}:{lens:THREE.Frustum;signature:string}){
   const scene=useThree(s=>s.scene);
-  useLayoutEffect(()=>batchMobileHardware(scene,lens,fieldDetailNodes),[scene,lens,signature]);
+  useLayoutEffect(()=>batchMobileHardware(scene,lens,fieldDetailNodes,options.effects!=='low'),[scene,lens,signature]);
   return null;
 }
 // Shader programs are built on the first frame that draws a material. With a full court and a
@@ -1310,7 +1302,7 @@ interface CourtSceneProps {
   onCanvas:(canvas:HTMLCanvasElement)=>void;
   onRender:()=>void;
   onReady?:()=>void;
-  shot?:IntroShot|null;
+  shot?:IntroShot|PostShot|null;
   pilot?:string|null;
   jumpMarks?:MutableRefObject<boolean>;
 }
@@ -1318,36 +1310,45 @@ interface CourtSceneProps {
 function DartFlights({feed}:{feed:MutableRefObject<RenderFeed>}){
   const launcher=useGLTF(DART_ASSET).scene;
   const fleet=useMemo(()=>createDartFleet(launcher),[launcher]);
-  useEffect(()=>()=>disposeDartFades(fleet),[fleet]);
-  useFrame(()=>{
+  const warmed=useRef<THREE.Group|null>(null);
+  useEffect(()=>()=>{warmed.current=null;disposeDartFades(fleet);},[fleet]);
+  useFrame(({gl,scene,camera})=>{
     const {frame,previous}=feed.current;
     if(!frame)return;
+    if(warmed.current!==fleet){
+      // Queue both opaque and fade programs before the first launch. Three
+      // gathers the actual light and shadow counts from the target scene.
+      gl.compile(dartShaderVariants(fleet),camera,scene);
+      warmed.current=fleet;
+    }
     updateDartFlights(fleet,frame,previous,liveAlpha(feed.current),feed.current.hangarGimbal?.dartCamera);
   });
   return <primitive object={fleet}/>;
 }
 
 function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRender,onReady,shot,pilot,jumpMarks}:CourtSceneProps){
-  const mobile=useMemo(()=>touch?new HandsetScene():null,[]);
+  const mobile=useMemo(()=>touch?new MobileFrames():null,[]);
+  const frustum=useMemo(()=>new THREE.Frustum(),[]);
   useEffect(()=>{if(mobile)void preloadRobotLod();},[mobile]);
   // A pilot sees the field through a first-person HUD, so the broadcast plates — enemy health bars,
   // structure bars, mechanism prompts — are switched off with the same flag.
-  const hud=!pilot;
+  const post=shot&&'kind' in shot?shot:null;
+  const hud=!pilot&&!post,league=isLeague(frame);
   const commander=pilot?frame.robots.find(r=>r.id===pilot&&r.drones?.length):null;
   // Keep models mounted. CommandView masks bodies per lens without rebuilding assets.
   const bodies=frame.robots;
-  const bounce=useMemo(()=>fieldLighting(frame.robots.length,mobile??undefined),[frame.robots.length,mobile]);
+  // A single ground camera can cull independent links without changing LOD.
+  // Keep the commander's multiple lenses and desktop spectator picking intact.
+  const driverLens=!commander&&(mobile||pilot)?frustum:undefined;
+  const bounce=useMemo(()=>fieldLighting(frame.robots.length),[frame.robots.length]);
   function retry(){useGLTF.clear([STATION_ASSET,DART_ASSET]);for(const url of new Set([STEP_FIELD,STEP_OUTPOST,BASE_RECEIVER,runeAsset(frame)??STEP_RUNE,...Object.values(frame.court.structure_assets||{}),...frame.robots.map(r=>r.model_asset||`/assets/robot-${r.role}.glb`),...frame.robots.filter(r=>r.drones?.length&&r.model_asset).map(r=>r.model_asset!.replace('/robot-','/drone-'))]))useGLTF.clear(url);}
-  // Resolution is the largest single cost in this scene: the court fills the screen with merged
-  // geometry, so capping the device pixel ratio near 1.25 cuts fragment work by roughly 40%
-  // versus the previous 1.6 ceiling without a visible change at normal viewing distance.
   // Keep R3F's shadow type identical across the ceremony / pilot switch.
   // The boolean default reapplies PCFSoft on configure, invalidating the
   // PCF programs warmed at mount when off-screen chassis enter the view.
-  const dpr=touch?1:mode==='fpv'?FPV_DPR:BROADCAST_DPR;
+  const dpr=touch?handsetDpr(window.devicePixelRatio,options.quality):mode==='fpv'?FPV_DPR:BROADCAST_DPR;
   // The court always fills its canvas. Only the DOM instruments above it
   // need alpha. Allow an opaque surface on the mobile compositor.
-  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows={options.effects!=='low'&&'percentage'} dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{alpha:!touch,antialias:!touch&&options.quality==='high',powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
+  return   <SceneBoundary onRetry={retry} audio={audio}><Canvas shadows={options.effects!=='low'&&'percentage'} dpr={dpr} camera={{position:BROADCAST_EYE,fov:42,near:.1,far:220}} gl={{alpha:!touch,antialias:options.quality==='high',powerPreference:'high-performance',stencil:false}} onCreated={({gl,scene})=>{gl.shadowMap.autoUpdate=false;gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.03;scene.background=new THREE.Color('#05070b');scene.fog=new THREE.Fog('#05070b',55,150);
     // Where the draw calls come from, on demand: the render tree is deeply nested, so a flat mesh
     // count says nothing about which subtree to attack. Bucketing by the nearest named ancestor (or the
     // top-level child) is what turns "1175 calls" into "the venue is 400 of them", and the name-stem
@@ -1372,29 +1373,38 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
         names:[...stems].sort((a,b)=>b[1]-a[1]).slice(0,20),
       };
     };}}>
-    <CourtLighting season={frameSeason(frame)}/>
+    <CourtLighting season={frameSeason(frame)} feed={feed} cues={bounce.cues}
+      segment={shot&&'segment' in shot?shot.segment:undefined} finishStart={post?.kind==='finish'?post.start:undefined}/>
     <ArmourHalos lighting={bounce} feed={feed}/>
-    <Venue season={frameSeason(frame)} court={frame.court}/>
+    {league?<LeagueVenue feed={feed}/>:<Venue season={frameSeason(frame)} court={frame.court} cues={bounce.cues}/>}
     {!shot&&jumpMarks&&isJumpView(frame,mode,selected,pilot)&&
       <JumpApproach court={frame.court} feed={feed} pilot={selected} enabled={jumpMarks}/>}
-    <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/><CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}{bodies.map(r=>r.drones?.length&&frame.court.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
+    <Suspense fallback={pilot||touch?null:<Html center><div className="scene-loading">加载 Blender / glTF 资产…</div></Html>}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/>
+      {league?<LeagueMap frame={frame} feed={feed} bounce={bounce}/>:<>
+        <CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}
+      </>}
+      {bodies.map(r=>r.drones?.length&&frame.court.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
       ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} groundView={mode==='fpv'&&!commander&&!shot}/>
-      :<RobotModel lens={commander?undefined:mobile?.lens} mobile={mobile} lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel groundView={mode==='fpv'&&!commander&&!shot} key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}
-      {mobile&&!commander&&options.effects==='low'&&!bodies.some(r=>isCustomAsset(r.model_asset||''))&&
-        <MobileBatches lens={mobile.lens} signature={sceneSignature(frame)}/>}
+      :<RobotModel lens={driverLens} mobile={mobile} lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel groundView={mode==='fpv'&&!commander&&!shot} key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}
+      {driverLens&&!bodies.some(r=>isCustomAsset(r.model_asset||''))&&
+        <DriveBatches lens={driverLens} signature={sceneSignature(frame)}/>}
+      {/* Both base lights must be mounted before the dart programs are compiled. */}
+      {!league&&frame.darts&&<DartFlights feed={feed}/>}
     </Suspense>
     {/* The world-space plates are DOM overlays (drei `Html`): a pilot has none of them, so they
         are unmounted rather than hidden, which saves both the per-frame DOM updates and the
         broadcast readouts a pilot must not see. */}
     {hud&&<group visible={!shot}>{frame.robots.map(r=><RobotHud key={r.id} id={r.id} team={r.team} feed={feed} focus={selected===r.id} onSelect={onSelect}/>)}
-    {(['red','blue'] as const).map(team=><group key={team}><StructureHud team={team} kind="base" feed={feed}/>{frame.outposts&&<StructureHud team={team} kind="outpost" feed={feed}/>}</group>)}</group>}
-    {hud&&<CombatText feed={feed}/>}{hud&&frame.runes&&<><RuneBoard feed={feed}/><RuneBurst feed={feed}/></>}
-    {hud&&(['red','blue'] as const).map(team=><MechanismHud key={team} team={team} kind="outpost" feed={feed}/>)}
+    {!league&&(['red','blue'] as const).map(team=><group key={team}><StructureHud team={team} kind="base" feed={feed}/>{frame.outposts&&<StructureHud team={team} kind="outpost" feed={feed}/>}</group>)}</group>}
+    {(hud||post?.kind==='reel')&&<CombatText feed={feed}/>}{hud&&!league&&frame.runes&&<><RuneBoard feed={feed}/><RuneBurst feed={feed}/></>}
+    {hud&&!league&&(['red','blue'] as const).map(team=><MechanismHud key={team} team={team} kind="outpost" feed={feed}/>)}
     {/* The capture plate belongs to the world rather than the broadcast furniture: a pilot in a
         third-person view still sees the base-armour countdown on the enemy plateau, and the first
         person lens (or an intro shot) hides it. */}
-    {(!mobile||mode!=='fpv')&&(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
-    {frame.darts&&<DartFlights feed={feed}/>}<SightRig/><group name="command-effects"><Effects feed={feed}/></group><Director mobile={mobile} mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}/>
+    {!league&&(!mobile||mode!=='fpv')&&(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
+    <SightRig/><group name="command-effects"><Effects feed={feed}/></group>
+    <Director mobile={mobile} driverLens={driverLens} mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}
+      driverLight={league?undefined:bounce.cues.uDriverView}/>
   </Canvas></SceneBoundary>;
 }
 // The scene only needs a new React pass when its structure changes (match, lineup, camera mode);

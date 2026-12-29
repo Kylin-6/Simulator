@@ -1,0 +1,196 @@
+import {MathUtils,Mesh,Raycaster,Vector2,type Camera,type Object3D,type Vector3} from 'three';
+import {dualAxes,heavyAxes,type Clip} from './showMotion';
+import type {Stage} from './hangarView';
+
+export type Handle={x?:Clip;y?:Clip;down?:boolean};
+
+// Match the nearest joint in the assembled tree. For example the launcher
+// belongs to the folding arm, but gripping it should aim the head.
+export function partHandles(root:Object3D,clips:Clip[]){
+  const handles=new Map<string,Handle>();
+  const byLabel=new Map(clips.map(c=>[c.label,c]));
+  function bind(names:string[],horizontal:string,vertical='',down=false){
+    const x=byLabel.get(horizontal),y=byLabel.get(vertical);
+    if(!x&&!y)return;
+    const handle={x,y,down};
+    for(const name of names)handles.set(name,handle);
+  }
+  const tracks=root.getObjectByName('Chassis')?.userData.foldTracks as [string,number[]][]|undefined;
+  const links=tracks?.map(([name])=>name).filter(name=>name!=='Chassis')??[];
+  bind([...links,'FoldArm','PitchCrank','PitchCoupler','AntennaCarrier','AntennaLink',
+    'LiftScrew','RearLiftScrew','TaurusLiftMotor'],'','过洞收展',true);
+  bind(['Turret','OmniYawInput','OmniYawOutput','YawMotorPulley'],'云台偏航');
+  bind(['GunPitch','TaurusPitchRod','TaurusPitchCrank','TdtPitchLink','TdtPitchDrive'],'云台偏航','云台俯仰');
+  bind(['SmallYaw','TrimYaw'],'小轴微调');
+  bind(['Roll','TdtRollInput','TdtRollBelt'],'云台横滚');
+  bind(['OmniFeedRotor','OmniFeedStand','OmniFeedHousing','OmniInspectionRounds'],'弹链传动','弹链传动');
+  bind(['LeftRoller','RightRoller','DriveLeft','DriveRight','OriginLeftRoller','OriginRightRoller',
+    'TdtFriction0','TdtFriction1','TdtFriction2','DoglegRoller0','DoglegRoller1','DoglegRoller2',
+    'HCSpin0','HCSpin1','HCSpin2'],'摩擦轮');
+  bind(['LegR_Thigh','LegL_Thigh','LegR_Shank','LegL_Shank'],'','轮腿伸缩');
+  for(const i of [0,1]){
+    bind(['Thigh_','Shank_','DriveLink_','Cylinder_','Piston_','Slider_'].map(n=>n+i),'','四连杆悬挂',true);
+    bind(['HCThigh','HCShank','HCDrive','HCTube','HCRod','HCRail'].map(n=>n+i),'','悬挂压缩',true);
+  }
+  for(const i of [0,1,2,3]){
+    bind(['Wheel_'+i,'HCWheel'+i],'底盘行驶');
+    bind(['SteerModule_'+i],'舵轮转向');
+    bind(['Rotor_'+i],'旋翼对转');
+    bind(['DroneBay_'+i,'LiftStage_'+i,'LiftDrive_'+i],'','平台升降',true);
+  }
+  bind(['HCLauncher'],'云台偏航','云台俯仰');
+  bind(['Waist','SpinePitch','ChestModule'],'腰部偏航','模块俯仰');
+  function axis(names:string[],label:string,vertical:boolean){
+    if(vertical)bind(names,'',label);
+    else bind(names,label);
+  }
+  const single=['HCYaw','HCRootPitch','HCEndPitch','HCForearm','HCWristPitch','HCWristRoll'];
+  single.forEach((name,i)=>axis([name],heavyAxes[i],i===1||i===2||i===4));
+  bind(['HCJaw0','HCJaw1','HCSideGrip'],'夹爪开合');
+  for(const side of ['Right','Left']){
+    dualAxes.slice(0,7).forEach((label,i)=>axis([side+'J'+(i+1)],label,i%2===1));
+    bind([side+'Pad0',side+'Pad1',side+'TCP'],'夹爪开合');
+  }
+
+  const feed=handles.get('OmniFeedRotor');
+  return (node:Object3D,point:Vector3)=>{
+    for(let o:Object3D|null=node;o&&o!==root;o=o.parent){
+      // The two elbows and guide share a CAD batch with the arm. Their
+      // exposed run lies outboard of the first union of omniGuide().
+      if(feed&&o.name==='FoldArm'&&o.worldToLocal(point.clone()).z<-.0887)return feed;
+      const handle=handles.get(o.name);
+      if(handle)return handle;
+    }
+  };
+}
+
+export function partPicker(root:Object3D,clips:Clip[]){
+  const handle=partHandles(root,clips);
+  const ray=new Raycaster(),ndc=new Vector2(),meshes:Mesh[]=[];
+  return (camera:Camera,x:number,y:number)=>{
+    ray.setFromCamera(ndc.set(x,y),camera);
+    meshes.length=0;
+    root.traverseVisible(o=>{if(o instanceof Mesh)meshes.push(o);});
+    const hit=ray.intersectObjects(meshes,false)[0];
+    if(hit)return {...hit,handle:handle(hit.object,hit.point)};
+  };
+}
+
+// Lock the axis after the first deliberate displacement. Relative deltas
+// make reversing at a joint limit immediate, even past the canvas edge.
+export function partDrag(stage:Stage,handle:Handle,size:number){
+  const {pose}=stage;
+  const span=MathUtils.clamp(size*.36,82,240);
+  let clip:Clip|undefined,horizontal=false;
+  return (dx:number,dy:number)=>{
+    if(!clip){
+      horizontal=!!handle.x&&(!handle.y||Math.abs(dx)>Math.abs(dy));
+      clip=horizontal?handle.x:handle.y;
+    }
+    if(!clip)return;
+    const delta=(horizontal?dx:handle.down?dy:-dy)/span;
+    const start=pose.active===clip?pose.position:pose.clock.held?.[clip.label]??0;
+    // One span of the pointer is one turn. The automatic clips turn
+    // the wheels four times and the rotors / flywheels eight times.
+    const turns=clip.label==='弹链传动'?1:clip.label==='底盘行驶'?4:
+      clip.label==='摩擦轮'||clip.label==='旋翼对转'?8:0;
+    const change=pose.active!==clip||pose.playing;
+    pose.drag(clip,turns?MathUtils.euclideanModulo(start+delta/turns,1):start+delta);
+    if(change)stage.changed();
+    stage.readout();stage.invalidate();
+  };
+}
+
+export function bindStagePointer(canvas:HTMLCanvasElement,camera:Camera,stage:Stage,
+  size:()=>number,orbit:(dx:number,dy:number)=>void,gallery:boolean,reduced:boolean){
+  type Hit=ReturnType<NonNullable<Stage['pick']>>;
+  let drag:{id:number;x:number;y:number;hit:Hit;move?:(dx:number,dy:number)=>void}|undefined;
+  let frame=0,latest:PointerEvent;
+  let dragged=false;
+  const pick=(e:MouseEvent)=>{
+    const rect=canvas.getBoundingClientRect();
+    return stage.pick?.(camera,2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+  };
+  function hover(handle?:Handle){
+    if(stage.hover===handle)return;
+    stage.hover=handle;
+    canvas.style.cursor=!handle?'':handle.x&&handle.y?'move':handle.x?'ew-resize':'ns-resize';
+    stage.changed();
+  }
+  function down(e:PointerEvent){
+    if(!e.isPrimary||e.button!==0||drag)return;
+    cancelAnimationFrame(frame);frame=0;
+    const hit=pick(e);
+    dragged=false;
+    hover(hit?.handle);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,hit};
+    canvas.setPointerCapture(e.pointerId);
+  }
+  function move(e:PointerEvent){
+    if(!drag){
+      if(e.pointerType==='mouse'&&!e.buttons&&stage.clips.length){
+        latest=e;
+        if(!frame)frame=requestAnimationFrame(()=>{frame=0;hover(pick(latest)?.handle);});
+      }
+      return;
+    }
+    if(e.pointerId!==drag.id)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!drag.move){
+      if(Math.hypot(dx,dy)<=3)return;
+      dragged=true;
+      const handle=drag.hit?.handle;
+      drag.move=handle?partDrag(stage,handle,size()):orbit;
+    }
+    drag.move(dx,dy);
+    drag.x=e.clientX;drag.y=e.clientY;
+  }
+  function up(e:PointerEvent){
+    if(!drag||drag.id!==e.pointerId)return;
+    const {hit,move}=drag;
+    drag=undefined;
+    if(e.pointerType!=='mouse'||e.type!=='pointerup')hover();
+    if(move||!hit||e.type!=='pointerup'||!e.isTrusted)return;
+    const feed=hit.handle?.x;
+    if(!gallery&&feed?.label==='弹链传动'&&!reduced){
+      if(stage.pose.playing&&stage.pose.active===feed)stage.pose.drag(feed,stage.pose.position);
+      else stage.pose.play(feed);
+      stage.changed();
+    }
+    stage.pulse++;stage.invalidate();stage.inspect();
+  }
+  function detail(e:MouseEvent){
+    if(e.button!==0||dragged)return;
+    const hit=pick(e);
+    if(!hit)return;
+    stage.detail={node:hit.object,point:hit.object.worldToLocal(hit.point.clone())};
+    stage.magnify(3);
+  }
+  function leave(){
+    cancelAnimationFrame(frame);frame=0;
+    if(!drag)hover();
+  }
+  function cancel(){
+    if(drag&&canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id);
+    drag=undefined;leave();
+  }
+  canvas.addEventListener('pointerdown',down);
+  canvas.addEventListener('pointermove',move);
+  canvas.addEventListener('pointerleave',leave);
+  canvas.addEventListener('pointerup',up);
+  canvas.addEventListener('pointercancel',up);
+  canvas.addEventListener('lostpointercapture',up);
+  window.addEventListener('blur',cancel);
+  if(gallery)canvas.addEventListener('dblclick',detail);
+  return ()=>{
+    canvas.removeEventListener('pointerdown',down);
+    canvas.removeEventListener('pointermove',move);
+    canvas.removeEventListener('pointerleave',leave);
+    canvas.removeEventListener('pointerup',up);
+    canvas.removeEventListener('pointercancel',up);
+    canvas.removeEventListener('lostpointercapture',up);
+    window.removeEventListener('blur',cancel);
+    canvas.removeEventListener('dblclick',detail);
+    cancel();
+  };
+}

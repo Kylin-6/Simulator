@@ -172,6 +172,7 @@ impl PhysicsWorld {
         let guard = ColliderBuilder::round_cylinder(0.26 * radius, 0.86 * radius, 0.14 * radius)
             .rotation(vector![std::f64::consts::FRAC_PI_2, 0., 0.])
             .density(0.)
+            .active_events(ActiveEvents::CONTACT_FORCE_EVENTS)
             .friction(0.65)
             .restitution(0.35)
             .build();
@@ -399,7 +400,7 @@ impl PhysicsWorld {
         r.power_w = 0.;
     }
 
-    pub(super) fn read_drones(&self, robots: &mut [Robot], now: f64, sim: &Value) {
+    pub(super) fn read_drones(&self, robots: &mut [Robot], now: f64, sim: &Value, hits: &[ContactImpulse]) {
         let impact = &sim["drone_impact"];
         for (i, r) in robots.iter_mut().enumerate() {
             for (k, dr) in r.drones.iter_mut().enumerate() {
@@ -417,13 +418,16 @@ impl PhysicsWorld {
                         continue;
                     }
                     let sign = if pair.collider1 == guard { -1. } else { 1. };
-                    let (impulse, normal) = pair.max_impulse();
-                    let outward = normal * sign;
                     dr.grounded |= pair.manifolds.iter().any(|m| m.data.normal.z * sign > 0.5);
-                    if impulse >= n(impact, "min_impulse_n_s")
-                        && (body.linvel() - before).norm() >= n(impact, "min_normal_speed_mps")
-                    {
-                        dr.recover(now, impact, outward.into());
+                }
+                for hit in hits {
+                    let outward = if hit.colliders[0] == guard { -hit.impulse }
+                        else if hit.colliders[1] == guard { hit.impulse } else { continue };
+                    let impulse = outward.norm();
+                    if impulse <= 0. || impulse < n(impact, "min_impulse_n_s") { continue; }
+                    let normal = outward / impulse;
+                    if (body.linvel() - before).dot(&normal) >= n(impact, "min_normal_speed_mps") {
+                        dr.recover(now, impact, normal.into());
                     }
                 }
             }

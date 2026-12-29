@@ -1,7 +1,6 @@
-import type {Frame,Prematch,ServerState,TeamId} from '../types';
+import {RMUL_MAP,type Frame,type Prematch,type ServerState,type TeamId} from '../types';
 import type {Catalog} from '../player/formation';
 import type {DriverConnection,Formation,PerformanceProfile} from '../player/transport';
-import {balanceInfantry} from '../pilotHud';
 import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
 import {trainingSetup} from './training';
@@ -18,7 +17,12 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
   const {metadata,init}=trainingSetup(plan,catalog);
   const record:TrainingRecord={start:{...init,modes:plan.modes,driver:{team:plan.team,slot:plan.slot}},metadata,steps:[],duration:0};
   let pendingStep:Step|undefined;
-  const profiles:Prematch['profiles']=await fetch(gameUrl('/profiles.json')).then(r=>r.json());
+  const league=init.map===RMUL_MAP;
+  // RMUL §3.1.2. The bundled profiles.json is for RMUC.
+  const profiles:Prematch['profiles']=league?{
+    infantry_chassis:{power:{hp:300,power_w:90},hp:{hp:350,power_w:75}},
+    infantry_weapon:{burst:{max_heat:230,cooling:14},cooling:{max_heat:88,cooling:24}},
+  }:await fetch(gameUrl('/profiles.json')).then(r=>r.json());
   const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
   let frame:Frame;
   try{
@@ -40,7 +44,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
   let input:PilotAction|undefined,stamp=0,tap=false,jump:PilotAction['jump'],order:PilotAction['buy_ammo'];
   const orders:Order[]=[];
   let profile:PerformanceProfile|undefined,outside=false;
-  const intro=introSeconds(frame.robots.length);
+  const intro=league?180:introSeconds(frame.robots.length);
   let stage:Prematch|undefined={stage:'self_check',duration:intro,remaining:intro,lineup:true};
   const check=()=>{stage={stage:'self_check',duration:15,remaining:15,lineup:false,profiles};};
   const countdown=()=>{stage={stage:'countdown',duration:5,remaining:5,sample:0};};
@@ -74,8 +78,20 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     const count=clock.take(performance.now(),stage?Math.min(budget,Math.max(1,Math.round(stage.remaining/frame.dt))):budget);
     if(!count){schedule();return;}
     if(stage?.stage==='self_check'){
+      if(stage.technical_pause&&stage.technical_pause.remaining>0){
+        stage.technical_pause.remaining=Math.max(0,stage.technical_pause.remaining-count*frame.dt);
+        publish();schedule();return;
+      }
       stage.remaining=Math.max(0,stage.remaining-count*frame.dt);
       if(stage.remaining<.001){if(stage.lineup)check();else countdown();}
+      publish();schedule();return;
+    }
+    if(league&&stage?.stage==='countdown'){
+      // RMUL §5.4 freezes every chassis. Advance only the official clock,
+      // without sending a countdown_drive or caching inputs for tick one.
+      stage.sample=(stage.sample??0)+count;
+      stage.remaining=5-stage.sample*frame.dt;
+      if(stage.remaining<=0)stage=undefined;
       publish();schedule();return;
     }
     const robot=me(),driving=robot.role!=='aerial';
@@ -93,8 +109,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       commands[team][slot]=action;
       tap=false;jump=undefined;
     }
-    const setup=frame.tick===0?{player_field:true,player_pickup_lift:true,step_base_armor:true,player_armor:team,
-      ...(balanceInfantry(robot.model_slot)?{jump_pilot:robot.id}:{}),
+    const setup=frame.tick===0?{player_field:true,...(league?{}:{player_pickup_lift:true,step_base_armor:true,player_armor:team}),
       ...(outside?{referee:[{kind:'red',robot:robot.id,reason:'倒计时距己方基地超过 5 米'}]}:{})}:{};
     pending=true;
     sent=count;
@@ -136,7 +151,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     }),
     watch(next,status){accept=next;status(true);publish();return()=>{accept=undefined;};},
     async input(body){
-      if(paused||closed||stage?.stage==='self_check'||body.team!==team||body.slot!==slot)return;
+      if(paused||closed||stage?.stage==='self_check'||(league&&stage)||body.team!==team||body.slot!==slot)return;
       const action=body.action as PilotAction;
       if(action.fire&&!input?.fire&&!action.rune_target&&!me().dual_launcher)tap=true;
       if(action.jump)jump=action.jump;
@@ -149,6 +164,12 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
       switch(command){
         case 'stop':close();return;
         case 'ready':ready=true;clock.reset(performance.now());break;
+        case 'technical_pause':
+          if(league&&stage?.lineup&&stage.remaining>15&&!stage.technical_pause&&(plan.rmul_series?.pauses[team]??0)<2){
+            stage.technical_pause={team,remaining:120};
+            clock.reset(performance.now());
+          }
+          break;
         case 'skip_prematch':if(stage?.lineup){check();clock.reset(performance.now());}break;
         case 'profile':if(stage?.stage==='self_check'){profile=value;stage.selection=value;}break;
         case 'confirm_profile':if(stage?.stage==='self_check'&&!stage.lineup){countdown();clock.reset(performance.now());}break;

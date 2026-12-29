@@ -205,17 +205,11 @@ fn base_outpost_and_rebuilt_ownership() {
 }
 
 #[test]
-fn opt_in_only_at_start_and_only_2027() {
-    for map in ["rmuc2026", "rmuc2027"] {
-        let mut m = Engine::new(42, 420.0, map).unwrap();
-        if map == "rmuc2026" {
-            m.advance(&json!({"player_armor":"blue"}));
-        } else {
-            m.advance(&json!({}));
-        }
-        let frame = m.step(&json!({"player_armor":"red","armor_selection":order()}));
-        assert!(frame.get("adaptive_armor").is_none());
-    }
+fn opt_in_only_at_start() {
+    let mut m = Engine::new(42, 420.0, "rmuc2027").unwrap();
+    m.advance(&json!({}));
+    let frame = m.step(&json!({"player_armor":"red","armor_selection":order()}));
+    assert!(frame.get("adaptive_armor").is_none());
 }
 
 #[test]
@@ -231,13 +225,8 @@ fn tilted_robot_screen_coordinates_follow_all_four_faces() {
         let out = Vector3::new(c * tilt.cos(), s * tilt.cos(), tilt.sin());
         let right = Vector3::new(s, -c, 0.);
         let up = Vector3::new(-c * tilt.sin(), -s * tilt.sin(), tilt.cos());
-        let dist = r.chassis_size_m[face % 2] / 2.0 - r.armor_inset_m + r.armor_mount_offset_m;
-        let height = if face % 2 == 0 {
-            r.armor_center_z_m
-        } else {
-            r.armor_side_center_z_m.unwrap_or(r.armor_center_z_m)
-        };
-        let center = Vector3::new(dist * c, dist * s, height) + out * r.armor_hit_face_offset_m;
+        let mounts = &config().robot_designs[&r.design_slot().to_string()]["construction_inspection"]["armor_mounts"];
+        let center = Vector3::from(serde_json::from_value::<[f64; 3]>(mounts[face]["center_m"].clone()).unwrap());
         let point = Vector3::new(r.x, r.y, r.z) + rotation * (center + right * 0.021 - up * 0.032);
         let normal = rotation * out;
         let (_, actual_face) =

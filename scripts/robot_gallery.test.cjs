@@ -1,10 +1,91 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {robotNotes}=require('../frontend/src/player/robotNotes.ts');
-const {clipsFor,advance,legMotion}=require('../frontend/src/player/showMotion.ts');
+const {clipsFor,createPose,samplePose,shortcuts,travel,legMotion}=require('../frontend/src/player/showMotion.ts');
 const catalog=require('../player/catalog.json')['drive/models'];
 const ids=catalog.seasons['2027'].legal_models;
-test('every playable robot has a sourced dossier and individually seekable clips',()=>{
+test('hangar illumination follows the coupling and stops when there is no motion',()=>{
+  const cue=require('../frontend/src/player/hangarLightCue.ts').lightCue();
+  for(let i=0;i<90;i++)cue.advance(.02,0,0,false);
+  assert.ok(!cue.running&&cue.energy===0);
+  cue.advance(.02,1,0,false);
+  assert.ok(cue.running&&cue.energy>0);
+  cue.advance(.02,1,.5,false);
+  assert.equal(cue.lift,1);
+  cue.advance(.02,1,0,false);
+  assert.ok(cue.seat<.05&&cue.lift===0);
+  cue.advance(.02,1,1,true);
+  assert.ok(!cue.running&&cue.energy===0);
+});
+test('ore operations finish once, remain inspectable and allow direct control',()=>{
+  const {oreSteps}=require('../frontend/src/player/showMotion.ts');
+  for(const [id,labels] of [[2711,['取矿','兑矿']],[2712,['双臂取矿','四级兑矿']]]){
+    const clips=clipsFor(catalog.models[id]);
+    assert.deepEqual(clips.slice(0,2).map(c=>c.label),labels);
+    for(const clip of clips.slice(0,2)){
+      const pose=createPose();
+      pose.play(clip);
+      for(let i=0;i<45;i++)pose.update(1/60);
+      const hold=pose.position;
+      pose.set(clip,hold,false);
+      assert.equal(pose.update(.05),false);
+      assert.equal(pose.position,hold);
+      pose.play(clip);
+      for(let i=0;i<700;i++)pose.update(1/60);
+      assert.equal(pose.position,1);
+      assert.equal(pose.update(.05),false);
+      assert.equal(oreSteps[clip.label].at(-1)[1],clip.duration);
+      pose.play(clip);assert.equal(pose.position,0);
+    }
+  }
+});
+for(const id of [305,2771])test('head exchange keeps the chassis and returns to the same pitch datum '+id,async()=>{
+  const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
+  const {prepareRobotScene}=require('../frontend/src/customModels.ts');
+  const {cloneForTeam}=require('../frontend/src/teamMaterials.ts');
+  const {bindHeadSwap}=require('../frontend/src/player/headSwap.ts');
+  const {installFeedLight}=require('../frontend/src/feedLight.ts');
+  const {gimbals}=require('../frontend/src/player/formation.ts');
+  assert.equal(gimbals[2735],undefined);
+  async function load(asset){
+    const data=require('node:fs').readFileSync(require('node:path').join(__dirname,'../frontend/public',asset));
+    const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(data).buffer,'');
+    return cloneForTeam(prepareRobotScene(scene,asset,false),'blue');
+  }
+  const robot=await load(gimbals[id].base),alternate=await load(gimbals[id].alternate);
+  installFeedLight(robot);
+  const a=robot.getObjectByName('GunPitch'),b=alternate.getObjectByName('GunPitch');
+  const wheel=robot.getObjectByName('Wheel_0'),rest=wheel.position.clone(),pivot=a.position.clone();
+  const swap=bindHeadSwap(robot,alternate,false);
+  swap.attach();
+  a.rotation.z=.2;
+  let separated=false,last=a.position.clone();
+  for(let i=0;i<120;i++){
+    const moving=swap.update(true,.016,false,i*.21);
+    assert.ok(wheel.position.equals(rest));
+    assert.ok(a.position.distanceTo(last)<.015);
+    if(a.visible&&b.visible&&Math.abs(a.position.z-b.position.z)>.25)separated=true;
+    assert.ok(a.visible||b.visible);
+    last.copy(a.position);
+    if(!moving)break;
+  }
+  assert.ok(separated&&!a.visible&&b.visible);
+  assert.equal(a.parent,null);
+  assert.ok(b.parent&&swap.muzzle);
+  assert.ok(b.position.equals(pivot)&&b.quaternion.equals(a.quaternion));
+  assert.equal(b.getObjectByName('GunPitch_CAD').userData.friction_wheels,3);
+  assert.ok(b.getObjectByName('FeedFluorescence').visible);
+  for(let i=0;i<30;i++)swap.update(false,.016,false,0);
+  const mid=b.position.clone();
+  swap.update(true,.016,false,0);
+  assert.ok(mid.distanceTo(b.position)<.015);
+  assert.equal(swap.update(false,0,true,0),false);
+  assert.ok(a.visible&&!b.visible&&a.position.equals(pivot));
+  assert.equal(b.parent,null);
+  swap.detach();
+  assert.equal(b.parent,null);
+});
+test('every playable robot has a sourced dossier and independently adjustable mechanisms',()=>{
   assert.deepEqual(Object.keys(robotNotes).map(Number),[...ids].sort((a,b)=>a-b));
   for(const id of ids){
     const model=catalog.models[id],clips=clipsFor(model);
@@ -12,30 +93,35 @@ test('every playable robot has a sourced dossier and individually seekable clips
     assert.ok(name&&history&&guide&&source[0]&&new URL(source[1]).protocol==='https:');
     assert.ok(clips.length>1);
     assert.equal(new Set(clips.map(c=>c.label)).size,clips.length);
-    const clock={clips,selected:-1,playing:false,speed:1,elapsed:0,report(){}};
-    let start=0;
-    clips.forEach((clip,index)=>{
-      clock.elapsed=start+clip.duration/2;
-      advance(clock,1);
+    const pose=createPose(),clock={};
+    assert.equal(shortcuts(clips).length,3);
+    assert.equal(pose.clock.action,'');
+    clips.forEach(clip=>{
+      samplePose(clock,clip,.5);
       assert.equal(clock.action,clip.label);
-      assert.ok(Math.abs(clock.phase-.5)<1e-8);
-      const single={...clock,selected:index,elapsed:clip.duration/2};
-      advance(single,1);
-      assert.ok(Math.abs(single.current-clock.current)<1e-8);
-      if(model.leg_type){
-        for(let i=0;i<=100;i++){
-          const pose=legMotion(model,{...single,phase:i/100});
-          assert.ok(Object.values(pose).every(Number.isFinite));
-          assert.ok(pose.length>=model.leg_min_m-1e-8&&pose.length<=model.leg_max_m+1e-8);
+      assert.equal(clock.phase,.5);
+      assert.equal(clock.current,clip.at+clip.duration/2);
+      const range=travel(clip);
+      pose.set(clip,range.stop,true);
+      for(let j=0;j<90;j++)pose.update(.02);
+      const stopped={...pose.clock};
+      assert.equal(pose.update(5),false);
+      assert.deepEqual(pose.clock,stopped);
+      pose.set(clip,range.min,false);
+      pose.set(clip,range.stop,false);
+      assert.deepEqual(pose.clock,stopped);
+      for(let i=0;i<=100;i++){
+        pose.set(clip,range.min+(1-range.min)*i/100,false);
+        assert.ok(pose.clock.phase>=0&&pose.clock.phase<1);
+        if(model.leg_type){
+          const frame=legMotion(model,pose.clock);
+          assert.ok(Object.values(frame).every(Number.isFinite));
+          assert.ok(frame.length>=model.leg_min_m-1e-8&&frame.length<=model.leg_max_m+1e-8);
         }
       }
-      start+=clip.duration;
     });
-    clock.elapsed=start;advance(clock,1);
-    assert.equal(clock.action,clips.at(-1).label);
-    clock.playing=true;advance(clock,.02);
-    assert.equal(clock.action,clips[0].label);
-    assert.ok(Math.abs(clock.elapsed-.02)<1e-8);
+    pose.set(undefined,0,false);
+    assert.deepEqual(pose.clock,{current:0,action:'',phase:0});
   }
 });
 
@@ -57,7 +143,7 @@ for(const id of [305,2733,2734,2735,2736,2737,2738,2771,2773,2774,2775,2776])tes
     const before=count(scene.getObjectByName('GunPitch'));
     const root=prepareRobotScene(scene,url,false);
     const get=name=>{const node=root.getObjectByName(name);assert.ok(node,id+' '+name);return node;};
-    if(id===2771||id===2774)assert.equal(count(get('GunPitch')),before);
+    if(id===2774)assert.equal(count(get('GunPitch')),before);
     const drive=bindLauncherRollers(root);
     const wheels=id===2774?[0,1,2].map(i=>get('TdtFriction'+i))
       :id===2734?[get('DriveLeft'),get('DriveRight')]
@@ -76,7 +162,25 @@ for(const id of [305,2733,2734,2735,2736,2737,2738,2771,2773,2774,2775,2776])tes
       verify(wheels[0],donor.left);
       verify(wheels[1],donor.right);
       assert.ok(Math.abs(wheels[0].position.distanceTo(wheels[1].position)-.0735)<1e-8);
-      if(id!==305)verify(get('Launcher3508Motors'),donor.motors);
+      const motor=get('Launcher3508Motors');
+      verify(motor,donor.motors);
+      if(id===305||id===2771){
+        // Replace exactly the two stock wheel solids and both end covers.
+        const original=2*912+1632;
+        assert.equal(count(get('GunPitch')),before-original+count(motor)+count(wheels[0])+count(wheels[1]));
+      }
+      for(const wheel of wheels){
+        const p=wheel.geometry.attributes.position;
+        const y=[],ring=[];
+        for(let i=0;i<p.count;i++){
+          const r=Math.hypot(p.getX(i),p.getZ(i));
+          y.push(p.getY(i));
+          if(r>.022)ring.push([r,p.getY(i)]);
+        }
+        assert.ok(Math.abs(Math.min(...y)+.0115)<.0005&&Math.abs(Math.max(...y)-.0319)<.0005);
+        assert.ok(ring.length>0&&ring.every(([r,v])=>Math.abs(Math.abs(v)-.0105)<1e-7&&
+          Math.min(Math.abs(r-.030),Math.abs(r-.023))<1e-7));
+      }
     }
     const centres=wheels.map(point);
     for(const angle of [1.7,5,.2,0]){
@@ -115,7 +219,7 @@ test('heavy arm clips isolate each shaft and retain both driven ratios',async()=
   core.dispose();
 });
 
-for(const url of [catalog.models[2712].asset,catalog.builtin_skins.find(s=>s.id==='dogleg-three').asset]){
+for(const url of [catalog.models[2712].asset,catalog.builtin_skins.find(s=>s.id==='balance-three').asset,catalog.builtin_skins.find(s=>s.id==='dogleg-three').asset]){
   test('all three roller shafts return to the exported pose '+url,async()=>{
     const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
     const {prepareRobotScene}=require('../frontend/src/customModels.ts');
@@ -159,5 +263,26 @@ for(const {asset,role} of feedModels)test('17 mm fluorescence follows the pitch 
     assert.ok(end.distanceTo(muzzle.getWorldPosition(new Vector3()))<.001,asset);
     const centre=light.worldToLocal(muzzle.getWorldPosition(new Vector3()));
     assert.ok(centre.x>.09&&Math.hypot(centre.y,centre.z)<1e-6,asset);
+  }
+});
+test('both drag axes orbit a fixed point, including at each pole and at 3x',()=>{
+  const {createStage,orbitCamera}=require('../frontend/src/player/hangarView.ts');
+  const {Vector3,PerspectiveCamera}=require('three');
+  for(const air of [true,false])for(const zoom of [1,3]){
+    const stage=createStage(air),camera=new PerspectiveCamera(33,1,.05,45);
+    camera.zoom=zoom;camera.updateProjectionMatrix();
+    const pivot=new Vector3(.18,.7,-.23);
+    for(const [dx,dy] of [[0,90],[80,0],[10,4000],[0,-4000],[0,9000]]){
+      const {pitch,yaw}=stage;
+      stage.orbit(dx,dy,410);
+      if(dx)assert.notEqual(stage.yaw,yaw);
+      if(dy)assert.notEqual(stage.pitch,pitch);
+      orbitCamera(camera,pivot,4,stage.yaw,stage.pitch);
+      camera.updateMatrixWorld();
+      assert.ok(Math.abs(camera.position.distanceTo(pivot)-4)<1e-8);
+      const projected=pivot.clone().project(camera);
+      assert.ok(Math.hypot(projected.x,projected.y)<1e-8);
+      assert.ok(Math.abs(stage.pitch)<Math.PI/2);
+    }
   }
 });

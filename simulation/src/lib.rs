@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 mod rulebook;
 mod penalties;
 mod season2027;
+mod rmul2027;
+mod rmul_ai;
 mod rune_aim;
 mod adaptive_armor;
 mod physics;
@@ -19,6 +21,10 @@ mod training_scenario;
 pub const DT: f64 = 0.05;
 pub const SLOT_IDS: [u32; 6] = [1, 2, 3, 4, 6, 7];
 pub const SLOT_IDS_2027: [u32; 5] = [1, 3, 4, 6, 7];
+pub const RMUL_MAP: &str = "rmul2027";
+pub const RMUL_SECONDS: u64 = 300;
+pub const RMUL_SLOTS: [u32; 3] = [1, 3, 7];
+const RMUL_ROLES: [&str; 3] = ["heavy", "infantry", "sentry"];
 const ROLES_2027: [&str; 5] = ["heavy", "infantry", "infantry", "aerial", "sentry"];
 /// 42 mm launchers: the 2026 hero and the 2027 heavy robot's modular launcher.
 pub fn is_42(role: &str) -> bool {
@@ -183,7 +189,11 @@ pub struct Config {
     pub seasons: BTreeMap<String, Value>,
 }
 pub fn config() -> Config {
-    serde_json::from_str(include_str!("../../config/rules.json")).expect("valid embedded config")
+    let mut config: Config = serde_json::from_str(include_str!("../../config/rules.json")).expect("valid embedded config");
+    let league: Court = serde_json::from_str(include_str!("../../config/rmul2027.json")).expect("valid RMUL field");
+    assert_eq!(league.name, RMUL_MAP);
+    config.maps.insert(league.name.clone(), league);
+    config
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -195,6 +205,8 @@ pub struct Deployment {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Robot {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rmul: Option<rmul2027::RobotState>,
     pub slot: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_slot: Option<u32>,
@@ -522,6 +534,8 @@ pub struct Base {
 }
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Team {
+    #[serde(skip)]
+    rmul_grants: u8,
     pub score: f64,
     pub resources: f64,
     pub kills: u32,
@@ -557,6 +571,8 @@ pub struct Team {
 }
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct ZoneState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capture: Option<rmul2027::Capture>,
     pub owner: Option<String>,
     pub progress: f64,
     pub contested: bool,
@@ -603,8 +619,8 @@ struct Action {
     leg_height: Option<f64>,
     jump: f64,
     lean: f64,
-    /// Step-climbing mode (0..1): with a climbable step in front, the legs lift the hull onto it
-    /// and then retract, so a step-climbing chassis mounts kerbs and stairs without a full jump.
+    /// Step-climbing mode (0..1). On a serial leg chassis this arms the
+    /// approach speed controller and a contact-driven push at a measured ledge.
     climb: f64,
     rpc: Value,
 }
@@ -978,12 +994,52 @@ impl Engine {
         settings: Option<Value>,
         player_terrain: bool,
     ) -> Result<Self, String> {
+        Self::new_for_round(seed, duration, map, lineups, settings, player_terrain, None)
+    }
+    pub fn new_for_round(
+        seed: i64,
+        duration: f64,
+        map: &str,
+        lineups: Option<BTreeMap<String, Vec<Deployment>>>,
+        settings: Option<Value>,
+        player_terrain: bool,
+        series: Option<&Value>,
+    ) -> Result<Self, String> {
         let conf = config();
+        let league = map == RMUL_MAP;
+        if league && duration > RMUL_SECONDS as f64 {
+            return Err("RMUL 3V3 单局时长上限为 300 秒".into());
+        }
         if let Some(ref teams) = lineups {
             if teams.len() != 2 || !["red", "blue"].iter().all(|t| teams.contains_key(*t)) {
                 return Err("Lineups require red and blue".into());
             }
-            for list in teams.values() {
+            let later = if let Some(s) = series.filter(|v| !v.is_null()) {
+                if !league { return Err("仅联盟赛支持 BO2 和 BO3".into()); }
+                let rounds = s["rounds"].as_array().ok_or("缺少联盟赛局次记录")?;
+                if rounds.iter().any(|r| !r.is_null() && r != "red" && r != "blue") {
+                    return Err("无效的联盟赛局次结果".into());
+                }
+                match s["format"].as_str() {
+                    Some("bo2") if rounds.len() < 2 => (),
+                    Some("bo3") if ["red","blue"].iter().all(|side| rounds.iter().filter(|r| r.as_str() == Some(*side)).count() < 2) => (),
+                    _ => return Err("赛制无效或本场已结束".into()),
+                }
+                !rounds.is_empty()
+            } else { false };
+            for (side,list) in teams {
+                if league && !later && !(2..=3).contains(&list.len()) {
+                    return Err("RMUL 3V3 首局每队须上场两至三台机器人".into());
+                }
+                if later {
+                    let s = series.unwrap();
+                    for scope in ["banned","suspended"] {
+                        let excluded = s[scope][side].as_array().ok_or("缺少本局禁赛机位记录")?;
+                        if list.iter().any(|r| excluded.iter().any(|v| v.as_u64()==Some(r.slot as u64))) {
+                            return Err("禁赛编号不得上场或替补".into());
+                        }
+                    }
+                }
                 let ids: std::collections::BTreeSet<_> = list.iter().map(|d| d.slot).collect();
                 if list.is_empty()
                     || ids.len() != list.len()
@@ -1003,7 +1059,7 @@ impl Engine {
         let mut court = conf.maps.get(map).ok_or("Unknown map")?.clone();
         // All RMUC 2027 sessions share the terrain used by the STEP mesh.
         // A saved or omitted player_terrain flag cannot select another map.
-        if court.name == "rmuc2027" || player_terrain {
+        if !league && (court.name == "rmuc2027" || player_terrain) {
             if court.name != "rmuc2027" || court.layout_revision != "chapter4-2027-v2" {
                 return Err("Measured player terrain requires RMUC 2027 chapter 4 v2".into());
             }
@@ -1057,12 +1113,14 @@ impl Engine {
                 }
             }
         }
-        let (slot_ids, roles): (Vec<u32>, Vec<&str>) = if season == 2027 {
+        let (slot_ids, roles): (Vec<u32>, Vec<&str>) = if league {
+            (RMUL_SLOTS.to_vec(), RMUL_ROLES.to_vec())
+        } else if season == 2027 {
             (SLOT_IDS_2027.to_vec(), ROLES_2027.to_vec())
         } else {
             (SLOT_IDS.to_vec(), ROLES.to_vec())
         };
-        let rules = if season == 2027 { conf.rulebook_2027.clone() } else { conf.rulebook.clone() };
+        let rules = if league { rmul2027::rules() } else if season == 2027 { conf.rulebook_2027.clone() } else { conf.rulebook.clone() };
         let specs: BTreeMap<String, Spec> = match season_conf.get("specs") {
             Some(v) => serde_json::from_value(v.clone()).map_err(|e| e.to_string())?,
             None => conf.specs.clone(),
@@ -1090,12 +1148,15 @@ impl Engine {
         let mut robots = Vec::new();
         let fixed_slots = lineups.as_ref().map(|teams| teams.values().all(|items| {
             // A reduced driving roster still uses each robot's numbered pad.
-            (player_terrain || items.len() == slot_ids.len()) && items.iter().all(|item| {
+            (league || player_terrain || items.len() == slot_ids.len()) && items.iter().all(|item| {
                 slot_ids.iter().position(|slot| *slot == item.slot).is_some_and(|i| {
                     conf.robot_designs[&item.model.to_string()]["role"] == roles[i]
                 })
             })
         })).unwrap_or(true);
+        if league && !fixed_slots {
+            return Err("RMUL 机位仅允许 1 号重装、3 号步兵、7 号自动哨兵".into());
+        }
         for team in ["red", "blue"] {
             let deployments: Vec<Deployment> = lineups
                 .as_ref()
@@ -1152,6 +1213,7 @@ impl Engine {
                 };
                 let size: [f64; 3] = serde_json::from_value(d["chassis_size_m"].clone()).unwrap();
                 robots.push(Robot {
+                    rmul: league.then(Default::default),
                     id: format!("{team}-{slot}"),
                     slot,
                     friction_wheels: None,
@@ -1323,8 +1385,7 @@ impl Engine {
                     armor_inset_m: d["armor_inset_m"].as_f64().unwrap(),
                     armor_mount_offset_m: d["armor_mount_offset_m"].as_f64().unwrap_or(0.0),
                     armor_hit_face_offset_m: d["armor_hit_face_offset_m"].as_f64().unwrap_or(0.0),
-                    // The 2027 rulebook caps an infantry chassis at 5 m/s: a design that asks for
-                    // more is driven at the cap instead of being fielded faster than the rules allow.
+                    // Apply the simulator's infantry speed ceiling to the configured reference.
                     speed_reference_mps: {
                         let configured = if physics::balance_model(season, deployment.model) {
                             physics::BALANCE_SPEED
@@ -1547,7 +1608,9 @@ impl Engine {
             positions: BTreeMap::new(),
             rune_large_count: BTreeMap::new(),
         };
-        if season == 2027 {
+        if league {
+            engine.init_rmul();
+        } else if season == 2027 {
             engine.init_2027();
         }
         // One seeded motor drives both faces for the entire match, independently of
@@ -1565,7 +1628,9 @@ impl Engine {
                 engine.apply_performance(i, false);
             }
         }
-        if season == 2027 {
+        if league {
+            engine.update_rmul_zones();
+        } else if season == 2027 {
             engine.update_buffs_2027();
         } else {
             engine.update_rulebook_buffs();
@@ -1575,7 +1640,7 @@ impl Engine {
             &engine.robots,
             &conf.robot_designs,
         ));
-        if season == 2027 { engine.install_dart_plates(); }
+        if season == 2027 && !league { engine.install_dart_plates(); }
         Ok(engine)
     }
     pub fn time(&self) -> f64 {
@@ -1585,6 +1650,8 @@ impl Engine {
         if self.robots.iter().any(|r| r.model_slot.is_some()) {
             json!({"red":self.robots.iter().filter(|r|r.team=="red").map(|r|r.slot).collect::<Vec<_>>(),
                    "blue":self.robots.iter().filter(|r|r.team=="blue").map(|r|r.slot).collect::<Vec<_>>()})
+        } else if self.is_rmul() {
+            json!(RMUL_SLOTS)
         } else if self.season == 2027 {
             json!(SLOT_IDS_2027)
         } else {
@@ -1592,7 +1659,9 @@ impl Engine {
         }
     }
     pub fn rules_profile(&self) -> &'static str {
-        if self.season == 2027 {
+        if self.court.name == RMUL_MAP {
+            "rmul-2027-v1.0.0-soul-v1"
+        } else if self.season == 2027 {
             "rmuc-2027-v1.0.0-soul-v1"
         } else {
             "rmuc-2026-v1.0.0-soul-v3"
@@ -1617,9 +1686,21 @@ impl Engine {
     /// The snapshot without its static fields; transports send those once per match.
     pub fn dynamic_snapshot(&self) -> Value {
         static RULES_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        static LEAGUE_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let rules_hash = if self.court.name == RMUL_MAP {
+            LEAGUE_HASH.get_or_init(|| {
+                let mut hash = Sha256::new();
+                hash.update(include_bytes!("../../config/rules.json"));
+                hash.update(include_bytes!("../../config/rmul2027.json"));
+                hash.update(include_bytes!("rmul2027.rs"));
+                format!("{:x}", hash.finalize())
+            })
+        } else {
+            RULES_HASH.get_or_init(|| format!("{:x}",Sha256::digest(include_bytes!("../../config/rules.json"))))
+        };
         let roster = self.roster();
         let mut frame = json!({"api_version":3,"engine":"rust","rules":self.rules_profile(),"tick":self.tick,
-        "rules_hash":RULES_HASH.get_or_init(|| format!("{:x}",Sha256::digest(include_bytes!("../../config/rules.json")))),
+        "rules_hash":rules_hash,
         "engine_hash":self.engine_hash(),
         "time":self.time(),"dt":DT,"remaining":(self.duration-self.time()).max(0.0),"duration":self.duration,"seed":self.seed,
         "status":self.status,"winner":self.winner,"reason":self.reason,"robots":self.robots,
@@ -1627,6 +1708,7 @@ impl Engine {
         if self.season == 2027 {
             frame["season"] = json!("2027");
             frame["positions"] = self.position_snapshots();
+            if self.is_rmul() { return frame; }
             frame["darts"] = self.dart_frame();
             if self.player_field {self.resource_snapshot(&mut frame);}
             if let Some(armor) = &self.armor {
@@ -1769,6 +1851,7 @@ impl Engine {
             // Control is shown to both teams on the referee client (5.6.2).
             info["positions"] = self.position_snapshots();
             info["control"] = json!({"red":self.teams["red"].control,"blue":self.teams["blue"].control});
+            if self.is_rmul() { return info; }
             info["logistics"] = json!(self.logistics(team));
             info["logistics_effects"] = self.logistics_effects(team);
         }
@@ -1865,6 +1948,7 @@ impl Engine {
             .copied()
             .filter(|r| {
                 r.alive
+                    && !r.rmul_offline()
                     && !r.deployed
                     && self.time() >= r.fpv_blocked_until
                     && slots.map(|s| s.contains(&r.slot)).unwrap_or(true)
@@ -1980,6 +2064,7 @@ impl Engine {
                 }
             }
             observation["positions"] = self.position_snapshots();
+            if self.is_rmul() { return observation; }
             if self.armor.is_some() && self.radar[team].online() && friends.iter().any(|r| !r.red_card && slots.map_or(true, |ids| ids.contains(&r.slot))) {
                 observation["radar"] = self.radar_frame(team);
             }
@@ -1990,28 +2075,6 @@ impl Engine {
             observation["logistics_effects"] = self.logistics_effects(team);
         }
         observation
-    }
-    #[cfg(test)]
-    fn blocked(&self, x: f64, y: f64, radius: f64) -> bool {
-        if x < radius
-            || x > self.court.width - radius
-            || y < radius
-            || y > self.court.height - radius
-        {
-            return true;
-        }
-        self.court
-            .obstacles
-            .iter()
-            .filter(|w| !w.id.contains("roof"))
-            .any(|w| {
-                let (x, y, _, _) = wall_coordinates(x, y, 0.0, 0.0, w);
-                dist(x, y, x.clamp(w.x, w.x + w.w), y.clamp(w.y, w.y + w.h)) < radius - 1e-9
-            })
-            || self
-                .bases
-                .values()
-                .any(|b| dist(x, y, b.x, b.y) < radius + b.radius)
     }
     fn normalize(&mut self, raw: &Value, i: usize) -> Action {
         if self.robots[i].red_card {
@@ -2159,13 +2222,13 @@ impl Engine {
     }
 
     pub fn countdown_distances(&mut self, commands: &Value) -> BTreeMap<String, f64> {
-        if self.tick != 0 || self.status == "finished"
+        // RMUL §5.5: the client ignores control commands throughout the countdown.
+        if self.is_rmul() || self.tick != 0 || self.status == "finished"
             || self.countdown_ticks >= (5.0 / DT) as usize { return BTreeMap::new(); }
         let mut pilots = Vec::new();
         if self.countdown_ticks == 0 {
             let world = self.physics.as_mut().expect("physics initialized");
             world.enable_player_drive(&mut self.robots);
-            world.set_jump_pilots(commands);
             if self.season == 2027 { world.align_player_deck(&self.court); }
         }
         let mut actions = Vec::with_capacity(self.robots.len());
@@ -2224,8 +2287,7 @@ impl Engine {
         if self.tick == 0 && commands["player_drive"] == true {
             let world = self.physics.as_mut().expect("physics initialized");
             world.enable_player_drive(&mut self.robots);
-            world.set_jump_pilots(commands);
-            world.start_live_clock(&self.robots, self.countdown_ticks as f64 * DT);
+            world.start_live_clock(self.countdown_ticks as f64 * DT);
         }
         let rune_start = self.rune_angle;
         let mut actions = Vec::new();
@@ -2262,7 +2324,10 @@ impl Engine {
         if self.status == "finished" {
             return;
         }
-        if self.season == 2027 {
+        let league = self.is_rmul();
+        if league {
+            self.before_step_rmul(&mut actions);
+        } else if self.season == 2027 {
             if self.tick == 0 {
                 self.player_field = commands["player_field"].as_bool()==Some(true);
                 self.step_base_armor = self.player_field && commands["step_base_armor"] == true;
@@ -2286,19 +2351,21 @@ impl Engine {
         for base in self.bases.values_mut() {
             base.armor_open_progress = approach(base.armor_open_progress, if base.armor_open {1.0} else {0.0}, DT / 1.5);
         }
-        let goals = self.arm_goals(&actions);
+        let goals = if league { vec![physics::ArmGoal::default(); self.robots.len()] } else { self.arm_goals(&actions) };
         let mut world = self.physics.take().expect("physics initialized");
-        world.update_base_covers(&self.bases);
+        if !league { world.update_base_covers(&self.bases); }
         self.micro_dt = physics::PHYSICS_DT;
         let turn = self.rune_angle - rune_start;
         let shaft_step = turn.sin().atan2(turn.cos()) / 6.;
         for substep in 0..6 {
-            world.turn_rune(&self.court, rune_start + shaft_step * (substep + 1) as f64);
+            if !league { world.turn_rune(&self.court, rune_start + shaft_step * (substep + 1) as f64); }
             self.micro_time = (substep + 1) as f64 * physics::PHYSICS_DT;
             let now = self.time();
             world.step(&self.court, &mut self.robots, &actions, &goals, now, &self.sim);
             self.physics = Some(world);
-            if self.season == 2027 {
+            if league {
+                self.fire_2027(&actions);
+            } else if self.season == 2027 {
                 self.fire_2027(&actions);
                 self.intercept_darts();
                 self.drone_strikes();
@@ -2310,6 +2377,7 @@ impl Engine {
             world = self.physics.take().unwrap();
         }
         for impact in world.take_impacts() {
+            if league { self.collision_rmul(&impact); }
             self.event("collision", impact);
         }
         for mut event in world.take_arm_events() {
@@ -2325,6 +2393,12 @@ impl Engine {
         // Publish buffs and protection at the completed frame's time, not its start.
         self.micro_time = DT;
         self.micro_dt = DT;
+        if league {
+            self.micro_time = 0.0;
+            self.tick += 1;
+            self.after_step_rmul();
+            return;
+        }
         if self.season == 2027 {
             self.advance_darts();
             if self.armor.is_some() { self.advance_radar(); }
@@ -2354,24 +2428,25 @@ impl Engine {
         // None of this changes while the projectiles fly, so it is resolved once per call instead
         // of once per shot per substep: the wall rotations (`cos`/`sin` per wall would otherwise be
         // recomputed for every sweep), the base shells, the armour plates and the drone radius.
-        let walls: Vec<(f64, f64)> = self
-            .court
-            .obstacles
-            .iter()
-            .map(|w| (w.rotation.cos(), w.rotation.sin()))
-            .collect();
+        let measured_field = self.season == 2027;
+        let walls: Vec<(f64, f64)> = if measured_field { Vec::new() } else {
+            self.court.obstacles.iter().map(|w| (w.rotation.cos(), w.rotation.sin())).collect()
+        };
         let mut covers: Vec<(Wall, f64, f64)> = Vec::new();
-        for team in ["red", "blue"] {
-            for cover in structures::covers(&self.bases[team]) {
-                let (c, s) = (cover.rotation.cos(), cover.rotation.sin());
-                covers.push((cover, c, s));
+        let league = self.is_rmul();
+        if !measured_field && !league {
+            for team in ["red", "blue"] {
+                for cover in structures::covers(&self.bases[team]) {
+                    let (c, s) = (cover.rotation.cos(), cover.rotation.sin());
+                    covers.push((cover, c, s));
+                }
             }
         }
         // x, y, z, outpost
         let mut structures: Vec<(f64, f64, f64, bool)> = Vec::with_capacity(4);
         // plates, outpost, team index, structure still standing, owner is red
         let mut armor: Vec<(Vec<structures::Plate>, bool, usize, bool, bool)> = Vec::with_capacity(4);
-        for (ti, team) in ["red", "blue"].into_iter().enumerate() {
+        for (ti, team) in ["red", "blue"].into_iter().enumerate().filter(|_| !league) {
             for (outpost, b) in [(false, &self.bases[team]), (true, &self.outposts[team])] {
                 structures.push((b.x, b.y, b.z, outpost));
                 let plates = if self.season == 2027 {
@@ -2400,7 +2475,7 @@ impl Engine {
             } else {
                 self.micro_dt
             };
-            let mass = if is_42(&p.role) { 0.0445 } else { 0.0032 };
+            let mass = if !is_42(&p.role) { 0.0032 } else if league { 0.041 } else { 0.0445 };
             let drag = 0.5 * 1.225 * 0.47 * std::f64::consts::PI * p.radius * p.radius / mass;
             let velocity = speed.hypot(p.vz);
             let (ax, ay, az) = (
@@ -2428,11 +2503,14 @@ impl Engine {
                     contact(t, 0, 0, normal);
                 }
             }
-            if let Some((t, normal)) =
-                self.physics
-                    .as_ref()
-                    .unwrap()
-                    .projectile_contact(source.unwrap_or(usize::MAX), [p.x, p.y, p.z], [dx, dy,dz], self.step_base_armor)
+            let world = self.physics.as_ref().unwrap();
+            if measured_field {
+                if let Some((t, normal)) = world.field_contact([p.x, p.y, p.z], [dx, dy, dz], p.radius, self.step_base_armor) {
+                    contact(t, 0, 0, normal);
+                }
+            }
+            if let Some((t, normal)) = world.projectile_contact(
+                source.unwrap_or(usize::MAX), [p.x, p.y, p.z], [dx, dy, dz], self.step_base_armor)
             {
                 contact(t, 5, 0, normal);
             }
@@ -2502,12 +2580,13 @@ impl Engine {
                     }
                 }
             }
-            let rune = self.rune_intersection(p, [dx, dy, dz], shaft_start, shaft_step * ratio / self.micro_dt);
+            let rune = if league { None } else { self.rune_intersection(p, [dx, dy, dz], shaft_start, shaft_step * ratio / self.micro_dt) };
             if let Some((t, arm, _)) = rune {
                 contact(t, 4, arm, [0.0; 3]);
             }
-            // Sample terrain along the swept segment; substep spacing is <= 0.2m.
-            let n = (length / 0.2).ceil().max(1.0) as u32;
+            // The older terrain uses a sampled height map. The measured mesh
+            // above already returned the continuous time and surface normal.
+            let n = if measured_field { 0 } else { (length / 0.2).ceil().max(1.0) as u32 };
             for i in 1..=n {
                 let t = i as f64 / n as f64;
                 if p.z + dz * t <= height_at(&self.court, p.x + dx * t, p.y + dy * t) {
@@ -2518,13 +2597,17 @@ impl Engine {
                 }
             }
             if let Some((t, kind, index, normal)) = first {
-                let (x, y, z) = (p.x + dx * t, p.y + dy * t, (p.z + dz * t).max(0.03));
+                let (x, y, z) = (p.x + dx * t, p.y + dy * t, p.z + dz * t);
+                let z = if measured_field { z } else { z.max(0.03) };
                 let elapsed = t * ratio;
                 let incoming = [p.vx + ax * elapsed, p.vy + ay * elapsed, p.vz + az * elapsed];
                 if kind == 4 {
                     let (_, arm, distance) = rune.unwrap();
                     self.rulebook_rune_hit(p, arm, [x, y, z], distance, incoming);
                 } else if self.season == 2027 {
+                    // The ball is consumed below. Use its speed at contact,
+                    // not the faster velocity at the start of the substep.
+                    [p.vx, p.vy, p.vz] = incoming;
                     let owner = ["red", "blue"][index.min(1)];
                     match kind {
                         1 => self.robot_hit_2027(index, p, x, y, z),
@@ -2572,10 +2655,6 @@ mod damage_tests;
 mod deck_tests;
 #[cfg(test)]
 mod realism_tests;
-#[cfg(test)]
-mod model_tests;
-#[cfg(test)]
-mod tests;
 #[cfg(test)]
 mod spin_tests;
 

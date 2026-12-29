@@ -26,7 +26,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use rmuc_sim::Engine;
+use rmuc_sim::{Engine, RMUL_MAP, RMUL_SECONDS, RMUL_SLOTS};
 use serde_json::{json, Value as V};
 use std::{
     fs,
@@ -42,6 +42,18 @@ const SIDES: [&str; 2] = ["red", "blue"];
 fn rules() -> &'static V {
     &DATA["health"]["seasons"]["2027"]
 }
+fn requested_map(q: &V) -> Result<bool, String> {
+    match q.get("map") {
+        None => Ok(false),
+        Some(v) if v == "rmuc2027" => Ok(false),
+        Some(v) if v == RMUL_MAP => Ok(true),
+        _ => Err("不支持的比赛场地".into()),
+    }
+}
+fn playable(league: bool, slot: &V) -> bool {
+    slot.is_u64() && if league { matches!(slot.as_u64(), Some(1 | 3)) }
+        else { rules()["roles"][slot.to_string()].is_string() }
+}
 fn uid() -> String {
     Uuid::new_v4().simple().to_string()
 }
@@ -52,6 +64,20 @@ fn legal(team: &str, slot: &str, model: &V) -> bool {
         && rules()["roles"][slot].is_string()
         && DATA["drive/models"]["models"][model.to_string()]["role"] == rules()["roles"][slot]
 }
+// Rebuild the public display selection from preset IDs. Never retain client URLs,
+// arbitrary properties, or a claimed identity for the partner.
+fn set_crew(public: &mut V, value: &V) {
+    let portrait = |id: &V| matches!(id.as_str(), Some("mecha" | "pilot" | "engineer" | "console" | "signal" | "stand"));
+    if value["style"] != "portrait" || !portrait(&value["operator"]) {
+        return;
+    }
+    let mut crew = json!({"style":value["style"], "operator":value["operator"]});
+    if portrait(&value["developer"]) {
+        crew["developer"] = value["developer"].clone();
+    }
+    public["crew"] = crew;
+}
+
 struct Seat {
     ping: ping::Samples,
     session: String,
@@ -98,6 +124,9 @@ impl Seat {
 }
 #[derive(Default)]
 struct Room {
+    league: bool,
+    technical_pause: Option<(String, u64)>,
+    league_pauses: [u64; 2],
     cloud: cloud::Lobby,
     dedicated: bool,
     log: Vec<V>,
@@ -146,6 +175,22 @@ fn profile_ok(slot: &str, v: &V) -> bool {
         && ["burst", "cooling"].iter().any(|s| v["weapon"] == *s)
 }
 impl Room {
+    fn map(&self) -> &'static str {
+        if self.league { RMUL_MAP } else { "rmuc2027" }
+    }
+    fn slots(&self) -> &'static [V] {
+        static LEAGUE: LazyLock<V> = LazyLock::new(|| json!(RMUL_SLOTS));
+        let slots = if self.league { &*LEAGUE } else { &rules()["slots"] };
+        slots.as_array().unwrap()
+    }
+    fn default_lineup(&self) -> V {
+        let mut lineup = json!({});
+        for slot in self.slots() {
+            let key = slot.to_string();
+            lineup[&key] = rules()["default_lineup"][&key].clone();
+        }
+        lineup
+    }
     fn find(&self, q: &V) -> Result<usize, String> {
         self.players
             .iter()
@@ -167,6 +212,11 @@ impl Room {
                 "ready" => {
                     p.loaded = true;
                     p.paused = false
+                }
+                "technical_pause" if self.league && self.stage == 0 && self.sample < 165*20
+                    && self.technical_pause.is_none() && p.loaded && !p.skip
+                    && self.league_pauses[usize::from(p.team()=="blue")] < 2 => {
+                    self.technical_pause = Some((p.team().to_owned(),120*20));
                 }
                 "skip_prematch" if self.stage == 0 => p.skip = true,
                 "profile" if self.stage == 1 && profile_ok(&p.slot(), &q["profile"]) => {
@@ -195,7 +245,7 @@ impl Room {
                 _ => return Err("驾驶指令格式错误".into()),
             }
         } else {
-            if p.paused || !p.loaded || self.stage < 2 || !q["action"].is_object() {
+            if p.paused || !p.loaded || self.stage < 2 || (self.league && self.stage == 2) || !q["action"].is_object() {
                 return Err("比赛尚未开始或已暂停".into());
             }
             if q["team"] != p.public["team"] || q["slot"] != p.public["slot"] {
@@ -228,6 +278,7 @@ impl Room {
     }
     fn lobby(&self, i: Option<usize>) -> V {
         let mut result = json!({"busy":self.busy,"dedicated":self.dedicated,"you":i.map(|k|&self.players[k].public),"players":self.players.iter().enumerate().map(|(j,p)|{let mut v=p.public.clone();v["ready"]=json!(p.ready);v["host"]=json!(j==0);v}).collect::<Vec<_>>()});
+        result["map"] = json!(self.map());
         for (row, seat) in result["players"].as_array_mut().unwrap().iter_mut().zip(&self.players) {
             row["ping"] = seat.ping.summary(Instant::now());
         }
@@ -256,11 +307,11 @@ impl Room {
         let mut orders = json!({"red":{},"blue":{}});
         for side in SIDES {
             let mut lineup = if self.lan {
-                rules()["default_lineup"].clone()
+                self.default_lineup()
             } else if side == user.team() {
                 q["lineup"].clone()
             } else if q["opponent_lineup"].is_null() {
-                rules()["default_lineup"].clone()
+                self.default_lineup()
             } else {
                 q["opponent_lineup"].clone()
             };
@@ -273,13 +324,13 @@ impl Room {
                 }
             }
             if lineup.as_object().map(|x| x.len())
-                != Some(rules()["roles"].as_object().unwrap().len())
+                != Some(self.slots().len())
             {
                 return Err("无效机位或型号".into());
             }
             let mut list = vec![];
             let mut cards = vec![];
-            for s in rules()["slots"].as_array().unwrap() {
+            for s in self.slots() {
                 let slot = s.to_string();
                 let m = &lineup[&slot];
                 if !legal(side, &slot, m) {
@@ -295,6 +346,10 @@ impl Room {
                 } else {
                     q["modes"][side][&slot].as_str().unwrap_or("ai")
                 };
+                if self.league && ((s == 7 && !matches!(mode, "ai" | "off")) ||
+                    (human.is_none() && mode == "player")) {
+                    return Err("RMUL 哨兵由系统自动操作，玩家仅可驾驶重装或步兵".into());
+                }
                 modes[side][&slot] = json!(mode);
                 if mode == "off" {
                     continue;
@@ -308,6 +363,7 @@ impl Room {
                     2771 if self.lan && human.is_some_and(|p| p.public["friction_wheels"] == 3) => "dogleg-three",
                     2771 if !self.lan && q[format!("{side}_skins")]["2771"] == "dogleg-three" => "dogleg-three",
                     2771 => "dogleg",
+                    // LAN head choices are per seat. Both infantry can use 305.
                     305 if self.lan || side != user.team() && q["opponent_lineup"].is_null() => {
                         "balance"
                     }
@@ -335,13 +391,16 @@ impl Room {
             deployments[side] = json!(list);
             lineups[side] = lineup;
         }
-        let mut e = Engine::new_with_terrain(
+        let duration = if self.league { RMUL_SECONDS } else { 420 };
+        let series = q.get("rmul_series").filter(|_| self.league && !self.lan);
+        let mut e = Engine::new_for_round(
             42,
-            420.,
-            "rmuc2027",
+            duration as f64,
+            self.map(),
             Some(serde_json::from_value(deployments.clone()).map_err(|_| "无效机位或型号")?),
             None,
             true,
+            series,
         )?;
         let mut sentry = json!({});
         for p in &self.players {
@@ -349,7 +408,18 @@ impl Room {
                 sentry[p.team()] = json!(q["sentry_mode"].as_str().unwrap_or("automatic"))
             }
         }
-        e.configure_dogleg_gimbals(&skins);
+        e.configure_gimbals(&skins);
+        if self.lan {
+            for robot in &mut e.robots {
+                if robot.design_slot() == 305 {
+                    let three = self.players.iter().any(|p| {
+                        p.team() == robot.team && p.public["slot"] == robot.slot
+                            && p.public["friction_wheels"] == 3
+                    });
+                    robot.friction_wheels = three.then_some(3);
+                }
+            }
+        }
         e.configure_sentries_2027(Some(&sentry), None)?;
         let mut sched = navigation::Scheduler::default();
         sched.setup(&e, &json!({"interval":2,"orders":orders,"seats":seats}))?;
@@ -357,13 +427,17 @@ impl Room {
         self.players_at_start = json!(self.players.iter().map(|p| &p.public).collect::<Vec<_>>());
         let driver = json!({"team":user.team(),"slot":user.public["slot"],"season":"2027","lineup":lineups[user.team()],"lineups":lineups,"modes":modes,"players":self.players_at_start});
         let init = e.dynamic_snapshot();
-        let meta = json!({"season":"2027","map":"rmuc2027","match_id":self.id,"dt":0.05,"seed":42,"duration":420,"api_version":3,"engine":"rust","rules":rules()["rules_profile"],"teams":teams,"player_terrain":true,"lineups":deployments,"skins":skins,"driver":driver,"engine_hash":init["engine_hash"],"rules_hash":init["rules_hash"],"sentry_modes":sentry});
+        let meta = json!({"season":"2027","map":self.map(),"match_id":self.id,"dt":0.05,"seed":42,"duration":duration,"api_version":3,"engine":"rust","rules":e.rules_profile(),"teams":teams,"player_terrain":true,"lineups":deployments,"skins":skins,"driver":driver,"engine_hash":init["engine_hash"],"rules_hash":init["rules_hash"],"sentry_modes":sentry});
+        let mut meta = meta;
+        if let Some(s) = series { meta["rmul_series"] = s.clone(); }
+        self.league_pauses = ["red","blue"].map(|side| series.and_then(|s|s["pauses"][side].as_u64()).unwrap_or(0));
         let credentials = json!({"ok":true,"match_id":self.id,"player_id":user.token});
         self.log.clear();
         self.orders.clear();
         self.sequence = 0;
         self.busy = true;
         self.stage = 0;
+        self.technical_pause = None;
         self.tick = 0;
         self.stop = false;
         self.sample = 0;
@@ -393,6 +467,13 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         json!({"type":"static","state":{"frame":base,"match_id":meta["match_id"]}}).to_string(),
     );
     let mut frame = e.dynamic_snapshot();
+    let profiles = if e.court.name == RMUL_MAP {
+        // RMUL 2027 table 3-4, before choices are locked for the whole game.
+        json!({
+            "infantry_chassis":{"power":{"hp":300,"power_w":90},"hp":{"hp":350,"power_w":75}},
+            "infantry_weapon":{"burst":{"max_heat":230,"cooling":14},"cooling":{"max_heat":88,"cooling":24}}
+        })
+    } else { DATA["profiles"].clone() };
     let mut sight = navigation::pilot::Sight::new(&base["court"]);
     let mut log = Recording::new(&meta, &base, &frame)
         .map_err(|e| eprintln!("Replay: {e}"))
@@ -424,12 +505,19 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         }
         let mut paused = !room.lan && room.players[0].paused;
         let loaded = room.players.iter().all(|p| p.loaded);
-        let duration = match room.stage {
+        let league = room.league;
+        let stage_ticks = |stage| match stage {
+            0 if league => 180 * 20,
             0 => 286 + 48 * e.robots.len() as u64,
             1 => 300,
             _ => 100,
         };
+        let duration = stage_ticks(room.stage);
+        let technical = room.stage == 0 && room.technical_pause.as_ref().is_some_and(|(_,left)| *left>0);
         if room.stage < 3 && loaded && !paused {
+            if technical {
+                if let Some((_,left)) = &mut room.technical_pause { *left -= 1; }
+            }
             if elapsed >= duration
                 || room.stage == 0 && room.players.iter().all(|p| p.skip)
                 || room.stage == 1 && room.players.iter().all(|p| p.confirmed)
@@ -446,21 +534,22 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         }
         let stage = room.stage;
         let mut prematch = match stage {
-            0 => json!({"stage":"self_check","lineup":true,"profiles":DATA["profiles"]}),
+            0 => json!({"stage":"self_check","lineup":true,"profiles":profiles}),
             1 => {
-                json!({"stage":"self_check","lineup":false,"profiles":DATA["profiles"],"selection":room.players[0].profile})
+                json!({"stage":"self_check","lineup":false,"profiles":profiles,"selection":room.players[0].profile})
             }
             2 => json!({"stage":"countdown","sample":elapsed,"outside":!outside.is_empty()}),
             _ => V::Null,
         };
         if stage < 3 {
-            let ticks = match stage {
-                0 => 286 + 48 * e.robots.len() as u64,
-                1 => 300,
-                _ => 100,
-            };
+            let ticks = stage_ticks(stage);
             prematch["remaining"] = json!(ticks.saturating_sub(elapsed) as f64 / 20.);
             prematch["duration"] = json!(ticks as f64 / 20.);
+            if stage == 0 {
+                if let Some((team,ticks)) = &room.technical_pause {
+                    prematch["technical_pause"] = json!({"team":team,"remaining":*ticks as f64/20.});
+                }
+            }
         }
         let done = room.stop || e.status == "finished" || error.is_some();
         if done && e.status != "finished" {
@@ -547,8 +636,8 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             drop(room);
             return;
         }
-        if paused || !loaded || stage < 2 {
-            if loaded && !paused {
+        if paused || !loaded || stage < 2 || room.league && stage == 2 {
+            if loaded && !paused && !(stage == 0 && technical) {
                 elapsed += 1
             }
             drop(room);
@@ -557,7 +646,6 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         }
         let mut cmd = json!({"red":{},"blue":{}});
         let mut manual = cmd.clone();
-        let mut pilots = vec![];
         let mut has_input = false;
         for p in &mut room.players {
             let team = p.team().to_owned();
@@ -589,18 +677,8 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             if e.tick == 0 && !p.profile.is_null() {
                 action["profile"] = p.profile.clone()
             }
-            if navigation::pilot::balance_pilot(&p.public["model"]) {
-                pilots.push(format!("{team}-{slot}"))
-            }
             cmd[&team][&slot] = action;
             manual[&team][&slot] = V::Null;
-        }
-        if e.tick == 0 {
-            if pilots.len() == 1 {
-                cmd["jump_pilot"] = json!(pilots[0])
-            } else if pilots.len() > 1 {
-                cmd["jump_pilots"] = json!(pilots)
-            }
         }
         if stage == 2 {
             if has_input || !countdown.is_empty() {
@@ -631,11 +709,11 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                     .collect::<Vec<_>>())
             }
             cmd["player_field"] = json!(true);
-            cmd["player_pickup_lift"] = json!(true);
-            cmd["step_base_armor"] = json!(true);
-            // Initializes both radar stations. Each recipient still gets only
-            // their own team's projected station, independently of the host.
-            cmd["player_armor"] = meta["driver"]["team"].clone();
+            if !room.league {
+                cmd["player_pickup_lift"] = json!(true);
+                cmd["step_base_armor"] = json!(true);
+                cmd["player_armor"] = meta["driver"]["team"].clone();
+            }
             if !countdown.is_empty() {
                 cmd["countdown_actions"] = json!(std::mem::take(&mut countdown))
             }
@@ -647,7 +725,9 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             cmd["commander"] = json!(std::mem::take(&mut room.orders))
         }
         drop(room);
-        e.command_ai_hangars(&meta["driver"]["modes"], &mut cmd);
+        if e.court.name != RMUL_MAP {
+            e.command_ai_hangars(&meta["driver"]["modes"], &mut cmd);
+        }
         let mut patrols = vec![];
         if !destinations.is_empty() {
             if let Ok(plan) = scheduler.plan(&e, workers) {
@@ -848,17 +928,19 @@ fn process(app: &Shared, path: &str, q: &V) -> Result<V, String> {
         if room.busy {
             return Err("本局已开始，请等下一局".into());
         }
+        let league = requested_map(q)?;
         if q["season"] != "2027"
             || !q["lineup"].is_object()
             || !q["slot"].is_u64()
             || !SIDES.contains(&q["team"].as_str().unwrap_or(""))
-            || !rules()["roles"][q["slot"].to_string()].is_string()
+            || !playable(league, &q["slot"])
         {
             return Err("无效机位或型号".into());
         }
-        room.players = vec![Seat::new(
-            json!({"team":q["team"],"slot":q["slot"],"model":q["lineup"][q["slot"].to_string()],"name":"本地玩家"}),
-        )];
+        room.league = league;
+        let mut public = json!({"team":q["team"],"slot":q["slot"],"model":q["lineup"][q["slot"].to_string()],"name":"本地玩家"});
+        set_crew(&mut public, &q["crew"]);
+        room.players = vec![Seat::new(public)];
         return room.begin(app, q);
     }
     if path == "drive/control" || path == "drive/input" {
@@ -927,8 +1009,13 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
     }
     match path {
         "lan/join" => {
+            let league = requested_map(q)?;
+            if (!room.players.is_empty() || room.cloud.has_creator()) && league != room.league {
+                return Err("房间赛制已更换，请刷新后重试".into());
+            }
             let name = q["name"].as_str().unwrap_or("").trim();
             if name.is_empty()
+                || !playable(league, &q["slot"])
                 || name.chars().count() > 16
                 || name.chars().any(char::is_control)
                 || !legal(
@@ -945,9 +1032,11 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
                 return Err("机位已被占用".into());
             }
             let mut v = json!({"team":q["team"],"slot":q["slot"],"model":q["model"],"name":name});
-            if q["model"] == 2771 && q["friction_wheels"] == 3 {
+            set_crew(&mut v, &q["crew"]);
+            if (q["model"] == 2771 || q["model"] == 305) && q["friction_wheels"] == 3 {
                 v["friction_wheels"] = json!(3);
             }
+            room.league = league;
             let k = match i {
                 Some(k) => {
                     room.players[k].public = v;
@@ -988,7 +1077,8 @@ async fn api(State(app): State<Shared>, Path(path): Path<String>, Json(q): Json<
             .unwrap_or_else(|e| Err(e.to_string())),
     )
 }
-async fn info(State(app): State<Shared>, Path(path): Path<String>) -> Response {
+async fn info(State(app): State<Shared>, Path(path): Path<String>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>) -> Response {
     match path.as_str() {
         "health" => {
             let mut h = DATA["health"].clone();
@@ -1000,6 +1090,10 @@ async fn info(State(app): State<Shared>, Path(path): Path<String>) -> Response {
         "lan/room" if app.lan => Json(net::presence(&app)).into_response(),
         "lan/client" if app.lan => Json(net::client()).into_response(),
         "drive/models" | "custom-models" => Json(DATA[&path].clone()).into_response(),
+        "court-preview" if params.get("map").is_some_and(|v| v == RMUL_MAP) => {
+            reply(Engine::new_with_terrain(42, RMUL_SECONDS as f64, RMUL_MAP, None, None, true)
+                .map(|e| json!({"frame":e.snapshot()})))
+        }
         "court-preview" => Json(app.preview.clone()).into_response(),
         "matches" | "replays" if !app.lan => history::list(path == "replays").await,
         _ => StatusCode::NOT_FOUND.into_response(),

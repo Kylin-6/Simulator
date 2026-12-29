@@ -149,11 +149,30 @@ test('the judged plate hit replaces the generic contact, without hiding other im
 const mediaModule=compile('media',{'./audioPlaylist':playlist,'./killAnnouncements':killAnnouncements,'./strategyIdentity':identity});
 test('every match event recording ships with the app',()=>{
  const dir=path.join(__dirname,'../frontend/public');
- assert.equal(Object.keys(mediaModule.MATCH_CUES).length,20);
+ assert.equal(Object.keys(mediaModule.MATCH_CUES).length,17);
  for(const [cue,def] of Object.entries(mediaModule.MATCH_CUES)){
   assert.ok(def.url.startsWith('/assets/audio/match/'),cue+' is outside the match folder: '+def.url);
   assert.ok(fs.existsSync(path.join(dir,def.url)),cue+' has no shipped file: '+def.url);
   assert.ok(def.gain>0&&def.gap>0&&def.send>=0,cue+' has an unusable playback setup');
+ }
+});
+test('the national broadcast clips are short mono PCM effects with headroom',()=>{
+ const match=mediaModule.MATCH_CUES,speech=killAnnouncements.KILL_CUES;
+ for(const [cue,ms] of [[match['dart-open'],2160],[match['dart-terminal-hit'],1550],[match['outpost-destroyed'],1070],
+                       [speech['double-kill'],1520],[speech['triple-kill'],1600]]){
+  const wav=fs.readFileSync(path.join(__dirname,'../frontend/public',cue.url));
+  assert.equal(wav.toString('ascii',0,4),'RIFF');
+  assert.equal(wav.toString('ascii',8,16),'WAVEfmt ');
+  assert.equal(wav.readUInt16LE(20),1);
+  assert.equal(wav.readUInt16LE(22),1);
+  assert.equal(wav.readUInt32LE(24),24000);
+  assert.equal(wav.readUInt16LE(34),16);
+  assert.equal(wav.toString('ascii',36,40),'data');
+  assert.equal(wav.readUInt32LE(40),ms*48);
+  assert.equal(wav.length,44+ms*48);
+  let peak=0;
+  for(let i=44;i<wav.length;i+=2)peak=Math.max(peak,Math.abs(wav.readInt16LE(i)));
+  assert.ok(peak>8192&&peak<30000,cue.url+' peak '+peak);
  }
 });
 test('each event picks the clip for its rule, and events without one stay synthesised',()=>{
@@ -167,20 +186,51 @@ test('each event picks the clip for its rule, and events without one stay synthe
  assert.equal(cue({type:'base_armor_opened',reason:'enemy_fortress'}),'base-open');
  assert.equal(cue({type:'outpost_destroyed'}),'outpost-destroyed');
  assert.equal(cue({type:'rune_activated',mode:'attack'}),'rune-activated');
- // Capture is full control; partial control and losing the point are not an announcement.
- assert.equal(cue({type:'control_changed',control:'full'}),'outpost-captured');
- assert.equal(cue({type:'control_changed',control:'partial'}),null);
- assert.equal(cue({type:'control_changed',control:'none'}),null);
+ assert.equal(cue({type:'control_changed',control:'full',position:'blue_outpost'}),'outpost-captured');
+ assert.equal(cue({type:'control_changed',control:'full',position:'red_base'}),null);
+ assert.equal(cue({type:'control_changed',control:'temporary',position:'red_outpost',previous_control:'full',previous:'blue'}),null);
+ assert.equal(cue({type:'control_changed',control:'temporary',position:'red_outpost',previous_control:'full',previous:'red'}),'base-shield-off');
  assert.equal(cue({type:'finish',reason:'stopped'}),null);
  assert.equal(cue({type:'dart_launch'}),'dart-launch');
  assert.equal(cue({type:'dart_hit'}),'dart-hit');
+ assert.equal(cue({type:'dart_hit',target:'terminal_moving'}),'dart-terminal-hit');
+ for(const target of ['outpost','fixed','random_fixed','random_moving'])assert.equal(cue({type:'dart_hit',target}),'dart-hit');
+ assert.equal(cue({type:'dart_open'}),null);
+ assert.equal(cue({type:'dart_switch'}),null);
  assert.equal(cue({type:'dart_miss'}),null);
- assert.equal(cue({type:'drone_strike',valid:true}),'dart-launch');
- assert.equal(cue({type:'drone_hit'}),'dart-hit');
- assert.equal(cue({type:'ammo_purchase'}),'ore-exchange');
- assert.equal(cue({type:'remote_heal'}),'ore-exchange');
+ assert.equal(cue({type:'assembly_success'}),'field-notice');
+ assert.equal(cue({type:'radar_double'}),'field-notice');
+ for(const type of ['drone_strike','drone_hit','ammo_purchase','remote_heal','ammo_delivered'])assert.equal(cue({type}),null);
  assert.equal(cue({type:'aerial_support'}),'airsupport');
  for(const type of ['shot','hit','impact','collision','outpost_hit','base_hit','level_up','respawn'])assert.equal(cue({type}),null,type+' must stay synthesised');
+});
+test('the firing window plays on the actual gate transition, including frames without events',async()=>{
+ const frame=(tick,phase)=>({tick,season:'2027',darts:{red:{phase},blue:{phase:'closed'}}});
+ const opening=frame(20,'opening'),open=frame(21,'open');
+ const command={type:'dart_open',tick:1,team:'red'};
+ assert.equal(audibleEvents([command],frame(0,'closed'),opening).length,1);
+ const batch=[],sounds=audibleEvents(batch,opening,open);
+ assert.equal(batch.length,0);assert.equal(sounds.length,1);
+ assert.equal(sounds[0].team,'red');assert.equal(mediaModule.matchCueOf(sounds[0]),'dart-open');
+ assert.equal(audibleEvents([],null,open).length,0);
+ assert.equal(audibleEvents([],open,frame(22,'open')).length,0);
+ assert.equal(audibleEvents([],opening,frame(19,'open')).length,0);
+ const a=harness();await a.enable();await flush();
+ const before=a.context.sources.length;
+ a.voices=Array(44).fill(a.context.currentTime+1);
+ for(const e of [command,...sounds,...sounds,{type:'dart_launch'},{type:'dart_hit',target:'terminal_moving'}])a.play(e,open);
+ assert.deepEqual(a.context.sources.slice(before).map(n=>n.buffer.url),['dart-open.wav','dart-launch.mp3','dart-terminal-hit.wav'].map(s=>'/assets/audio/match/'+s));
+});
+test('the building sample is decoded once and replaces only the matching outpost impact',async()=>{
+ const fetches=[];
+ const a=harness(async url=>{fetches.push(url);return {ok:true,arrayBuffer:async()=>({url})};});
+ await a.enable();await flush();
+ assert.equal(fetches.filter(u=>u.endsWith('/structure-destroyed.wav')).length,1);
+ assert.equal(a.matchBuffers.get('base-destroyed'),a.matchBuffers.get('outpost-destroyed'));
+ const hit={type:'outpost_hit',target_team:'red',team:'blue',x:2,y:3,tick:8};
+ const boom={type:'outpost_destroyed',team:'red',tick:8};
+ const other={...hit,target_team:'blue',team:'red'},earlier={...hit,tick:7};
+ assert.deepEqual(audibleEvents([earlier,hit,{...hit,type:'impact'},boom,other]),[earlier,boom,other]);
 });
 test('a destroyed base booms first and hands over to the end cue',async()=>{
  const a=harness();await a.enable();await flush();
@@ -188,7 +238,7 @@ test('a destroyed base booms first and hands over to the end cue',async()=>{
  a.play({type:'finish',reason:'base_destroyed',tick:1});
  const added=a.context.sources.slice(before);
  assert.equal(added.length,2,'the boom and the end cue');
- assert.equal(added[0].buffer.url,'/assets/audio/match/base-destroyed.mp3');
+ assert.equal(added[0].buffer.url,'/assets/audio/match/structure-destroyed.wav');
  assert.equal(added[1].buffer.url,'/assets/audio/match/game-finish.mp3');
  assert.ok(added[1].started.at-added[0].started.at>1,'the end cue waits for the boom to land');
  // A timeout has no boom to wait for: the end cue plays on its own. The clock moves on first, or the
@@ -198,22 +248,79 @@ test('a destroyed base booms first and hands over to the end cue',async()=>{
  a.play({type:'finish',reason:'timeout',tick:2});
  assert.deepEqual(a.context.sources.slice(solo).map(s=>s.buffer.url),['/assets/audio/match/game-finish.mp3']);
 });
-test('a multi-kill plays its recorded sting under the announcer line',async()=>{
- for(const [cue,file] of [['first-blood','kill-1'],['double-kill','kill-2'],['triple-kill','kill-3'],['quadra-kill','kill-4'],['penta-kill','kill-5']]){
+test('streaks have one spoken line, with no second voice from the match folder',async()=>{
+ for(const cue of Object.keys(killAnnouncements.KILL_CUES)){
   // A fresh player per cue: announcements serialize behind the previous voice line.
   const a=harness();await a.enable();await flush();
   const before=a.context.sources.length;
   a.announce(announcement(cue),()=>{});await flush();
   const urls=a.context.sources.slice(before).map(s=>s.buffer?.url);
-  assert.ok(urls.includes('/assets/audio/match/'+file+'.mp3'),cue+' played no sting: '+urls.join());
-  // The voice line still plays: only the sting is added.
-  assert.ok(urls.some(url=>String(url).includes('/announcer/')),cue+' lost its voice line');
+  assert.deepEqual(urls,[killAnnouncements.KILL_CUES[cue].url]);
  }
- // An ace is voice-only, so it must not borrow a streak sting.
- const solo=harness();await solo.enable();await flush();
- const before=solo.context.sources.length;
- solo.announce(announcement('aced'),()=>{});await flush();
- assert.ok(solo.context.sources.slice(before).every(s=>!String(s.buffer?.url||'').includes('/match/kill-')));
+});
+test('assembly and radar play the captured field notice once per burst and keep a decode fallback',async()=>{
+ const a=harness();await a.enable();await flush();
+ const before=a.context.sources.length;
+ a.play({type:'assembly_success',tick:90});a.play({type:'radar_double',tick:90});
+ a.context.advance(.8);a.play({type:'radar_double',tick:106});
+ assert.deepEqual(a.context.sources.slice(before).map(n=>n.buffer.url),Array(2).fill('/assets/audio/match/field-notice.wav'));
+ const b=harness(async()=>({ok:false}));await b.enable();await flush();
+ for(const type of ['assembly_success','radar_double']){
+  const count=b.context.oscillators.length;b.play({type,tick:90});assert.ok(b.context.oscillators.length>count);
+ }
+});
+test('a drone uses the physical impact, never a second dart cue',async()=>{
+ const a=harness();await a.enable();await flush();
+ const before=a.context.sources.length;
+ for(const valid of [true,false])a.play({type:'drone_strike',valid,tick:10,drone:'red-6-d1'});
+ a.play({type:'drone_hit',tick:10,drone:'red-6-d1'});
+ assert.equal(a.context.sources.length,before);
+ a.play({type:'base_hit',tick:10,x:10,y:1,z:1.2,damage:100,drone:'red-6-d1'});
+ assert.ok(a.context.sources.length>before);
+ assert.ok(a.context.sources.slice(before).every(n=>!n.buffer.url));
+});
+test('a remote order and its eventual delivery have separate feedback, with no ore sound',async()=>{
+ const a=harness();await a.enable();await flush();
+ for(const type of ['ammo_purchase','ammo_delivered','remote_heal_ordered','remote_heal']){
+  const n=a.context.oscillators.length;a.play({type,tick:40,remote:true});
+  assert.ok(a.context.oscillators.length>n,type);a.context.advance(6);
+ }
+ assert.ok(!a.context.sources.some(n=>n.buffer?.url?.endsWith('ore-exchange.mp3')));
+});
+test('2027 shield loss follows original outpost control, not every outpost explosion',async()=>{
+ const a=harness();await a.enable();await flush();
+ const before=a.context.sources.length,frame={season:'2027'};
+ const lost={type:'control_changed',position:'red_outpost',team:'blue',previous:'red',previous_control:'full',control:'temporary',tick:24};
+ a.play(lost,frame);
+ a.context.advance(8);
+ a.play({type:'outpost_destroyed',team:'red',tick:184},frame);
+ const rebuilt={type:'outpost_rebuilt',tick:184,position:'red_outpost',team:'blue'};
+ const full={...lost,tick:184,previous:'blue',previous_control:'temporary',control:'full'};
+ const batch=[rebuilt,full];const list=audibleEvents(batch);
+ assert.equal(list.length,1);assert.equal(list[0],full);assert.equal(batch.length,2);
+ assert.equal(audibleEvents([rebuilt,{...full,tick:185}]).length,2);
+ for(const e of list)a.play(e,frame);
+ assert.deepEqual(a.context.sources.slice(before).map(n=>n.buffer.url),['base-shield-off.mp3','structure-destroyed.wav','outpost-captured.mp3'].map(n=>'/assets/audio/match/'+n));
+});
+test('each deployed drone moves its own rotor sound away from the hangar',async()=>{
+ const a=harness();await a.enable();
+ const d={id:'red-6-d1',state:'flying',x:5,y:4,z:2,vx:0,vy:0,vz:0,power_w:180};
+ const other={...d,id:'red-6-d2',x:20,power_w:450};
+ const frame={status:'running',court:{width:28,height:16},robots:[{id:'red-6',role:'aerial',x:0,y:0,z:0,drones:[d,other]}]};
+ a.drones(frame);assert.equal(a.diagnostics.drones,2);
+ const left=a.rotorVoices.get(d.id),right=a.rotorVoices.get(other.id);
+ assert.equal(left.panner.positionX.value,-9);assert.equal(right.panner.positionX.value,6);
+ assert.ok(left.oscillators[0].frequency.value<right.oscillators[0].frequency.value);
+ d.state='down';other.x=21;a.drones(frame);
+ assert.equal(a.diagnostics.drones,1);assert.equal(right.panner.positionX.value,7);assert.ok(left.noise.stopped>0);
+ other.state='docked';a.drones(frame);assert.equal(a.diagnostics.drones,0);
+});
+test('the effects slider controls the announcer even during speech',async()=>{
+ const a=harness();a.setEffectsVolume(.5);await a.enable();await flush();
+ assert.equal(a.announcementBus.gain.value,.325);
+ a.announce(announcement('first-blood'),()=>{});a.setEffectsVolume(0);
+ assert.equal(a.announcementBus.gain.value,0);
+ a.setEffectsVolume(1);assert.equal(a.announcementBus.gain.value,.65);
 });
 test('the end of a match plays one recorded cue, not the old theme over it',async()=>{
  const a=harness();await a.enable();await flush();
@@ -226,7 +333,7 @@ test('the end of a match plays one recorded cue, not the old theme over it',asyn
  const cancel=a.victory({reason:'base_destroyed',winner:'red',tick:9000},()=>results++);
  await flush();
  const added=a.context.sources.slice(before);
- assert.deepEqual(added.map(s=>s.buffer.url),['/assets/audio/match/base-destroyed.mp3','/assets/audio/match/game-finish.mp3']);
+ assert.deepEqual(added.map(s=>s.buffer.url),['/assets/audio/match/structure-destroyed.wav','/assets/audio/match/game-finish.mp3']);
  assert.ok(!added.some(s=>String(s.buffer.url).includes('victory')),'the old victory theme must not start under the end cue');
  const end=added[1];
  assert.equal(end.stopped,undefined);
@@ -348,12 +455,12 @@ test('the base armour opening plays the plate recording on the plates, not a sec
  assert.ok(added[0].started.offset>=.5,`started at ${added[0].started.offset} s into the clip`);
  assert.ok(added[0].stopped-added[0].started.at<6,`the plate recording runs ${(added[0].stopped-added[0].started.at).toFixed(1)} s`);
 });
-test('a destroyed outpost plays its own boom, then the base shield going down',async()=>{
+test('a 2026 outpost plays its own boom, then the base shield going down',async()=>{
  const a=harness();await a.enable();await flush();
  const before=a.context.sources.length;
- a.play({type:'outpost_destroyed',tick:11,team:'blue',by:'red-3'});
+ a.play({type:'outpost_destroyed',tick:11,team:'blue',by:'red-3'},{season:'2026'});
  const added=a.context.sources.slice(before);
- assert.deepEqual(added.map(s=>s.buffer.url),['/assets/audio/match/outpost-destroyed.mp3','/assets/audio/match/base-shield-off.mp3']);
+ assert.deepEqual(added.map(s=>s.buffer.url),['/assets/audio/match/structure-destroyed.wav','/assets/audio/match/base-shield-off.mp3']);
  // The boom owns the instant; the sweep follows it rather than stacking on it.
  assert.ok(added[1].started.at-added[0].started.at>.5,'the two recordings are not layered on one instant');
 });
@@ -736,6 +843,7 @@ test('the launcher needs no match mixer and effects gain is independent of music
  a.setEffectsVolume(.5);assert.equal(a.interfaceGain.gain.value,gain*.5);
  await a.enable();const music=a.music.gain.value;
  assert.equal(a.bus.gain.value,.29);assert.equal(a.wet.gain.value,.17);
+ assert.equal(a.roomInput.connections[0],a.wet,'the effects control must mute the reverb tail');
  a.setEffectsVolume(0);a.ui('confirm');
  assert.equal(a.diagnostics.interfaceSounds,1);
  for(const node of [a.bus,a.wet,a.stageGain,a.interfaceGain])assert.equal(node.gain.value,0);

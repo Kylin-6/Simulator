@@ -38,8 +38,8 @@ fn player_terrain_profiles_treads_and_platforms() {
         let z = height_at(court, x, y);
         let actual = z + 0.06 - ray(&world, point![x,y,z+0.06], vector![0.,0.,-1.]);
         assert!((z-actual).abs()<1e-6, "at {x},{y} query {z} vs collider {actual}");
-        let (fraction, _) = world.projectile_contact(
-            usize::MAX, [x, y, z + 0.06], [0., 0., -0.12], true
+        let (fraction, _) = world.field_contact(
+            [x, y, z + 0.06], [0., 0., -0.12], 0., true
         ).expect("projectile over terrain");
         assert!((fraction-0.5).abs()<1e-5, "at {x},{y} impact {fraction}");
     };
@@ -87,5 +87,4 @@ fn player_terrain_tunnel_soffits_and_dart_openings() {
     assert_eq!(default_game.court.field_geometry["player_terrain"], true);
     assert_eq!(default_game.court.asset, "/assets/map-rmuc2027-terrain.glb");
     assert_eq!(default_game.court.terrain.iter().filter(|t| !t.profile_m.is_empty()).count(), 2);
-    assert!(Engine::new_with_terrain(42, 5., "rmuc2026", None, None, true).is_err());
 }

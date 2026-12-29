@@ -226,15 +226,6 @@ export function dress(id,node,material,doc,three=false){
   }
   // Flush cover hardware inside the existing deck and sensor batches.
   if(material===alloy){
-    if(id===305&&node==='Chassis_CAD')for(const s of sides){
-      const cx=s*105;
-      for(const z of sides)for(const x of sides)socket(cx+56*x,358.5,z*82);
-      for(const z of sides){
-        box(cx,359,z*59,86,1.35,26,0x20232d);
-        for(let j=-4;j<=4;j++)add(new T.PlaneGeometry(3,18).rotateX(-Math.PI/2),0x0c0f16,cx+8*j,359.9,z*59);
-      }
-      box(cx,358.9,0,3,1,88,0x20232d);
-    }
     if(id===2733&&node==='Turret_CAD'){
       for(const s of sides){
         box(-127,248.7,88*s,112,1.6,78,0x20232d);

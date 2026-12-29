@@ -1,10 +1,10 @@
 import {useCallback,useEffect,useRef,useState,type CSSProperties} from 'react';
 import {CourtScene} from './CourtScene';
-import {ControlScore} from './ControlScore';
+import {WatchScore} from './LeagueHud';
 import {applySkins} from './customModels';
 import {liveSnapshotFeed,subscribeSnapshots,type PaceMark} from './liveSnapshot';
 import {applyPlayerModels,clock,roleTitle,teamTitle} from './player/formation';
-import {PLAYER_TEAM_NAMES,type CameraMode,type Frame,type RenderFeed} from './types';
+import {PLAYER_TEAM_NAMES,isLeague,formatControl,type CameraMode,type Frame,type RenderFeed} from './types';
 import {GhostCamera} from './ghostCamera';
 import {touch} from './mobile/device';
 import {Hold,LookPad,Stick} from './mobile/TouchControls';
@@ -85,10 +85,10 @@ export default function HostWatch({match,onExit,thresholds}:{match:string;onExit
         const next=Number(e.target.value);gimbal.current.side=next;setSide(next);
       }}>{sideNames.map((label,i)=><option key={label} value={i}>{label}</option>)}</select>}
       <small role="status">{ended||(!online?'正在连接战场':ready?'实况画面':'正在加载场地')}</small>
-      {frame&&<div className="watch-score">
-        <b>{PLAYER_TEAM_NAMES.red}　{Math.round(frame.bases.red.hp)}</b>
-        <strong>{stage?(stage.stage==='countdown'?'倒计时 ':'自检 ')+Math.ceil(stage.remaining):clock(Math.ceil(frame.remaining))}</strong>
-        <b>{Math.round(frame.bases.blue.hp)}　{PLAYER_TEAM_NAMES.blue}</b>
+      {frame&&(stage||!isLeague(frame))&&<div className="watch-score">
+        <b>{PLAYER_TEAM_NAMES.red}　{isLeague(frame)?formatControl(frame.teams.red.control):Math.round(frame.bases.red.hp)}</b>
+        <strong>{stage?(stage.stage==='countdown'?'倒计时 ':stage.lineup?'准备 ':'自检 ')+Math.ceil(stage.remaining):clock(Math.ceil(frame.remaining))}</strong>
+        <b>{isLeague(frame)?formatControl(frame.teams.blue.control):Math.round(frame.bases.blue.hp)}　{PLAYER_TEAM_NAMES.blue}</b>
       </div>}
       {document.fullscreenEnabled&&<button onClick={()=>void (full?document.exitFullscreen():section.current!.requestFullscreen()).catch(noop)}>{full?'退出全屏':'全屏'}</button>}
       {onExit&&<button className="watch-exit" onClick={onExit}>返回房间</button>}
@@ -97,7 +97,7 @@ export default function HostWatch({match,onExit,thresholds}:{match:string;onExit
       style={{'--operator-scale':scale,'--instrument-scale':scale,'--hud-zoom':scale} as CSSProperties}>
       {frame&&<CourtScene frame={frame} feed={feed} mode={mode} selected={selected} pilot={fpv?.id}
         onSelect={mode==='ghost'||fpv?noop:setFocus} onCanvas={mount} onRender={noop} onReady={onReady}/>}
-      {frame&&!stage&&<ControlScore frame={frame}/>}
+      {frame&&!stage&&<WatchScore frame={frame}/>}
       {frame&&fpv&&ready&&online&&!ended&&(air?
         <div className={'command-station '+fpv.team}><div className="command-gimbal">
           <GimbalInstruments frame={frame} hangar={fpv} side={side} gimbal={gimbal.current}

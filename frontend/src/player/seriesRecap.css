@@ -1,0 +1,8 @@
+.drive-recap .league-recap{margin:0 auto 12px;width:min(440px,80vw);font-size:15px}
+.drive-recap .league-recap>strong{display:block;font-size:21px;letter-spacing:.05em}
+.drive-recap .league-recap p{margin:7px 0;font-size:15px}
+.drive-recap .league-recap details{margin:10px 0}
+.drive-recap .league-recap summary{cursor:pointer;color:#d1c3ff;padding:6px}
+.drive-recap .league-recap label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:5px 0}
+.drive-recap .league-recap select{padding:5px;color:#fff;background:#231d38;border:1px solid #655784}
+.drive-recap .league-recap button{width:100%;justify-content:center}

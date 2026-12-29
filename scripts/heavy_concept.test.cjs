@@ -50,6 +50,30 @@ async function makeRig(team='red'){
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const close=(a,b)=>assert.ok(a.distanceTo(b)<1e-5,JSON.stringify({actual:a,expected:b}));
 const visibleUnits=rig=>[...rig.cargo,rig.held].filter(x=>x.visible).length;
+test('both front seats on each heavy have a real post inside the open end, clear of the blind cap',async()=>{
+  for(const [asset,x,y,z] of [[HEAVY_CONCEPT,.225,.342,.22],[modules['./heavyConcept'].HEAVY_DUAL,.198,.356,.108]]){
+    const root=await load(asset);
+    root.updateMatrixWorld(true);
+    const fixed=root.getObjectByName('Chassis').children.filter(o=>o.isMesh);
+    for(const sign of [-1,1]){
+      const at=v(x,y,z*sign);
+      const surface=(offset,dir)=>new T.Raycaster(at.clone().add(offset),dir,0,.13).intersectObjects(fixed,false)[0]?.point;
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4,d=v(Math.cos(a),0,Math.sin(a));
+        const top=r=>surface(d.clone().multiplyScalar(r).add(v(0,.11)),v(0,-1))?.y-y;
+        assert.ok(Math.abs(top(.03))<.0001,'bearing face');
+        const tapered=asset===HEAVY_CONCEPT;
+        assert.ok(Math.abs(top(tapered?.005:.0135)-.098)<.001,'tip below the 100 mm blind end');
+        for(const h of [.01,.05,.09]){
+          const p=surface(d.clone().multiplyScalar(.026).add(v(0,h)),d.clone().negate());
+          const r=p?.distanceTo(at.clone().add(v(0,h)));
+          const radius=.018-(tapered?Math.max(0,h-.024)*.1:0);
+          assert.ok(r>radius-.001&&r<radius+.0001,JSON.stringify({asset,sign,i,h,r}));
+        }
+      }
+    }
+  }
+});
 const court={width:28,height:15,terrain:[],field_geometry:{fixtures:[
   {kind:'workbench',team:'red',point:[.425,12.825],yaw:0,size_m:[.75,.45],top_m:.4},
   {kind:'workbench',team:'blue',point:[27.575,2.175],yaw:Math.PI,size_m:[.75,.45],top_m:.4}
@@ -231,8 +255,13 @@ test('both heavy rigs have a continuous open sleeve from fork tips to detector',
       for(const side of [-1,1])for(const x of [-.016,.016]){
         const start=wheel.localToWorld(v(x,.014,side*.015));
         const dir=v(0,0,side).transformDirection(wheel.matrixWorld);
-        const hit=new T.Raycaster(start,dir,0,.003).intersectObjects(fixed,false);
-        assert.ok(hit.length,JSON.stringify({url,j,side,x}));
+        // The assembled motor end puts the two 4 mm cheeks at ±23.6 mm.
+        const inner=new T.Raycaster(start,dir,0,.014).intersectObjects(fixed,false)[0];
+        const outside=wheel.localToWorld(v(x,.014,side*.031));
+        const outer=new T.Raycaster(outside,dir.clone().negate(),0,.008).intersectObjects(fixed,false)[0];
+        assert.ok(inner&&outer,JSON.stringify({url,j,side,x}));
+        assert.ok(Math.abs(.015+inner.distance-.0236)<.0001,'inner plate datum');
+        assert.ok(Math.abs(outer.point.distanceTo(inner.point)-.004)<.0001,'plate thickness');
       }
     }
     for(let mm=49.5;mm<137;mm++){
@@ -412,6 +441,49 @@ test('level 3 explicit arm orders keep the seated grip during interpolation',asy
   }
   head.dispose();
 });
+test('a seated H01 keeps the pin during the one-tick P error and releases before driving away',async()=>{
+  const rig=await makeRig(),head=modules['./techCore'].createTechCore('red');
+  const manual={...armRobot,arm_mode:'manual'};
+  const at=(time,error,done=false)=>({...sample(assembly(liftPose,{difficulty:3,lifted:.1,
+    stage:done?'complete':'inserting',repeat_cooldown_s:done?5-time+.2:0,
+    requirements:{tip_tolerance_m:.015},cores:[{alignment:{position_error_m:error}}]}),manual),time});
+  for(const hz of [30,60,120]){
+    const chassis=rig.root.parent;
+    chassis.position.set(13.482540508546094-14,.551800030308546,6.992325559926785-7.5);
+    chassis.quaternion.set(-.031670737946457334,-.37748333360941816,.0337341448436508,.9248596134964026).normalize();
+    let previous=null,last=null;
+    for(let i=0;i<=hz;i++){
+      const time=i/hz,done=time>.2;
+      // The sample at the start of each 9 degree P stroke reports 28 mm.
+      const frame=at(time,time>.04&&time<.16 ? .028 : 0,done);
+      const r=done?{...manual,arm_mode:'stow'}:manual;
+      if(done)chassis.position.x-=1/hz;
+      head.update(frame,previous,1);
+      poseHeavyFrame(rig,frame,previous,r,manual,1,0,0,false,{red:head.unit});
+      if(!done)checkContact(rig,head.unit);
+      const [a,b]=pads(rig),local=chassis.worldToLocal(a.lerp(b,.5));
+      if(last&&time<=.26)close(local,last);
+      if(last&&done)assert.ok(local.distanceTo(last)*hz<3.5,'release jump at '+time);
+      previous=frame;last=local;
+    }
+  }
+  head.dispose();
+});
+test('a stopped H01 stays folded while aiming past the resetting housing',async()=>{
+  const rig=await makeRig(),head=modules['./techCore'].createTechCore('red');
+  const r={...armRobot,arm_mode:'stow'};
+  const frame=sample(assembly(liftPose,{stage:'complete',repeat_cooldown_s:2.1}),r);
+  const chassis=rig.root.parent,elbow=rig.root.getObjectByName('HCEndPitch');
+  // Pin centre in the chassis frame during the discharge stroke.
+  head.unit.position.set(.551-.075,.407,-.855);
+  const aim=1.3,pitch=.08;
+  poseHeavyFrame(rig,frame,null,r,r,1,aim,pitch,false,{red:head.unit});
+  const [a,b]=pads(rig),centre=chassis.worldToLocal(a.lerp(b,.5));
+  assert.ok(Math.hypot(centre.x,centre.z)<.45);
+  assert.ok(Math.abs(rig.shoulder.rotation.z+elbow.rotation.z-pitch)<1e-6);
+  assert.ok(Math.abs(rig.yaw.rotation.y-aim)<1e-6);
+  head.dispose();
+});
 test('level 4 follows the occupied pin through a flip even with a transient alignment error',async()=>{
   const rig=await makeRig(),head=modules['./techCore'].createTechCore('blue');
   rig.root.parent.position.set(13.265224312022797-14,.5531984609965226,7.171586721692486-7.5);
@@ -470,9 +542,47 @@ test('resource pickup stays on the field socket as the displayed chassis moves',
   }
 });
 
+test('H01 magazine, disk, chain and chamber draw from the same remaining stock',async()=>{
+  const rig=await makeRig(),beads=rig.root.getObjectByName('HCFeedRounds');
+  const round=rig.root.getObjectByName('HCRound'),m=new T.Matrix4();
+  const {hopperRounds,H01_HOPPER:h,H01_ROUND_RADIUS:r}=modules['./heavyFeed'];
+  assert.equal(2*r,.042);
+  assert.ok(beads.isInstancedMesh&&beads.geometry.index.count/3<=288);
+  assert.equal(beads.geometry,round.children[0].geometry);
+  assert.equal(beads.material,round.children[0].material);
+  assert.ok(beads.material.transparent&&beads.material.opacity>0&&beads.material.opacity<1);
+  const map=beads.material.normalMap;
+  assert.ok(map.generateMipmaps&&map.image.data.some((v,i)=>i%4===0&&v<110));
+  for(const launcher of ['locked','installed'])for(const ammo of [0,1,2,10,30,50,100,0]){
+    for(const age of [.01,.1,.15,1]){
+      pose(rig,{launcher,ammo,last_shot_time:1},{},1+age);
+      const displayed=beads.count+Number(round.visible);
+      if(ammo<=30)assert.equal(displayed,ammo);
+      else assert.ok(displayed<=ammo&&displayed>=hopperRounds.length+6);
+      let reserve=0;
+      for(let i=0;i<beads.count;i++){
+        beads.getMatrixAt(i,m);
+        const p=v().setFromMatrixPosition(m);
+        if(p.x<h.x||p.x>h.x+h.length||p.y<h.y||p.y>.23)continue;
+        close(p,hopperRounds[reserve++]);
+      }
+      if(ammo>=10)assert.ok(reserve>0);
+      if(ammo>=50)assert.equal(reserve,hopperRounds.length);
+    }
+  }
+  for(const [i,p] of hopperRounds.entries()){
+    const height=p.y-h.y;
+    assert.ok(height>=r-1e-6&&Math.abs(p.z)+r<=h.halfWidth&&p.x-r>=h.x&&p.x+r<=h.x+h.length);
+    assert.ok(Math.hypot(p.x-modules['./heavyFeed'].H01_PICKUP_X,p.z)>.023);
+    if(height>r+.001)assert.equal(hopperRounds.slice(0,i).filter(q=>q.y<p.y-.02&&q.distanceTo(p)<.043).length,2);
+  }
+  pose(rig,{alive:false,ammo:100});
+  assert.equal(beads.count,0);
+});
+
 test('H01 feed joins both pitch bearings and keeps white rounds behind the tool face',async()=>{
   const rig=await makeRig(),core=demoCore(),get=name=>rig.root.getObjectByName(name);
-  const {feedPoint,feedLengths}=modules['./heavyFeed'];
+  const {feedPoint,feedLengths,H01_ROUND_RADIUS}=modules['./heavyFeed'];
   const axes=['HCYaw','HCRootPitch','HCEndPitch'].map(get);
   const beads=get('HCFeedRounds'),round=get('HCRound'),matrix=new T.Matrix4();
   for(const m of [beads.material,round.children[0].material]){
@@ -495,10 +605,10 @@ test('H01 feed joins both pitch bearings and keeps white rounds behind the tool 
     for(let i=0;i<beads.count;i++){
       beads.getMatrixAt(i,matrix);
       const p=v().setFromMatrixPosition(matrix);
-      for(const q of points)assert.ok(p.distanceTo(q)>.0425,'round overlap at '+t);
+      for(const q of points)assert.ok(p.distanceTo(q)>=2*H01_ROUND_RADIUS-1e-6,'round overlap at '+t);
       points.push(p);
     }
-    if(t<20)assert.ok(get('HCConnector').worldToLocal(points[6].applyMatrix4(beads.matrixWorld)).x<-.02125);
+    if(t<20)assert.ok(get('HCConnector').worldToLocal(points[6].applyMatrix4(beads.matrixWorld)).x<-H01_ROUND_RADIUS);
   }
 });
 

@@ -1,4 +1,4 @@
-import {formatControl,frameSeason,type Frame,type Metadata,type MatchEvent} from './types';
+import {formatControl,frameSeason,type Drone,type Robot,type Frame,type Metadata,type MatchEvent} from './types';
 import {soundBuffer,type InterfaceCue} from './interactionSound';
 import {strategyDisplayName} from './strategyIdentity';
 import {MATCH_BODY,MUSIC,type BgmCue} from './audioPlaylist';
@@ -10,21 +10,22 @@ export function download(blob:Blob,name:string){const url=URL.createObjectURL(bl
 
 type Vec={x:number;y:number;z:number};
 const THROTTLE:Record<string,number>={'shot':.02,'shot-hero':.06,impact:.035,hit:.025,'hit-heavy':.05,collision:.07,base_hit:.05,outpost_hit:.05,overheat:.25,ammo_purchase:.1,unit_pickup:.1,level_up:.15,respawn:.1};
-const IMPORTANT=new Set(['destroy','explosion','finish','respawn','rune_activated','base_hit','outpost_hit','level_up']);
+const IMPORTANT=new Set(['destroy','explosion','finish','respawn','rune_activated','base_hit','outpost_hit','level_up',
+  'assembly_success','radar_double','outpost_destroyed','control_changed','base_armor_opened','own_destroy',
+  'dart_gate_open','dart_launch','dart_hit']);
 const rand=(a:number,b:number)=>a+Math.random()*(b-a);
 
-// Match sound effects. Unlike the rest of the court mix these are recordings — the referee's own event
-// cues — played in place of the synthesised voice for the event, with synthesis kept as the fallback
-// until the file has decoded. The launcher and drone events share the launch/hit pair. Full control of a position
-// plays the resource-island capture, and buying ammo or a remote heal plays the ore exchange.
+// Recorded events replace their procedural fallback once decoded. Spoken streaks
+// belong to the announcer queue only, including the legacy match/kill-* recordings.
 export type MatchCue='match-start'|'start-countdown'|'robot-destroyed'|'base-destroyed'|'game-finish'|'dead'|'base-open'|'base-shield-off'|'outpost-destroyed'|'rune-activated'|'outpost-captured'
-  |'dart-launch'|'dart-hit'|'airsupport'|'ore-exchange'|'kill-1'|'kill-2'|'kill-3'|'kill-4'|'kill-5';
+  |'dart-open'|'dart-launch'|'dart-hit'|'dart-terminal-hit'|'airsupport'|'field-notice';
+const structureSound='/assets/audio/match/structure-destroyed.wav';
 export const MATCH_CUES:Record<MatchCue,{url:string;gain:number;send:number;gap:number;trim?:{offset?:number;play:number;fade:number};then?:{cue:MatchCue;after:number}}>={
   'match-start':{url:'/assets/audio/match/match-start.wav',gain:1.14,send:0,gap:1},
   'start-countdown':{url:'/assets/audio/match/start-countdown.mp3',gain:1.2,send:0,gap:1},
   'robot-destroyed':{url:'/assets/audio/match/robot-destroyed.mp3',gain:1.05,send:.24,gap:.4},
   // The base explosion owns the moment; the end sting follows it instead of stacking on the boom.
-  'base-destroyed':{url:'/assets/audio/match/base-destroyed.mp3',gain:1.1,send:.3,gap:2,then:{cue:'game-finish',after:1.1}},
+  'base-destroyed':{url:structureSound,gain:1.05,send:.24,gap:2,then:{cue:'game-finish',after:1.1}},
   'game-finish':{url:'/assets/audio/match/game-finish.mp3',gain:.95,send:.3,gap:3},
   // The viewer's own robot went down: a personal alert, not a positional boom.
   dead:{url:'/assets/audio/match/dead.mp3',gain:.9,send:.12,gap:2.5},
@@ -33,29 +34,18 @@ export const MATCH_CUES:Record<MatchCue,{url:string;gain:number;send:number;gap:
   // full second of near silence. Starting it at that lead-in's end puts its hit on the plates instead
   // of a second after them; the tail is trimmed so the cue stays one moment, not a soundscape.
   'base-open':{url:'/assets/audio/match/base-open.mp3',gain:.95,send:.3,gap:3,trim:{offset:.85,play:4.6,fade:.8}},
-  // A base stops being untouchable when the outpost holding it up goes down — 2026 gates base damage
-  // on the outpost being alive, and in 2027 losing it costs the owner full control of the position and
-  // with it the defence buff. The boom owns the hit, so the sweep follows it.
-  'base-shield-off':{url:'/assets/audio/match/base-shield-off.mp3',gain:.9,send:.3,gap:3},
-  'outpost-destroyed':{url:'/assets/audio/match/outpost-destroyed.mp3',gain:1.05,send:.26,gap:1,then:{cue:'base-shield-off',after:.9}},
+  'base-shield-off':{url:'/assets/audio/match/base-shield-off.mp3',gain:.42,send:.16,gap:3},
+  'outpost-destroyed':{url:structureSound,gain:.94,send:.2,gap:1},
   'rune-activated':{url:'/assets/audio/match/rune-activated.mp3',gain:.9,send:.32,gap:1.2},
   'outpost-captured':{url:'/assets/audio/match/outpost-captured.mp3',gain:.9,send:.3,gap:1.2},
+  'dart-open':{url:'/assets/audio/match/dart-open.wav',gain:.8,send:.08,gap:.5},
   'dart-launch':{url:'/assets/audio/match/dart-launch.mp3',gain:.85,send:.22,gap:.6},
+  'dart-terminal-hit':{url:'/assets/audio/match/dart-terminal-hit.wav',gain:.92,send:.1,gap:.5},
   'dart-hit':{url:'/assets/audio/match/dart-hit.mp3',gain:.9,send:.26,gap:.6},
   airsupport:{url:'/assets/audio/match/airsupport.wav',gain:.85,send:.3,gap:6},
-  'ore-exchange':{url:'/assets/audio/match/ore-exchange.mp3',gain:.7,send:.18,gap:.5},
-  // Multi-kill stings play under the announcer's voice line for the same kill streak.
-  'kill-1':{url:'/assets/audio/match/kill-1.mp3',gain:.9,send:.2,gap:1.2},
-  'kill-2':{url:'/assets/audio/match/kill-2.mp3',gain:.9,send:.2,gap:1.2},
-  'kill-3':{url:'/assets/audio/match/kill-3.mp3',gain:.9,send:.2,gap:1.2},
-  'kill-4':{url:'/assets/audio/match/kill-4.mp3',gain:.9,send:.2,gap:1.2},
-  'kill-5':{url:'/assets/audio/match/kill-5.mp3',gain:.95,send:.2,gap:1.2},
+  'field-notice':{url:'/assets/audio/match/field-notice.wav',gain:.62,send:.08,gap:.35},
 };
-// The recorded sting for each kill streak, so the voice line and the effect land together.
-export const MULTI_KILL_FX:Partial<Record<KillCue,MatchCue>>={'first-blood':'kill-1','double-kill':'kill-2','triple-kill':'kill-3','quadra-kill':'kill-4','penta-kill':'kill-5'};
-// `aerial_support` and `own_destroy` are not engine events: 2027 reports the aerial robot only through
-// `support_active` in the frame, and "my robot died" is a matter of which robot the viewer is watching,
-// so the app synthesises both.
+// The player derives aerial_support and own_destroy from flight state and seat.
 export function matchCueOf(e:MatchEvent):MatchCue|null{
   switch(e.type){
     case 'destroy':return 'robot-destroyed';
@@ -64,10 +54,17 @@ export function matchCueOf(e:MatchEvent):MatchCue|null{
     case 'base_armor_opened':return 'base-open';
     case 'rune_activated':return 'rune-activated';
     case 'outpost_destroyed':return 'outpost-destroyed';
-    case 'control_changed':return e.control==='full'?'outpost-captured':null;
-    case 'dart_launch':case 'drone_strike':return 'dart-launch';
-    case 'dart_hit':case 'drone_hit':return 'dart-hit';
-    case 'ammo_purchase':case 'remote_heal':return 'ore-exchange';
+    case 'assembly_success':case 'radar_double':return 'field-notice';
+    case 'control_changed':
+      if(e.position!=='red_outpost'&&e.position!=='blue_outpost')return null;
+      if(e.control==='full')return 'outpost-captured';
+      // 2027 §5.6.1: only full control by the original owner protects its base.
+      return e.control==='temporary'&&e.previous_control==='full'&&e.position===`${e.previous}_outpost`?'base-shield-off':null;
+    // Drone collisions already emit a positional structure hit when they do
+    // damage. Projectiles striking a drone also emit their own impact.
+    case 'dart_gate_open':return 'dart-open';
+    case 'dart_launch':return 'dart-launch';
+    case 'dart_hit':return e.target==='terminal_moving'?'dart-terminal-hit':'dart-hit';
     case 'aerial_support':return 'airsupport';
   }
   return null;
@@ -110,13 +107,13 @@ type MusicRequest={cue:BgmCue;scope:string;remaining:number;rate:number;at:numbe
 type DroneVoice={gain:GainNode;panner:PannerNode;noise:AudioBufferSourceNode;oscillators:OscillatorNode[];nodes:AudioNode[]};
 type AnnouncementRequest={announcement:KillAnnouncement;started:(seconds:number)=>void;queuedAt:number};
 type AnnouncementVoice={node:AudioBufferSourceNode;gain:GainNode;request:AnnouncementRequest};
-const ANNOUNCEMENT_DURATION:Record<KillCue,number>={'first-blood':3.142,'double-kill':3.671,'triple-kill':2.134,'quadra-kill':2.646,'penta-kill':3.650,aced:2.793};
+const ANNOUNCEMENT_DURATION:Record<KillCue,number>={'first-blood':3.142,'double-kill':1.52,'triple-kill':1.6,'quadra-kill':2.646,'penta-kill':3.650,aced:2.793};
 export type {InterfaceCue} from './interactionSound';
 
 // Procedural match audio: layered noise/tone voices, 3D panned around the camera, with a shared room reverb and limiter.
 export class SoulAudio {
   enabled=false;context:AudioContext|null=null;master!:GainNode;destination!:MediaStreamAudioDestinationNode;
-  private bus!:GainNode;private wet?:GainNode;private noise!:AudioBuffer;private last=new Map<string,number>();private voices:number[]=[];private court={width:28,height:15};
+  private bus!:GainNode;private roomInput?:ConvolverNode;private wet?:GainNode;private noise!:AudioBuffer;private last=new Map<string,number>();private voices:number[]=[];private court={width:28,height:15};
   private music!:GainNode;private buffers=new Map<string,AudioBuffer>();private loading=new Map<BgmCue,Promise<void>>();private resolved=new Map<BgmCue,string>();private levels=new Map<string,number>();private failures=new Map<BgmCue,string[]>();private source:Music|null=null;private saturation!:Float32Array<ArrayBuffer>;private musicError:string|null=null;private musicStarts=0;
   // During the live countdown matchTime is null. Preload without starting the recording.
   private wanted:MusicRequest|null=null;private paused=false;private closingSecond=0;
@@ -132,7 +129,7 @@ export class SoulAudio {
   private announcementBus!:GainNode;private announcementBuffers=new Map<KillCue,AudioBuffer>();
   private announcementLoads=new Map<KillCue,Promise<boolean>>();private announcementQueue:AnnouncementRequest[]=[];
   private announcementVoice:AnnouncementVoice|null=null;private announcementStarts=0;private announcementEpoch=0;private announcementError:string|null=null;
-  private matchBuffers=new Map<MatchCue,AudioBuffer>();private matchLoads=new Map<MatchCue,Promise<boolean>>();private matchError:string|null=null;
+  private matchBuffers=new Map<MatchCue,AudioBuffer>();private matchLoads=new Map<string,Promise<AudioBuffer>>();private matchError:string|null=null;
   private finishNode:AudioBufferSourceNode|null=null;
   // Interface feedback stays available while playback is paused, and follows the same sound switch.
   private interfaceContext:AudioContext|null=null;private interfaceGain:GainNode|null=null;
@@ -153,6 +150,7 @@ export class SoulAudio {
       const t=this.context.currentTime;
       this.bus.gain.cancelScheduledValues(t);
       this.bus.gain.setValueAtTime(.58*v*(this.announcementVoice?.7:1),t);
+      this.announcementBus.gain.setValueAtTime(.65*v,t);
       this.wet?.gain.setValueAtTime(.34*v,t);
       this.stageGain.gain.setValueAtTime(v,t);
     }
@@ -269,11 +267,14 @@ export class SoulAudio {
       // On WebView the long stereo room tail starts extra convolution
       // threads. Keep spatial panning and the limiter on the direct path.
       if(!touch){
-        const reverb=c.createConvolver();reverb.buffer=this.room(c,1.25);this.wet=c.createGain();this.wet.gain.value=.34*this.effectsVolume;this.wet.connect(reverb);reverb.connect(limiter);
+        // Volume belongs on the return so mute also cuts a tail already in the room.
+        this.roomInput=c.createConvolver();this.roomInput.buffer=this.room(c,1.25);
+        this.wet=c.createGain();this.wet.gain.value=.34*this.effectsVolume;
+        this.roomInput.connect(this.wet).connect(limiter);
       }
       this.noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate);const data=this.noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
       // Leave headroom when speech is added over a full-volume, unchanged BGM.
-      this.announcementBus=c.createGain();this.announcementBus.gain.value=.65;this.announcementBus.connect(limiter);
+      this.announcementBus=c.createGain();this.announcementBus.gain.value=.65*this.effectsVolume;this.announcementBus.connect(limiter);
       this.saturation=new Float32Array(2048);for(let i=0;i<this.saturation.length;i++){const x=i/(this.saturation.length-1)*2-1;this.saturation[i]=Math.tanh(x*1.45)/Math.tanh(1.45);}
     }
     this.enabled=true;
@@ -351,11 +352,17 @@ export class SoulAudio {
   // page loads, and a first kill that beat the decoder would otherwise fall back to synthesis.
   private loadMatchCue(cue:MatchCue):Promise<boolean>{
     if(this.matchBuffers.has(cue))return Promise.resolve(true);
-    const pending=this.matchLoads.get(cue);if(pending)return pending;if(!this.context)return Promise.resolve(false);
-    const load=fetch(gameUrl(MATCH_CUES[cue].url)).then(r=>{if(!r.ok)throw new Error(`Match clip unavailable: ${cue}`);return r.arrayBuffer();})
-      .then(data=>this.context!.decodeAudioData(data)).then(buffer=>{this.matchBuffers.set(cue,buffer);return true;})
-      .catch(error=>{this.matchError=String(error.message||error);this.matchLoads.delete(cue);return false;});
-    this.matchLoads.set(cue,load);return load;
+    if(!this.context)return Promise.resolve(false);
+    // Both buildings use the same impact. Decode once, keep separate timing and follow-ups.
+    const url=MATCH_CUES[cue].url;
+    let load=this.matchLoads.get(url);
+    if(!load){
+      load=fetch(gameUrl(url)).then(r=>{if(!r.ok)throw new Error(`Match clip unavailable: ${cue}`);return r.arrayBuffer();})
+        .then(data=>this.context!.decodeAudioData(data));
+      this.matchLoads.set(url,load);
+    }
+    return load.then(buffer=>{this.matchBuffers.set(cue,buffer);return true;})
+      .catch(error=>{this.matchError=String(error.message||error);this.matchLoads.delete(url);return false;});
   }
   private playSample(e:MatchEvent,cue:MatchCue,after=0):boolean{
     const buffer=this.matchBuffers.get(cue),c=this.context;if(!buffer||!c)return false;
@@ -465,7 +472,6 @@ export class SoulAudio {
     this.announcementQueue.shift();const node=c.createBufferSource(),gain=c.createGain();node.buffer=buffer;gain.gain.value=KILL_CUES[request.announcement.cue].gain;
     node.connect(gain).connect(this.announcementBus);const voice={node,gain,request};this.announcementVoice=voice;this.announcementStarts++;this.updateEffectsMix();
     node.onended=()=>{node.disconnect();gain.disconnect();if(this.announcementVoice!==voice)return;this.announcementVoice=null;this.updateEffectsMix();this.syncAnnouncements();};
-    const fx=MULTI_KILL_FX[request.announcement.cue];if(fx)this.playSample({type:'multi_kill',tick:0},fx);
     node.start(c.currentTime);request.started(Math.max(3.4,buffer.duration+.2));
   }
   // A decoded buffer is cached per file (several cues can share one soundtrack) but the *choice* of
@@ -640,7 +646,15 @@ export class SoulAudio {
     if(!frame||frame.status!=='running'){this.stopDrones();return;}
     if(!this.enabled||!this.context||this.paused||this.context.state!=='running')return;
     this.court=frame.court;const c=this.context,t=c.currentTime;
-    const flying=frame.robots.filter(r=>r.role==='aerial'&&(r.drones?r.drones.some(d=>d.state==='flying'):r.powered!==false&&(r.support_active||r.z>.25)&&r.grounded!==true));
+    // In 2027 the aerial robot is a stationary hangar. Each deployed body
+    // has its own position, velocity and motor load. Keep legacy aircraft intact.
+    const flying:(Robot|Drone)[]=[];
+    for(const r of frame.robots){
+      if(r.role!=='aerial')continue;
+      if(r.drones){
+        for(const drone of r.drones)if(drone.state==='flying')flying.push(drone);
+      }else if(r.powered!==false&&(r.support_active||r.z>.25)&&r.grounded!==true)flying.push(r);
+    }
     const active=new Set(flying.map(r=>r.id));
     for(const id of this.rotorVoices.keys())if(!active.has(id))this.stopDrone(id);
     for(const r of flying){
@@ -653,7 +667,8 @@ export class SoulAudio {
         for(const [i,level] of [.35,.11,.045].entries()){const motor=c.createOscillator(),partial=c.createGain();motor.type=i===0?'triangle':'sine';partial.gain.value=level;motor.connect(partial).connect(gain);motor.frequency.value=115*(i+1);motor.start(t);oscillators.push(motor);nodes.push(partial);}
         voice={gain,panner,noise,oscillators,nodes};this.rotorVoices.set(r.id,voice);
       }
-      const load=Math.min(1,Math.max(.15,(r.motor_power_w??400)/900)),speed=Math.hypot(r.vx,r.vy,r.vz);
+      const power='role' in r?r.motor_power_w:r.power_w;
+      const load=Math.min(1,Math.max(.15,(power??400)/900)),speed=Math.hypot(r.vx,r.vy,r.vz);
       voice.gain.gain.setTargetAtTime((.18+load*.12)/Math.sqrt(Math.max(1,flying.length)),t,.18);
       voice.oscillators.forEach((o,i)=>o.frequency.setTargetAtTime((100+load*50+Math.min(speed,4)*7)*(i+1)+(i%2?1.7:0),t,.12));
       voice.panner.positionX.value=r.x-frame.court.width/2;voice.panner.positionY.value=r.z;voice.panner.positionZ.value=r.y-frame.court.height/2;
@@ -706,13 +721,19 @@ export class SoulAudio {
     if(l.positionX){l.positionX.value=p.x;l.positionY.value=p.y;l.positionZ.value=p.z;l.forwardX.value=forward.x;l.forwardY.value=forward.y;l.forwardZ.value=forward.z;l.upX.value=up.x;l.upY.value=up.y;l.upZ.value=up.z;}
     else{l.setPosition(p.x,p.y,p.z);l.setOrientation(forward.x,forward.y,forward.z,up.x,up.y,up.z);}
   }
-  play(e:MatchEvent){
+  play(e:MatchEvent,frame?:Frame){
     if(e.type==='finish'&&e.reason==='stopped')return;
     if(!this.enabled||!this.context||this.paused||this.context.state!=='running')return;const c=this.context,t=c.currentTime+.005,v=1+(Math.random()-.5)*.1;
     this.voices=this.voices.filter(end=>end>c.currentTime);if(this.voices.length>40&&!IMPORTANT.has(e.type))return;
     const heavyHit=(e.damage??0)>=60,key=e.type==='shot'&&(e.role==='hero'||e.role==='heavy')?'shot-hero':e.type==='hit'&&heavyHit?'hit-heavy':e.type,gap=THROTTLE[key];
     if(gap!==undefined){if(t-(this.last.get(key)??-Infinity)<gap)return;this.last.set(key,t);}
-    const cue=matchCueOf(e);if(cue&&this.playSample(e,cue))return;
+    const cue=matchCueOf(e);
+    if(cue&&this.playSample(e,cue)){
+      // Legacy games gate protection on outpost HP. 2027 sends the actual
+      // loss of control separately, including changes with no explosion.
+      if(cue==='outpost-destroyed'&&frameSeason(frame)==='2026')this.playSample(e,'base-shield-off',.9);
+      return;
+    }
     if(e.type==='shot'&&(e.role==='hero'||e.role==='heavy')){
       const o=this.voice(e,1,.22,.5);
       this.hiss(o,t,'highpass',2400,2400,.009,.18,.7);this.tone(o,t,'sine',125*v,40,.3,.9,.002);this.hiss(o,t,'lowpass',1600,240,.22,.6,.7);
@@ -755,11 +776,14 @@ export class SoulAudio {
       const o=this.voice(e,.45,.3,1);[784,988,1175,1568].forEach((f,i)=>this.bell(o,t+i*.07,[[f,.3,.4],[f*2,.12,.25],[f*3.01,.05,.15]],1));
     }else if(e.type==='overheat'){
       const o=this.voice(e,.45,.2,.8);this.hiss(o,t,'highpass',2600,4200,.7,.35,.7,.03);this.tone(o,t,'square',1400,1400,.06,.05);this.tone(o,t+.11,'square',1400,1400,.06,.05);
-    }else if(e.type==='ammo_purchase'){
+    }else if((e.type==='ammo_purchase'&&e.remote)||e.type==='remote_heal_ordered'){
+      // Ordering is not delivery. The latter can be cancelled by a death.
+      const o=this.voice(e,.32,.06,.14);this.bell(o,t,[[1975,.25,.12]],1);
+    }else if(e.type==='ammo_purchase'||e.type==='ammo_delivered'){
       const o=this.voice(e,.45,.15,.4);this.bell(o,t,[[1975,.25,.12]],1);this.bell(o,t+.06,[[2637,.25,.28]],1);
     }else if(e.type==='unit_pickup'||e.type==='assembly_start'){
       const o=this.voice(e,.42,.12,.3);this.tone(o,t,'square',300*v,180,.07,.18);this.tone(o,t,'sine',140,90,.09,.4);this.hiss(o,t,'bandpass',1300,900,.05,.55,1);this.hiss(o,t+.075,'highpass',3800,3800,.012,.35,.7);
-    }else if(['assembly_success','outpost_rebuilt','capture','skill'].includes(e.type)){
+    }else if(['assembly_success','radar_double','outpost_rebuilt','capture','skill'].includes(e.type)){
       const o=this.voice(e,.45,.35,1.2);[523.25,659.25,783.99].forEach((f,i)=>this.bell(o,t+i*.09,[[f,.3,.7],[f*2,.12,.4]],1));
     }else if(e.type==='assembly_first_core'){
       const o=this.voice(e,.4,.25,.6);this.bell(o,t,[[880,.3,.3],[1760,.12,.2]],1);this.bell(o,t+.08,[[1318.5,.3,.45],[2637,.1,.3]],1);
@@ -795,7 +819,7 @@ export class SoulAudio {
       const p=c.createPanner();p.panningModel='equalpower';p.distanceModel='inverse';p.refDistance=7;p.rolloffFactor=.7;p.maxDistance=100;
       p.positionX.value=e.x-this.court.width/2;p.positionY.value=e.z??.5;p.positionZ.value=e.y-this.court.height/2;out.connect(p);tail=p;
     }
-    tail.connect(this.bus);if(send>0&&this.wet){reverb=c.createGain();reverb.gain.value=send;tail.connect(reverb);reverb.connect(this.wet);}
+    tail.connect(this.bus);if(send>0&&this.roomInput){reverb=c.createGain();reverb.gain.value=send;tail.connect(reverb);reverb.connect(this.roomInput);}
     if(life!==null){
       this.voices.push(c.currentTime+life);window.setTimeout(()=>{tail.disconnect();out.disconnect();reverb?.disconnect();},(life+.3)*1000);
     }

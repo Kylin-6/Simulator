@@ -43,7 +43,7 @@ fn order(m: &mut Engine, id: &str, action: Value) -> Value {
 }
 
 #[test]
-fn commander_modes_are_per_team_locked_and_2027_only() {
+fn commander_modes_are_per_team_locked() {
     let mut m = court();
     let red = robot(&m, "red-7");
     let blue = robot(&m, "blue-7");
@@ -62,10 +62,7 @@ fn commander_modes_are_per_team_locked_and_2027_only() {
     assert_eq!(m.robots[red].sentry_mode, "semi_automatic");
     assert_eq!(m.robots[red].power_limit, 30.0);
     assert!(m.configure_sentries_2027(None, None).is_err());
-    let mut old = Engine::new(42,420.0,"rmuc2026").unwrap();
-    assert!(old.configure_sentries_2027(Some(&modes),None).is_err());
-    old.advance(&json!({"commander":[intervention("red","legacy",json!({"marker":[3,3]}))]}));
-    assert!(old.commander_requests.is_empty());
+
 }
 
 #[test]

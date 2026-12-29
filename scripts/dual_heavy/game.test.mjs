@@ -4,7 +4,8 @@ import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {Box3,Color,Mesh,Quaternion} from 'three';
+import {Box3,Color,Matrix4,Mesh,Quaternion} from 'three';
+import {MeshBVH} from 'three-mesh-bvh';
 import {stair} from './stair.mjs';
 import {dualFeedPath,deckFeed,feedPointAt,feedCapacity,spec} from './motion.mjs';
 import {V,name,sides,upper,fore,coreFrame,exchange,timing,datum,demoPose} from './motion.mjs';
@@ -12,8 +13,9 @@ import {axis,blendArm,deploy,half,hub,solve,tool} from './motion.mjs';
 
 const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../frontend/src/',import.meta.url)),contents:[
   "export {bindDualHeavy} from './dualHeavy'",
+  "export {dualWorkshop} from './player/dualWorkshop'",
   "export {heavyDemoShot,poseHeavyShot} from './heavyConcept'",
-  "export {clipsFor,advance} from './player/showMotion'",
+  "export {clipsFor,samplePose} from './player/showMotion'",
   "export {finishRobot} from './robotFinish'",
   "export {batchRigidMeshes} from './rigidMeshes'",
   "export {chassisLighting,cloneForTeam} from './teamMaterials'",
@@ -143,9 +145,16 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
   };
   let min=Infinity;
   rig.preview(0);
+  const batch=root.getObjectByName('HCFeedRounds'),matrix=new Matrix4();
+  assert.ok(batch.isInstancedMesh&&batch.material.normalMap&&batch.material.transparent);
+  assert.equal(batch.count,feedCapacity);
+  near(batch.geometry.parameters.radius,.021);
   for(let j=0;j<feedCapacity;j++){
     const p=feedPointAt(j,0,root.getObjectByName('SpinePitch').rotation.z,V());
     near(at('DualBall_'+j).distanceTo(at('Waist',p)),0);
+    batch.getMatrixAt(j,matrix);
+    near(at('DualBall_'+j).distanceTo(batch.localToWorld(V().setFromMatrixPosition(matrix))),0);
+    assert.equal(root.getObjectByName('DualBall_'+j).children.length,0);
   }
   for(let i=0;i<=160;i++){
     const u=i/160;
@@ -194,12 +203,11 @@ test('2712 side feed stays coaxial, yaw chain is 1:1 and pitch linkage closes',(
 test('2712 gallery indexes one pocket per shot and launches from the pitched muzzle on seek',()=>{
   const root=cloneForTeam(model,'blue'),rig=bindDualHeavy(root,true),shot=new Mesh();
   const clips=api.clipsFor({asset}),selected=clips.findIndex(c=>c.label==='发射');
-  const clock={clips,selected,playing:false,report(){}};
+  const clock={};
   assert.equal(clips[selected].duration,4);
   const balls=Array.from({length:feedCapacity+2},(_,i)=>root.getObjectByName('DualBall_'+i));
   const sample=elapsed=>{
-    clock.elapsed=elapsed;
-    api.advance(clock,0);
+    api.samplePose(clock,clips[selected],elapsed/clips[selected].duration);
     const age=rig.preview(12.5,{yaw:0,...api.heavyDemoShot(clock.current)});
     api.poseHeavyShot(shot,rig.module,root,age);
     const row=balls.filter(b=>b.visible).map(b=>b.getWorldPosition(V()));
@@ -295,7 +303,7 @@ test('four distinct slots travel folded, including playback, yaw and fitted or i
         assert.ok(a.unit.visible&&a.parked.visible);
         const centre=obj=>obj.getObjectByName('HeavyEnergyUnit').localToWorld(V(.075,0,0));
         near(centre(a.unit).distanceTo(a.tcp.getWorldPosition(V())),0);
-        near(centre(a.parked).distanceTo(V(.19,.431,a.s*.108)),0);
+        near(centre(a.parked).distanceTo(V(.198,.431,a.s*.108)),0);
         centres.push(centre(a.unit),centre(a.parked));
         const side=name(a.s);
         near(pos(side+'J1').distanceTo(pos(side+'J4')),upper);
@@ -326,6 +334,44 @@ test('four distinct slots travel folded, including playback, yaw and fitted or i
   }
 });
 
+test('gallery transfers two units, follows both level-four pins and seeks back without duplicates',()=>{
+  const bot=cloneForTeam(model,'red'),rig=bindDualHeavy(bot,true),shop=api.dualWorkshop(rig,'red');
+  const pose=(label,t)=>{
+    assert.ok(shop.update(label,t));
+    bot.updateMatrixWorld(true);shop.root.updateMatrixWorld(true);
+    return rig.arms.map((a,i)=>{
+      const socket=shop.stations[i].g;
+      const onPin=shop.root.visible&&socket.root.parent.visible&&socket.unit.visible;
+      assert.equal(Number(a.unit.visible)+Number(a.parked.visible)+Number(onPin),1);
+      const point=onPin?socket.unit.localToWorld(V(.075,0,0)):(a.unit.visible?a.unit:a.parked).getWorldPosition(V());
+      return point;
+    });
+  };
+  try{
+    for(const label of ['双臂取矿','四级兑矿']){
+      let last;
+      for(let n=0;n<=600;n++){
+        const points=pose(label,n/600);
+        for(let i=0;i<2;i++){
+          const jump=last?points[i].distanceTo(last[i]):0;
+          assert.ok(jump<.012,label+' jump at '+n+' arm '+i+' = '+jump);
+        }
+        last=points;
+      }
+    }
+    for(const t of [0,2.6,3.2,4.2,4.933,5.7,6.1,7.6,2.6]){
+      const points=pose('四级兑矿',(t+3.2)/10.8);
+      for(const [i,a] of rig.arms.entries()){
+        const {core}=exchange(t,a.s),g=shop.stations[i].g;
+        near(g.slide.position.y,core.slide);near(g.unit.position.x,core.depth);
+        near(g.q.rotation.x,core.q);near(g.p.rotation.z,core.p);
+        if(t<=6.1)near(a.tcp.getWorldPosition(V()).distanceTo(points[i]),0);
+      }
+    }
+    assert.equal(shop.update('',0),false);
+    assert.ok(!shop.root.visible);
+  }finally{shop.dispose();}
+});
 test('live left and right grippers follow their respective inclined sockets after a team switch',()=>{
   for(const pose of [demoPose,[-.042,.2,.5,45,60,0]])for(const team of ['red','blue']){
     const bot=cloneForTeam(model,team),rig=bindDualHeavy(bot);
@@ -358,6 +404,85 @@ test('live left and right grippers follow their respective inclined sockets afte
     fixtures.forEach(g=>g.dispose());
   }
 });
+test('both hands back out of the flipped heads before the shoulders fold',()=>{
+  // Player terrain, seed 42, red at 193.80 s. Freeze the chassis here so
+  // driving away cannot hide a sweep through the inclined housings.
+  const heads=[
+    [[.519726,.632200,-.378706],[-.224925,-.897126,.103658,.365826],-24],
+    [[.519723,.636313,.372096],[-.222917,-.897679,-.098744,-.367056],0],
+  ].map(([pos,q,angle])=>{
+    const h=coreGeometry();
+    h.head.position.fromArray(pos);h.head.quaternion.fromArray(q).normalize();
+    h.q.rotation.x=angle*Math.PI/180;h.p.rotation.z=Math.PI/2;
+    h.slide.position.y=-.108;h.unit.position.x=.069;
+    h.root.updateMatrixWorld(true);
+    return h;
+  });
+  const seats={red:heads[0].unit,blue:heads[1].unit};
+  const solids=heads.flatMap(h=>['CoreHousing','CorePFork','CoreMark','CoreAssemblyPin'].map(key=>{
+    const n=h.root.getObjectByName(key);
+    return {tree:new MeshBVH(n.geometry),inv:n.matrixWorld.clone().invert()};
+  }));
+  const relative=new Matrix4();
+  for(const hz of [30,60,120]){
+    const bot=cloneForTeam(model,'red'),rig=bindDualHeavy(bot);
+    const parts=[];
+    for(const s of sides)bot.getObjectByName(name(s)+'J4').traverseVisible(o=>{
+      if(o.isMesh)parts.push(o);
+    });
+    const robot={team:'red',alive:true,carried_units:0,last_raw_zones:['red_assembly'],
+      dual_cargo:{extension:1,hands:[null,null],bays:[null,null]}};
+    const frame={time:0,court:{width:28,height:15},assemblies:{red:{
+      stage:'inserting',difficulty:4,inserted:.1,second:{inserted:.1},assembly_core:2}}};
+    rig.live(frame,null,robot,robot,1,0,0,false,seats);
+    const grips=rig.arms.map(a=>a.tcp.getWorldPosition(V()));
+    let prev=frame,old=robot;
+    for(let i=1;i<=hz;i++){
+      const time=i/hz;
+      const f={...frame,time,assemblies:{red:{...frame.assemblies.red,stage:'complete'}}};
+      // A legacy recording has no extended-arm state after confirmation.
+      const r={...robot,dual_cargo:hz===30?undefined:{...robot.dual_cargo,extension:1-time/1.3}};
+      rig.live(f,prev,r,old,1,0,0,false,seats);
+      rig.arms.forEach((a,k)=>{
+        const p=a.tcp.getWorldPosition(V());
+        assert.ok(p.distanceTo(grips[k])*hz<2.6,'wrist jump at '+time);
+        if(time<=.07)near(p.distanceTo(grips[k]),0);
+        grips[k]=p;
+      });
+      for(const part of parts){
+        part.updateWorldMatrix(true,false);
+        for(const {tree,inv} of solids)
+          assert.ok(!tree.intersectsGeometry(part.geometry,relative.multiplyMatrices(inv,part.matrixWorld)),
+            part.parent.name+' crossed the core at '+time);
+      }
+      prev=f;old=r;
+    }
+  }
+  // Same parked car at 196.50 s. Both heads now tip down to discharge
+  // the units, while the player can already raise the chest again.
+  const tipped=[[.663436,-.639854,-.267111,.281233],[.664965,-.638380,.270615,-.277597]];
+  const housings=heads.map((h,i)=>{
+    h.head.quaternion.fromArray(tipped[i]).normalize();
+    h.q.rotation.x=h.p.rotation.z=0;
+    h.slide.position.y=-.208;
+    h.root.updateMatrixWorld(true);
+    const n=h.root.getObjectByName('CoreHousing');
+    return {tree:new MeshBVH(n.geometry),inv:n.matrixWorld.clone().invert()};
+  });
+  const bot=cloneForTeam(model,'red'),rig=bindDualHeavy(bot);
+  const r={team:'red',alive:true,launcher:'fitted',carried_units:0,
+    dual_cargo:{extension:0,hands:[null,null],bays:[null,null]},
+    dual_launcher:{rise:1,pitch:.128333,yaw:.074677,ready:false,trigger:true}};
+  rig.live({time:196.5,assemblies:{red:{stage:'complete',difficulty:4}}},null,r,r,1,0,0,false,seats);
+  bot.updateMatrixWorld(true);
+  for(const s of sides)bot.getObjectByName(name(s)+'J4').traverseVisible(part=>{
+    if(part.isMesh)for(const {tree,inv} of housings)
+      assert.ok(!tree.intersectsGeometry(part.geometry,relative.multiplyMatrices(inv,part.matrixWorld)),
+        part.parent.name+' crossed a discharging head');
+  });
+  for(const h of heads)h.dispose();
+});
+
 test('paired Q commands use two angles and the finished side waits for explicit step 6',()=>{
   const robot={team:'red',alive:true,arm_count:2,last_raw_zones:['red_assembly']};
   const travel=()=>({inserted:.1,lifted:.1,flipped:90,step_times:[188.2,194.8,null,null,null]});
@@ -418,6 +543,25 @@ test('demo uses permitted E coordinates, inclined face normals, paired deadlines
     rig.dispose();
   }
 });
+test('both open grippers clear the end caps before the wrists swing away',()=>{
+  const bot=cloneForTeam(model,'red'),rig=bindDualHeavy(bot,true);
+  for(const t of [0,.04,.065,.1,.14,.86,.89,.92,.935,.95,.96,.975,1]){
+    rig.transfer(t,true);
+    bot.updateMatrixWorld(true);
+    for(const {s,parked} of rig.arms){
+      const ore=parked.getObjectByName('CoreEnergyUnit');
+      assert.ok(parked.visible);
+      const tree=ore.geometry.boundsTree??=new MeshBVH(ore.geometry,{indirect:true});
+      const inv=ore.matrixWorld.clone().invert();
+      for(const node of ['Pad0','Pad1','JawLink0','JawLink1']){
+        bot.getObjectByName(name(s)+node).traverse(part=>{
+          if(part.isMesh)assert.ok(!tree.intersectsGeometry(part.geometry,new Matrix4().multiplyMatrices(inv,part.matrixWorld)),
+            name(s)+node+' touches parked unit at '+t);
+        });
+      }
+    }
+  }
+});
 test('dual jaws preserve the dispenser bore through axial withdrawal and bay handoff',()=>{
   const seats=JSON.parse(readFileSync(new URL('../../config/resource_units_2027.json',import.meta.url))).red;
   for(const arm of [0,1])for(const seat of seats){
@@ -430,6 +574,11 @@ test('dual jaws preserve the dispenser bore through axial withdrawal and bay han
     const tip=xyz(center.clone().add(V(.04,0,0)));
     const r={team:'red',alive:true,arm_tip:tip,arm2_tip:tip,carried_units:0,
       dual_cargo:{bays:[null,null],hands:[null,null],extension:1}};
+    r.unit_pickup={arm,instance:source.instance,stage:'approaching',held:false,progress:0,elapsed:1};
+    rig.live(frame,null,r,r,1,0,0,false);
+    const entry=a.tcp.getWorldPosition(V());
+    assert.ok(entry.x<center.x-.12);
+    near(entry.y,center.y);near(entry.z,center.z);
     r.unit_pickup={arm,instance:source.instance,stage:'gripping',held:false,progress:.5};
     rig.live(frame,null,r,r,1,0,0,false);
     near(a.tcp.getWorldPosition(V()).distanceTo(center),0);
@@ -443,14 +592,36 @@ test('dual jaws preserve the dispenser bore through axial withdrawal and bay han
       rig.live(frame,previous,r,r,1,0,0,false);
       const mesh=a.unit.getObjectByName('HeavyEnergyUnit');
       const opening=mesh.localToWorld(V()),cap=mesh.localToWorld(V(.15,0,0));
+      if(i===0){
+        const ore=mesh.getObjectByName('CoreEnergyUnit');
+        const tree=ore.geometry.boundsTree??=new MeshBVH(ore.geometry);
+        bot.updateMatrixWorld(true);
+        const inv=ore.matrixWorld.clone().invert();
+        // Separate the rigid wrist housing from the moving finger pads.
+        bot.getObjectByName(name(a.s)+'J7').traverse(part=>{
+          if(part.isMesh&&!a.tcp.getObjectById(part.id))
+            assert.ok(!tree.intersectsGeometry(part.geometry,new Matrix4().multiplyMatrices(inv,part.matrixWorld)),
+              'wrist touches dispenser unit '+seat.instance);
+        });
+      }
       if(i<=21){
         near(cap.sub(opening).normalize().distanceTo(dir),0);
         near(opening.clone().sub(bore).cross(dir).length(),0);
         if(i===0||i===21)near(opening.distanceTo(bore),i===0?0:.12);
       }
+      if(i===32)assert.ok(opening.x<bore.x-.12);
+      if(i>=83){
+        near(opening.x,.198);near(opening.z,a.s*.108);
+        near(cap.sub(opening).normalize().distanceTo(V(0,1,0)),0);
+        assert.ok(opening.y>=.356-1e-6&&opening.y<=.476+1e-6);
+        if(i===83)near(opening.y,.476);
+      }
       if(last)assert.ok(last.distanceTo(opening)<.03,'step '+i+' '+last.distanceTo(opening));
       last=opening;
     }
-    near(last.distanceTo(a.parked.getObjectByName('HeavyEnergyUnit').localToWorld(V())),0);
+    const parked=a.parked.getObjectByName('HeavyEnergyUnit');
+    near(last.distanceTo(parked.localToWorld(V())),0);
+    const held=a.unit.getObjectByName('HeavyEnergyUnit');
+    near(held.getWorldQuaternion(new Quaternion()).angleTo(parked.getWorldQuaternion(new Quaternion())),0);
   }
 });

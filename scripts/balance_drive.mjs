@@ -1,7 +1,7 @@
 // 平衡小右腿+髋.STEP. Local millimetres, Y up. The two corrected 19T outputs
 // share a hip axis but drive separate 19T sprockets in offset planes.
-import {CircleGeometry,PlaneGeometry,ShapeGeometry,Shape,Vector2} from "three"
-import {geo,group,box,disc,ring,rod,plate,steel,silver,orange,edge,black,batch,turn} from './tunnel_trio/parts.mjs'
+
+import {group,box,disc,ring,rod,plate,steel,silver,orange,edge,black,batch,turn} from './tunnel_trio/parts.mjs'
 const {sin,cos,atan2,hypot}=Math
 export const teeth=19
 export function chainPath(x,y){
@@ -28,25 +28,9 @@ export function hipDrive(p,s,origin){
    for(let k=-3;k<=3;k++)box(g,black,x+k*7,y+41,s*135,5,6,42,1)
    disc(g,edge,x,y,s*165,20,18)
   }
-  // The 305 CAD supplies the backing faces. Keep only exposed faces
-  // for chain cheek plates and rivet caps in its fixed chassis batch.
-  const face=(m,geometry,u,v,h,angle=0)=>{
-   if(s<0)geometry.rotateY(Math.PI)
-   geo(g,m,geometry,u,v,h).rotation.z=angle
-  }
-  if(!origin)disc(g,edge,x,y,s*165,16,20,'z',12)
   const loop=chainPath(x,y)
   loop.forEach(([u,v],i)=>{
    const [a,b]=loop[(i+1)%loop.length]
-   if(!origin){
-    const angle=atan2(b-v,a-u),length=hypot(a-u,b-v)+3
-    face(i%2?silver:steel,new PlaneGeometry(length,7),(u+a)/2,(v+b)/2,z+s*(i%2?4:3),angle)
-    face(edge,new CircleGeometry(2.4,6),u,v,z+s*4.5)
-    const wall=geo(g,steel,new PlaneGeometry(length,7).rotateX(Math.PI/2),
-     (u+a)/2+3*sin(angle),(v+b)/2-3*cos(angle),z)
-    wall.rotation.z=angle
-    return
-   }
    disc(g,edge,u,v,z,3.9,7,'z',8)
    disc(g,silver,u,v,z,2.35,10,'z',6)
    for(const face of [-1,1]){
@@ -60,11 +44,6 @@ export function hipDrive(p,s,origin){
     const a=turn*(i+.5)/(4*teeth),r=i%4<2?41.58:34.6
     return [r*cos(a),r*sin(a)]
    })
-   if(!origin){
-    face(edge,new ShapeGeometry(new Shape(outline.map(([u,v])=>new Vector2(u,v)))),cx,cy,z+s*2.6)
-    if(cx)for(let i=0;i<6;i++)face(silver,new CircleGeometry(2.2,6),x+11*cos(turn*i/6),y+11*sin(turn*i/6),z+s*5)
-    continue
-   }
    plate(g,edge,cx,cy,z,outline,5,Array.from({length:8},(_,i)=>[21*cos(turn*i/8),21*sin(turn*i/8),4]))
    if(cx===0)continue
    ring(g,steel,x,y,z+s*4,14,4,4)
@@ -77,21 +56,22 @@ export function hipDrive(p,s,origin){
   disc(g,steel,0,0,s*161,23,40)
  }
 }
-// Append to existing 305 vertex batches. Its CAD already contains the four
-// motor housings. Pin locations are in the moving link frames.
-export function balanceDetails(node){
+// The 305 sprockets and their distinct high/low hubs come from the chassis
+// bake. The measured planes are 7 mm apart. Leave room for both side plates.
+export function balanceChains(){
  const g=group(null)
- if(node==='Chassis_CAD')for(const side of [-1,1])hipDrive(g,side,false)
- else for(const s of [-1,1]){
-  const thigh=s===1?'LegR_Thigh':'LegL_Thigh'
-  const pin=(x,y,end)=>{
-   const start=s>0?6:13.2,h=end-6
-   disc(g,steel,x,y,s*(start+h/2),4,h,'z',8)
-   disc(g,silver,x,y,s*(start+h),7,1.5,'z',8)
-   disc(g,edge,x,y,s*(start+h+1),3,2,'z',6)
-  }
-  if(node===thigh+'_Tie'){pin(0,0,15);pin(-135,0,14)}
-  if(node===thigh+'_Parallel'){pin(0,0,14);pin(0,-96.6,21.5)}
+ for(const side of [-1,1])for(const dir of [-1,1]){
+  const z=side*(dir>0?166.5:159.5),loop=chainPath(dir*94.74175426,-35)
+  loop.forEach(([x,y],i)=>{
+   const [a,b]=loop[(i+1)%loop.length],length=hypot(a-x,b-y)
+   disc(g,edge,x,y+300,z,3.55,3,'z',8)
+   disc(g,edge,x,y+300,z,2.05,6.5,'z',8)
+   for(const sign of [-1,1]){
+    const link=plate(g,i%2?steel:silver,(a+x)/2,(b+y)/2+300,z+sign*(i%2?1.85:2.67),
+     [[-length/2-3.4,0],[-length/2,-3.45],[length/2,-3.45],[length/2+3.4,0],[length/2,3.45],[-length/2,3.45]],.76)
+    link.rotation.z=atan2(b-y,a-x)
+   }
+  })
  }
  batch(g)
  return g.children.map(o=>({g:o.geometry,color:o.material===silver?0xc9ccd2:o.material===steel?0x89909c:0x404653}))

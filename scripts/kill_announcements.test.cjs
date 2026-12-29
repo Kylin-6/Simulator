@@ -10,6 +10,18 @@ function kill(frame,victim,at,killer='red-1'){
  frame.events=[{id:`kill-${victim}-${at}`,type:'destroy',tick:frame.tick,time:at,robot:victim,killer}];return frame;
 }
 const cues=list=>Array.from(list,a=>a.cue);
+test('history and highlight windows agree after seeking directly to a second or third kill',()=>{
+ const start=initial(),first=kill(start,'blue-1',1),second=kill(first,'blue-2',4),third=kill(second,'blue-3',8);
+ const frames=[start,first,second,third],events=frames.flatMap(f=>f.events);
+ const full=scope.exports.replayKillCalls(frames);
+ assert.deepEqual(cues(full[2]),['double-kill']);
+ assert.deepEqual(cues(full[3]),['triple-kill']);
+ const clip=scope.exports.replayKillCalls([second,third],events);
+ assert.deepEqual(cues(clip.flat()),['double-kill','triple-kill']);
+ assert.deepEqual(cues(scope.exports.replayKillCalls([third],events)[0]),['triple-kill']);
+ assert.equal(KILL_CUES['double-kill'].url,'/assets/audio/announcer/double-kill-2026.wav');
+ assert.equal(KILL_CUES['triple-kill'].url,'/assets/audio/announcer/triple-kill-2026.wav');
+});
 
 test('all six announcer files are shipped with distinct public URLs',()=>{
  assert.equal(Object.keys(KILL_CUES).length,6);assert.equal(new Set(Object.values(KILL_CUES).map(c=>c.url)).size,6);

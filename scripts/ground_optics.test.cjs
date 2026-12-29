@@ -166,6 +166,49 @@ test('ORIGIN gas springs stay extended throughout the tunnel track after death',
     }
   }
 });
+test('released hips roll out without pushing the chassis above its support rollers',async()=>{
+  const court={width:28,height:15,terrain:[],floor_slope_deg:0};
+  for(const [model,url] of [[305,designs[305].asset],[305,'/assets/rm27/balance-three.glb'],[2735,designs[2735].asset]]){
+    const asset=await load(url),root=new T.Group(),get=n=>asset.getObjectByName(n);
+    root.add(asset);
+    const wheels=[get('Wheel_0'),get('Wheel_1')],rig=legRig(asset);
+    const fall=bindBalanceFall(url,asset,rig,wheels),fold=bindFoldingOmni(asset);
+    const r={model_slot:model,alive:false,powered:false,quaternion:[0,0,0,1],grounded:true};
+    const legs=[designs[model].leg_max_m,designs[model].leg_max_m];
+    assert.ok(fall);
+    for(const time of [0,.1,1.5,.1]){
+      // An extended knee with an interpolated hip angle must not become a jack.
+      root.position.y=model===305?-.1382:-.0894;
+      if(model===305)poseLegs(rig,legs,wheels,0);
+      else fold(0,legs,0,undefined,true);
+      const y=root.position.y;
+      fall(root,{frame:{time,court},generation:'release'},r,r,1);
+      assert.ok(root.position.y-y<.003,url);
+      root.updateMatrixWorld(true);
+      for(const wheel of wheels){
+        assert.ok(wheel.getWorldPosition(v()).x<-.3,url);
+        assert.ok(Math.abs(new T.Box3().setFromObject(wheel,true).min.y)<.001,url);
+      }
+      const base=get(model===305?'Chassis_CAD':'FrontLeftCaster');
+      assert.ok(Math.abs(new T.Box3().setFromObject(base,true).min.y)<.001,url);
+    }
+  }
+});
+test('ORIGIN retains the displayed wheel position at power loss mid-fold and accepts free swing',async()=>{
+  const d=designs[2735],asset=await load(d.asset),fold=bindFoldingOmni(asset);
+  const wheel=asset.getObjectByName('Wheel_0'),old={alive:true,legs:[.125,.125]};
+  for(const progress of [.1,.28,.5,1]){
+    fold(progress,old.legs);
+    const before=wheel.getWorldPosition(v());
+    fold(progress,old.legs,0,undefined,true,{old,alpha:0});
+    close(wheel.getWorldPosition(v()),before);
+    const legs=[d.leg_max_m,d.leg_max_m];
+    fold(progress,legs,0,undefined,true);
+    const start=wheel.getWorldPosition(v());
+    fold(progress,legs,.1,undefined,true);
+    assert.ok(Math.abs(start.distanceTo(wheel.getWorldPosition(v()))-2*d.leg_max_m*Math.sin(.05))<1e-6);
+  }
+});
 test('ORIGIN keeps the first visible barrel surface from the reticle to the bottom of the phone view',async()=>{
   const asset=await load(designs[2735].asset),head=asset.getObjectByName('GunPitch');
   const lens=bindGroundOptics(asset),fold=bindFoldingOmni(asset);

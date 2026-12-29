@@ -1755,7 +1755,6 @@
       "jump_duration_s": 0.16,
       "jump_thrust_gain": 2.9,
       "jump_cooldown_s": 0.95,
-      "jump_tuck_s": 0.35,
       "balance_kp_nm_per_rad": 180,
       "balance_kd_nms_per_rad": 19,
       "balance_torque_max_nm": 45,
@@ -1763,7 +1762,6 @@
       "pitch_recover_kp_nm_per_rad": 800,
       "drive_slew_mps2": 18,
       "drive_response_scale": 0.769,
-      "air_torque_max_nm": 5,
       "stand_torque_max_nm": 80,
       "coast_friction": 0.1,
       "leg_holding_power_w": 18,
@@ -1890,7 +1888,7 @@
     "2711": {
       "slot": 2711,
       "role": "heavy",
-      "friction_wheels": 2,
+      "friction_wheels": 3,
       "name": "HV-A 单臂重装",
       "focus": "单臂取放能量单元、工作台装模块化42mm",
       "revision": "construction-2027-v1",
@@ -2204,7 +2202,7 @@
     "2712": {
       "slot": 2712,
       "role": "heavy",
-      "friction_wheels": 2,
+      "friction_wheels": 3,
       "name": "HV-D 双臂重装",
       "focus": "双臂同时操作两枚能量单元，适合四级双核心",
       "revision": "construction-2027-v1",
@@ -4618,7 +4616,6 @@
       "jump_duration_s": 0.16,
       "jump_thrust_gain": 2.9,
       "jump_cooldown_s": 0.95,
-      "jump_tuck_s": 0.35,
       "balance_kp_nm_per_rad": 180,
       "balance_kd_nms_per_rad": 19,
       "balance_torque_max_nm": 45,
@@ -4626,7 +4623,6 @@
       "pitch_recover_kp_nm_per_rad": 800,
       "drive_slew_mps2": 18,
       "drive_response_scale": 0.769,
-      "air_torque_max_nm": 5,
       "stand_torque_max_nm": 80,
       "leg_holding_power_w": 18,
       "leg_upper_m": 0.17,
@@ -16208,7 +16204,7 @@
     "season": "2027",
     "speed_limits": {
       "infantry_mps": 5.0,
-      "note": "Infantry chassis top speed is capped at 5 m/s by the rulebook. A design that asks for more is driven at the cap instead of being fielded faster than the rules allow; the balancing (wheel-legged) infantry reaches it."
+      "note": "The simulator caps the infantry chassis speed reference at 5 m/s. This is a gameplay setting. The wheel-legged infantry controller uses a lower, power-dependent reference."
     },
     "match": {
       "duration_s": 420,

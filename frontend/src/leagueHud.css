@@ -1,0 +1,93 @@
+/* The broadcast stage is already scaled. A local width also lets host and
+   replay viewports use the same scoreboard without scaling the whole canvas. */
+.league-strip{
+  position:absolute;inset:0 0 auto;z-index:2;margin:auto;width:min(100%,2112px);
+  container:league / inline-size;pointer-events:none;color:#f6f9ff;
+  --num:Bahnschrift,"DIN Alternate",system-ui,sans-serif;
+}
+.league-hud{
+  display:grid;grid-template-columns:minmax(0,1fr) 11em minmax(0,1fr);
+  width:82em;margin:0 auto;align-items:start;
+  font:650 1cqw/1.15 "Microsoft YaHei",system-ui,sans-serif;
+  text-shadow:0 1px 3px #0007;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+.league-hud *{box-sizing:border-box}
+.league-hud .red{--team:#ff5b4d;--light:#ffaaa3;--dark:#781a2c;--angle:90deg}
+.league-hud .blue{--team:#4f9dff;--light:#9ad6ff;--dark:#104481;--angle:270deg}
+.league-side{
+  position:relative;display:flex;align-items:center;justify-content:space-between;gap:.65em;
+  height:4.3em;padding:0 .62em 0 .9em;box-shadow:inset .21em 0 var(--team);
+  background:linear-gradient(var(--angle),var(--dark),#101522ef 24%,#111827ea);
+}
+.league-side.blue{box-shadow:inset -.21em 0 var(--team);padding-inline:.62em .9em}
+.league-side.red,.league-side.red .league-club,.league-side.red .league-control{flex-direction:row-reverse;text-align:right}
+.league-side.blue .league-sub{flex-direction:row-reverse}
+.league-club,.league-sub,.league-control{display:flex;align-items:center;gap:.55em}
+.league-club{min-width:0;flex:1}
+.league-club>div{flex:1;min-width:0;padding-bottom:1.1em;display:flex;align-items:center;gap:.58em;justify-content:space-between}
+.league-side.red .league-club>div{flex-direction:row-reverse}
+.league-side .league-club .bay-mark{display:block;color:var(--light);height:3.15em;width:2.85em;flex:none}
+.league-club strong{display:block;font:800 1.42em/1.15 var(--num);letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis}
+.league-sub{font-size:.86em;color:#edf2f8;flex:none}
+.league-sub>span:first-child{color:var(--light)}
+.league-gold{color:#ffda82}
+.league-control{flex:none;gap:.36em;letter-spacing:.025em;min-width:9.1em}
+.league-control b{font:800 3.24em/1 var(--num);letter-spacing:0}
+.league-meter{position:absolute;left:10.6em;right:4.1em;bottom:.52em;height:.86em;background:#4b4134;
+  box-shadow:0 0 0 .09em #17191d,inset 0 0 0 .08em #bbb39450;transform:skew(-9deg)}
+.league-meter i{display:block;height:100%;background:linear-gradient(#ffe88e,#f9d04f 64%,#efb439)}
+.league-side.blue .league-meter{right:10.6em;left:4.1em;transform:skew(9deg)}
+.league-side.blue .league-meter i{margin-left:auto}
+.league-time{
+  display:grid;place-items:center;align-content:center;height:4.6em;
+  background:linear-gradient(#182433f7,#07101df7);border-inline:.1em solid #e6f6ff80;border-bottom:.15em solid #a4bfda;
+}
+.league-time span{font:650 .84em/1.2 var(--num);letter-spacing:.07em;color:#d4e0eb}
+.league-time strong{font:750 2.8em/1.08 var(--num);letter-spacing:.045em}
+.league-zones{
+  grid-column:1/-1;display:grid;justify-self:center;grid-template-columns:repeat(3,1fr);
+  width:43em;gap:.24em;margin-top:.2em
+}
+.league-zone{--owner:#c9d7e5;color:white;background:#07121eed;padding:.18em .58em .22em;border-top:.16em solid var(--owner)}
+.league-zone[data-owner=red]{--owner:#ff8981;background:#351920f0}
+.league-zone[data-owner=blue]{--owner:#79c3ff;background:#0a253ef0}
+.league-zone-title,.league-counters,.league-counters span{display:flex;align-items:center}
+.league-zone-title{justify-content:center;gap:.52em;font-size:1em;line-height:1.35}
+.league-zone-title span{color:var(--owner)}
+.league-zone-title em{color:#ffda82;font-weight:800;font-style:normal}
+.league-counters{gap:.2em}
+.league-counters span{gap:.35em;flex:1;color:var(--light)}
+.league-counters .blue{flex-direction:row-reverse}
+.league-counters b{font:700 1.06em/1 var(--num);min-width:.7em}
+.league-counters span>i{flex:1;height:.46em;background:#506074;mask:repeating-linear-gradient(to right,black 0 18%,transparent 18% 20%)}
+.league-counters i i{display:block;height:100%;background:var(--team)}
+.league-counters .blue i i{margin-left:auto}
+/* Place observer cards outside the central control points. */
+.bc-stage:not(.operator-board) .league-strip~.bc-cards.red{left:2%;right:auto}
+.bc-stage:not(.operator-board) .league-strip~.bc-cards.blue{right:2%;left:auto}
+@media(max-width:1100px),(max-height:580px){
+  .league-hud{width:94em;grid-template-columns:minmax(0,1fr) 13em minmax(0,1fr)}
+  .league-side,.league-time{height:5em}
+  .league-club strong{font-size:1.9em}
+  .league-sub,.league-control{font-size:1.16em}
+  .league-meter{left:12em;bottom:.43em;height:.97em}
+  .league-side.blue .league-meter{right:12em}
+  .league-control b{font-size:3em}
+  .league-time span{font-size:1em}
+  .league-time strong{font-size:3.25em}
+  .league-damage{display:none}
+  .league-zones{width:54em}
+  .league-zone-title,.league-counters{font-size:1.27em}
+}
+@container league (max-width:680px){
+  .league-hud{width:98em;grid-template-columns:minmax(0,1fr) 17em minmax(0,1fr)}
+  .league-side,.league-time{height:6em}
+  .league-sub,.league-side .league-club .bay-mark,.league-time span{display:none}
+  .league-control{font-size:1.65em;gap:.35em}
+  .league-meter{left:16.4em;right:.9em;height:1.04em}
+  .league-side.blue .league-meter{right:16.4em;left:.9em}
+  .league-time strong{font-size:4.6em}
+  .league-club strong{font-size:2.75em}
+  .league-zones{width:90em}
+  .league-zone-title,.league-counters{font-size:1.85em}
+}

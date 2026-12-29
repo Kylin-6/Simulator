@@ -28,11 +28,11 @@ pub(super) fn summary(a: &Shared, r: &Room) -> V {
                 robot["drones"] = json!(d.iter().map(|x| &x["state"]).collect::<Vec<_>>())
             }
         }
-        summary = json!({"match_id":r.id,"tick":f["tick"],"time":f["time"],"winner":f["winner"],"reason":f["reason"],"teams":teams,"robots":robots,"log":r.log,"running":r.busy&&r.tick>0});
+        summary = json!({"map":r.map(),"match_id":r.id,"tick":f["tick"],"time":f["time"],"winner":f["winner"],"reason":f["reason"],"teams":teams,"robots":robots,"log":r.log,"running":r.busy&&r.tick>0});
     }
     let mut seats = vec![];
     for team in SIDES {
-        for s in rules()["slots"].as_array().unwrap() {
+        for s in r.slots() {
             let p = r
                 .players
                 .iter()
@@ -50,7 +50,7 @@ pub(super) fn summary(a: &Shared, r: &Room) -> V {
     } else {
         ["阵容展示", "裁判系统自检", "开赛倒计时", "比赛中"][r.stage as usize]
     };
-    json!({"watching":(4-a.watchers.available_permits()+r.cloud.watching()).min(4),"watch_limit":4,"browser":a.url.starts_with("https://"),"thresholds":rmuc_sim::config().rulebook_2027["experience"]["thresholds"],"url":a.url,"stage":stage,"busy":r.busy,"seats":seats,"total":r.players.len(),"ready":r.players.iter().filter(|p|p.ready).count(),"remaining":remaining,"match":summary,"error":null})
+    json!({"map":r.map(),"watching":(4-a.watchers.available_permits()+r.cloud.watching()).min(4),"watch_limit":4,"browser":a.url.starts_with("https://"),"thresholds":rmuc_sim::config().rulebook_2027["experience"]["thresholds"],"url":a.url,"stage":stage,"busy":r.busy,"seats":seats,"total":r.players.len(),"ready":r.players.iter().filter(|p|p.ready).count(),"remaining":remaining,"match":summary,"error":null})
 }
 pub(super) fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
     let mut r = a.room.lock().unwrap();

@@ -32,13 +32,13 @@ pub extern "C" fn prepare(len: usize) -> *mut u8 {
 fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String> {
     if request["op"] == "init" {
         let lineups = serde_json::from_value(request["lineups"].clone()).map_err(|e| e.to_string())?;
-        let mut engine = Engine::new_with_terrain(
+        let mut engine = Engine::new_for_round(
             request["seed"].as_i64().ok_or("seed must be i64")?,
             request["duration"].as_f64().ok_or("duration required")?,
             request["map"].as_str().ok_or("map required")?,
-            Some(lineups), None, true,
+            Some(lineups), None, true, request.get("rmul_series"),
         )?;
-        engine.configure_dogleg_gimbals(&request["skins"]);
+        engine.configure_gimbals(&request["skins"]);
         engine.configure_sentries_2027(request.get("sentry_modes"), None)?;
         let frame = engine.snapshot();
         let seat = request["driver"]["team"].as_str().zip(request["driver"]["slot"].as_u64())
@@ -50,7 +50,16 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
     let Training { engine, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
     match request["op"].as_str() {
         Some("step") => {
-            engine.command_ai_hangars(modes, &mut request["commands"]);
+            if engine.court.name == rmuc_sim::RMUL_MAP {
+                for robot in &engine.robots {
+                    let slot = robot.slot.to_string();
+                    if modes[&robot.team][&slot] == "ai" || robot.slot == 7 {
+                        request["commands"][&robot.team][&slot] = engine.league_action(&robot.team, robot.slot);
+                    }
+                }
+            } else {
+                engine.command_ai_hangars(modes, &mut request["commands"]);
+            }
             engine.advance(&request["commands"]);
         }
         Some("countdown_drive") => {

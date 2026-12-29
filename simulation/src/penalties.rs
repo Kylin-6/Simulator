@@ -17,7 +17,7 @@ impl Engine {
                 let r = &mut self.robots[i];
                 r.overspeed_locked =
                     r.overspeed_permanent_lock || r.overspeed_lock_until > now + 1e-8;
-                r.launcher_fault = false;
+                r.launcher_fault = r.rmul.as_ref().is_some_and(|s| s.modules.speed_offline || s.modules.main_offline);
                 continue;
             }
             let heavy = r.role == "hero";
@@ -119,7 +119,7 @@ impl Engine {
         t.score = t.attack_damage;
         // Referee damage bypasses defence/protection. In 2027, table 5-14
         // attributes its damage/death XP to the opponent's living infantry.
-        if self.season == 2027 {
+        if self.season == 2027 && !self.is_rmul() {
             let xp = taken * n(&self.rules["experience"], "robot_damage_xp_per_hp");
             self.award_damage_xp_2027(None, opponent, xp, None);
             if hp <= 0.0 {
@@ -136,6 +136,7 @@ impl Engine {
             return;
         }
         self.penalty_hp(i, 1.0, 0.0);
+        if self.is_rmul() { self.death_rmul(i); }
         let now = self.time();
         let r = &mut self.robots[i];
         r.red_card = true;
@@ -154,14 +155,14 @@ impl Engine {
         r.invulnerable = false;
         let payload =
             json!({"robot":r.id,"team":r.team,"reason":reason,"card_count":r.yellow_cards});
-        if self.season == 2027 && r.role == "heavy" {
+        if self.season == 2027 && r.role == "heavy" && r.rmul.is_none() {
             // A red card is also a death, even if no projectile hit the heavy (pp.88,125).
             self.heavy_down(i);
             self.release_hands(i);
         }
         self.event("red_card", payload);
     }
-    fn yellow_card(&mut self, i: usize, reason: &str) {
+    pub(super) fn yellow_card(&mut self, i: usize, reason: &str) {
         if self.robots[i].red_card {
             return;
         }
@@ -325,6 +326,16 @@ impl Engine {
             "yellow" | "red" if only(&["robot"]) => d.robot = Some(target()?),
             "yellow_both" if only(&[]) => {}
             "forfeit" if last && only(&["team"]) => d.team = team()?,
+            "rmul_modules" if self.is_rmul() && only(&["robot", "values"]) => {
+                let i = target()?;
+                let m: rmul2027::Modules = serde_json::from_value(values()?).map_err(|_| invalid)?;
+                if m.armor_offline > 4 || m.launcher_loss_percent > 100
+                    || (self.robots[i].role != "heavy" && m.launcher_loss_percent > 0) {
+                    return Err(invalid);
+                }
+                d.robot = Some(i);
+            }
+            _ if self.is_rmul() => return Err(invalid),
             _ if self.season != 2027 => return Err(invalid),
             "locator_offline" | "locator_online" | "robot_state" => {
                 let i = target()?;
@@ -453,6 +464,10 @@ impl Engine {
                     self.event("yellow_both", json!({"reason":reason}));
                 }
                 _ if preview => {}
+                "rmul_modules" => {
+                    let modules = serde_json::from_value(d.fields.clone()).expect("validated RMUL hardware report");
+                    self.set_modules_rmul(robot.unwrap(), modules);
+                }
                 "locator_offline" | "locator_online" => {
                     let id = self.robots[robot.unwrap()].id.clone();
                     if kind == "locator_offline" {
@@ -477,6 +492,13 @@ impl Engine {
                 }
                 "forfeit" => {
                     let other = if team == "red" { "blue" } else { "red" };
+                    if self.is_rmul() {
+                        self.teams.get_mut(team).unwrap().control = Some(0);
+                        if self.tick == 0 { self.tick = (self.duration / DT).round() as u64; }
+                        self.event("forfeit", json!({"team":team,"reason":reason}));
+                        self.finish(Some(other.into()), "forfeit");
+                        continue;
+                    }
                     let damage = self.bases[team].hp;
                     self.bases.get_mut(team).unwrap().hp = 0.0;
                     let t = self.teams.get_mut(other).unwrap();

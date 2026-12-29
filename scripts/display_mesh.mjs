@@ -1,4 +1,5 @@
 import {randomInt} from 'node:crypto';
+import {H01_BAY} from '../frontend/src/heavyFeed.ts';
 // Bake the display geometry once. Do not ship the knots, pristine buffers
 // or a runtime inverse. Retain the game rig and the standard accessories.
 export function displayMesh(bytes,id){
@@ -39,7 +40,7 @@ export function displayMesh(bytes,id){
     if(node.mesh===undefined)continue;
     const group=parents.get(i);
     if(!heavy&&['Turret_Black','GunPitch_Rubber','GunPitch_Black','GunPitch_Steel','VT03Inverted','LightBarMain','GunPitch_Lens','GunPitch_Optic'].includes(node.name))continue;
-    if(heavy?['HCFeedDisk','HCFeedTray','HCConnector','HCLock0','HCLock1','HCLock2','HCPinion','HCRound','MuzzleSpeedModule','HCJaw0','HCJaw1'].includes(group):
+    if(heavy?['HCFeedDisk','HCFeedTray','HCConnector','HCLock0','HCLock1','HCLock2','HCPinion','HCSpin0','HCSpin1','HCSpin2','HCRound','MuzzleSpeedModule','HCSideGrip','HCJaw0','HCJaw1'].includes(group):
         !['Chassis','Turret','GunPitch','FoldArm','SmallYaw'].includes(group))continue;
     if(!fields.has(group)){
       const step=group==='Chassis'?.029:heavy?.012:.022;
@@ -69,7 +70,11 @@ export function displayMesh(bytes,id){
           if(group==='HCEndPitch')weight=z<-.085?0:.15;
           if(group==='HCForearm')weight=.18;
           if(group==='Chassis'&&Math.abs(z)<.135&&x<.09)weight=0;
+          // Keep the front electrical tray flush with its sill and sockets.
+          if(group==='Chassis'&&x>=.09&&x<=.25&&Math.abs(z)<.135&&y<.237)weight=0;
           if(group==='Chassis'&&y>.245)weight*=.14;
+          // Keep the seats concentric with the runtime energy-unit bores.
+          if(group==='Chassis'&&y>=H01_BAY.y-.013&&Math.hypot(x-H01_BAY.x,Math.abs(z)-H01_BAY.z)<.053)weight=0;
         }
         let d2=0;
         for(let axis=0;axis<3;axis++){

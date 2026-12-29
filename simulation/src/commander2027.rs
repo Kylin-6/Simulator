@@ -56,6 +56,15 @@ impl Engine {
                 }
             }
         }
+        if self.court.name == crate::RMUL_MAP {
+            for team in ["red", "blue"] {
+                if modes.is_some_and(|m| m[team] == "semi_automatic")
+                    || confirmation.is_some_and(|c| c[team] == true) {
+                    return Err("RMUL 哨兵必须全自动运行".into());
+                }
+            }
+            return Ok(());
+        }
         if self.season != 2027 {
             return Ok(());
         }

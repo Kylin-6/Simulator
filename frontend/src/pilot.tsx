@@ -1,7 +1,7 @@
 import {driveCode,keyLabel,movement,tr} from './player/options';
 import {memo,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Coins,Layers,Sword,ShieldCheck,Swords,Shield,Move} from 'lucide-react';
-import {unitsOnBoard,frameSeason,ROLE_NAMES,is42,type RenderFeed,type Court,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
+import {unitsOnBoard,frameSeason,isLeague,ROLE_NAMES,is42,type RenderFeed,type Court,type Frame,type MatchEvent,type PilotView,type Robot,type TeamId} from './types';
 import {CoreConsole,DriveMenu,DriveStart,FoldStatus,RuneProgress} from './DriveHud';
 import type {GimbalSetting} from './GimbalSensitivity';
 import {RunePress,runeAvailability,runeHitReport,runeOperator} from './pilotRune';
@@ -96,7 +96,7 @@ function serialJumpKey(model:number|undefined,e:Pick<KeyboardEvent,'code'|'repea
 const EXIT_KEYS=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']);
 const HELD_KEYS=['Space','KeyF','KeyI','KeyJ','KeyW','KeyA','KeyS','KeyD','KeyX','KeyC','ShiftLeft','ShiftRight','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'];
 
-export type PilotAction={move:[number,number];aim:number;pitch:number;fire:boolean;track_launcher?:boolean;brake?:boolean;power?:number;yaw_rate?:number;yaw_boost?:number;heading?:number;heavy_follow?:true;leg_height?:number;jump?:number;climb?:number;rune_start?:boolean;rune_target?:RuneLock&{last_shot_time?:number};buy_ammo?:{remote:boolean;amount?:number};remote_heal?:boolean;revive?:boolean;install_launcher?:boolean;pick_unit?:boolean;return_unit?:number;assembly?:number;assembly_insert?:boolean;assembly_lift?:boolean;assembly_flip?:boolean;assembly_rotate?:number;assembly_confirm?:boolean;assembly_extract?:boolean;assembly_cancel?:boolean;aim_point?:[number,number,number];posture?:Posture;posture_enhanced?:boolean;confirm_revive?:boolean};
+export type PilotAction={move:[number,number];aim:number;pitch:number;fire:boolean;track_launcher?:boolean;brake?:boolean;power?:number;yaw_rate?:number;yaw_boost?:number;heading?:number;heavy_follow?:true;leg_height?:number;jump?:number;climb?:number;rune_start?:boolean;rune_target?:RuneLock&{last_shot_time?:number};buy_ammo?:{remote:boolean;amount?:number};remote_heal?:boolean;revive?:boolean;install_launcher?:boolean;remove_launcher?:boolean;pick_unit?:boolean;return_unit?:number;assembly?:number;assembly_insert?:boolean;assembly_lift?:boolean;assembly_flip?:boolean;assembly_rotate?:number;assembly_confirm?:boolean;assembly_extract?:boolean;assembly_cancel?:boolean;aim_point?:[number,number,number];posture?:Posture;posture_enhanced?:boolean;confirm_revive?:boolean};
 // The 2027 sentry fights from one of three stances; the engine switches them through the same
 // per-robot action channel the rest of the pilot's commands use.
 export type Posture='attack'|'defense'|'move';
@@ -260,7 +260,7 @@ const resourceSpot=(robot:Robot|null,frame?:Frame):ResourceSpot|null=>{
 // guidance uses the same numbers.
 const PICK_REACH_SLACK=.22,PICK_FACING=Math.PI/3;
 
-const canOrderAmmo=(robot:Robot,frame:Frame)=>!!ammoKind(robot)&&(robot.role!=='sentry'||frameSeason(frame)==='2027');
+const canOrderAmmo=(robot:Robot,frame:Frame)=>!!ammoKind(robot)&&(robot.role!=='sentry'||!isLeague(frame)&&frameSeason(frame)==='2027');
 const ammoKind=(robot:Robot|null)=>is42(robot?.role)?'42mm':robot?.role==='infantry'||robot?.role==='sentry'?'17mm':null;
 // Heat a round adds, straight from the rulebook (`/api/health`). `null` means the value is not
 // known yet; a sentry in enhanced attack posture and a heavy's launcher-install shot add none.
@@ -366,7 +366,7 @@ function AimRing({robot,heatBlocked,lob,launcherUnlocked,time,reserve,children,s
   </>;
 }
 
-function DriveStrip({robot,capNominal,boost,headingRef,disengage}:{
+function DriveStrip({robot,capNominal,boost,headingRef,disengage,league}:{league?:boolean;
   robot:Robot;capNominal:number;boost:boolean;headingRef?:MutableRefObject<SVGGElement|null>;disengage:number;
 }){
   const power=robot.power_w,limit=robot.power_limit;
@@ -379,7 +379,7 @@ function DriveStrip({robot,capNominal,boost,headingRef,disengage}:{
         <path d="M48 2L42 18H46V55H50V18H54Z" fill="#ff587c"/>
       </g>
     </svg>
-    {headingRef&&<>{!touch&&<kbd>{keyLabel('KeyH')}</kbd>}<span className="operator-supply">{disengage>0?`脱战还需 ${Math.ceil(disengage)} s，暂不可远程补给`:touch?'':keyLabel('KeyH')+tr(' 打开远程补给面板',' 開啟遠端補給面板',' Open resupply',' 遠隔補給を開く')}</span></>}
+    {headingRef&&!league&&<>{!touch&&<kbd>{keyLabel('KeyH')}</kbd>}<span className="operator-supply">{disengage>0?`脱战还需 ${Math.ceil(disengage)} s，暂不可远程补给`:touch?'':keyLabel('KeyH')+tr(' 打开远程补给面板',' 開啟遠端補給面板',' Open resupply',' 遠隔補給を開く')}</span></>}
     <div className="pilot-speed">
       <span>{robot.powered===false?'底盘断电':'底盘速度'}</span>
       <div><b>{Math.hypot(robot.vx,robot.vy).toFixed(1)}</b> m/s</div>
@@ -399,7 +399,7 @@ function DriveStrip({robot,capNominal,boost,headingRef,disengage}:{
   </>;
 }
 
-function Vitals({robot,thresholds,portrait,launcherUnlocked,disengage,chips,clearing=false,time,reserve=false}:{robot:Robot;clearing?:boolean;time:number;thresholds:number[];portrait?:string;launcherUnlocked:boolean;disengage:number;chips?:BuffChip[];reserve?:boolean}){
+function Vitals({robot,thresholds,portrait,launcherUnlocked,disengage,chips,clearing=false,time,reserve=false,league}:{league?:boolean;robot:Robot;clearing?:boolean;time:number;thresholds:number[];portrait?:string;launcherUnlocked:boolean;disengage:number;chips?:BuffChip[];reserve?:boolean}){
   const level=Math.max(1,robot.level||1);
   // Rules thresholds define each level's span; without them fall back to the even 550 curve.
   const floor=thresholds[level-1]??(level-1)*550,ceiling=thresholds[level]??level*550;
@@ -429,8 +429,8 @@ function Vitals({robot,thresholds,portrait,launcherUnlocked,disengage,chips,clea
   return <div className={`pilot-vitals team-${robot.team} ${robot.alive||clearing?'':'is-dead'}`} aria-label="机体状态">
     <div className="vitals-top">
       <div className="vitals-badge">
-        <b className="vitals-level" aria-label={`等级 ${level}`}>LV {level}</b>
-        <i className="vitals-exp" aria-label={`经验 ${Math.round(Number.parseFloat(xp))}%`} style={{'--xp':xp} as React.CSSProperties}><em style={{height:xp}}/></i>
+        {!league&&<><b className="vitals-level" aria-label={`等级 ${level}`}>LV {level}</b>
+        <i className="vitals-exp" aria-label={`经验 ${Math.round(Number.parseFloat(xp))}%`} style={{'--xp':xp} as React.CSSProperties}><em style={{height:xp}}/></i></>}
         <span className="vitals-face">
           <span className="vitals-face-art">{portrait?<img src={portrait} alt="" draggable={false}/>:<em>{robot.role==='heavy'?'重装':ROLE_NAMES[robot.role]}</em>}</span>
           <b className="vitals-slot" aria-label={`${robot.slot} 号机器人`}>{robot.slot}</b>
@@ -466,7 +466,7 @@ function Vitals({robot,thresholds,portrait,launcherUnlocked,disengage,chips,clea
 
 // Rules' 42 mm unlock: difficulty 3 completed, or the clock past the published unlock second.
 const launcherUnlockedFor=(frame:Frame,robot:Robot|null)=>
-  !!robot&&((frame.teams[robot.team]?.completed_difficulties??[]).includes(3)
+  !!robot&&(isLeague(frame)||(frame.teams[robot.team]?.completed_difficulties??[]).includes(3)
     || (frame.time??0)+1e-8>=(frame.teams[robot.team]?.launcher_unlock_s??0));
 
 // The two long jobs a heavy robot does with its hands — grabbing an energy unit and bolting the 42 mm
@@ -508,11 +508,11 @@ export function SpectatorCockpit({frame,robot,portrait,thresholds}:{frame:Frame;
   return <>
     {robot.alive&&!mask&&<AimRing robot={robot} time={frame.time} lob={false} heatBlocked={false}
       launcherUnlocked={launcherUnlocked} reserve={reserve} speed={frame.robot_models?.[robot.model_slot??robot.slot]?.muzzle_speed_mps}/>}
-    {(robot.alive||clearing)&&<DriveStrip robot={robot} capNominal={supercapNominalFor(frame,robot)} boost={false} disengage={disengage}/>}
+    {(robot.alive||clearing)&&<DriveStrip league={isLeague(frame)} robot={robot} capNominal={supercapNominalFor(frame,robot)} boost={false} disengage={disengage}/>}
     {mask==='yellow'&&<VideoInterruption title="黄牌 · 图传中断" seconds={(robot.fpv_blocked_until??0)-frame.time}/>}
     {mask==='heat'&&<VideoInterruption title="热量超限"/>}
     {!robot.alive&&!mask&&<div className="watch-respawn" role="status">{clearing?'装配中战亡 · 脱离科技核心':'阵亡 · 复活倒计时 '+respawnClock(frame,robot).seconds+' s'}</div>}
-    <Vitals robot={robot} time={frame.time} thresholds={thresholds} portrait={portrait} reserve={reserve>0} clearing={clearing}
+    <Vitals league={isLeague(frame)} robot={robot} time={frame.time} thresholds={thresholds} portrait={portrait} reserve={reserve>0} clearing={clearing}
       launcherUnlocked={launcherUnlocked} disengage={disengage} chips={robotBuffs(robot,frame)}/>
   </>;
 }
@@ -641,6 +641,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const lockId=useRef<string|null>(null);
   // How many warm-up passes the assist has had this match (see the send loop).
   const assistWarm=useRef(0);
+  const removeLauncher=useRef(false);
   const revive=useRef(false),confirmRevive=useRef(false),healOrder=useRef(0);
   // Local (O) and remote (H) purchase dialogs. While one is open the pointer is released and the
   // pilot's keys are ignored, so the quantity can be picked with the mouse.
@@ -861,13 +862,14 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         if(e.type==='remote_heal_ordered')setNotice(`回血已下单 · 花费 ${e.cost} 金币`);
         if(e.type==='remote_heal')setNotice('回血补给已送达');
         if(e.type==='revive_refused')setNotice(`复活未生效 · ${e.reason}`);
-        if(e.type==='respawn')setNotice(e.instant?`已满血复活 · 花费 ${e.cost} 金币`:'已免费复活 · 返回己方补给区或基地解除虚弱');
+        if(e.type==='respawn')setNotice(isLeague(frame)?'已自动复活 · 返回己方补给区解除虚弱':e.instant?`已满血复活 · 花费 ${e.cost} 金币`:'已免费复活 · 返回己方补给区或基地解除虚弱');
         if(e.type==='step_climb')setClimbPulse(performance.now());
         if(e.type==='unit_pickup_cancelled')setNotice(e.reason==='unreachable'?'机械臂够不到能量单元，请开到取矿位并正对取矿口':'取矿中断 · 停稳后按住 I 重试');
         if(e.type==='unit_returned'){returnUnit.current=null;setNotice('能量单元已归还原矿位');}
         if(e.type==='unit_pickup')setNotice(e.total===4?'四矿满载 · 两仓及左右手均已占用':e.total===3?'夹爪已带矿 · 继续按住 I 取第 4 枚':e.gripper?'夹爪已带矿 · 松开 I，前往己方装配区':'能量单元已入仓 · 松开 I 停止取矿');
         if(e.type==='unit_pickup_restowed')setNotice('夹爪中的能量单元已归仓');
         if(e.type==='launcher_installed')setNotice('42 mm 发射机构已定装');
+        if(e.type==='launcher_removed')setNotice('42 mm 发射机构已拆除');
       }
       if(e.team===robot.team){
         if(e.type==='assembly_start'||e.type==='assembly_refused'){
@@ -1198,6 +1200,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
             coreAction.current=null;
           }else action[coreAction.current]=true;
         }
+        if(removeLauncher.current){action.remove_launcher=true;removeLauncher.current=false;}
         if(heavyHold.current.install&&(robot.launcher==='locked'||robot.launcher==='unlocked'||robot.launcher==='installing'))action.install_launcher=true;
         // Taking an ore is a real stop-and-grab: the chassis has to stand on the dispenser's own
         // side, one arm-length out and facing it, and be still. Starting the grab from anywhere in
@@ -1415,6 +1418,10 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(openRef.current)return;
       if(interactive(event.target)&&(code==='Space'||serialJump))return;
       if(cardRef.current&&(frozenRef.current||code==='KeyY'||code==='KeyO'||code==='KeyH'||code==='KeyI'))return;
+      if(isLeague(frameRef.current)){
+        if(code==='KeyH'){setNotice('联盟赛仅可在己方补给区兑换弹量');return;}
+        if(code==='KeyF'||code==='KeyQ'||code==='KeyY')return;
+      }
       if(deadRef.current){
         if(code==='KeyY')pickFreeRevive();
         if(frozenRef.current||!EXIT_KEYS.has(code))return;
@@ -1482,6 +1489,12 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(code==='KeyI'&&robotRef.current?.role==='heavy'){
         const robot=robotRef.current;
         if(!robot.alive)return;
+        if(isLeague(frameRef.current)){
+          if(!lobActive(robot)){setNotice('请先在工作台安装发射机构');return;}
+          removeLauncher.current=true;
+          setNotice('申请拆除 42 mm 发射机构 · 须在己方工作台停稳');
+          nudgeNow(performance.now());return;
+        }
         if(miningAvailable(robot))mine(robot,event.shiftKey);
         else showAssembly(robot,event);
         return;
@@ -1501,7 +1514,8 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           setNotice('安装需要双手空闲 · 先兑矿或在资源站按 Shift + I 归还');return;
         }
         heavyHold.current.install=true;
-        setNotice((robot.last_raw_zones??[]).includes(`${robot.team}_workbench`)
+        setNotice(isLeague(frameRef.current)?'请在己方工作台前停稳，按住 J 安装 42 mm 发射机构':
+          (robot.last_raw_zones??[]).includes(`${robot.team}_workbench`)
           ?'安装 42 mm 发射机构：留在工位内按住 J'
           :'需停在己方工位（workbench）内按住 J 才能安装发射机构');
         nudgeNow(performance.now());
@@ -1522,9 +1536,9 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         const robot=robotRef.current;
         if(!robot.alive)return;
         if(!canOrderAmmo(robot,frameRef.current)){setNotice('该型号不通过补给购买弹药');return;}
-        if(robot.weak){setNotice('虚弱时不能本地买弹，请返回己方补给区或基地');return;}
+        if(robot.weak){setNotice(isLeague(frameRef.current)?'请返回己方补给区解除虚弱':'虚弱时不能本地买弹，请返回己方补给区或基地');return;}
         if(!inSupply(robot,frameRef.current)){
-          setNotice('请前往己方补给区或基地买弹，也可按 H 远程补给');
+          setNotice(isLeague(frameRef.current)?'请返回己方补给区买弹':'请前往己方补给区或基地买弹，也可按 H 远程补给');
           return;
         }
         openBoard(event);
@@ -1818,9 +1832,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   const canBuy=!!piloted&&canOrderAmmo(piloted,frame);
   const storeKind=canBuy?ammoKind(piloted):null;
   const storeSeason=frameSeason(frame);
+  const league=isLeague(frame);
   const storePrices=storeKind?ammoPrices(economy,storeSeason,storeKind):null;
   const purchased=Number((storeKind==='42mm'?teamState?.purchased_42:teamState?.purchased_17)??0);
-  const storeRule=storePrices?(store?.mode==='remote'?storePrices.remote:storePrices.local):null;
+  const storeRule=league&&storeKind?{batch:storeKind==='42mm'?1:10,cost:10,cap:Infinity}
+    :storePrices?(store?.mode==='remote'?storePrices.remote:storePrices.local):null;
   const wholeBatches=storeSeason==='2027';
   const storeLeft=storeRule?Math.max(0,storeRule.cap-purchased):0;
   const storeMax=ammoLimit(storeRule,purchased,gold,wholeBatches);
@@ -1939,7 +1955,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   function placeAmmo(remote:boolean,amount:number){
     if(!piloted||!storePrices)return;
     buy.current={remote,amount};
-    const rule=remote?storePrices.remote:storePrices.local;
+    const rule=league&&storeRule?storeRule:remote?storePrices.remote:storePrices.local;
     const cost=Math.round(amount/rule.batch*rule.cost);
     const stamp=performance.now();
     buyPending.current=stamp;
@@ -2025,7 +2041,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
   // reserve first. The on-board count is unchanged until the reserve runs out.
   const reserve=ammoKind(piloted)?Math.floor(fortressReserve(frame,piloted)/(is42(piloted.role)?10:1)):0;
   return <>
-    {touch&&!modal&&<TouchControls boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing}/>}
+    {touch&&!modal&&<TouchControls league={league} boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing}/>}
     {preparing&&!broadcastCountdown&&!card&&<DriveStart robot={piloted} countdown={countdown} legs={!!legsFor} climb={climbMode}
       armed={!!ammoKind(piloted)&&(piloted.role!=='heavy'||piloted.launcher==='installed'||piloted.launcher==='fitted'&&teamLauncherUnlocked)}/>}
     {card&&<div className="pilot-penalty red" role="status">
@@ -2062,16 +2078,16 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           spinning={spinning} climbing={climbing} boost={boostActive} jumping={jumping} landing={jump.current.stage==='land'}
           high={jump.current.mode==='high'} marks={!!jumpMarks?.current} units={unitsOnBoard(piloted)} canBuy={canBuy} assembly={!!assembling}/>}
         {!preparing&&<AimRing robot={piloted} reserve={reserve} time={frame.time} heatBlocked={heatBlocked} speed={muzzle} lob={lob} launcherUnlocked={teamLauncherUnlocked}>
-          {runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
+          {!league&&runeOperator(piloted)&&!modal&&<div className={'pilot-aim-mode'+(runeMode?' rune':'')} role="status">
             {!touch&&<kbd>{keyLabel('KeyQ')}</kbd>}{runeMode?tr('能量机关自瞄','能量機關自瞄','Rune aim','ルーン照準'):tr('装甲板自瞄','裝甲板自瞄','Armor aim','装甲照準')}
             {runeMode&&<em>{!spinKeys.has('MouseRight')?(touch?'开启自瞄 · 点按开火':'右键追踪 · 左键单发'):touch&&!triggerHeld?'自瞄待命 · 点按开火':runeLock.current?'预测追踪中':'等待亮靶'}</em>}
           </div>}
         </AimRing>}
-        <DriveStrip robot={piloted} capNominal={supercapNominal} boost={boostActive} headingRef={headingRef} disengage={disengage}/>
+        <DriveStrip league={isLeague(frame)} robot={piloted} capNominal={supercapNominal} boost={boostActive} headingRef={headingRef} disengage={disengage}/>
       </>}
       {mask==='heat'&&<VideoInterruption title="热量超限"/>}
       {mask==='yellow'&&<VideoInterruption title="黄牌 · 图传中断" seconds={(piloted.fpv_blocked_until??0)-frame.time}/>}
-      <Vitals robot={piloted} reserve={reserve>0} time={frame.time} clearing={clearing} thresholds={thresholds} portrait={portrait} launcherUnlocked={teamLauncherUnlocked} disengage={disengage} chips={robotBuffs(piloted,frame)}/>
+      <Vitals league={isLeague(frame)} robot={piloted} reserve={reserve>0} time={frame.time} clearing={clearing} thresholds={thresholds} portrait={portrait} launcherUnlocked={teamLauncherUnlocked} disengage={disengage} chips={robotBuffs(piloted,frame)}/>
       {!dead&&<ImpactFlash key={piloted.id} pulse={impactPulse}/>}
       <div className="pilot-status">
         {piloted.transform_allowed&&!dead&&!modal&&<FoldStatus robot={piloted} wanted={foldWanted.current}/>}
@@ -2088,7 +2104,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       </div>
       {!dead&&!modal&&<div className="pilot-prompts">
         <WorkProgress robot={piloted} standing={standing}/>
-        <RuneProgress frame={frame} robot={piloted} hold={runePress.current.progress(performance.now())}/>
+        {!league&&<RuneProgress frame={frame} robot={piloted} hold={runePress.current.progress(performance.now())}/>}
         {report&&<div className="pilot-notice" role="status">{report}</div>}
         {notice?<div className="pilot-notice" role="status"><i/>{pilotPrompt(notice)}</div>
           :report?null
@@ -2103,11 +2119,11 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         <span>{touch?'摇杆移动 · 滑动转向':movement()+' 移动 · 鼠标转向'} · 发射机构已断电</span>
         <span>{freePicked?'已选择免费复活':touch?'免费复活':'Y 免费复活'} {respawnLeft} s · {touch?'点暂停购买复活':'P 购买复活'}</span>
       </div>}
-      {frozen&&!menu&&<RespawnPanel touch={touch} robot={piloted} respawnLeft={respawnLeft} respawnShare={respawnShare}
+      {frozen&&!menu&&<RespawnPanel league={league} touch={touch} robot={piloted} respawnLeft={respawnLeft} respawnShare={respawnShare}
         gold={gold} reviveCost={reviveCost} freePicked={freePicked} onBuy={buyRevive} onFree={pickFreeRevive}
         fast={fastRespawn} notice={notice}/>}
     </>}
-    {menu&&<DriveMenu portrait={portrait} lan={lan} robot={piloted} sensitivity={sensitivity} paused={paused} canBuy={canBuy} atSupply={inSupply(piloted,frame)} masked={card} legs={!!legsFor}
+    {menu&&<DriveMenu league={league} portrait={portrait} lan={lan} robot={piloted} sensitivity={sensitivity} paused={paused} canBuy={canBuy} atSupply={inSupply(piloted,frame)} masked={card} legs={!!legsFor}
       climb={climbMode} sentry={sentry} clearing={clearing} gold={gold} reviveCost={reviveCost}
       fullscreen={fullscreen} onFullscreen={onFullscreen} sound={sound} onSound={onSound}
       onResume={resume} onWatch={onWatch} confirming={confirming} onConfirm={setConfirming} onExit={exitMatch}/>}
@@ -2179,7 +2195,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
               <div className="pilot-ammo-meta">
                 <span>合计 <b>{storeCost}</b> 金币</span>
                 <span>{store.mode==='local'?'补给区':'远程'} {storeRule?.batch} 发 / {storeRule?.cost} 金币</span>
-                <span>现有 {Math.round(gold)} · 已购 {purchased}/{storeRule?.cap} · 剩余 {storeLeft} 发</span>
+                <span>现有 {Math.round(gold)} 金币{!league&&<> · 已购 {purchased}/{storeRule?.cap} · 剩余 {storeLeft} 发</>}</span>
               </div>
               {store.mode==='local'&&piloted.weak&&<p className="pilot-store-warn">虚弱时无法本地买弹</p>}
               {store.mode==='local'&&!inSupply(piloted,frame)&&<p className="pilot-store-warn">已离开本地补给范围</p>}

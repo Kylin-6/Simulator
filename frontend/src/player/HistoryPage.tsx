@@ -1,16 +1,17 @@
 import {tr} from './options';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,Download} from 'lucide-react';
 import {CourtScene} from '../CourtScene';
-import {ControlScore} from '../ControlScore';
+import {WatchScore} from '../LeagueHud';
 import {MatchHistory} from '../MatchHistory';
 import {DeleteMatchDialog} from '../DeleteMatchDialog';
 import {deleteMatchRecords} from '../matchSelection';
 import {applySkins} from '../customModels';
 import {audibleEvents} from '../audioPlaylist';
+import {replayKillCalls} from '../killAnnouncements';
 import type {SoulAudio} from '../media';
 import {STEP_FIELD} from '../robotLod';
-import {SEASON_MAPS} from '../types';
+import {RMUL_MAP,SEASON_MAPS} from '../types';
 import type {CameraMode,Frame,MatchRecord,RenderFeed,Replay} from '../types';
 import {request} from './transport';
 import {applyPlayerModels} from './formation';
@@ -24,6 +25,7 @@ type Props={lan?:boolean;onHome:()=>void;onBattle:()=>void;audio:SoulAudio;sound
 
 function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>void}){
   const {frames,id}=data;
+  const calls=useMemo(()=>replayKillCalls(frames),[frames]);
   const [playing,setPlaying]=useState(true),[speed,setSpeed]=useState(1);
   const [mode,setMode]=useState<CameraMode>('orbit'),[focus,setFocus]=useState(frames[0].robots[0].id);
   const [index,setIndex]=useState(0);
@@ -42,14 +44,20 @@ function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>
     // The first RAF timestamp can precede the effect when both run in one paint.
     let handle=0,last=performance.now();
     feed.current.paused=!playing;
-    if(!playing)return;
+    if(!playing){
+      if(position.current<end)audio.cancelAnnouncements();
+      return;
+    }
     const render=(now:number)=>{
       const previous=Math.floor(position.current);
       if(!document.hidden)position.current=Math.min(end,position.current+Math.max(0,Math.min(250,now-last))*speed/(1000*frames[0].dt));
       last=now;
       const i=Math.floor(position.current);
-      const events=i===previous?[]:frames.slice(previous+1,i+1).flatMap(frame=>frame.events);
-      if(audio.enabled)for(const event of audibleEvents(events))audio.play(event);
+      const events=i===previous?[]:frames.slice(previous+1,i+1).flatMap(frame=>frame.events??[]);
+      if(audio.enabled&&i!==previous){
+        for(const event of audibleEvents(events,frames[previous],frames[i]))audio.play(event,frames[i]);
+        for(let j=previous+1;j<=i;j++)for(const call of calls[j])audio.announce(call,noop);
+      }
       feed.current={frame:frames[i],previous:frames[Math.max(0,i-1)],received:now,speed,paused:i===end,
         events:i===previous?feed.current.events:events,generation:feed.current.generation,replay:true,alpha:i===end?1:position.current-i};
       if(i!==previous)setIndex(i);
@@ -58,11 +66,11 @@ function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>
     };
     handle=requestAnimationFrame(render);
     return()=>cancelAnimationFrame(handle);
-  },[playing,speed,frames,end,audio]);
+  },[playing,speed,frames,end,audio,calls]);
   return <div className="soul-replay">
     <div className="viewport" id="viewport">
       <CourtScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={setFocus} onCanvas={noop} onRender={noop}/>
-      <ControlScore frame={frames[index]}/>
+      <WatchScore frame={frames[index]}/>
     </div>
     <div className="soul-transport">
       <button data-sound="back" onClick={close}><ArrowLeft size={15}/>{tr('比赛记录','比賽紀錄','Matches','試合記録')}</button>
@@ -109,8 +117,9 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
       // Older recordings can omit the current court or point to a retired model.
       // Keep the recorded poses and the original file, resolving the field once per playback.
       const recorded=data.static?.court??data.frames[0].court;
-      const court=recorded?.asset===STEP_FIELD&&recorded.name===SEASON_MAPS['2027']?recorded:
-        (await request<{frame:Frame}>('/api/court-preview?map='+SEASON_MAPS['2027'],undefined,controller.current?.signal)).frame.court;
+      const map=data.metadata.map===RMUL_MAP?RMUL_MAP:SEASON_MAPS['2027'];
+      const court=recorded?.name===map&&(map===RMUL_MAP||recorded.asset===STEP_FIELD)?recorded:
+        (await request<{frame:Frame}>('/api/court-preview?map='+map,undefined,controller.current?.signal)).frame.court;
       const frames=data.frames.map(part=>{
         const frame={...data.static,...part,court};
         if(!frame.robots?.length||!(frame.dt>0)||!frame.court)throw Error('回放帧不完整');

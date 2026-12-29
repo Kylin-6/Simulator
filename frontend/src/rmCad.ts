@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 export const BALANCE_CAD = '/assets/rm27/balance.glb';
+export const BALANCE_THREE = '/assets/rm27/balance-three.glb';
 export const OMNI_CAD = '/assets/robot-2733-spec2027.glb';
 
 type XY = [number, number];
@@ -47,45 +48,45 @@ export function omniGuide(height:number){
 
 function inspectionRounds(asset:THREE.Object3D){
   const guide=omniGuide(asset.getObjectByName('GunPitch')!.position.y);
-  const balls=new THREE.InstancedMesh(new THREE.SphereGeometry(ballRadius,16,10),
-    new THREE.MeshStandardMaterial({color:0xbaff52,roughness:.52}),Math.ceil(guide.length/step));
+  const existing=asset.getObjectByName('OmniInspectionRounds');
+  const capacity=Math.ceil(guide.length/step);
+  const balls=existing instanceof THREE.InstancedMesh?existing:new THREE.InstancedMesh(new THREE.SphereGeometry(ballRadius,16,10),
+    new THREE.MeshStandardMaterial({color:0xbaff52,roughness:.52}),capacity);
   balls.name='OmniInspectionRounds';
-  balls.visible=false;
-  balls.frustumCulled=false;
-  asset.getObjectByName('FoldArm')!.add(balls);
+  // The guide is opaque. Mark just the centres behind it, sharing the
+  // physical queue's transforms and leaving every CAD surface intact.
+  const markers=balls.children[0] instanceof THREE.InstancedMesh?balls.children[0]:
+    new THREE.InstancedMesh(new THREE.SphereGeometry(ballRadius*.42,10,8),new THREE.MeshBasicMaterial({
+      color:0xafff00,transparent:true,opacity:.76,depthFunc:THREE.GreaterDepth,depthWrite:false,toneMapped:false,
+    }),capacity);
+  markers.instanceMatrix=balls.instanceMatrix;
+  if(!markers.parent)balls.add(markers);
+  // Prepare the instanced material with the rest of the model. An empty
+  // batch draws nothing, and the first drag needs no new shader program.
+  balls.count=markers.count=0;
+  balls.frustumCulled=markers.frustumCulled=false;
+  if(!balls.parent)asset.getObjectByName('FoldArm')!.add(balls);
   const p=new THREE.Vector3(),m=new THREE.Matrix4();
-  return (turns:number)=>{
+  return (turns:number|undefined)=>{
+    if(turns===undefined){balls.count=markers.count=0;return;}
     let count=0;
     for(let s=(turns%1)*step;s<guide.length;s+=step){
       balls.setMatrixAt(count++,m.makeTranslation(guide.point(s,p)));
     }
-    balls.count=count;
+    balls.count=markers.count=count;
     balls.instanceMatrix.needsUpdate=true;
-    balls.visible=true;
-    return balls;
   };
 }
 
 export function bindOmniInspection(asset:THREE.Object3D){
   const rotor=asset.getObjectByName('OmniFeedRotor');
   if(!rotor)return;
-  const chassis=asset.getObjectByName('Chassis')!,yaw=asset.getObjectByName('Turret')!;
-  const covers=[...chassis.children.filter(o=>o!==yaw),...yaw.children.filter(o=>
-    ['Turret_CAD','OmniFeedHousing','LightBarMain','LightBarHousing','LightBarAux','AntennaCarrier','AntennaLink','OmniYawOutput'].includes(o.name))];
-  const rest=covers.map(o=>o.visible);
-  let isolated=false,animate:ReturnType<typeof inspectionRounds>|undefined,queue:THREE.InstancedMesh|undefined;
+  const animate=inspectionRounds(asset);
   return (inspect:boolean,firing:boolean,phase:number)=>{
-    if(isolated!==inspect){
-      covers.forEach((o,i)=>{o.visible=inspect?false:rest[i];});
-      isolated=inspect;
-    }
     // One complete revolution for inspection, four rounds in the firing clip.
     const rounds=phase*(inspect?9:firing?4:0);
     rotor.rotation.y=omniFeedAngle(rounds);
-    if(inspect){
-      animate??=inspectionRounds(asset);
-      queue=animate(rounds);
-    }else if(queue)queue.visible=false;
+    animate(inspect?rounds:undefined);
   };
 }
 

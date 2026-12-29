@@ -7,7 +7,7 @@ function load(file){
   const code=ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.CommonJS,
     target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
   const result={};
-  const imports={'./terrain':'terrain.ts','./pilotHud':'pilotHud.ts'};
+  const imports={'./terrain':'terrain.ts','./pilotHud':'pilotHud.ts','./types':'types.ts'};
   new Function('require','exports',code)(name=>imports[name]?load(imports[name]):require(name),result);
   return result;
 }
@@ -19,6 +19,24 @@ const court={...classic,...require('../config/player_terrain_2027.json'),field_g
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b);
 const robot={id:'red-4',model_slot:305,alive:true,grounded:true,powered:true};
 const frame={court,time:10,status:'running',robots:[robot,{...robot,id:'red-3',model_slot:2733}]};
+
+test('RMUL balance approach marks stop at each tunnel chamfer',()=>{
+  const field=require('../config/rmul2027.json');
+  const pilot={...robot,id:'red-3'};
+  assert.ok(isJumpView({...frame,court:field,robots:[pilot]},'fpv',pilot.id,pilot.id));
+  const lanes=jumpLanes(field);
+  assert.equal(lanes.length,2);
+  for(const [index,lane] of lanes.entries()){
+    close(lane.edge,index?9.5:2.5);
+    close(lane.x,index?10:2);
+    close(lane.low,index?3:1.02);
+    close(lane.high,index?6.98:5);
+    assert.ok(lane.quick);
+    const {stripe,arrows}=jumpPaint(field,lane);
+    assert.ok(stripe.position.length&&arrows.position.length);
+    for(let i=1;i<arrows.position.length;i+=3)close(arrows.position[i],.202);
+  }
+});
 
 test('only the active balance pilot has the 2027 jump markings',()=>{
   assert.ok(isJumpView(frame,'fpv',robot.id,robot.id));

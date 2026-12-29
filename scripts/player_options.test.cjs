@@ -8,28 +8,29 @@ function compile(file){
   }).outputText;
 }
 const prefCode=compile('options.ts'),settingsCode=compile('Settings.tsx');
-function session(touch,stored=new Map()){
+function session(touch,stored=new Map(),fullscreenEnabled=!touch){
   const localStorage={
     getItem:k=>stored.get(k)??null,
     setItem:(k,v)=>stored.set(k,v)
   };
   const prefs={exports:{},localStorage,require:id=>id==='../mobile/device'?{touch}:require(id)};
   vm.runInNewContext(prefCode,prefs);
-  const ui={exports:{},document:{fullscreenEnabled:true},require:id=>id==='./options'?prefs.exports:prefs.require(id)};
+  const ui={exports:{},document:{fullscreenEnabled},require:id=>id==='./options'?prefs.exports:prefs.require(id)};
   vm.runInNewContext(settingsCode,ui);
   const render=()=>renderToStaticMarkup(React.createElement(ui.exports.Settings,{sound:true,effects:.8,hud:1}));
   return {...prefs.exports,render};
 }
-test('graphics presets default to minimum on touch, with independent migration of old preferences',()=>{
+test('handsets share desktop defaults and retain independent saved preferences',()=>{
   const values=p=>[p.quality,p.robotDetail,p.effects];
-  assert.deepEqual(values(session(true).options),['performance','low','low']);
+  assert.deepEqual(values(session(true).options),['balanced','high','high']);
   assert.deepEqual(values(session(false).options),['balanced','high','high']);
   const saved=new Map([['soul.player.options.v1',JSON.stringify({quality:'high',language:'ja',keys:defaults})]]);
   const phone=session(true,saved);
-  assert.deepEqual(values(phone.options),['high','low','low']);
+  assert.deepEqual(values(phone.options),['high','high','high']);
   assert.equal(phone.options.language,'ja');
-  assert.deepEqual(values(phone.decodeOptions({quality:'balanced',robotDetail:'medium',effects:'medium'})),['balanced','low','medium']);
-  assert.deepEqual(values(phone.decodeOptions({robotDetail:'high',effects:0.8})),['performance','high','low']);
+  assert.deepEqual(values(phone.decodeOptions({quality:'balanced',robotDetail:'medium',effects:'medium'})),['balanced','high','medium']);
+  assert.deepEqual(values(phone.decodeOptions({robotDetail:'high',effects:0.8})),['balanced','high','high']);
+  assert.deepEqual(values(phone.decodeOptions({quality:'performance',robotDetail:'low',effects:'low'})),['performance','low','low']);
   for(const robotDetail of phone.robotDetails)for(const effects of phone.effectLevels){
     assert.equal(phone.saveOptions({...phone.options,robotDetail,effects}),true);
     assert.deepEqual(values(session(true,saved).options),['high',robotDetail,effects]);
@@ -44,6 +45,8 @@ test('graphics menu exposes the two persisted choices and their effect on gamepl
   assert.match(html,/弹道与命中提示/);
   assert.equal(html.match(/精简<\/button>/g).length,2);
   assert.doesNotMatch(html,/进入全屏/);
+  assert.match(html,/全屏 · 系统控制/);
+  assert.match(session(true,new Map(),true).render(),/进入全屏/);
   assert.match(session(false).render(),/进入全屏/);
   phone.saveOptions({...phone.options,robotDetail:'high',effects:'medium',language:'en'});
   const en=session(true,saved).render();

@@ -17,6 +17,7 @@ function compile(name){
   };
 }
 const clock=compile('trainingClock')(),local=compile('localMatch'),worker=compile('engine.worker');
+const types=compile('../types')();
 
 test('training clock retains the 50 ms grid across jitter, bounds catch-up and resets after a long stall',()=>{
   const c=new clock.TrainingClock(50);
@@ -35,18 +36,18 @@ test('training clock retains the 50 ms grid across jitter, bounds catch-up and r
   assert.equal(c.delay(9150),50);
 });
 
-async function setup({finishAt,errorAt}={}){
+async function setup({finishAt,errorAt,map=types.SEASON_MAPS['2027']}={}){
   const timers=new Map(),document={hidden:false},states=[],steps=[],decisions=[],batches=[];
   let now=0,serial=0,tick=0,sample=0,task,terminated=false;
   const window={
     setTimeout(fn,delay){timers.set(++serial,{fn,at:now+delay});return serial;},
     clearTimeout(id){timers.delete(id);}
   };
-  const seat={team:'red',slot:4};
-  const robots=[{...seat,id:'red-4',role:'infantry',model_slot:305,aim:0,pitch:0},
+  const seat={team:'red',slot:map===types.RMUL_MAP?3:4};
+  const robots=[{...seat,id:'red-'+seat.slot,role:'infantry',model_slot:305,aim:0,pitch:0},
     {team:'blue',slot:3,id:'blue-3',role:'infantry'}];
   const training={
-    trainingSetup:()=>({init:{op:'init'},metadata:{}}),
+    trainingSetup:()=>({init:{op:'init',map},metadata:{}}),
     trainingBot(frame,r,memory){
       assert.equal(r.id,'blue-3');
       assert.equal(memory.get(r.id)??0,decisions.length);
@@ -72,7 +73,10 @@ async function setup({finishAt,errorAt}={}){
         reply.status=tick===finishAt?'finished':'running';
         reply.events=[{tick,type:'hit'}];
         if(tick===errorAt)reply.error='referee failure';
-      }else assert.equal(request.op,'init');
+      }else {
+        assert.equal(request.op,'init');
+        reply.court={name:request.map};
+      }
       const bytes=new TextEncoder().encode(JSON.stringify(reply));
       new Uint8Array(buffer).set(bytes);
       return bytes.length;
@@ -84,7 +88,7 @@ async function setup({finishAt,errorAt}={}){
       worker({self,TextEncoder,TextDecoder,meta:{env:{MODE:'phone'}},
         fetch:async()=>({ok:true,arrayBuffer:async()=>buffer}),
         WebAssembly:{instantiate:async()=>({instance:{exports:wasm}})}
-      },{'./training':training});
+      },{'./training':training,'../types':types});
       this.run=self.onmessage;
     }
     postMessage(data){
@@ -95,7 +99,7 @@ async function setup({finishAt,errorAt}={}){
   }
   const api=local({...window,window,Worker,URL,document,meta:{url:'https://localhost/training.html'},
     performance:{now:()=>now},crypto:{getRandomValues:a=>a},fetch:async()=>({json:async()=>({})})
-  },{'./trainingClock':clock,'./training':training,'./device':{gameUrl:s=>s},
+  },{'./trainingClock':clock,'./training':training,'./device':{gameUrl:s=>s},'../types':types,
     '../pilotHud':{balanceInfantry:id=>id===305},'../intro':{introSeconds:()=>2}});
   const conn=await api.localMatch({...seat,modes:{red:{},blue:{3:'ai'}}},{});
   conn.watch(s=>states.push(s),v=>assert.equal(v,true));
@@ -121,6 +125,35 @@ async function setup({finishAt,errorAt}={}){
   return {document,states,steps,decisions,batches,timers,conn,advance,start,
     input:action=>conn.input({...seat,action}),terminated:()=>terminated};
 }
+
+test('league countdown freezes driving, sends no base penalties and lets Rust control the other seats',async()=>{
+  const {conn,states,batches,steps,advance,decisions,input}=await setup({map:types.RMUL_MAP});
+  await conn.control('ready');
+  assert.equal(states.at(-1).prematch.remaining,180);
+  await conn.control('technical_pause');
+  await advance(1000);
+  assert.equal(states.at(-1).prematch.technical_pause.remaining,119);
+  assert.equal(states.at(-1).prematch.remaining,180);
+  await conn.control('skip_prematch');
+  const check=states.at(-1).prematch;
+  assert.equal(check.remaining,15);
+  assert.equal(check.profiles.infantry_chassis.hp.hp,350);
+  assert.equal(check.profiles.infantry_weapon.cooling.max_heat,88);
+  await conn.control('confirm_profile');
+  assert.equal(states.at(-1).prematch.remaining,5);
+  for(let i=0;i<33;i++)await advance(150);
+  await input({move:[1,0],fire:true,buy_ammo:{remote:false,amount:10}});
+  await advance(50);
+  assert.equal(states.at(-1).prematch,null);
+  assert.equal(batches.some(batch=>batch.op==='countdown_drive'),false);
+  await advance(50);
+  assert.equal(steps[0].red[3].fire,false);
+  assert.equal(steps[0].red[3].buy_ammo,undefined);
+  assert.equal(steps[0].referee,undefined);
+  assert.equal(steps[0].step_base_armor,undefined);
+  assert.equal(decisions.length,0);
+  conn.dispose();
+});
 
 test('self-check and countdown stop at each boundary and retain an intermediate excursion',async()=>{
   const {conn,states,batches,steps,advance,decisions}=await setup();

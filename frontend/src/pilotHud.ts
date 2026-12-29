@@ -1,4 +1,4 @@
-import type {Frame,MatchEvent,Robot,TeamId} from './types';
+import {isLeague,type Frame,type MatchEvent,type Robot,type TeamId} from './types';
 
 // On touch the switch only arms the assist. Desktop right-click tracks independently.
 export function assistTracking(keys:ReadonlySet<string>,touch:boolean){
@@ -91,6 +91,7 @@ export function ammoLimit(rule:AmmoRule|null,purchased:number,gold:number,wholeB
 export const inSupply=(robot:Robot|null,frame?:Frame,commander=false)=>{
   if(!robot)return false;
   const zones=robot.last_raw_zones??[];
+  if(isLeague(frame))return !!frame?.zones[robot.team+'_supply']?.occupants?.includes(robot.id);
   const team=robot.team,other:TeamId=team==='red'?'blue':'red';
   if(zones.includes(`${team}_base`)||zones.includes(`${team}_supply`)||(!commander&&frame?.season==='2027'&&zones.includes(`${team}_high_point`)))return true;
   if(frame?.season!=='2027'){
@@ -134,6 +135,7 @@ export const disengageWait=(frame:Frame,robot:Robot|null)=>{
 // The progress counter advances four times as fast on the supply pad or
 // below the season's base HP threshold (rulebook.rs and season2027.rs).
 export function respawnClock(frame:Frame,robot:Robot){
+  if(isLeague(frame))return {seconds:Math.max(0,Math.ceil(robot.respawn_required-robot.respawn_progress-1e-8)),fast:false};
   const low=frame.season==='2027'?4000:2000;
   const fast=robot.last_raw_zones?.includes(`${robot.team}_supply`)||(frame.bases[robot.team].hp<low);
   const left=Math.max(0,robot.respawn_required-robot.respawn_progress);
@@ -189,6 +191,15 @@ export function fortressHint(frame:Frame,robot:Robot){
 
 export function supplyHint(frame:Frame,robot:Robot){
   if(!robot.alive)return '';
+  if(isLeague(frame)){
+    if(robot.weak)return '虚弱 · 回到己方补给区后方可开火、占领';
+    if(robot.role==='sentry')return '';
+    if(robot.role==='heavy'&&robot.launcher!=='installed'&&robot.launcher!=='fitted'){
+      return robot.launcher==='installing'?'':'工作台停稳 · 按住 J 安装 42 mm';
+    }
+    if(!robot.ammo)return inSupply(robot,frame)?'按 O 购买弹药':'弹量为零 · 返回己方补给区购弹';
+    return robot.launcher==='fitted'?'发射首枚 42 mm 弹丸以完成安装':'';
+  }
   const due=deliveries(frame,robot);
   if(due)return `配送中 · ${due}`;
   if(robot.weak)return '虚弱 · 返回己方补给区或基地';

@@ -8,9 +8,9 @@ import './pilot.css';
  * when the bar fills. A red-carded chassis never returns, so it gets its own wording instead of a
  * countdown that would never finish.
  */
-export function RespawnPanel({touch=false,robot,respawnLeft,respawnShare,gold,reviveCost,freePicked=false,fast=false,notice,onBuy,onFree}:{
+export function RespawnPanel({league,touch=false,robot,respawnLeft,respawnShare,gold,reviveCost,freePicked=false,fast=false,notice,onBuy,onFree}:{
   robot:Robot;respawnLeft:number;respawnShare:number;gold:number;reviveCost:number;freePicked?:boolean;
-  touch?:boolean;fast?:boolean;notice?:string;
+  league?:boolean;touch?:boolean;fast?:boolean;notice?:string;
   onBuy:()=>void;onFree:()=>void;
 }){
   const penalised=!!robot.red_card;
@@ -41,7 +41,10 @@ export function RespawnPanel({touch=false,robot,respawnLeft,respawnShare,gold,re
           aria-valuenow={Math.round(share*100)} title={`免费复活进度 ${Math.round(share*100)}%`}>
           <i style={{width:`${share*100}%`}}/>
         </div>
-        <div className="respawn-choice">
+        {league?<div className="respawn-tips">
+          <p>读条满后自动恢复 20% 血量，获得 30 秒无敌。</p>
+          <p>返回己方补给区解除虚弱和无敌，恢复开火及占领。</p>
+        </div>:<><div className="respawn-choice">
           <button className="respawn-buy" disabled={gold<reviveCost} onClick={onBuy}
             aria-label={gold<reviveCost?`金币不足：立即复活需 ${reviveCost} 金币`:`花费 ${reviveCost} 金币立即复活`}>
             <Coins size={14}/><b>{gold<reviveCost?`${reviveCost} 金币不足`:`立即复活 · ${reviveCost} 金币`}</b>
@@ -55,6 +58,7 @@ export function RespawnPanel({touch=false,robot,respawnLeft,respawnShare,gold,re
           <p>{manual?touch?'进度满后点确认复活，无指挥费。':'进度满后按 Y 确认免费复活，无指挥费。':'进度满后自动复活。'}恢复 10% 血量，返回己方补给区或基地解除虚弱。</p>
           <p>花费金币可立即满血复活，获得 3 秒无敌和 4 秒功率加成。</p>
         </div>
+        </>}
         {notice&&<small className="respawn-note">{notice}</small>}
       </>}
   </div>;

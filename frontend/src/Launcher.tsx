@@ -1,5 +1,5 @@
 import {options,readMusic,tr} from './player/options';
-import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,ChevronLeft,ChevronRight,Gamepad2,History,Network,RotateCw,ScanLine,Settings2,Volume2,VolumeX} from 'lucide-react';
 import {SEASON_MAPS,type Frame,type RobotSkin,type TeamId} from './types';
 import {SoulAudio} from './media';
@@ -9,8 +9,12 @@ import {RobotGallery} from './player/RobotGallery';
 import {Hangar} from './player/Hangar';
 import {useReducedMotion} from './RobotPreview';
 import {Assembly} from './player/Assembly';
-import {formation,PLAN_KEY,savedPlan,playerHardware,roleTitle,type Catalog,type Hardware,type Plan} from './player/formation';
+import {formation,leagueCatalog,planKey,savedPlan,playerHardware,roleTitle,type Catalog,type Hardware,type Plan} from './player/formation';
+import {startSeries,type SeriesFormat} from './player/leagueSeries';
+import {CompetitionPicker} from './player/CompetitionPicker';
 import {Multiplayer} from './player/Multiplayer';
+import {CrewPicker} from './player/CrewPicker';
+import {saveCrew,savedCrew,type Crew} from './player/crew';
 import {MenuDialog,type MenuKind} from './player/MenuDialog';
 import {deploy,request,type DriverConnection,type Formation} from './player/transport';
 import {Backdrop,Loading,Mascot,TeamCover,TeamLogo,Wordmark} from './player/Identity';
@@ -31,7 +35,14 @@ const {location,history}=playerWindow();
 const entry=():Route=>location.hash==='#drive'?'seat':location.hash==='#history'?'history':'home';
 
 export function Launcher(){
-  const [route,setRoute]=useState<Route>(()=>webBuild&&entry()==='history'?'home':entry()),[catalog,setCatalog]=useState<Catalog>(),[plan,setPlan]=useState<Plan>();
+  const [route,setRoute]=useState<Route>(()=>webBuild&&entry()==='history'?'home':entry()),[base,setCatalog]=useState<Catalog>(),[standard,setStandard]=useState<Plan>();
+  const [league,setLeague]=useState(false),[leaguePlan,setLeaguePlan]=useState<Plan>();
+  const [format,setFormat]=useState<SeriesFormat>('single');
+  const activeLeague=league&&route==='seat';
+  const catalog=useMemo(()=>activeLeague&&base?leagueCatalog(base):base,[activeLeague,base]);
+  const plan=activeLeague?leaguePlan:standard,setPlan=activeLeague?setLeaguePlan:setStandard;
+  const [crew,setCrew]=useState(savedCrew),[pickingCrew,setPickingCrew]=useState(false);
+  function applyCrew(next:Crew){setCrew(next);saveCrew(next);}
   const [lan,setLan]=useState(false);
   const [cloud,setCloud]=useState<'browser'|'client'>();
   const [discovery,setDiscovery]=useState(false);
@@ -109,9 +120,9 @@ export function Launcher(){
     try{
       localStorage.setItem('soul.player.sound.v1',sound?'on':'off');
       localStorage.setItem('soul.player.hud.v1',String(hud));
-      if(plan)localStorage.setItem(PLAN_KEY,JSON.stringify(plan));
+    if(plan&&catalog)localStorage.setItem(planKey(plan,catalog),JSON.stringify(plan));
     }catch{/* Session state still works if persistent storage is unavailable. */}
-  },[sound,hud,plan]);
+  },[sound,hud,plan,catalog]);
   useEffect(()=>{
     const leave=()=>{away.current=true;};
     window.addEventListener('pagehide',leave);
@@ -132,7 +143,8 @@ export function Launcher(){
       setDiscovery(health.local_discovery===true);
       setCloud(health.cloud?'browser':health.cloud_client?'client':undefined);
       setLocalMode(health.lan===undefined?'legacy':health.local_hosting?'host':'local');
-      setLan(!webBuild&&health.lan===true);setCatalog(data);setPlan(previous=>previous??savedPlan(data));
+      setLan(!webBuild&&health.lan===true);setCatalog(data);setStandard(previous=>previous??savedPlan(data));
+      setLeaguePlan(previous=>previous??savedPlan(leagueCatalog(data)));
       if(offline){
         host.soulDiagnostics=()=>({page:entry(),mode:'training',engine});
         return;
@@ -152,7 +164,8 @@ export function Launcher(){
     }
     setSound(!sound);
   }
-  async function launch(config:Formation){
+  async function launch(plan:Formation){
+    const config={...plan,crew};
     if(locked.current)return;
     locked.current=true;
     setPending(true);setError('');
@@ -165,10 +178,10 @@ export function Launcher(){
     finally{locked.current=false;setPending(false);}
   }
   useEffect(()=>{
-    if(lan||inHistory||session||!catalog||!plan||dialog||multiplayer)return;
+    if(lan||inHistory||session||!catalog||!plan||dialog||pickingCrew||multiplayer)return;
     const key=(e:KeyboardEvent)=>{
       if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.isComposing||pending)return;
-      if(e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
+      if(e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement&&!(inspect&&e.key==='Escape'))return;
       if(arrival&&['Escape','Tab','ArrowLeft','ArrowRight','Enter',' '].includes(e.key))setArrival(false);
       if(e.key==='Escape'){
         if(e.isTrusted&&(inspect||route!=='home'))audio.ui('back');
@@ -178,7 +191,7 @@ export function Launcher(){
       if(inspect)return;
       if(e.key==='Enter'&&!(e.target instanceof HTMLButtonElement)){
         if(e.isTrusted)audio.ui('confirm');
-        if(route==='seat')void launch(formation(plan,catalog));
+        if(route==='seat')void launch(startSeries(formation(plan,catalog),format));
         else prepare();
       }
       if(route==='home'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
@@ -197,7 +210,7 @@ export function Launcher(){
   </Suspense>;
   if(session)return <Suspense fallback={<Loading message="正在加载比赛场地" step={1}/>}>
     <PlayerMatch effects={effects} setEffects={setEffects} onMusic={adjustMusic} key={session.connection.matchId} {...session} audio={audio} sound={sound} onSound={toggleSound} hud={hud}
-      pending={pending} error={error} onHome={home} onEdit={()=>navigate('seat')} onRetry={()=>void launch(session.config)}/>
+      pending={pending} error={error} onHome={home} onEdit={()=>navigate('seat')} onRetry={()=>void launch(session.config)} onNext={config=>void launch(config)}/>
   </Suspense>;
   const backToSite=()=>location.assign('../');
   const siteLabel=tr('返回官网','返回官網','Back to site','公式サイトへ');
@@ -216,10 +229,10 @@ export function Launcher(){
   const settingsTitle=tr('游戏设置','遊戲設定','Settings','設定');
   const soundTitle=sound?tr('关闭游戏声音','關閉遊戲聲音','Mute','ミュート'):tr('开启游戏声音','開啟遊戲聲音','Unmute','ミュート解除');
   const settingsButton=<button title={settingsTitle} aria-label={settingsTitle} onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>{settingsTitle}</span></button>;
-  const menu=dialog&&<MenuDialog kind={dialog} model={wide?model:catalog.models[pilot.lineup[pilot.seat]]} close={()=>setDialog(undefined)}
+  const menu=dialog&&<MenuDialog league={activeLeague} kind={dialog} model={wide?model:catalog.models[pilot.lineup[pilot.seat]]} close={()=>setDialog(undefined)}
     sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud} onMusic={adjustMusic} onLanguage={setLanguage}/>;
   if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
-    <LanLobby cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} settings={settingsButton} onHome={home} onHistory={()=>navigate('history')}
+    <LanLobby crew={crew} applyCrew={applyCrew} cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} settings={settingsButton} onHome={home} onHistory={()=>navigate('history')}
       play={next=>{setDialog(undefined);if(sound)void audio.enable().catch(e=>setError(e.message));setSession(next);}}/>
     {menu}
   </Suspense>;
@@ -228,6 +241,7 @@ export function Launcher(){
   if(wide&&inspect)return <RobotGallery catalog={catalog} squad={squad} initial={model.slot} team={team}
     close={()=>setInspect(false)} sound={id=>audio.ui(modelSound(id))} choose={(seat,id,appearance)=>{
       const updated={...squad,seat,focus:seat,lineup:{...squad.lineup,[seat]:id},skins:{...squad.skins,[id]:appearance}};
+      setLeague(false);
       setPlan({...plan,squads:{...plan.squads,[season]:{...plan.squads[season],[team]:updated}}});
       setShowIndex(0);navigate('seat');
     }}/>;
@@ -242,9 +256,16 @@ export function Launcher(){
     <div className="bay-top">
       {wide?<TeamLogo/>:
         <button className="bay-back" onClick={home}><ArrowLeft size={17}/>{tr('返回首页','返回首頁','Home','ホーム')}</button>}
-      {!wide&&<h1 className="bay-heading">{tr('单人备战','單人備戰','Single player','出撃準備')}</h1>}
+      {!wide&&<CompetitionPicker league={league} disabled={pending} onChange={value=>{
+        setPreview(undefined);setEditing(undefined);setError('');setLeague(value);
+      }}/>}
+      {!wide&&league&&<select className="competition-picker" aria-label="联盟赛赛制" value={format} disabled={pending}
+        onChange={event=>{const value=event.target.value;if(value==='single'||value==='bo2'||value==='bo3')setFormat(value);}}>
+        <option value="single">单局</option><option value="bo2">小组 BO2</option><option value="bo3">淘汰 BO3</option>
+      </select>}
       <div className="bay-tools">
         <button aria-label={tr('操作说明','操作說明','Controls','操作説明')} onClick={()=>setDialog('help')}><Gamepad2 size={19}/><span>{tr('操作说明','操作說明','Controls','操作説明')}</span></button>
+        <CrewPicker crew={crew} apply={applyCrew} onOpen={setPickingCrew}/>
         {settingsButton}
         <button data-sound="none" title={soundTitle} aria-label={soundTitle} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>
       </div>
@@ -270,10 +291,10 @@ export function Launcher(){
       <div className="bay-pages">{showcase.map((slot,i)=><button key={slot} data-sound-model={squad.lineup[slot]} aria-label={'展示 '+slot+' 号机体'} aria-pressed={i===index} onClick={()=>setShowIndex(i)}/>)}</div>
     </div>
     <div className="bay-bottom"><span><i/>{webBuild?tr('网页版 · 单人训练与联机','網頁版 · 單人訓練與連線','Web play','ブラウザ版'):offline?tr('离线训练 · 简易 AI','離線訓練 · 簡易 AI','Offline practice','オフライン練習'):localMode==='legacy'?tr('旧版单人服务','舊版單人服務','Legacy server','旧サーバー'):tr('本机单人模式','本機單人模式','Local game','ローカル対戦')}</span><span>{catalog.simulation_hz} Hz</span><span>v{catalog.version}</span>
-      <span><RotateCw size={15}/>{tr('拖动旋转','拖曳旋轉','Drag to rotate','ドラッグで回転')}</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>{tr('切换机体','切換機體','Switch robot','機体切替')}</span>}</div></>:
+      <span><RotateCw size={15}/>{tr('拖动旋转与俯仰','拖曳旋轉與俯仰','Drag to orbit','ドラッグで視点移動')}</span>{!touch&&<span><kbd>←</kbd><kbd>→</kbd>{tr('切换机体','切換機體','Switch robot','機体切替')}</span>}</div></>:
       <Assembly catalog={catalog} team={team} setEditing={setEditing} plan={plan} setPlan={setPlan} focus={focus}
         preview={preview} setPreview={setPreview} sound={id=>audio.ui(modelSound(id))}
-        pending={pending||!!dialog} start={()=>void launch(formation(plan,catalog))}/>}
+        pending={pending||!!dialog||pickingCrew} start={()=>void launch(startSeries(formation(plan,catalog),format))}/>}
     {error&&<button className="bay-error" role="alert" onClick={()=>setError('')}>{error}　×</button>}
     {pending&&<Loading message={tr('正在部署双方阵容','正在部署雙方陣容','Deploying teams','両チームを配置中')} detail={rules.label+"　/　"+pilot.seat+" 号"}/>}
     {arrival&&!reduced&&<button className="soul-arrival" aria-label={tr('跳过片头','跳過片頭','Skip intro','スキップ')} onClick={()=>setArrival(false)}

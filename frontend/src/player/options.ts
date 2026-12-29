@@ -1,5 +1,3 @@
-import {touch} from '../mobile/device';
-
 export const languages={'zh-CN':'简体中文','zh-TW':'繁體中文',en:'English',ja:'日本語'};
 export type Language=keyof typeof languages;
 export const graphics=['performance','balanced','high'] as const;
@@ -18,9 +16,9 @@ export function decodeOptions(value:Partial<Options>|null):Options{
   const robotDetail=value?.robotDetail,effects=value?.effects;
   return {
     language:typeof language==='string'&&Object.hasOwn(languages,language)?language:'zh-CN',
-    quality:quality&&graphics.includes(quality)?quality:touch?'performance':'balanced',
-    robotDetail:robotDetail&&robotDetails.includes(robotDetail)?robotDetail:touch?'low':'high',
-    effects:effects&&effectLevels.includes(effects)?effects:touch?'low':'high',
+    quality:quality&&graphics.includes(quality)?quality:'balanced',
+    robotDetail:robotDetail&&robotDetails.includes(robotDetail)?robotDetail:'high',
+    effects:effects&&effectLevels.includes(effects)?effects:'high',
     keys:keys&&actions.every(a=>choices.includes(keys[a]))&&new Set(actions.map(a=>keys[a])).size===actions.length?keys:defaults
   };
 }

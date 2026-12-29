@@ -9,6 +9,7 @@ export const reader={x:.12167/2,z:.10567/2,h:.0178,y:.062};
 type Seat=[plane:number,drop:number,x:number,z:number,halfWidth?:number,halfDepth?:number];
 const seats:Record<string,Seat>={
   '/assets/rm27/balance.glb':[170,6,55,32,3],
+  '/assets/rm27/balance-three.glb':[170,6,55,32,3],
   '/assets/robot-heavy-concept.glb':[72.919,4,25,40,4,2],
   '/assets/robot-heavy-dual.glb':[167,26,24,33],
   '/assets/robot-2711-spec2027.glb':[131,22,34,36],

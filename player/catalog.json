@@ -3,7 +3,7 @@
     "lan": false,
     "local_hosting": false,
     "local_discovery": false,
-    "version": "0.8.9",
+    "version": "0.8.10",
     "rules": "rmuc-2027-v1.0.0-soul-v1",
     "season": "2027",
     "roster": [
@@ -236,7 +236,6 @@
         "jump_duration_s": 0.16,
         "jump_thrust_gain": 2.9,
         "jump_cooldown_s": 0.95,
-        "jump_tuck_s": 0.35,
         "balance_kp_nm_per_rad": 180,
         "balance_kd_nms_per_rad": 19,
         "balance_torque_max_nm": 45,
@@ -244,7 +243,6 @@
         "pitch_recover_kp_nm_per_rad": 800,
         "drive_slew_mps2": 18,
         "drive_response_scale": 0.769,
-        "air_torque_max_nm": 5,
         "stand_torque_max_nm": 80,
         "coast_friction": 0.1,
         "leg_holding_power_w": 18,
@@ -397,7 +395,7 @@
       "2711": {
         "slot": 2711,
         "role": "heavy",
-        "friction_wheels": 2,
+        "friction_wheels": 3,
         "name": "H_01_test",
         "focus": "六轴快换重装，搬运能量单元、科技装配与 42 mm 火力支援",
         "revision": "construction-2027-v1",
@@ -729,7 +727,7 @@
       "2712": {
         "slot": 2712,
         "role": "heavy",
-        "friction_wheels": 2,
+        "friction_wheels": 3,
         "name": "华农26双臂魔改",
         "focus": "四舵轮底盘，双七轴仿生臂协同兑换四级矿，双手安装胸前发射模块",
         "revision": "construction-2027-v1",
@@ -3377,7 +3375,6 @@
         "jump_duration_s": 0.16,
         "jump_thrust_gain": 2.9,
         "jump_cooldown_s": 0.95,
-        "jump_tuck_s": 0.35,
         "balance_kp_nm_per_rad": 180,
         "balance_kd_nms_per_rad": 19,
         "balance_torque_max_nm": 45,
@@ -3385,7 +3382,6 @@
         "pitch_recover_kp_nm_per_rad": 800,
         "drive_slew_mps2": 18,
         "drive_response_scale": 0.769,
-        "air_torque_max_nm": 5,
         "stand_torque_max_nm": 80,
         "leg_holding_power_w": 18,
         "leg_upper_m": 0.17,
@@ -3836,6 +3832,15 @@
         "base_model": 305,
         "forward": "+x",
         "asset": "/assets/rm27/balance.glb",
+        "builtin": true
+      },
+      {
+        "id": "balance-three",
+        "name": "In_Bal_01 · 三摩擦",
+        "base_model": 305,
+        "forward": "+x",
+        "asset": "/assets/rm27/balance-three.glb",
+        "friction_wheels": 3,
         "builtin": true
       },
       {

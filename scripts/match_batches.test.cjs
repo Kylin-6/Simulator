@@ -11,7 +11,7 @@ function load(name,extra=''){
   }}).outputText,scope);
   return scope.exports;
 }
-const {batchMobileHardware,batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
+const {inHandsetView,batchMobileHardware,batchCoreMetal,batchStationUnits,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchRuneLamps,batchSidePlates,floorPadBatch,sortMatchSurfaces,pickupGaugeTicks}=load('matchBatches.ts');
 test('phone hardware shares a draw but tracks each mount, light, visibility and restoration',()=>{
   const scene=new T.Scene(),rig=new T.Group(),camera=new T.PerspectiveCamera(80,1,.1,30);
   scene.add(rig);
@@ -214,6 +214,26 @@ test('an identity part follows its parent and accepts independent movement immed
   undo();
 });
 
+test('identity groups update animated, newly attached and manually positioned descendants',()=>{
+  const scene=new T.Scene(),mount=new T.Group(),pivot=new T.Object3D(),part=new T.Mesh();
+  scene.add(mount);mount.add(pivot);pivot.add(part);
+  const standard=mount.updateMatrixWorld;
+  const undo=batchMobileHardware(scene,new T.Frustum(),new Set());
+  assert.notEqual(mount.updateMatrixWorld,standard);
+  scene.position.x=1;part.position.z=.7;
+  scene.updateMatrixWorld();
+  assert.deepEqual(part.matrixWorld.elements.slice(12,15),[1,0,.7]);
+  const extra=new T.Mesh();
+  pivot.add(extra);extra.position.x=3;
+  pivot.matrixAutoUpdate=false;pivot.matrix.makeTranslation(0,2,0);
+  scene.updateMatrixWorld();
+  assert.equal(pivot.updateMatrixWorld,standard);
+  assert.deepEqual(extra.matrixWorld.elements.slice(12,15),[4,2,0]);
+  assert.deepEqual(part.matrixWorld.elements.slice(12,15),[1,2,.7]);
+  undo();
+  assert.equal(mount.updateMatrixWorld,standard);
+});
+
 test('a single floor pad draw keeps the colour, progress and height of every zone',()=>{
   const palette={red:new T.Color(1,0,0),blue:new T.Color(0,0,1),neutral:new T.Color(.1,.2,.3)};
   const pads=[{id:'a',x:2,y:5,radius:.7,elevation:.12},{id:'b',x:15,y:7,radius:1.3,elevation:.33}];
@@ -335,6 +355,49 @@ test('a mobile plate batch follows the driving lens without hiding referee lamps
   }
   restore();
   assert.ok(lamps.every(o=>o.visible&&o.layers.mask===root.layers.mask));
+});
+
+test('shared plate streams keep separate instance bindings across detail changes and release only their copies',()=>{
+  const shape=new T.BoxGeometry(.01,.04,.12),light=new T.MeshStandardMaterial();
+  const lens=new T.Frustum().setFromProjectionMatrix(new T.Matrix4());
+  const far=new T.BufferGeometry();
+  for(const [name,attr] of Object.entries(shape.attributes))far.setAttribute(name,attr);
+  far.setIndex([0,1,2]);
+  const create=()=>{
+    const root=new T.Group();
+    const lamps=[-.3,.3].map(x=>{
+      const lamp=new T.Mesh(shape,light);
+      lamp.name='SideArmorLamps';lamp.position.x=x;root.add(lamp);
+      return lamp;
+    });
+    const undo=batchSidePlates(root,lens);
+    return {root,lamps,undo,batch:root.getObjectByName('PlateBatch')};
+  };
+  const first=create(),second=create(),copy=second.batch.geometry;
+  assert.equal(first.batch.geometry,shape);
+  assert.notEqual(copy,shape);
+  assert.notEqual(copy.attributes.position,shape.attributes.position);
+  assert.deepEqual(copy.attributes.position.array,shape.attributes.position.array);
+  assert.equal(second.batch.material,light);
+  for(const lamp of second.lamps)lamp.geometry=far;
+  second.root.updateMatrixWorld(true);
+  const distant=second.batch.geometry;
+  assert.notEqual(distant,far);
+  assert.deepEqual(distant.index.array,far.index.array);
+  for(const src of [shape,far,shape]){
+    for(const lamp of second.lamps)lamp.geometry=src;
+    second.root.updateMatrixWorld(true);
+    assert.equal(second.batch.geometry,src===shape?copy:distant);
+    assert.equal(first.batch.geometry,shape);
+    assert.equal(second.batch.count,2);
+  }
+  const disposed=[];
+  for(const g of [shape,far,copy,distant])g.addEventListener('dispose',()=>disposed.push(g.id));
+  second.undo();first.undo();
+  assert.deepEqual(disposed,[copy.id,distant.id]);
+  const again=create();
+  assert.equal(again.batch.geometry,shape);
+  again.undo();
 });
 
 test('balance contacts use the posed CAD vertices before and after batching',async()=>{
@@ -584,4 +647,75 @@ test('a slow frame shows the muzzle flash once and uploads only active particle 
   assert.equal(sparks.geometry.instanceCount,2);
   sparks.commit();
   assert.equal(sparks.geometry.instanceCount,0);
+});
+
+test('lit handset hardware keeps receivers separate and retains offscreen shadow casters',()=>{
+  const scene=new T.Scene(),lens=new T.Frustum();
+  const parts=Array.from({length:7},(_,i)=>{
+    const m=new T.Mesh(new T.PlaneGeometry(),new T.MeshStandardMaterial({name:'TeamGlow'}));
+    m.receiveShadow=i<3;m.castShadow=i===6;
+    scene.add(m);return m;
+  });
+  const restore=batchMobileHardware(scene,lens,new Set(),true);
+  const groups=scene.children.filter(m=>m.name==='MobileHardware');
+  assert.deepEqual(groups.map(m=>m.receiveShadow),[true,false]);
+  assert.equal(parts[6].layers.mask,1);
+  scene.updateMatrixWorld();
+  assert.deepEqual(groups.map(m=>m.geometry.drawRange.count),[18,18]);
+  restore();
+  assert.ok(parts.every(m=>m.layers.mask===1));
+});
+
+test('phone caster batch keeps off-camera depth, current poses and the original pass ranges',()=>{
+  const scene=new T.Scene(),lens=new T.Frustum().setFromProjectionMatrix(new T.PerspectiveCamera(60,1,.1,30).projectionMatrix);
+  const items=Array.from({length:6},(_,i)=>{
+    const part=new T.Mesh(new T.PlaneGeometry(.25,.25),new T.MeshStandardMaterial({name:'Step27_Mechanism'}));
+    part.position.set(i,0,-4);part.castShadow=true;part.receiveShadow=true;
+    scene.add(part);return part;
+  });
+  items[4].customDepthMaterial=new T.MeshDepthMaterial();
+  items[5].material.shadowSide=T.DoubleSide;
+  const restore=batchMobileHardware(scene,lens,new Set(),true);
+  scene.updateMatrixWorld();
+  const b=scene.getObjectByName('MobileHardware');
+  assert.ok(b.castShadow&&b.receiveShadow);
+  assert.deepEqual(items.map(o=>o.layers.mask),[0,0,0,0,1,1]);
+  const shader={uniforms:{},vertexShader:T.ShaderLib.depth.vertexShader};
+  b.customDepthMaterial.onBeforeCompile(shader);
+  assert.ok(shader.vertexShader.includes('uHardware[int(aPart)]'));
+  const poses=shader.uniforms.uHardware.value;
+  assert.equal(poses[3*16+12],3);
+  function check(first,count){
+    const {drawRange,index}=b.geometry;
+    assert.equal(drawRange.start,first*6);assert.equal(drawRange.count,(count-first)*6);
+    b.onBeforeShadow();
+    assert.equal(drawRange.start,0);assert.equal(drawRange.count,count*6);
+    if(first===1)assert.equal(index.getX(0),12);
+    b.onAfterShadow();
+    assert.equal(drawRange.start,first*6);assert.equal(drawRange.count,(count-first)*6);
+  }
+  check(1,4);
+  items[3].position.x=-1;items[0].visible=false;scene.updateMatrixWorld();
+  check(0,3);assert.equal(poses[3*16+12],-1);
+  for(const item of items)item.position.x=20;
+  scene.updateMatrixWorld();check(3,3);
+  restore();assert.ok(items.every(o=>o.layers.mask===1));
+});
+
+test('handset frustum agrees with all eight corners including tilted and mirrored hardware',()=>{
+  const camera=new T.PerspectiveCamera(67,1.5,.1,25);
+  const lens=new T.Frustum().setFromProjectionMatrix(camera.projectionMatrix);
+  const box=new T.Box3(new T.Vector3(-1,-.07,-.15),new T.Vector3(.35,.12,.22));
+  const points=Array.from({length:8},(_,i)=>new T.Vector3(
+    i&1?box.min.x:box.max.x,i&2?box.min.y:box.max.y,i&4?box.min.z:box.max.z));
+  let tighter=0;
+  for(let i=0;i<1000;i++){
+    const matrix=new T.Matrix4().makeRotationFromEuler(new T.Euler(i*.47,i*.31,i*.93))
+      .scale(new T.Vector3(i%2?2:-2,.5,1.2)).setPosition(4*Math.cos(i),3*Math.sin(i*.21),-5*Math.sin(i*.49));
+    const corners=points.map(p=>p.clone().applyMatrix4(matrix));
+    const inside=lens.planes.every(plane=>corners.some(p=>plane.distanceToPoint(p)>=-1e-6));
+    assert.equal(inHandsetView(lens,box,matrix),inside);
+    if(!inside&&lens.intersectsBox(box.clone().applyMatrix4(matrix)))tighter++;
+  }
+  assert.ok(tighter>0);
 });

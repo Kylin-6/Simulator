@@ -165,6 +165,8 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     async function checkOpening(){
       for(const side of ['red','blue']){
         const team=page.locator('.walk-versus .side-'+side);
+        // A text shadow over transparent glyphs obscures the team gradient.
+        assert.equal(await team.locator('strong').evaluate(el=>getComputedStyle(el).textShadow),'none');
         assert.ok(await team.locator('.bc-emblem.'+side).isVisible());
         const portraits=await team.locator('.squad-photo>div').evaluateAll(nodes=>nodes.filter(node=>{
           const rect=node.getBoundingClientRect();
@@ -182,6 +184,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
       await page.locator('.walk-team.side-red').waitFor();
       await page.waitForTimeout(720);
       const card=await page.locator('.walk-team.side-red').boundingBox();
+      assert.equal(await page.locator('.walk-squad>strong').evaluate(el=>getComputedStyle(el).textShadow),'none');
       assert.ok(card.x+card.width<=1440&&card.x>=720);
       await snap('red');
       await page.locator('.walk-spec.side-red').first().waitFor();
@@ -200,6 +203,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     const sensitivity=page.getByRole('slider',{name:'云台灵敏度（仅鼠标）'});
     assert.equal(await sensitivity.inputValue(),'100');
     await sensitivity.press('End');
+    // SelfCheck ignores P while the connection is paused after scene loading.
+    await page.locator('.drive-unpause').waitFor({state:'hidden'});
+    await page.locator('.drive-check').waitFor();
     await page.keyboard.press('p');
     await page.locator('.drive-check').waitFor({state:'hidden'});
     await page.keyboard.press('p');

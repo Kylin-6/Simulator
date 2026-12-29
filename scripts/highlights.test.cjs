@@ -36,3 +36,27 @@ test('the reel is three beats long and carries both sides of every exchange',()=
  assert.equal(highlights.clipRival(destroyed),destroyed.rival,'the camera can cut to it');
  assert.ok(destroyed.caption.includes('击毁'),'the receiving unit is named in the caption');
 });
+
+test('a later chip hit cannot redirect the impact camera to a different robot or structure',()=>{
+ const shots=[
+   {type:'outpost_hit',team:'red',robot:'red-3',target_team:'blue',tick:20,time:1,damage:230},
+   {type:'base_hit',team:'red',robot:'red-3',target_team:'blue',tick:23,time:1.15,damage:10},
+   {type:'hit',team:'red',source:'red-3',robot:'blue-4',tick:27,time:1.35,damage:5},
+ ];
+ const [clip]=highlights.highlightReel(shots,frame);
+ assert.equal(clip.time,1);
+ assert.equal(clip.subject,'outpost');
+ assert.equal(clip.rivalTeam,'blue');
+ assert.equal(clip.rival,null);
+});
+
+test('the drone attacking at the peak stays paired with its own target',()=>{
+ const owner=robot('red-6','red',6,'aerial',430);
+ const [clip]=highlights.highlightReel([
+   {type:'base_hit',team:'red',robot:owner.id,drone:'red-6-d1',target_team:'blue',tick:20,time:1,damage:300},
+   {type:'outpost_hit',team:'red',robot:owner.id,drone:'red-6-d2',target_team:'red',tick:30,time:1.5,damage:130},
+ ],{robots:[owner],winner:'red'});
+ assert.equal(clip.drone,'red-6-d1');
+ assert.equal(clip.subject,'base');
+ assert.equal(clip.rivalTeam,'blue');
+});

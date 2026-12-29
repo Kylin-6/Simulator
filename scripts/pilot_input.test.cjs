@@ -7,11 +7,17 @@ const source=fs.readFileSync(path.join(__dirname,'../frontend/src/pilot.tsx'),'u
 const code=ts.transpileModule(source+'\nexport {command,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion,stickEdge};',{
   fileName:'pilot.tsx',compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
-const hud={exports:{}};
-vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/pilotHud.ts'),'utf8'),{
-  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
-}).outputText,hud);
-const scope={exports:{},require:id=>id==='./pilotHud'?hud.exports:id.startsWith('.')?{}:require(id)};
+const imports={};
+function load(file){
+  const context={exports:{},require:id=>imports[id]??require(id)};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src',file),'utf8'),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+  }).outputText,context);
+  return context.exports;
+}
+imports['./types']=load('types.ts');
+imports['./pilotHud']=load('pilotHud.ts');
+const scope={exports:{},require:id=>imports[id]??(id.startsWith('.')?{}:require(id))};
 vm.runInNewContext(code,scope);
 const {command,steeringCadence,SEND_MS,REFRESH_MS}=scope.exports;
 test('joystick drag samples share the steering tick while starts, stops and reversals bypass it',()=>{

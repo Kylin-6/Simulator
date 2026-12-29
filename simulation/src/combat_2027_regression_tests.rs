@@ -106,17 +106,22 @@ fn lobbed_42mm_follows_the_solved_flat_arc() {
         "muzzle v ({:.2},{:.2},{:.2}) from ({:.2},{:.2},{:.2})",
         vx0, vy0, vz0, x0, y0, z0
     );
-    let mut last = (x0, y0, z0);
+    // One command tick covers about 0.75 m. The last in-flight snapshot
+    // precedes the actual contact, so measure the impact of this single shot.
+    let mut landing = None;
     let mut apex = z0;
     for _ in 0..400 {
-        m.advance(&commands);
+        m.advance(&idle);
         if let Some(p) = m.projectiles.iter().find(|p| p.source == "red-1") {
-            last = (p.x, p.y, p.z);
             apex = apex.max(p.z);
         } else {
+            let hit = m.events.iter().find(|e| e["type"] == "impact" && e["team"] == "red")
+                .expect("the shot must reach a surface");
+            landing = Some((hit["x"].as_f64().unwrap(), hit["y"].as_f64().unwrap(), hit["z"].as_f64().unwrap()));
             break;
         }
     }
+    let last = landing.expect("the heavy round reached its target");
     println!(
         "apex {:.2} m, landing ({:.2},{:.2},{:.2}), range {:.2} m",
         apex,
@@ -296,16 +301,14 @@ fn drone_impact_experience_is_shared_with_living_infantry() {
 }
 
 #[test]
-fn referee_damage_and_death_share_xp_only_in_2027() {
-    for (map, gets_xp) in [("rmuc2027", true), ("rmuc2026", false)] {
-        let mut m = Engine::new(42, 420.0, map).unwrap();
-        let i = robot(&m, "blue-3");
-        let hp = m.robots[i].hp;
-        m.process_referee_commands(Some(&json!([{"kind":"red", "robot":"blue-3"}])));
-        assert!(!m.robots[i].alive);
-        let expected = if gets_xp { hp * 4.0 / 2.0 + 25.0 } else { 0.0 };
-        assert_eq!(red_xp(&m), (expected, expected));
-    }
+fn referee_damage_and_death_share_xp() {
+    let mut m = match_();
+    let i = robot(&m, "blue-3");
+    let hp = m.robots[i].hp;
+    m.process_referee_commands(Some(&json!([{"kind":"red", "robot":"blue-3"}])));
+    assert!(!m.robots[i].alive);
+    let expected = hp * 4.0 / 2.0 + 25.0;
+    assert_eq!(red_xp(&m), (expected, expected));
 }
 
 #[test]

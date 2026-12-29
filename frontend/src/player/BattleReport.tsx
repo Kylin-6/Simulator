@@ -1,9 +1,10 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {RadioTower,ScanLine,Shield,Timer} from 'lucide-react';
-import {PLAYER_TEAM_NAMES,ROLE_NAMES,formatControl,frameSeason,is42,type Frame,type RadarContact,type Robot,type TeamId} from '../types';
+import {PLAYER_TEAM_NAMES,ROLE_NAMES,formatControl,frameSeason,is42,isLeague,type Frame,type RadarContact,type Robot,type TeamId} from '../types';
 import {fortressReserve} from '../pilotHud';
 import {clock} from '../media';
 import {readRadar,type RadarFeed} from '../radarIntel';
+import {LeagueProgress} from '../ControlScore';
 import {TeamCrest} from '../broadcast';
 import {touch} from '../mobile/device';
 import './battleReport.css';
@@ -80,7 +81,7 @@ for(const side of ['red','blue']){
     for(let i=0;i<3;i++)zoneLabels[side+'_'+id+'_'+i]=prefix+name+(i+1);
 }
 function Side({team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:RadarFeed}){
-  const own=team===robot.team;
+  const own=team===robot.team,league=isLeague(frame);
   const {wave}=radar;
   const list=frame.robots.filter(r=>r.team===team).sort((a,b)=>a.slot-b.slot);
   const hangar=list.find(r=>r.role==='aerial');
@@ -89,8 +90,8 @@ function Side({team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:Radar
   return <section className={'br-side '+team} aria-label={PLAYER_TEAM_NAMES[team]}>
     <div className="br-team">{!touch&&<TeamCrest team={team} size={44}/>}<strong>{PLAYER_TEAM_NAMES[team]}</strong><em>{own?'我方':'对方'}</em>
       {frameSeason(frame)==='2027'&&<span className="br-control">控制度 <b>{formatControl(frame.teams[team].control)}</b></span>}
-      <span>基地 <b>{Math.ceil(frame.bases[team].hp)}</b></span>
-      <span>前哨 <b>{Math.ceil(frame.outposts[team].hp)}</b></span>
+      {league?<span>击毁 <b>{frame.teams[team].kills}</b></span>:<><span>基地 <b>{Math.ceil(frame.bases[team].hp)}</b></span>
+      <span>前哨 <b>{Math.ceil(frame.outposts[team].hp)}</b></span></>}
       <span>金币 <b>{cash==null?'—':Math.floor(cash)}</b>{!own&&wave&&<> / 总计 {Math.floor(wave.total)}</>}</span>
     </div>
     <div className="br-grid br-columns"><span>机位</span><span>生命值</span><span>允许发弹</span><span>场地坐标 / m</span><span>状态与增益</span></div>
@@ -104,7 +105,7 @@ function Side({team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:Radar
       const image=images[r.id]??images[r.model_asset+'|'+team];
       return <div key={r.id} className="br-grid br-row" data-you={robot.id===r.id} data-focus={focused}>
         <div className="br-id"><b>{r.slot}</b>{image&&<img src={image} alt=""/>}
-          <span>{ROLE_NAMES[r.role]}<small>{robot.id===r.id?'当前机位':own?'Lv. '+r.level:focused?'已关注':row?.point?'按 '+r.slot+' 关注':'—'}</small></span>
+          <span>{ROLE_NAMES[r.role]}<small>{robot.id===r.id?'当前机位':own?(league?r.role==='sentry'?'全自动':'我方':'Lv. '+r.level):focused?'已关注':row?.point?'按 '+r.slot+' 关注':'—'}</small></span>
         </div>
         <div><b>{row?Math.max(0,Math.ceil(row.hp)):'—'}</b>{own&&<small> / {r.max_hp}</small>}</div>
         <div><b>{row?.ammo??'—'}</b></div>
@@ -112,10 +113,11 @@ function Side({team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:Radar
         <div className="br-state">{status}
           {row?.posture&&<> · {row.enhanced?'强化':''}{{move:'移动',attack:'进攻',defense:'防御'}[row.posture]}</>}
           {exposure>0?<em>雷达 {percent(exposure)}</em>:radar.track(r.id)?.marked?<i>已标记</i>:null}
-          <small>{row?buffs(row):'无信息波数据'}</small>
+          <small>{row?buffs(row):league?'—':'无信息波数据'}</small>
         </div>
       </div>;
     })}
+    {league&&<LeagueProgress frame={frame} team={team}/>}
     {hangar&&<div className="br-air" data-you={hangar.id===robot.id}><b>6　指挥手</b>
       {own?<>{hangar.red_card?'红牌':fleet?<><span>在空 {fleet.filter(d=>d.state==='flying').length} / {fleet.length}</span>
         {fleet.map(d=><span key={d.index}>{d.index} 号　{d.state==='disabled'?'停用':d.battery_wh.toFixed(1)+' Wh'}</span>)}</>:'—'}</>
@@ -156,8 +158,11 @@ export function ReportView(props:Props){
     <div className="br-board">
       <div className="br-head"><h2>双方战况</h2><time>{clock(frame.remaining)}</time><span>{touch?'松开战况收起':<>松开 <kbd>Tab</kbd> 收起</>}</span></div>
       <div className="br-pair"><Side {...props} team="red" radar={radar}/><Side {...props} team="blue" radar={radar}/></div>
-      <Signal feed={radar} frame={frame} team={robot.team}/>
-      <div className="br-foot">{!touch&&<span>按住 Tab 时按 <b>1　3　4　7</b> 关注对应敌机，再按一次取消</span>}<span>雷达易伤已计入总易伤　·　横线表示无数据或无增益</span></div>
+      {isLeague(frame)?<div className="br-foot">
+        <span>每占一处，对方每秒扣 1 点。己方每阵亡一台扣 10 点。</span>
+        <span>高地防御 +25%　·　3 秒内穿过己方隧道，冷却 ×1.5，持续 60 秒</span>
+      </div>:<><Signal feed={radar} frame={frame} team={robot.team}/>
+      <div className="br-foot">{!touch&&<span>按住 Tab 时按 <b>1　3　4　7</b> 关注对应敌机，再按一次取消</span>}<span>雷达易伤已计入总易伤　·　横线表示无数据或无增益</span></div></>}
     </div>
   </div>;
 }

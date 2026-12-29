@@ -1,4 +1,4 @@
-import type {Frame} from '../types';
+import {RMUL_MAP,type Frame} from '../types';
 import type {Formation} from '../player/transport';
 import type {Mission} from './missions';
 import {trainingBot} from './training';
@@ -22,7 +22,7 @@ const encoder=new TextEncoder(),decoder=new TextDecoder();
 function execute(wasm:ModuleAPI,data:MessageEvent['data']){
   if(data.op==='init'){
     modes=data.modes;
-  }else if(data.op==='step'){
+  }else if(data.op==='step'&&frame.court.name!==RMUL_MAP){
     for(const r of frame.robots){
       if(r.role==='aerial'||modes[r.team][r.slot]!=='ai')continue;
       if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory));

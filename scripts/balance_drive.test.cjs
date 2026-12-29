@@ -2,15 +2,17 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const {readFileSync}=require('node:fs')
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js')
-const {bindLauncherRollers}=require('../frontend/src/robotRig.ts')
+const {bindLauncherRollers,legRig,poseLegs}=require('../frontend/src/robotRig.ts')
+const {Vector3}=require('three')
 const {chainPath}=require('./balance_drive.mjs')
 
-for(const name of ['balance','ORIGIN'])test(name+' front and rear 19T drives on both sides',async()=>{
+for(const name of ['balance','balance-three','ORIGIN'])test(name+' front and rear 19T drives on both sides',async()=>{
  const bytes=readFileSync('frontend/public/assets/rm27/'+name+'.glb')
  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
  const origin=name==='ORIGIN'
  for(const side of [-1,1])for(const dir of [-1,1]){
-  const x=dir*(origin?94.74:95),y=-35
+  const x=dir*(origin?94.74:94.74175426),y=-35
+  const plane=origin?181.3-(dir>0?16.5:6):dir>0?166.5:159.5
   const loop=chainPath(x,y)
   for(const [i,[u,v]] of loop.entries()){
    const [a,b]=loop[(i+1)%loop.length]
@@ -24,11 +26,37 @@ for(const name of ['balance','ORIGIN'])test(name+' front and rear 19T drives on 
    const p=o.geometry.attributes.position
    for(let i=0;i<p.count;i++){
     const dx=p.getX(i)*scale-x,dy=p.getY(i)*scale-(origin?0:300)-y
-    if(Math.abs(p.getZ(i)*scale*side-(181.3-(dir>0?16.5:6)))>3)continue
-    if(Math.abs(Math.hypot(dx,dy)-41.58)<.002)tips.add(Math.round(Math.atan2(dy,dx)*1000))
+    if(Math.abs(p.getZ(i)*scale*side-plane)>(origin?3:1.01))continue
+    // CAD vertices are quantised to 0.01 mm on export.
+    if(Math.abs(Math.hypot(dx,dy)-41.58)<(origin?.002:.008))tips.add(Math.round(Math.atan2(dy,dx)*1000))
    }
   })
   assert.equal(tips.size,2*19)
+ }
+})
+
+test('305 CAD wheel, knee and four-bar axes close throughout asymmetric travel with either head',async()=>{
+ const {leg_min_m:min,leg_max_m:max}=require('../config/rules.json').robot_designs[305]
+ const point=(part,x=0,y=0)=>part.localToWorld(new Vector3(x,y,0)).setZ(0)
+ const same=(p,q)=>assert.ok(p.distanceTo(q)<1e-6,p.toArray()+' vs '+q.toArray())
+ for(const name of ['balance','balance-three']){
+  const bytes=readFileSync('frontend/public/assets/rm27/'+name+'.glb')
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
+  const rig=legRig(scene),wheels=[0,1].map(i=>scene.getObjectByName('Wheel_'+i))
+  for(let j=0;j<=100;j++){
+   const f=j/100
+   poseLegs(rig,[min+f*(max-min),max-f*(max-min)],wheels,[.3*f,-.3*f])
+   scene.updateMatrixWorld(true)
+   for(const [i,t] of rig.thigh.entries()){
+    const part=k=>t.getObjectByName(t.name+'_'+k)
+    same(point(rig.shank[i],0,-.25),point(wheels[i]))
+    same(point(part('Piston')),point(rig.shank[i],0,-.0486))
+    same(point(part('Crank'),-.1134),point(part('Tie')))
+    same(point(part('Tie'),-.135),point(part('Rocker'),.135))
+    same(point(part('Parallel')),point(part('Rocker'),-.064778,.017111))
+    same(point(part('Parallel'),0,-.0966),point(rig.shank[i],.017111,.064778))
+   }
+  }
  }
 })
 

@@ -1,4 +1,4 @@
-import {frameSeason,type Frame,type Robot} from './types';
+import {frameSeason,isLeague,type Frame,type Robot} from './types';
 
 // One buff/debuff as the broadcast and the cockpit draw it. The value is always the *final* number
 // the engine is using this tick: same-kind gains have already taken their maximum there, so nothing
@@ -38,11 +38,11 @@ export function robotBuffs(r:Robot,frame:Frame):BuffChip[]{
   const rate=r.cooling_rate||0,effective=Math.max(rate*(r.cooling_multiplier??1),rate+(r.cooling_bonus??0));
   if(rate>0&&Math.abs(effective-rate)>1e-6)chips.push({kind:'cooling',label:'热量冷却增益',value:effective/rate,text:percent(effective/rate),
     title:`热量冷却增益：${one(rate)} → ${one(effective)} /秒`});
-  const power=designPower(frame,r);
+  const power=isLeague(frame)?0:designPower(frame,r);
   if(power>0&&r.power_limit>0&&Math.abs(r.power_limit/power-1)>1e-6)chips.push({kind:'power',label:'底盘功率增益',value:r.power_limit/power,text:percent(r.power_limit/power),
     title:`底盘功率：${Math.round(power)} → ${Math.round(r.power_limit)} W`});
   if(r.invulnerable)chips.push({kind:'invulnerable',label:'无敌',value:r.shield??0,text:r.shield>0.05?`${Math.ceil(r.shield)}s`:'无敌',title:`无敌：剩余 ${one(r.shield??0)} 秒`});
-  if(r.weak)chips.push({kind:'weak',label:'虚弱',value:0,text:'虚弱',title:'虚弱：发射机构锁定、增益点无效，回到补给区 / 基地 / 完全控制的前哨站增益卡解除'});
+  if(r.weak)chips.push({kind:'weak',label:'虚弱',value:0,text:'虚弱',title:isLeague(frame)?'虚弱期间无法开火或占领，回到己方补给区解除':'虚弱：发射机构锁定、增益点无效，回到补给区 / 基地 / 完全控制的前哨站增益卡解除'});
   if(r.overheated&&!r.heat_permanent_lock)chips.push({kind:'heat',label:'过热',value:0,text:'过热',title:'枪管过热：冷却到 0 之前不能射击'});
   if(r.heat_permanent_lock)chips.push({kind:'lock',label:'永久禁发',value:0,text:'禁发',title:'热量越限达到永久阈值：本局不能再次射击'});
   else if(r.overspeed_permanent_lock||r.overspeed_locked)chips.push({kind:'lock',label:'超弹速锁定',value:0,text:'超速',title:'弹丸初速超限：锁定期内禁止发射'});

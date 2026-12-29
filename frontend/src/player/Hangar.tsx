@@ -1,6 +1,13 @@
 import {touch} from '../mobile/device';
-import {advance,type ShowClock} from './showMotion';
-import {Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {createStage,orbitCamera,type Stage} from './hangarView';
+import {StageControls} from './StageControls';
+import {HangarLights} from './HangarLights';
+import './hangarLights.css';
+import {clipsFor,legMotion} from './showMotion';
+import {bindStagePointer,partPicker} from './partDrag';
+import {isCustomAsset} from '../customModels';
+import {gimbals} from './formation';
+import {Suspense,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Canvas,useFrame,useThree} from '@react-three/fiber';
 import {Html,useGLTF} from '@react-three/drei';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -10,63 +17,104 @@ import {PreviewBoundary,PreviewModel,useReducedMotion} from '../RobotPreview';
 import {HEAVY_CONCEPT} from '../heavyConcept';
 import {HeavyPreview} from '../HeavyPreview';
 
-// Keep the same WebGL scene and interpolate its lens between layouts.
-function Lens({wide,reduced,model,studio}:{studio?:ShowClock;wide:boolean;reduced:boolean;model:RobotHardware}){
+// Keep a single camera when moving between the menu and the seat picker.
+function Lens({wide,reduced,model,gallery,stage}:{
+  wide:boolean;reduced:boolean;model:RobotHardware;gallery:boolean;stage:Stage;
+}){
   const {camera,size,invalidate,gl}=useThree();
-  // The model picker grows when a seat offers skins, team controls or both.
-  // Frame the unobstructed part of the stage, including at large UI scales.
   const space=useRef({center:.44,height:.46});
   useLayoutEffect(()=>{
-    if(wide||studio)return;
+    if(wide)return;
     const bay=gl.domElement.closest('.bay-prepare');
     const title=bay?.querySelector<HTMLElement>('.bay-unit-title');
     const controls=bay?.querySelector<HTMLElement>('.bay-console');
     const picker=bay?.querySelector<HTMLElement>('.bay-side-picker');
-    if(!title||!controls||!picker)return;
+    const quick=bay?.querySelector<HTMLElement>('.bay-quick');
+    if(!title||!controls||!picker||!quick)return;
     const measure=()=>{
       const top=title.offsetHeight?title.offsetTop+title.offsetHeight:picker.getBoundingClientRect().bottom;
-      const bottom=controls.offsetTop;
-      space.current={center:(top+bottom)/(2*size.height),height:Math.max(.15,(bottom-top)/size.height)};
+      const bottom=controls.offsetTop-quick.offsetHeight-5;
+      quick.style.top=bottom+'px';
+      const stageBox=gl.domElement.closest<HTMLElement>('.bay-stage');
+      stageBox?.style.setProperty('--display-y',(top+bottom)/2+'px');
+      stageBox?.style.setProperty('--display-size',Math.max(0,bottom-top)+'px');
+      space.current={center:(top+bottom)/(2*size.height),height:Math.max(.12,(bottom-top)/size.height)};
       invalidate();
     };
     measure();
     const observer=new ResizeObserver(measure);
-    observer.observe(title);observer.observe(controls);observer.observe(picker);
+    for(const el of [title,controls,picker,quick])observer.observe(el);
     return()=>observer.disconnect();
-  },[wide,studio,gl,size,invalidate]);
-  const blend=useRef(wide?1:0),intro=useRef(reduced?1:0);
-  useLayoutEffect(()=>{invalidate();},[wide,reduced,size,invalidate]);
+  },[wide,gl,size,invalidate]);
+  const blend=useRef(wide?1:0);
+  const eye=useMemo(()=>({yaw:stage.yaw,pitch:stage.pitch,zoom:1,bench:0,center:new THREE.Vector3()}),[stage]);
+  useLayoutEffect(()=>{
+    stage.invalidate=invalidate;
+    invalidate();
+    const canvas=gl.domElement;
+    const span=()=>canvas.clientHeight*(wide?1:space.current.height);
+    const unbind=bindStagePointer(canvas,camera,stage,span,(dx,dy)=>{
+      if(stage.preset){stage.yaw=eye.yaw;stage.pitch=eye.pitch;}
+      stage.orbit(dx,dy,span());
+    },gallery,reduced);
+    const wheel=(e:WheelEvent)=>{
+      if(e.ctrlKey||e.metaKey||e.altKey)return;
+      e.preventDefault();
+      const delta=e.deltaY*(e.deltaMode?30:1);
+      stage.magnify(stage.zoom*Math.exp(-delta*.0018));
+    };
+    if(gallery)canvas.addEventListener('wheel',wheel,{passive:false});
+    return()=>{
+      unbind();
+      canvas.removeEventListener('wheel',wheel);
+    };
+  },[stage,wide,gallery,eye,gl,camera,invalidate,reduced]);
+
+  // Sample before joints. The camera runs after them so a picked point follows
+  // the moving mesh, even while dragging the pose and changing the view.
+  useFrame((_,dt)=>{
+    if(stage.pose.update(dt))invalidate();
+    stage.readout();
+  },-1);
   useFrame((_,delta)=>{
-    const dt=Math.min(delta,.05),target=wide?1:0;
-    const w=reduced?target:THREE.MathUtils.damp(blend.current,target,7.6,dt);
-    blend.current=Math.abs(target-w)<.001?target:w;
-    intro.current=reduced?1:Math.min(1,intro.current+dt/1.15);
-    const start=(1-intro.current)**3;
+    const dt=Math.min(delta,.06);
+    const ease=(from:number,to:number,rate=16)=>{
+      if(reduced||Math.abs(to-from)<.001)return to;
+      invalidate();
+      return THREE.MathUtils.damp(from,to,rate,dt);
+    };
+    const w=blend.current=ease(blend.current,wide?1:0,9);
     const cam=camera as THREE.PerspectiveCamera;
     const aspect=size.width/size.height;
-    if(studio){
-      cam.zoom=studio.zoom;cam.clearViewOffset();
-      const shift=studio.focusY??0;
-      cam.position.set(0,(model.drone_count?3.55:1.65)+shift,Math.max(model.leg_type?5.5:4.5,5.2/aspect));
-      cam.lookAt(0,(model.leg_type?1:.72)+shift,0);
-      return;
-    }
     const portrait=size.width<=810&&aspect<1.15;
-    // Position the optical centre over the machine, away from the controls.
     const tall=model.leg_type||model.role==='aerial';
-    const home=Math.max(tall?4.96:4.25,(tall?6.9:6.35)/aspect);
-    const balance=model.slot===305;
-    const ready=Math.max(6.5,(balance?3.28:2.94)/space.current.height,(portrait?5.3:10.3)/aspect);
-    // The extended legs and the tall camera mast occupy more of the upper half.
-    const bias=balance?0:model.leg_type?.1:model.role==='aerial'?.075:.02;
-    const offset=.5-space.current.center+bias*6.6/ready;
-    const z=THREE.MathUtils.lerp(ready,portrait?Math.max(8.2,5.3/aspect):home,w);
-    const height=model.leg_type ? .87 : .69;
-    cam.position.set(-1.5*start,(model.drone_count?3.55:1.68)+.7*start,z+1.55*start);
-    cam.lookAt(0,height,0);
-    cam.setViewOffset(size.width,size.height,portrait?0:-size.width*.185*w,
-      size.height*THREE.MathUtils.lerp(offset,portrait?.22:.045,w),size.width,size.height);
-    if(blend.current!==target||start>0)invalidate();
+    const home=Math.max(tall?5.15:4.45,(tall?6.9:6.35)/aspect);
+    const ready=Math.max(6.5,(model.slot===305?3.34:3.02)/space.current.height,(portrait?5.3:10.3)/aspect);
+    const distance=gallery?Math.max(tall?5:4.25,5.12/aspect)
+      :THREE.MathUtils.lerp(ready,portrait?Math.max(8.2,5.3/aspect):home,w);
+    const height=model.leg_type?.85:model.drone_count?.59:.69;
+    // Keep the floor in the shot as the wheels leave it. Orbit still pivots
+    // around the same point for any given pose, regardless of drag direction.
+    const clock=stage.pose.clock;
+    const rise=model.leg_type&&(clock.held?.['轮腿伸缩']!==undefined||['普通跳','大跳','登阶','轮腿伸缩'].includes(clock.action))
+      ?Math.max(0,legMotion(model,clock).lift):0;
+    const target=eye.center.set(0,height+rise,0);
+    eye.bench=ease(eye.bench,clock.action==='四级兑矿'?1:0,10);
+    target.x+=.27*eye.bench*Math.cos(stage.rotation);
+    target.z-=.27*eye.bench*Math.sin(stage.rotation);
+    target.y+=.03*eye.bench;
+    if(stage.detail){
+      const {node,point}=stage.detail;
+      node.localToWorld(target.copy(point));
+    }
+    eye.yaw=stage.preset?ease(eye.yaw,stage.yaw):stage.yaw;
+    eye.pitch=stage.preset?ease(eye.pitch,stage.pitch):stage.pitch;
+    eye.zoom=ease(eye.zoom,stage.zoom);
+    orbitCamera(cam,target,distance+(stage.detail?0:rise*2),eye.yaw,eye.pitch);
+    cam.zoom=eye.zoom;
+    if(gallery)cam.clearViewOffset();
+    else cam.setViewOffset(size.width,size.height,portrait?0:-size.width*.185*w,
+      size.height*THREE.MathUtils.lerp(.5-space.current.center,portrait?.22:.045,w),size.width,size.height);
   });
   return null;
 }
@@ -106,7 +154,7 @@ function Studio({team}:{team:TeamId}){
     const lighting=generator.fromScene(room,.035,.1,100,{size:touch?64:256});
     room.dispose();generator.dispose();
     scene.environment=lighting.texture;
-    scene.environmentIntensity=.44;
+    scene.environmentIntensity=.65;
     return()=>{scene.environment=null;lighting.dispose();};
   },[gl,scene]);
   useEffect(()=>()=>deck.dispose(),[deck]);
@@ -116,6 +164,7 @@ function Studio({team}:{team:TeamId}){
       shadow-mapSize={[1024,1024]} shadow-camera-left={-1.65} shadow-camera-right={1.65}
       shadow-camera-top={1.9} shadow-camera-bottom={-1.9} shadow-bias={-.0003}/>
     <directionalLight color="#cebaff" position={[2.2,2,-3]} intensity={9}/>
+    <directionalLight color="#d3e4ff" position={[1,-3,2]} intensity={1.45}/>
     <pointLight position={[-1.25,1.5,-1]} color="#966aff" intensity={14} distance={6}/>
     <pointLight position={[1.25,.3,.35]} color={team==='red'?'#ff4a49':'#339aff'} intensity={2.7} distance={4}/>
     <mesh rotation={[-Math.PI/2,0,0]}>
@@ -128,94 +177,56 @@ function Studio({team}:{team:TeamId}){
   </>;
 }
 
-// Run after the joint samplers. Save the hit in the moving mesh's own
-// frame so rotating the turntable or scrubbing never loses that point.
-function DetailLens({clock}:{clock:ShowClock}){
-  const target=useMemo(()=>new THREE.Vector3(),[]),direction=useMemo(()=>new THREE.Vector3(),[]);
-  useFrame(({camera})=>{
-    if(!clock.detail)return;
-    const {node,point}=clock.detail;
-    node.localToWorld(target.copy(point));
-    target.y+=clock.focusY??0;
-    const distance=camera.position.z;
-    camera.position.copy(target).addScaledVector(camera.getWorldDirection(direction),-distance);
-    camera.lookAt(target);
-  });
-  return null;
-}
-
-function Machine({model,team,slot,reduced,onInspect,clock}:{clock?:ShowClock;model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void}){
-  const rig=useRef<THREE.Group>(null),playhead=useRef(0);
-  const {gl,invalidate}=useThree();
-  const angle=useRef(model.drone_count?-.43:-2.31),age=useRef(0),manual=useRef(false);
-  useFrame((_,dt)=>{
-    if(clock)advance(clock,dt);
-  },-1);
-  const scale=model.role==='aerial' ? .78 : model.role==='sentry' ? 1.09 : 1;
-  useFrame((_,delta)=>{
+function Machine({model,team,slot,reduced,onInspect,stage}:{
+  model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void;stage:Stage;
+}){
+  const rig=useRef<THREE.Group>(null),age=useRef(0);
+  const scale=model.role==='aerial'?.78:model.role==='sentry'?1.09:1;
+  const clock=stage.pose.clock;
+  useLayoutEffect(()=>{stage.inspect=onInspect;},[stage,onInspect]);
+  useLayoutEffect(()=>{
+    stage.pick=partPicker(rig.current!,stage.clips);
+    return()=>{stage.pick=undefined;};
+  },[stage]);
+  useFrame(({invalidate},dt)=>{
     if(!rig.current)return;
-    age.current+=Math.min(.05,delta);
-    const ease=reduced||manual.current?0:Math.max(0,1-age.current/.92)**3;
-    const drift=reduced||manual.current?0:Math.sin(age.current*.45)*.16;
-    rig.current.rotation.y=angle.current+drift-.86*ease;
-    rig.current.scale.setScalar(scale*(1-.12*ease));
-  });
-  useEffect(()=>{
-    if(clock)clock.invalidate=invalidate;
-    invalidate();if(clock?!clock.playing:reduced)return;
-    const timer=window.setInterval(()=>{if(!document.hidden)invalidate();},1000/(touch?18:30));
-    return()=>clearInterval(timer);
-  },[invalidate,reduced,clock,clock?.playing]);
-  useEffect(()=>{
-    const canvas=gl.domElement;
-    let last:number|null=null,lastY=0;
-    const down=(e:PointerEvent)=>{manual.current=true;angle.current=rig.current?.rotation.y??angle.current;last=e.clientX;lastY=e.clientY;canvas.setPointerCapture(e.pointerId);};
-    const move=(e:PointerEvent)=>{
-      if(last===null||!rig.current)return;
-      if(clock){
-        clock.focusY=THREE.MathUtils.clamp((clock.focusY??0)+(e.clientY-lastY)*2.5/(canvas.clientHeight*clock.zoom),-.7,.9);
-        lastY=e.clientY;
-      }
-      angle.current+=(e.clientX-last)*.009;last=e.clientX;invalidate();
-    };
-    const up=()=>{last=null;};
-    canvas.addEventListener('pointerdown',down);
-    canvas.addEventListener('pointermove',move);
-    canvas.addEventListener('lostpointercapture',up);
-    return()=>{
-      canvas.removeEventListener('pointerdown',down);
-      canvas.removeEventListener('pointermove',move);
-      canvas.removeEventListener('lostpointercapture',up);
-    };
-  },[gl,invalidate,clock]);
-  return <group ref={rig} rotation={[0,-2.31,0]} position={[0,.006,0]} onDoubleClick={event=>{
-    if(!clock)return;
-    event.stopPropagation();
-    clock.detail={node:event.object,point:event.object.worldToLocal(event.point.clone())};
-    clock.focusY=0;clock.zoom=3;
-    clock.report(clock);invalidate();
-  }} onClick={event=>{
-    event.stopPropagation();
-    if(event.nativeEvent.isTrusted&&event.button===0&&event.delta<=3)onInspect();
-  }}>
-    {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo={!!clock||!reduced} playing={!clock} clock={clock} playhead={clock??playhead} onStage={()=>{}}/>:
-      <PreviewModel model={model} team={team} slot={slot} clock={clock} demo={!!clock||!reduced}/>}
+    age.current=reduced||!stage.preset?1:Math.min(1,age.current+Math.min(.06,dt)/.38);
+    const enter=(1-age.current)**3;
+    rig.current.scale.setScalar(scale*(1-.07*enter));
+    rig.current.rotation.y=stage.rotation-.18*enter;
+    if(enter)invalidate();
+  },-1);
+  return <group ref={rig} rotation={[0,stage.rotation,0]} position={[0,.006,0]}>
+    {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo playing={false} clock={clock} playhead={clock} onStage={()=>{}}/>:
+      <PreviewModel model={model} team={team} slot={slot} clock={clock} stage={stage} reduced={reduced} demo/>}
   </group>;
 }
 
-export function Hangar({model,slot,team,wide,onInspect,clock}:{clock?:ShowClock;model:RobotHardware;slot:number;team:TeamId;wide:boolean;onInspect:()=>void}){
+export function Hangar({model,slot,team,wide,onInspect,gallery=false,children}:{
+  model:RobotHardware;slot:number;team:TeamId;wide:boolean;onInspect:()=>void;gallery?:boolean;children?:ReactNode;
+}){
   const reduced=useReducedMotion();
   const [attempt,setAttempt]=useState(0);
-  return <div className="bay-stage" aria-label={model.name+' · 拖动旋转机体'}>
+  const heads=gimbals[model.slot];
+  const chassis=heads&&model.asset===heads.alternate?heads.base:model.asset;
+  const stage=useMemo(()=>createStage(!!model.drone_count,
+    (wide&&!gallery)||isCustomAsset(model.asset)?[]:clipsFor(model)),[chassis,model.slot,model.drone_count,team,slot,wide,gallery,attempt]);
+  useLayoutEffect(()=>{
+    if(stage.detail){stage.detail=undefined;stage.magnify(1);}
+  },[model.asset,stage]);
+  const scene=<div className="bay-stage" aria-label={model.name+(stage.clips.length?' · 拖动部件，拖空白转视角':' · 拖动旋转和俯仰')}>
+    {(!wide||gallery)&&<div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>}
     <PreviewBoundary key={attempt} onRetry={()=>{useGLTF.clear(model.asset);setAttempt(a=>a+1);}}>
       <Canvas frameloop="demand" shadows dpr={touch?1:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch,alpha:true}}>
-        <Lens wide={wide} studio={clock} reduced={!!clock||reduced} model={model}/>
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>
-          <Machine clock={clock} reduced={!!clock||reduced} key={model.asset+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
-          {clock&&<DetailLens clock={clock}/>}
+          <Machine stage={stage} reduced={reduced} key={chassis+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
+          <HangarLights stage={stage} reduced={reduced}/>
         </Suspense>
+        <Lens stage={stage} wide={wide} gallery={gallery} reduced={reduced} model={model}/>
       </Canvas>
     </PreviewBoundary>
   </div>;
+  if(gallery)return <StageControls model={model} stage={stage} reduced={reduced} gallery>{scene}{children}</StageControls>;
+  return <>{scene}{!wide&&<StageControls model={model} stage={stage} reduced={reduced} gallery={false}/>}</>;
 }

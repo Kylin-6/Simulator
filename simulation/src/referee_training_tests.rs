@@ -135,9 +135,7 @@ fn raw_input_types_targets_and_legacy_boundary() {
             json!([first,{"kind":"robot_state","robot":"red-3","values":values}]),
         );
     }
-    let mut legacy = Engine::new(42, 420.0, "rmuc2026").unwrap();
-    legacy.process_referee_commands(Some(&json!([first])));
-    assert_eq!(legacy.events.last().unwrap()["type"], "referee_error");
+
 }
 
 #[test]

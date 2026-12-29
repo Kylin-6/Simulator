@@ -1,4 +1,6 @@
 import {frameDetails} from './heavy_cad.mjs';
+import {energyUnitPost} from './energy_unit_seat.mjs';
+import {H01_BAY,H01_HOPPER,H01_PICKUP_X} from '../frontend/src/heavyFeed.ts';
 // Low-poly redraw of 底盘2.4/底盘2.3.SLDASM. Assembly Z is forward,
 // Y is up. Origin halfway between axles, 126.475 mm below the CAD datum.
 import * as T from 'three';
@@ -38,9 +40,13 @@ export function installChassis(p,kit){
   }
   function bearing(g,x,y,z,s,r){
     disk(g,black,x,y,z,r,.012,'z',24);
-    disk(g,steel,x,y,z+s*.006,r*.76,.004,'z',24);
-    disk(g,blue,x,y,z+s*.009,r*.44,.004,'z',16);
-    disk(g,alloy,x,y,z+s*.012,r*.18,.003,'z',8);
+    // All three back faces are buried in the preceding step.
+    for(const [mat,at,scale,h,n] of [[steel,.006,.76,.004,24],[blue,.009,.44,.004,16],[alloy,.012,.18,.003,8]]){
+      const geo=disk(g,mat,x,y,z+s*at,r*scale,h,'z',n).geometry;
+      const cap=geo.groups[s>0?2:1];
+      geo.setIndex(new T.BufferAttribute(geo.index.array.filter((_,i)=>i<cap.start||i>=cap.start+cap.count),1));
+      geo.clearGroups();
+    }
   }
   function wheel(g,s,hand){
     disk(g,edge,0,0,0,.058,.033,'z',40);
@@ -104,17 +110,63 @@ export function installChassis(p,kit){
   }
 
   frameDetails(frame,groups,kit);
-  // Magazine liner and folded returns directly beneath the slotted hatch.
-  box(frame,black,.168,.231,0,.161,.004,.244);
+  // Rear magazine over the six-pocket disk, clear of the yaw shaft.
+  const {x,y,length,halfWidth}=H01_HOPPER;
+  const shelf=group(frame,0,y-.001,0);shelf.rotation.x=-Math.PI/2;
+  const relief=Array.from({length:11},(_,i)=>{
+    const a=i*Math.PI/10;
+    return [H01_PICKUP_X-.023*Math.sin(a),-.023*Math.cos(a)];
+  });
+  plate(shelf,edge,[[x,-halfWidth],[x+length,-halfWidth],[x+length,-.023],
+    ...relief,[x+length,.023],[x+length,halfWidth],[x,halfWidth]],.002,0);
+  box(frame,carbon,x+.0015,y+.022,0,.003,.044,2*halfWidth);
+  for(const s of [-1,1]){
+    box(frame,steel,x+length/2,y+.008,s*.119,length,.016,.024);
+    box(frame,edge,x+.006,y+.034,s*.123,.006,.036,.016);
+    box(frame,carbon,-.1295,.160,s*.133,.089,.166,.004);
+    box(frame,edge,-.1295,.241,s*.141,.089,.004,.018);
+    box(frame,edge,-.083,.187,s*.08,.004,.08,.106);
+  }
+  // Front electrical bay. The vented sill and cross rails support a
+  // separate electronics tray, with the harness below the slotted lid.
+  const w=.11;
+  box(frame,edge,.136,.123,0,.226,.004,.22);
+  box(frame,carbon,.1295,.075,0,.239,.004,.228);
+  box(frame,black,.237,.100,0,.004,.048,.22);
+  for(const y of [.081,.123])box(frame,edge,.244,y,0,.010,.008,.22);
+  for(const z of [-.108,-.054,0,.054,.108])box(frame,edge,.244,.102,z,.01,.034,.004);
+  for(const y of [.094,.110])box(frame,carbon,.242,y,0,.006,.003,.216);
+  box(frame,black,.0235,.137,0,.003,.12,.22);
+  box(frame,carbon,.0415,.195,0,.037,.004,.22);
+  box(frame,black,.059,.2245,0,.004,.055,.22);
+  for(const x of [.065,.231])box(frame,black,x,.099,0,.01,.044,.22);
+  box(frame,black,.136,.152,0,.11,.054,.18);
+  box(frame,blue,.136,.181,0,.106,.004,.174);
+  box(frame,edge,.135,.19,0,.083,.014,.114);
+  for(let i=-5;i<=5;i++)box(frame,steel,.135,.203,i*.010,.079,.012,.003);
+  const socket=new T.MeshStandardMaterial({color:0xd39544,roughness:.52});
+  const cable=new T.MeshStandardMaterial({color:0x204564,roughness:.65});
   for(const sign of [-1,1]){
-    box(frame,edge,.168,.254,sign*.12,.161,.042,.004);
-    box(frame,edge,.168,.272,sign*.114,.161,.006,.008);
-    box(frame,carbon,.168,.267,sign*.057,.161,.004,.114);
-    for(const x of [.1,.157,.218])box(frame,edge,x,.25,sign*.116,.009,.034,.004);
-    for(const z of [.031,.058,.085])box(frame,edge,.17,.270,sign*z,.122,.002,.003);
-    box(frame,carbon,.129,.075,sign*.061,.238,.004,.122);
-    box(frame,edge,.236,.1005,sign*.119,.026,.047,.006);
-    box(frame,edge,.242,.128,sign*.119,.014,.008,.006);
+    plate(frame,carbon,[[.010,.077],[.249,.077],[.249,.276],[.087,.276],
+      [.087,.252],[.057,.252],[.057,.197],[.010,.197]],.004,sign*(w+.002));
+    box(frame,black,.214,.153,sign*.054,.042,.056,.093);
+    box(frame,steel,.236,.166,sign*.054,.002,.012,.089);
+    for(let i=0;i<4;i++){
+      const z=sign*(.021+i*.021);
+      box(frame,socket,.216,.187,z,.025,.012,.015);
+      box(frame,black,.216,.196,z,.019,.006,.012);
+      box(frame,alloy,.238,.166,z,.003,.006,.007);
+    }
+    box(frame,edge,.107,.19,sign*.074,.041,.014,.024);
+    for(const i of [0,1]){
+      const wire=new T.CatmullRomCurve3([[.216,.198,.063+i*.021],[.215,.221,.063+i*.021],
+        [.18,.234,.072+i*.012],[.116,.22,.071+i*.007],[.107,.196,.071+i*.007]]
+        .map(([x,y,z])=>new T.Vector3(x,y,sign*z)));
+      mesh(frame,new T.TubeGeometry(wire,9,.0035,6,false),i?black:cable,0,0,0);
+    }
+    box(frame,edge,.168,.273,sign*.117,.162,.006,.014);
+    for(const x of [.065,.231])box(frame,edge,x,.103,sign*.132,.014,.052,.036);
+    for(const x of [.104,.22])box(frame,edge,x,.252,sign*.121,.012,.036,.014);
   }
   // Recessed closure below the yaw bridge. Leave both shaft bores open.
   const lid=group(frame,0,.254,0);lid.rotation.x=-Math.PI/2;
@@ -138,9 +190,11 @@ export function installChassis(p,kit){
       bar(frame,steel,[x,.29,s*.159],[x,.313,s*.239],.005);
       disk(frame,alloy,x,.330,s*.241,.003,.003,'y',8);
     }
-    box(frame,carbon,.225,.3265,s*.22,.119,.006,.12,.002);
-    disk(frame,black,.225,.334,s*.22,.052,.009,'y',40);
-    disk(frame,steel,.225,.34025,s*.22,.044,.0035,'y',40);
+    const {x,y,z}=H01_BAY;
+    box(frame,carbon,x,.3265,s*z,.119,.006,.12,.002);
+    disk(frame,black,x,y-.008,s*z,.052,.009,'y',40);
+    disk(frame,steel,x,y-.00175,s*z,.044,.0035,'y',40);
+    energyUnitPost(frame,x,y,s*z,alloy,true);
     for(const x of [.17,.28])for(const z of [.165,.275])
       disk(frame,steel,x,.3305,s*z,.003,.002,'y',8);
     for(const x of [.106,.23]){

@@ -1,9 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
 import {CourtScene} from '../CourtScene';
-import {ControlScore} from '../ControlScore';
+import {WatchScore} from '../LeagueHud';
 import {applySkins} from '../customModels';
 import {applyPlayerModels} from '../player/formation';
 import {audibleEvents} from '../audioPlaylist';
+import {KillAnnouncer} from '../killAnnouncements';
 import type {SoulAudio} from '../media';
 import type {CameraMode,Frame,RenderFeed} from '../types';
 import {lastTraining,type TrainingRecord} from './localMatch';
@@ -18,9 +19,13 @@ function Playback({record,audio,close}:{record:TrainingRecord;audio:SoulAudio;cl
   const [playing,play]=useState(true),[speed,rate]=useState(1),[round,restart]=useState(0);
   const [ended,end]=useState(false);
   const feed=useRef<RenderFeed>({frame:null,previous:null,received:0,speed,paused:false,events:[],generation:'',replay:true});
-  useEffect(()=>{feed.current.paused=!playing;feed.current.speed=speed;},[playing,speed]);
+  useEffect(()=>{
+    feed.current.paused=!playing;feed.current.speed=speed;
+    if(!playing&&!ended)audio.cancelAnnouncements();
+  },[playing,speed,ended,audio]);
   useEffect(()=>{
     const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
+    const kills=new KillAnnouncer();
     let timer=0,index=0,due=0,current:Frame|undefined;
     function next(){
       if(feed.current.paused||document.hidden){due=0;timer=window.setTimeout(next,80);return;}
@@ -39,7 +44,11 @@ function Playback({record,audio,close}:{record:TrainingRecord;audio:SoulAudio;cl
         applyPlayerModels(current);
         if(!previous)select(current.robots[0].id);
         const events=current.events??[];
-        if(audio.enabled)for(const event of audibleEvents(events))audio.play(event);
+        const calls=kills.advance(current,events);
+        if(audio.enabled&&!feed.current.paused){
+          for(const event of audibleEvents(events,previous,current))audio.play(event,current);
+          for(const call of calls)audio.announce(call,noop);
+        }
         feed.current={...feed.current,frame:current,previous,received:performance.now(),events,generation:'training-'+round};
         show(current);
       }
@@ -54,7 +63,7 @@ function Playback({record,audio,close}:{record:TrainingRecord;audio:SoulAudio;cl
     <div className="viewport" id="viewport">
       {error?<p role="alert">{error}</p>:!frame?<p>正在载入回放…</p>:<>
         <CourtScene frame={frame} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={select} onCanvas={noop} onRender={noop}/>
-        <ControlScore frame={frame}/>
+        <WatchScore frame={frame}/>
       </>}
     </div>
     <div className="soul-transport">

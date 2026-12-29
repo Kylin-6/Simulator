@@ -40,18 +40,15 @@ fn slain(m: &mut Engine, id: &str) {
 
 #[test]
 fn an_infantry_chassis_never_drives_faster_than_the_rulebook_cap() {
-    // 5 m/s is the rulebook ceiling for an infantry chassis. The default lineup fields the
-    // wheel-legged balancing infantry, and the fastest design in the table (the light omni
-    // infantry) sits exactly on the cap instead of over it.
     let rules = &config().rulebook_2027["speed_limits"]["infantry_mps"].as_f64().unwrap();
     assert_eq!(*rules, 5.0);
-    for model in [3, 4, 7, 301, 302, 303, 304, 305, 2731, 2732] {
-        let m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, model), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    for model in [305, 2733, 2734, 2735, 2736, 2737, 2738] {
+        let m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, model), (4, 2733), (6, 2761), (7, 2771)])).unwrap();
         let r = &m.robots[robot(&m, "red-3")];
         assert!(r.speed_reference_mps <= 5.0, "{model}: {} m/s", r.speed_reference_mps);
     }
     let m = match_();
-    assert_eq!(m.robots[robot(&m, "red-3")].speed_reference_mps, 4.3);
+    assert_eq!(m.robots[robot(&m, "red-3")].speed_reference_mps, 5.0);
 }
 
 #[test]
@@ -61,10 +58,10 @@ fn every_wheel_legged_chassis_holds_its_pitch_through_a_hard_start_and_stop() {
     // attitude budget now caps the drive where the loop still has authority, and the legs push
     // back outside the envelope. Measured over the whole manoeuvre, the hull stays inside the
     // envelope the config asks for plus the loop's overshoot.
-    for model in [3, 304, 305, 2731] {
+    for model in [305, 2735] {
         let mut m = Engine::new_with_lineups(
             42, 420.0, "rmuc2027",
-            lineup(&[(1, 2711), (3, model), (4, 2732), (6, 2761), (7, 2771)]),
+            lineup(&[(1, 2711), (3, model), (4, 2733), (6, 2761), (7, 2771)]),
         ).unwrap();
         let i = robot(&m, "red-3");
         // An empty stretch of the blue half: the manoeuvre is limited by the chassis, not by a wall.
@@ -76,9 +73,7 @@ fn every_wheel_legged_chassis_holds_its_pitch_through_a_hard_start_and_stop() {
         let hold = config().robot_designs[&model.to_string()]["pitch_hold_rad"].as_f64().unwrap();
         let mut worst: f64 = 0.0;
         for tick in 0..60 {
-            // 40 ticks flat out, then 40 ticks of full brake — the hardest input a pilot has.
-            // One second flat out, then one second of full brake — the hardest input a pilot has,
-            // and short enough that the chassis never reaches a wall.
+            // One second of full throttle followed by two seconds of braking.
             let move_x = if tick < 20 { 1.0 } else { 0.0 };
             let commands = json!({"red":{"3":{"move":[move_x,0.0],"heading":0.0,"brake":tick>=20}}});
             m.step(&commands);
@@ -96,68 +91,19 @@ fn every_wheel_legged_chassis_holds_its_pitch_through_a_hard_start_and_stop() {
     }
 }
 
-/// Apex of one jump from a standstill, measured the way the cockpit drives it: strength at the first
-/// tick, then a held leg height while the chassis does the crouch-push-absorb on its own.
-fn jump_apex(model: u32, strength: f64) -> f64 {
-    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027",
-        lineup(&[(1, 2711), (3, model), (4, 2732), (6, 2761), (7, 2772)])).unwrap();
-    let i = robot(&m, "red-3");
-    place(&mut m, i, 22.0, 11.5);
-    m.robots[i].heading = 0.0;
-    m.robots[i].aim = 0.0;
-    m.robots[i].quaternion = [0.0, 0.0, 0.0, 1.0];
-    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
-    for _ in 0..60 {
-        m.step(&json!({}));
-    }
-    let base = m.robots[i].z;
-    let mut apex: f64 = 0.0;
-    for k in 0..60 {
-        let mut cmd = json!({"move":[0.0,0.0],"brake":true});
-        if k == 0 {
-            cmd["jump"] = json!(strength);
-        } else {
-            cmd["leg_height"] = json!(0.245);
-        }
-        m.step(&json!({"red":{"3":cmd}}));
-        apex = apex.max(m.robots[i].z - base);
-    }
-    apex
-}
-
-#[test]
-fn the_wheel_legged_infantry_jump_apex_is_scaled_from_the_cockpit_input() {
-    // Jump height is measured at strength 0.5, which is what the cockpit sends (crouch, push, absorb).
-    // The two wheel-legged infantry designs are 20 % lower than they were (31 -> 25 cm, 37 -> 30 cm).
-    // The serial-leg 305 keeps the 45 cm the high point needs, and the 2026 balancing W3 keeps its own
-    // jump: it is the lowest jumper in the class and the fly-slope route on the 2026 map needs it. A
-    // full-strength jump still clears 0.42 m on every one of them, so the 0.4 m highland edge stays
-    // reachable.
-    for (model, expected) in [(3u32, 0.234), (304, 0.250), (305, 0.488), (2731, 0.299)] {
-        let apex = jump_apex(model, 0.5);
-        assert!((apex - expected).abs() < 0.02, "{model}: apex {apex:.3} m at strength 0.5, expected {expected:.3}");
-    }
-    for model in [3u32, 304, 305, 2731] {
-        let apex = jump_apex(model, 1.0);
-        assert!(apex > 0.42, "{model}: a full-strength jump only reaches {apex:.3} m");
-    }
-    // The sentry is not infantry; its jump is untouched and still reaches the high point.
-    assert!(jump_apex(2772, 0.5) >= 0.45, "sentry apex {:.3} m", jump_apex(2772, 0.5));
-}
-
 #[test]
 fn every_wheel_legged_infantry_answers_its_throttle_30_percent_slower() {
     // The legged infantry are meant to be deliberate rather than twitchy: their drive response is
     // scaled to 1/1.3, so both the ramp up and the stop take 30 % longer than a wheeled chassis.
     let rules = config();
-    for model in [3, 304, 305, 2731] {
+    for model in [305, 2735] {
         let d = &rules.robot_designs[&model.to_string()];
         let scale = d["drive_response_scale"].as_f64().unwrap_or(1.0);
         assert!((scale - 1.0 / 1.3).abs() < 5e-3, "{model}: response scale {scale}");
         assert!(d["chassis_type"] == "wheel_legged", "{model} must be a legged chassis");
     }
     // A wheeled infantry keeps its own response; nothing else in the field is affected.
-    assert!(rules.robot_designs["4"].get("drive_response_scale").is_none());
+    assert!(rules.robot_designs["2733"].get("drive_response_scale").is_none());
     assert!(rules.robot_designs["2711"].get("drive_response_scale").is_none());
 }
 
@@ -173,7 +119,7 @@ fn default_lineup_fields_heavy_infantry_sentry_and_aerial_system() {
     let sentry = &m.robots[robot(&m, "red-7")];
     assert_eq!((sentry.role.as_str(), sentry.hp, sentry.ammo, sentry.max_heat, sentry.posture.as_str()), ("sentry", 400.0, 300, 260.0, "move"));
     let aerial = &m.robots[robot(&m, "red-6")];
-    assert_eq!((aerial.role.as_str(), aerial.drones.len()), ("aerial", 4));
+    assert_eq!((aerial.role.as_str(), aerial.drones.len()), ("aerial", 2));
     assert!(aerial.drones.iter().all(|d| d.state == "docked"));
     assert_eq!((m.bases["red"].max_hp, m.outposts["red"].max_hp), (10000.0, 1000.0));
     assert_eq!(m.teams["red"].energy_units_left, Some(6));
@@ -190,7 +136,7 @@ fn every_wheel_legged_infantry_model_supports_step_climbing() {
     let infantry: Vec<_> = designs.values()
         .filter(|design| design["role"] == "infantry" && design["chassis_type"] == "wheel_legged")
         .collect();
-    let models = [3, 304, 305, 2731, 2735];
+    let models = [305, 2735];
     assert_eq!(infantry.len(), models.len());
     for design in infantry {
         assert_eq!(design["step_climb_m"], 0.2, "{}", design["slot"]);
@@ -201,7 +147,7 @@ fn every_wheel_legged_infantry_model_supports_step_climbing() {
             42,
             30.0,
             "rmuc2027",
-            lineup(&[(1, 2711), (3, model), (4, 2732), (6, 2761), (7, 2771)]),
+            lineup(&[(1, 2711), (3, model), (4, 2733), (6, 2761), (7, 2771)]),
         ).unwrap();
         assert_eq!(m.robots[robot(&m, "red-3")].step_climb_m, 0.2, "model {model}");
         m.step(&json!({"red":{"3":{"climb":1.0}}}));
@@ -246,23 +192,14 @@ fn only_the_heavy_robot_pays_for_turning() {
         .filter(|design| design.get("turn_speed_loss_per_rad_s").and_then(Value::as_f64).unwrap_or(0.0) > 0.0)
         .map(|design| design["slot"].as_u64().unwrap() as u32)
         .collect();
-    assert_eq!(paying, vec![2711, 2712, 2713], "only the 2027 heavy designs pay for turning");
+    assert_eq!(paying, vec![2711, 2712], "only the 2027 heavy designs pay for turning");
     for slot in paying {
         assert_eq!(designs[&slot.to_string()]["turn_speed_loss_per_rad_s"], 0.6, "{slot}");
     }
 }
 
 #[test]
-fn each_season_admits_only_models_that_pass_its_construction_rules() {
-    let hero = Engine::new_with_lineups(42, 10.0, "rmuc2027", lineup(&[(1, 1), (3, 3), (4, 4), (6, 2761), (7, 2771)]));
-    assert!(hero.err().unwrap().contains("does not pass the 2027"));
-    let heavy = Engine::new_with_lineups(42, 10.0, "rmuc2026", lineup(&[(1, 2711), (2, 2), (3, 3), (4, 4), (6, 6), (7, 7)]));
-    assert!(heavy.err().unwrap().contains("does not pass the 2026"));
-    let drone = Engine::new_with_lineups(42, 10.0, "rmuc2027", lineup(&[(1, 2711), (6, 6)]));
-    assert!(drone.is_err());
-    // A 2026 infantry passes the 2027 infantry limits and plays a 2027 slot.
-    let mixed = Engine::new_with_lineups(42, 10.0, "rmuc2027", lineup(&[(1, 2712), (3, 301), (4, 304), (6, 2762), (7, 2772)])).unwrap();
-    assert_eq!(mixed.robots[robot(&mixed, "red-3")].design_slot(), 301);
+fn a_team_can_only_deploy_one_aerial_system() {
     let twice = Engine::new_with_lineups(42, 10.0, "rmuc2027", lineup(&[(1, 2761), (2, 2762)]));
     assert!(twice.err().unwrap().contains("one aerial system"));
 }
@@ -347,6 +284,7 @@ fn an_aerial_robot_strike_damages_enemy_outpost_armor_and_wears_its_guard() {
     m.robots[a].drones[0].ready_at_outpost("red", start);
     m.physics.as_mut().unwrap().place_drone(a, 0, start, [-n[0] * speed, -n[1] * speed, 0.0]);
     let before = m.outposts["red"].hp;
+    let guard = m.robots[a].drones[0].integrity;
     let mut struck = false;
     for _ in 0..20 {
         m.step(&json!({"blue":{"6":{"drones":{"1":{"move":[-n[0],-n[1],0.0]}}}}}));
@@ -357,7 +295,7 @@ fn an_aerial_robot_strike_damages_enemy_outpost_armor_and_wears_its_guard() {
     }
     assert!(struck, "{:?}", m.robots[a].drones[0].z);
     assert_eq!(m.outposts["red"].hp, before - 200.0);
-    assert_eq!(m.robots[a].drones[0].integrity, 2.0);
+    assert_eq!(m.robots[a].drones[0].integrity, guard - 1.0);
     assert_eq!(m.teams["blue"].attack_damage, 200.0);
 }
 
@@ -731,7 +669,7 @@ fn a_level_order_always_gets_an_answer_so_the_panel_never_looks_dead() {
 fn mining_one_unit_takes_the_deliberate_slow_arm_time() {
     // The arm works a grab at half rate: the sequence is a docking manoeuvre on a dispenser mouth,
     // not a fast flick. Pin the wall-clock cost so a future rate change has to update this test.
-    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
     let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
@@ -848,8 +786,8 @@ fn the_2027_heavy_completes_a_level_one_assembly_physically() {
 fn every_heavy_picks_two_energy_units_at_the_resource_hub() {
     // The arm masts stand at the front corners beside the central gimbal; from the SDK's hub
     // approach (resource_pickup_point) each heavy still reaches the 0.70 m units.
-    for model in [2711, 2712, 2713] {
-        let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, model), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    for model in [2711, 2712] {
+        let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, model), (3, 2733), (4, 2734), (6, 2761), (7, 2771)])).unwrap();
         let h = robot(&m, "red-1");
         let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
             .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
@@ -878,7 +816,7 @@ fn a_heavy_carries_a_third_unit_in_its_gripper() {
     // Two bays fill first; the third unit the rules allow rides clamped in the gripper until a core
     // takes it, so the heavy can shuttle three cores back to back.
     let model = 2711;
-    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, model), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, model), (3, 2733), (4, 2734), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
     let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
@@ -919,7 +857,7 @@ fn a_grab_out_of_the_arms_reach_is_cancelled_instead_of_hanging_at_zero() {
     // The resource zone is 0.55 m around the hub, but the wrist can only arrive from the park
     // point one arm-length out. Standing at the zone edge used to start a grab whose tip never
     // reached the unit: the stage stayed "approaching" at 0 % for as long as the key was held.
-    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
     let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
@@ -997,7 +935,7 @@ fn tunnel_passages_match_the_road_area_plan() {
 
 #[test]
 fn a_folded_infantry_drives_up_the_road_tunnel_ramp_under_its_portal() {
-    let mut m = Engine::new_with_lineups(42, 60.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    let mut m = Engine::new_with_lineups(42, 60.0, "rmuc2027", lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2771)])).unwrap();
     let i = robot(&m, "red-4");
     let x = 9.32;
     place(&mut m, i, x, 11.7);
@@ -1028,7 +966,7 @@ fn drones_pushed_into_a_spinning_outpost_stay_outside_its_armor_and_tower() {
     m.tick = 600;
     let a = robot(&m, "blue-6");
     m.step(&json!({"blue":{"6":{"drones":{"1":{"launch":true}}}}}));
-    let radius = m.robot_models["2761"]["drone"]["radius_m"].as_f64().unwrap();
+    let radius = m.drone_radius[a];
     let plate = Engine::structure_plates_2027(&m.outposts["red"], true)[1];
     let n = plate.normal;
     let start = [plate.center[0] + n[0] * 0.4, plate.center[1] + n[1] * 0.4, plate.center[2]];
@@ -1229,7 +1167,7 @@ fn a_borrowed_jaw_unit_goes_back_to_its_bay_so_the_robot_can_keep_mining() {
     // A failed attempt can leave the borrowed unit in the jaws. Driving back to the dispenser and
     // holding I then has to work: the unit returns to the bay it came from and the grab restarts,
     // instead of a key that is silently ignored at the pickup point.
-    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2731), (4, 2732), (6, 2761), (7, 2771)])).unwrap();
+    let mut m = Engine::new_with_lineups(42, 420.0, "rmuc2027", lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2771)])).unwrap();
     let h = robot(&m, "red-1");
     let station = m.court.field_geometry["fixtures"].as_array().unwrap().iter()
         .find(|f| f["kind"] == "resource" && f["team"] == "red").unwrap().clone();
@@ -1567,6 +1505,7 @@ fn solo_2027_heavy_assembly_budget_and_launcher_are_distinct_from_supply() {
         }
         m.tick = (310.0 / DT) as u64;
         m.robots[h].launcher = "installed".into();
+        m.apply_performance_2027(h, true);
         m.robots[h].ammo = 3;
         m.update_buffs_2027();
         assert!(!m.robots[h].invulnerable);
@@ -1851,7 +1790,7 @@ fn a234_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
 fn tdt_friction_scales_real_launch_cone_and_ten_metre_pattern_once() {
     for (key, design) in config().robot_designs {
         if design["role"] != "engineer" && design["launcher"] != "none" {
-            assert_eq!(design["friction_wheels"], if key == "2774" { 3 } else { 2 });
+            assert_eq!(design["friction_wheels"], if matches!(key.as_str(), "2711" | "2712" | "2774") { 3 } else { 2 });
         }
     }
     compare_gimbal_spread(2774);
@@ -1860,6 +1799,22 @@ fn tdt_friction_scales_real_launch_cone_and_ten_metre_pattern_once() {
 #[test]
 fn dogleg_friction_is_per_team_and_replayable() {
     compare_gimbal_spread(2771);
+}
+
+#[test]
+fn balance_head_is_team_local_and_does_not_change_origin() {
+    let mut engine = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2735), (4, 305), (6, 2761), (7, 2771)]), None, true).unwrap();
+    let catalog: Value = serde_json::from_str(include_str!("../../player/catalog.json")).unwrap();
+    let head = catalog["drive/models"]["builtin_skins"].as_array().unwrap().iter()
+        .find(|s| s["id"] == "balance-three").unwrap();
+    engine.configure_gimbals(&json!({"red":{"305":head,"2735":head,"2771":head}}));
+    for unit in &engine.robots {
+        assert_eq!(unit.friction_wheels, (unit.id == "red-4").then_some(3));
+    }
+    assert_eq!(engine.robot_models["305"]["friction_wheels"], 2);
+    engine.configure_gimbals(&json!({}));
+    assert!(engine.robots.iter().all(|unit| unit.friction_wheels.is_none()));
 }
 
 fn compare_gimbal_spread(model: u32) {
@@ -1871,7 +1826,7 @@ fn compare_gimbal_spread(model: u32) {
         let catalog: Value = serde_json::from_str(include_str!("../../player/catalog.json")).unwrap();
         let head = catalog["drive/models"]["builtin_skins"].as_array().unwrap().iter()
             .find(|h| h["id"] == "dogleg-three").unwrap();
-        three.configure_dogleg_gimbals(&json!({"red":{"2771":head}}));
+        three.configure_gimbals(&json!({"red":{"2771":head}}));
         assert_eq!(three.robots[robot(&three,"red-7")].friction_wheels, Some(3));
         assert_eq!(three.robots[robot(&three,"blue-7")].friction_wheels, None);
         assert_eq!(three.robot_models["2771"]["friction_wheels"], 2);

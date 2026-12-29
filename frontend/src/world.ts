@@ -52,7 +52,7 @@ export function feedAlpha(feed:RenderFeed){
   const f=feed.frame;if(!f)return 1;
   if(feed.paused)return 1;
   if(feed.replay)return feed.alpha??1;
-  return Math.min(OVERDUE_MAX,Math.max(0,(clock()-feed.received)/sampleSpan(feed)));
+  return Math.min(OVERDUE_MAX,Math.max(0,(sceneNow()-feed.received)/sampleSpan(feed)));
 }
 
 // The phase the scene actually draws with. `feedAlpha` restarts from zero on every packet, and packets
@@ -83,9 +83,10 @@ export function resetPlayhead(){playhead.ready=false;playhead.now=0;endSceneFram
 const clock=()=>typeof performance==='undefined'?Date.now():performance.now();
 // All meshes, the eye and the effects must interpolate at one instant. Updating
 // the servo for each component made the last robot a few ms ahead of the first.
-let drawing:RenderFeed|null=null,phase=1;
+let drawing:RenderFeed|null=null,phase=1,sceneTime=0;
+export const sceneNow=()=>drawing?sceneTime:clock();
 export function beginSceneFrame(feed:RenderFeed,now=clock()){
-  phase=liveAlpha(feed,now);drawing=feed;
+  phase=liveAlpha(feed,now);sceneTime=now;drawing=feed;
 }
 export function endSceneFrame(){drawing=null;}
 export function liveAlpha(feed:RenderFeed,now?:number):number{

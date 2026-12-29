@@ -98,6 +98,7 @@ test('2027 verdict follows the referee for control, damage, remaining HP and dra
 });
 imports['./fortressAlert']=load('fortressAlert.ts');
 imports['./radarIntel']=load('radarIntel.ts');
+imports['./leagueField']=load('leagueField.ts');
 imports['./MiniMap']=load('MiniMap.tsx');
 imports['./pilotRune']=load('pilotRune.ts');
 test('rune hit reports distinguish scored shots, outer grazes, low rings and older replays',()=>{
@@ -620,9 +621,27 @@ test('a layered cockpit map draws terrain once and keeps contact positions on th
   assert.doesNotMatch(html,/translate\(360,180\)/);
 });
 
+test('RMUL tactical map preserves the 12:8 scale and card ownership without showing structures',()=>{
+  const {MiniMap}=imports['./MiniMap'],court=require('../config/rmul2027.json');
+  const robots=[{id:'red-3',team:'red',slot:3,role:'infantry',x:6,y:4,alive:true},
+    {id:'blue-1',team:'blue',slot:1,role:'heavy',x:10,y:6,alive:true}];
+  const frame={season:'2027',status:'running',time:1,tick:20,robots,court,zones:{
+    red_highland:{owner:'blue'},central:{owner:null,contested:true}
+  }};
+  const html=renderToStaticMarkup(React.createElement(MiniMap,{frame,team:'red',ghosts:[],selected:'red-3',layered:true}));
+  assert.equal(html.match(/viewBox="0 0 337.5 225"/g).length,2);
+  assert.match(html,/translate\(168.75,112.5\)/);
+  assert.doesNotMatch(html,/mm-base|mm-outpost|radar-effect|translate\(281.25,168.75\)/);
+  assert.equal(html.match(/stroke-width="1\.6"/g).length,7);
+  assert.ok(html.includes('stroke="'+imports['./types'].TEAM_COLORS.blue+'"'));
+  assert.match(html,/stroke="#ffd36b"/);
+});
+
 test('both report perspectives read opponents only through the side relay for all seats',()=>{
   for(const name of ['types','pilotHud','media','radarIntel'])imports['../'+name]=imports['./'+name];
   imports['./battleReport.css']={};
+  imports['./controlScore.css']={};
+  imports['../ControlScore']=load('ControlScore.tsx');
   const {ReportView}=load('player/BattleReport.tsx');
   for(const team of ['red','blue']){
     const other=team==='red'?'blue':'red',id=other+'-3',structures={red:{hp:100},blue:{hp:101}};

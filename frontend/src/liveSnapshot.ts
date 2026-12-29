@@ -7,6 +7,10 @@ const poseKeys=['robots','outposts','runes','projectiles','radar'];
 export function binarySnapshots(){
   const decoder=new TextDecoder('utf-8',{fatal:true});
   let scratch=new Uint8Array(0);
+  // A binary patch only replaces existing values. Reuse the exact wire key
+  // order along that chain. New objects (including literal replacements)
+  // have a new identity and must establish their own order.
+  const columns=new WeakMap<object,string[]>();
   return (wire:ArrayBuffer)=>{
     const size=new DataView(wire).getUint32(0,true);
     if(size<5||size>1024*1024||wire.byteLength>2*1024*1024)throw Error('snapshot size');
@@ -39,8 +43,9 @@ export function binarySnapshots(){
     function patch(old:any,depth:number):any{
       if(!old||typeof old!=='object'||depth>32)throw Error('snapshot base');
       const array=Array.isArray(old);
-      const keys=depth===0?poseKeys:array?null:Object.keys(old).sort();
+      const keys=depth===0?poseKeys:array?null:columns.get(old)??Object.keys(old).sort();
       const copy:any=depth===0?{}:array?old.slice():{...old};
+      if(depth&&keys)columns.set(copy,keys);
       let index=0;
       for(let tag=uint();tag;tag=uint()){
         index+=Math.floor(tag/8);

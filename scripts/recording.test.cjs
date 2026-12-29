@@ -23,7 +23,7 @@ function captureHarness(startFails=false){
   const media=compile('media',{'./strategyIdentity':compile('strategyIdentity'),'./audioPlaylist':compile('audioPlaylist'),'./killAnnouncements':compile('killAnnouncements')},{
     document:{createElement:()=>({getContext:()=>({fillRect(){}}),captureStream:()=>stream})},MediaRecorder:Recorder,window:{MediaRecorder:Recorder},
   });
-  const recorder=new media.BroadcastRecorder({enable:async()=>{},destination:{stream:{getAudioTracks:()=>[audioTrack]}}});recorder.source={width:1920,height:1080};
+  const recorder=new media.BroadcastRecorder({enable:async()=>{},recordingOutput:()=>({stream:{getAudioTracks:()=>[audioTrack]}})});recorder.source={width:1920,height:1080};
   return {media,recorder,stopped};
 }
 // A session over that capture, with the server replaced by `server(url)` and `transport`.

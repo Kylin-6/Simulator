@@ -555,6 +555,7 @@ pub(super) struct Lobby {
     claim: Option<(String, Instant)>,
 }
 impl Lobby {
+    pub(super) fn has_creator(&self) -> bool { self.creator.is_some() }
     pub(super) fn note_ping(&mut self, id: &str, now: Instant, ms: u64) {
         if let Some(d) = self.desks.get_mut(id) {
             d.ping.push(now, ms);
@@ -655,6 +656,9 @@ fn lobby(app: &Shared, id: &str, path: &str, q: &V) -> Result<V, String> {
         return Err("房间已更换，请刷新后重试".into());
     }
     if join {
+        if !free && requested_map(q)? != r.league {
+            return Err("房间赛制已更换，请刷新后重试".into());
+        }
         if q["create"] != free {
             return Err("房间已更换，请刷新后重试".into());
         }
@@ -714,6 +718,7 @@ fn lobby(app: &Shared, id: &str, path: &str, q: &V) -> Result<V, String> {
                     "裁判"
                 };
                 if free {
+                    r.league = requested_map(q)?;
                     r.cloud.creator = Some(id.into());
                 }
                 r.cloud.desks.insert(

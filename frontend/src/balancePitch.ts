@@ -70,11 +70,14 @@ export function splitHeadRollers(root:THREE.Object3D){
   if(!(head instanceof THREE.Mesh)||!head.parent)return;
   const source:THREE.BufferGeometry=head.geometry;
   const key=lodKey(source);
-  const taurus=key===4162119168||key===3050626138;
+  const taurus=key===4162119168||key===3050626138||key===3740907232;
   // ground_parts.mjs adds three concentric cylinders per 3508. The
   // alternate head instead uses the three tyre solids in dogleg_three.json.
   const triple=key===1361374921;
-  const ranges=taurus?[[0,1584],[2028,3612]]
+  // Taurus3 and Taurus7 with the slotted camera cantilever. The extra
+  // fixed bracket triangles precede the second 52 mm roller.
+  const ranges=key===3740907232?[[0,1584],[3732,5316]]
+    :taurus?[[0,1584],[2028,3612]]
     :key===3323413206?[[38805,40119],[37479,38805]]
     :(key===2468491742||key===2123154215)?[[39543,40857],[38217,39543]]
     :key===2111547809?[[0,636],[636,1272]]
@@ -122,7 +125,7 @@ const standard3508=[donor.left,donor.right,donor.motors].map(decode3508);
 // Complete fixed motor solids in the remaining batches after splitHeadRollers.
 // Guard the ranges with the topology of the compacted mesh.
 const motorIndices=new Map<number,number[][]>([
-  [202759063,[[6270,7902]]], // dogleg
+  [202759063,[[6270,7902]]], // balance and dogleg
   [3310548459,[[534,1002],[1098,1566]]], // omni
   [606001249,[[114,234],[402,516]]],
   [511720733,[[2160,3888],[4068,5796]]], // ORIGIN
@@ -134,8 +137,7 @@ const motorIndices=new Map<number,number[][]>([
 
 export function install3508(root:THREE.Object3D){
   const kind=root.getObjectByName('Chassis')?.userData.rm27;
-  // Balance supplies the common motor and roller streams.
-  if(!['dogleg','omni','NJUST','ORIGIN','Taurus3','Taurus7','TCR4','TCR4Leg','A234','DreamChaser7'].includes(kind))return;
+  if(!['balance','dogleg','omni','NJUST','ORIGIN','Taurus3','Taurus7','TCR4','TCR4Leg','A234','DreamChaser7'].includes(kind))return;
   const names=kind==='NJUST'?['DriveLeft','DriveRight']:kind==='ORIGIN'?
     ['OriginLeftRoller','OriginRightRoller']:['LeftRoller','RightRoller'];
   const [left,right]=names.map(name=>root.getObjectByName(name));

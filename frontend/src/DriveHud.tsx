@@ -99,7 +99,7 @@ function SeatSlider({label,value,max=100,min=0,change}:{label:string;value:numbe
   </label>;
 }
 
-export type SeatControls={portrait?:string;lan?:boolean;sound:boolean;onSound:()=>void;fullscreen:boolean;onFullscreen:()=>void};
+export type SeatControls={league?:boolean;portrait?:string;lan?:boolean;sound:boolean;onSound:()=>void;fullscreen:boolean;onFullscreen:()=>void};
 
 function useSeatControls(sound:boolean,onSound:()=>void){
   const options=useContext(SeatOptions);
@@ -114,7 +114,7 @@ function useSeatControls(sound:boolean,onSound:()=>void){
   return {options,volume,instruments};
 }
 
-export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,editor,status,children,gold,atSupply,legs}:SeatControls&{
+export function SeatSettings({robot,league,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,editor,status,children,gold,atSupply,legs}:SeatControls&{
   gold?:number;atSupply?:boolean;legs?:boolean;
   robot:Robot;sensitivity:GimbalSetting;paused:boolean;masked?:boolean;close:()=>void;
   editor?:Editor;status?:ReactNode;children:ReactNode;
@@ -158,10 +158,11 @@ export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFull
             {!touch||document.fullscreenEnabled?<button className="seat-row" onClick={onFullscreen} aria-pressed={fullscreen}>全屏<b>{fullscreen?'开启':'关闭'}</b></button>:
               <div className="seat-row">全屏<b>系统控制</b></div>}
             <div className="seat-row">战况<b>{touch?'长按战况':'Tab'}</b></div>
-            <div className="seat-row">远程补给<b>{touch?'更多':keyLabel('KeyH')}</b></div>
+            {league?<div className="seat-row">补给区购弹<b>{touch?'购弹':keyLabel('KeyO')}</b></div>:
+              <div className="seat-row">远程补给<b>{touch?'更多':keyLabel('KeyH')}</b></div>}
           </section>
         </div>
-        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp air={robot.role==='aerial'} heavy={robot.role==='heavy'}/></details>}
+        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'}/></details>}
         <footer>
           {pre?status:<><Signal/>{masked?'图传中断':'图传正常'}</>}
           <button aria-label="恢复默认云台灵敏度" title="恢复默认云台灵敏度" onClick={()=>sensitivity.change(100)}>恢复默认</button>
@@ -170,9 +171,9 @@ export function SeatSettings({robot,portrait,lan,sound,onSound,fullscreen,onFull
       </div>;
 }
 
-export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,gold,fullscreen,onFullscreen,
+export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,masked,legs,climb,sentry,clearing,reviveCost,gold,fullscreen,onFullscreen,
   sound,onSound,onResume,onWatch,onExit,confirming,onConfirm,sensitivity}:{
-  portrait?:string;sensitivity:GimbalSetting;
+  league?:boolean;portrait?:string;sensitivity:GimbalSetting;
   lan?:boolean;robot:Robot;paused:boolean;canBuy:boolean;atSupply:boolean;masked:boolean;legs:boolean;climb:boolean;sentry:boolean;
   clearing:boolean;reviveCost:number;gold:number;fullscreen:boolean;onFullscreen:()=>void;
   sound:boolean;onSound:()=>void;onResume:(revive:boolean)=>void;onWatch:()=>void;onExit:()=>void;confirming:boolean;onConfirm:(confirm:boolean)=>void;
@@ -193,7 +194,7 @@ export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs
         if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
         else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
       }}>
-      {options&&!confirming?<SeatSettings {...{robot,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,gold,atSupply,legs}}>
+      {options&&!confirming?<SeatSettings {...{robot,league,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,gold,atSupply,legs}}>
           {clearing&&!masked&&<button disabled={gold<reviveCost} onClick={()=>onResume(true)}>立即复活 · {reviveCost} 金币</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}>退出驾驶</button>
           {!lan&&<button disabled={!paused} onClick={onWatch}>观战模式</button>}
@@ -229,9 +230,9 @@ export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs
           {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>{tr('退出驾驶','退出駕駛','Leave seat','操縦終了')}</button>
         </div>
-        {touch?<TouchHelp air={robot.role==='aerial'} heavy={robot.role==='heavy'}/>:robot.role==='aerial'?<div className="pilot-keys">
+        {touch?<TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'}/>:robot.role==='aerial'?<div className="pilot-keys">
           <span><kbd>Q / E</kbd>三侧云台与四分屏</span><span><kbd>V / 右键</kbd>指挥菜单</span>
-          <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
+          <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{league?'双方战况与占领进度':tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
           <span><kbd>H</kbd>甲板近景</span><span><kbd>M / N</kbd>地图 / 四机图传</span><span><kbd>J</kbd>哨兵指挥</span>
           <span><kbd>I</kbd>飞镖目标</span><span><kbd>L</kbd>开舱 / 发射</span>
           <p>菜单中按 ← → 选机，按 1 进攻、2 侦察、3 反导、4 召回。点击画面锁定云台，滚轮换侧。按 L 选靶，1 至 5 选择，再按 L 确认开舱。全开后按 L 发射。</p>
@@ -246,20 +247,20 @@ export function DriveMenu({portrait,lan,robot,paused,canBuy,atSupply,masked,legs
           {balanceInfantry(robot.model_slot)&&<span><kbd>{keyLabel('KeyZ')}</kbd>大跳 · 松开可再跳</span>}
           {balanceInfantry(robot.model_slot)&&<span><kbd>{keyLabel('KeyU')}</kbd>{tr('显示 / 隐藏起跳线','顯示 / 隱藏起跳線','Toggle jump guide','踏切線切替')}</span>}
           {canBuy&&<span><kbd>{keyLabel('KeyO')}</kbd>本地买弹</span>}
-          <span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','遠隔補給')}</span>
-          <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
+          {!league&&<span><kbd>{keyLabel('KeyH')}</kbd>{tr('远程补给','遠端補給','Resupply','遠隔補給')}</span>}
+          <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{league?'双方战况与占领进度':tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
           {directFold(robot)&&<span><kbd>{keyLabel('KeyE')}</kbd>{tr(...foldGuide(robot.model_slot))}</span>}
           {climb&&<span><kbd>按住 {keyLabel('KeyX')}</kbd>抵住台阶登阶</span>}
-          {runeOperator(robot)&&<span><kbd>长按 {keyLabel('KeyF')} 2 秒</kbd>启动能量机关</span>}
-          {runeOperator(robot)&&<span><kbd>{keyLabel('KeyQ')}</kbd>{tr('装甲板 / 能量机关自瞄','裝甲板 / 能量機關自瞄','Armor / rune aim','装甲・ルーン照準')}</span>}
+          {!league&&runeOperator(robot)&&<span><kbd>长按 {keyLabel('KeyF')} 2 秒</kbd>启动能量机关</span>}
+          {!league&&runeOperator(robot)&&<span><kbd>{keyLabel('KeyQ')}</kbd>{tr('装甲板 / 能量机关自瞄','裝甲板 / 能量機關自瞄','Armor / rune aim','装甲・ルーン照準')}</span>}
           {robot.role==='heavy'&&<>
-            <span><kbd>I</kbd>按住取矿或选择装配</span><span><kbd>Shift + I</kbd>双臂重装归还一枚</span><span><kbd>按住 J</kbd>工位安装 42 mm</span>
+            {league?<span><kbd>I</kbd>工作台拆除发射机构</span>:<><span><kbd>I</kbd>按住取矿或选择装配</span><span><kbd>Shift + I</kbd>双臂重装归还一枚</span></>}<span><kbd>按住 J</kbd>工位安装 42 mm</span>
             <span><kbd>R</kbd>吊射瞄具</span>
             {robot.dual_launcher&&<span><kbd>{keyLabel('KeyE')}</kbd>保持起身 / 收起</span>}
           </>}
           {sentry&&<span><kbd>Y</kbd>姿态选择与强化</span>}
           <span><kbd>P</kbd>关闭菜单并继续操控</span>
-          <p>底部箭头指向车头。{armed&&'圆弧表示枪管热量。接近上限时自动停火。'}脱战 6 秒后可远程补给。{robot.role==='heavy'?'装好 42 mm 后可使用吊射，准星表示落点。':''}</p>
+          <p>底部箭头指向车头。{armed&&'圆弧表示枪管热量。接近上限时自动停火。'}{league?'在己方补给区购弹、回血，争夺中央和高地。':'脱战 6 秒后可远程补给。'}{robot.role==='heavy'?'装好 42 mm 后可使用吊射，准星表示落点。':''}</p>
         </div></>}
       </>}
       </>}

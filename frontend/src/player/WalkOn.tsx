@@ -2,7 +2,7 @@ import {tr} from './options';
 import {useEffect,useRef,type CSSProperties} from 'react';
 import {ChevronsRight} from 'lucide-react';
 import type {IntroCut} from '../intro';
-import {PLAYER_TEAM_NAMES,type Prematch,type Robot,type TeamId} from '../types';
+import {competitionTitle,RMUL_MAP,PLAYER_TEAM_NAMES,type Prematch,type Robot,type TeamId} from '../types';
 import {Mark} from './Identity';
 import {TeamCrest} from '../broadcast';
 import {LineupRadar,SquadPhoto,Sweep} from '../MatchGraphics';
@@ -26,8 +26,8 @@ function Roster({robots,config,images,team}:{team:TeamId}&Crew){
   </section>;
 }
 
-type Props=Crew&{stage:Prematch;cut:IntroCut;paused:boolean;onSkip:()=>void;onCut:(cut:IntroCut)=>void};
-export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
+type Props=Crew&{stage:Prematch;cut:IntroCut;paused:boolean;onTechnical?:()=>void;onSkip:()=>void;onCut:(cut:IntroCut)=>void};
+export function WalkOn({stage,cut,paused,onSkip,onCut,onTechnical,...crew}:Props){
   const {robots,config}=crew;
   const last=useRef('');
   useEffect(()=>{
@@ -40,7 +40,7 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
   const unit=segment.kind==='robot'?robots.find(r=>r.id===segment.id):null;
   return <div className={'walk-on'+(unit?' walk-robot':'')+(paused?' paused':'')}>
     {segment.kind!=='robot'&&<div className="walk-backdrop"/>}
-    <header><Mark/><span>RMUC {config.season}</span><i/>阵容展示</header>
+    <header><Mark/><span>{competitionTitle(config.season,config.map)}</span><i/>{config.map===RMUL_MAP?'准备阶段 · 阵容展示':'阵容展示'}</header>
     <div className="walk-cut" key={cut.key}>
       {segment.kind==='open'&&<>
         <div className={'walk-versus '+(comparison?'compare':'duel')}>
@@ -77,6 +77,14 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
       <div><strong>{Math.ceil(stage.remaining)} s</strong>
         <progress aria-label="阵容展示进度" max={stage.duration} value={stage.duration-stage.remaining}/>
       </div>
+      {config.rmul_series&&<span className="league-break">
+        {config.rmul_series.format==='bo2'?'小组 BO2':'淘汰 BO3'} · 第 {config.rmul_series.rounds.length+1} 局
+       　技术暂停剩余 {2-config.rmul_series.pauses[config.team]-(stage.technical_pause?.team===config.team?1:0)} 次
+      </span>}
+      {config.map===RMUL_MAP&&onTechnical&&stage.remaining>15&&
+        (stage.technical_pause? <span className="league-break">{stage.technical_pause.team==='red'?'红方':'蓝方'}技术暂停
+          {stage.technical_pause.remaining>0?' · '+Math.ceil(stage.technical_pause.remaining)+' s':'已结束'}</span>:
+          <button className="league-break" disabled={paused||stage.skipped} onClick={onTechnical}>技术暂停 · 120 s</button>)}
       <button className="cer-skip" disabled={paused||stage.skipped} onClick={onSkip}>{stage.skipped?tr('等待其他玩家','等待其他玩家','Waiting for players','他のプレイヤーを待機中'):tr('跳过展示','跳過展示','Skip intro','スキップ')} <ChevronsRight size={18}/></button>
     </div>
   </div>;

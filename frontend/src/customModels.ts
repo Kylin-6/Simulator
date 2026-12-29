@@ -1,7 +1,7 @@
 import rm26Assets from './rm26Assets.json';
 import {prepareLightBar} from './refereeLightBar';
 import {withSidePlates} from './sidePlate';
-import {BALANCE_CAD,OMNI_CAD} from './rmCad';
+import {BALANCE_CAD,BALANCE_THREE,OMNI_CAD} from './rmCad';
 import {bindBalancePitch,splitHeadRollers,install3508} from './balancePitch';
 import * as THREE from 'three';
 import {useGLTF} from '@react-three/drei';
@@ -44,6 +44,7 @@ export function fitCustomModel(scene:THREE.Object3D,url:string){
 // merged per material — rotor subgroups keep their own node, so the spin still works.
 const DRONE_ASSET=/^\/assets\/drone-/;
 export function prepareRobotScene(scene:THREE.Object3D,url:string,animated:boolean){
+  if(url===BALANCE_THREE)url=BALANCE_CAD;
   // Both heads use the same chassis, side plates and referee light mounting.
   if(url==='/assets/rm27/robot-2771-three.glb')url='/assets/rm27/robot-2771-spec2027.glb';
   if(!isCustomAsset(url)&&(url.startsWith('/assets/robot-')||url===BALANCE_CAD||url==='/assets/rm27/robot-2771-spec2027.glb'||url==='/assets/base-ch4.glb'||url==='/assets/outpost-ch4.glb'))scene=withSidePlates(scene);

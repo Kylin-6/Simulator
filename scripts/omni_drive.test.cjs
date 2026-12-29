@@ -26,9 +26,16 @@ function surfaces(get,names){
   return list;
 }
 
-test('2733 indexing, inspection and return to the assembled robot',async()=>{
+test('2733 feed advances on the complete vehicle without changing part visibility',async()=>{
   const {scene,get,arm,pitch,fold,yaw}=await load();
+  const parts=new Map();
+  scene.traverse(o=>parts.set(o,o.visible));
   const view=bindOmniInspection(scene),rotor=get('OmniFeedRotor');
+  const balls=get('OmniInspectionRounds'),point=new Matrix4();
+  assert.equal(balls.count,0);
+  const markers=balls.children[0];
+  assert.equal(markers.instanceMatrix,balls.instanceMatrix);
+  const guide=omniGuide(pitch.position.y);
   const before=rotor.position.clone();
   assert.equal(rotor.parent,yaw);
   assert.equal(get('OmniFeedStand').parent,yaw);
@@ -39,16 +46,74 @@ test('2733 indexing, inspection and return to the assembled robot',async()=>{
   assert.ok(Math.abs(omniFeedAngle(9)-2*Math.PI)<1e-10);
   for(const phase of [0,.35,.95,.11,0]){
     view(true,false,phase);
-    assert.ok(get('OmniInspectionRounds').visible);
-    assert.ok(!get('Chassis_CAD').visible&&!get('OmniFeedHousing').visible);
+    for(const [part,visible] of parts)assert.equal(part.visible,visible,part.name);
+    assert.ok(balls.count>0);
+    assert.equal(markers.count,balls.count);
+    balls.getMatrixAt(0,point);
+    assert.ok(v().setFromMatrixPosition(point).distanceTo(guide.point((phase*9%1)*guide.step,v()))<1e-7);
     assert.ok(Math.abs(rotor.rotation.y-2*Math.PI*phase)<1e-9);
     assert.ok(rotor.position.equals(before));
     yaw.rotation.y=phase*3;fold(phase);
     assert.equal(get('OmniYawInput').rotation.y,yaw.rotation.y);
     view(false,true,phase);
     assert.ok(get('Chassis_CAD').visible&&get('OmniFeedHousing').visible);
-    assert.ok(!get('OmniInspectionRounds').visible);
+    assert.equal(balls.count,0);
+    assert.equal(markers.count,0);
     assert.equal(rotor.rotation.y,omniFeedAngle(phase*4));
+  }
+});
+
+test('2733 pointer grab locks to the joint, keeps other axes and can wrap the feed',async()=>{
+  const {partHandles,partDrag}=require('../frontend/src/player/partDrag.ts');
+  const {createStage}=require('../frontend/src/player/hangarView.ts');
+  const {clipsFor}=require('../frontend/src/player/showMotion.ts');
+  const {scene,get,arm}=await load();
+  const stage=createStage(false,clipsFor(model)),{pose}=stage;
+  const pick=partHandles(scene,stage.clips);
+  const head=pick(get('GunPitch_CAD'),v());
+  assert.equal(head.x.label,'云台偏航');
+  assert.equal(head.y.label,'云台俯仰');
+  assert.equal(pick(get('Chassis_CAD'),v()),undefined);
+  assert.equal(pick(get('Wheel_0'),v()).x.label,'底盘行驶');
+  const turn=partDrag(stage,head,400);
+  turn(72,2);turn(0,100);
+  assert.equal(pose.position,.5);
+  assert.equal(pose.active,head.x);
+  partDrag(stage,head,400)(-2,72);
+  assert.equal(pose.position,-.5);
+  const link=pick(get('PitchCoupler_CAD'),v());
+  const fold=partDrag(stage,link,400);
+  fold(0,200);assert.equal(pose.position,1);
+  fold(0,-36);assert.equal(pose.position,.75);
+  const feed=pick(get('OmniFeedHousing'),v());
+  assert.equal(pick(get('FoldArm_CAD'),arm.localToWorld(v().set(0,.06,-.137))),feed);
+  partDrag(stage,feed,400)(0,-180);
+  assert.equal(pose.position,.25);
+  assert.deepEqual(pose.clock.held,{'云台偏航':.5,'云台俯仰':-.5,'过洞收展':.75,'弹链传动':.25});
+  assert.equal(pose.update(.5),false);
+  assert.equal(stage.preset,'立体');
+  pose.set(undefined,0,false);
+  assert.deepEqual(pose.clock,{current:0,phase:0,action:''});
+});
+
+test('2733 shortcuts complete full cycles and allow scrubbing from the displayed frame',()=>{
+  const {createPose,clipsFor,shortcuts}=require('../frontend/src/player/showMotion.ts');
+  for(const clip of shortcuts(clipsFor(model))){
+    const pose=createPose();
+    pose.play(clip);
+    for(let i=1;i<=clip.duration*60+15;i++){
+      assert.ok(pose.update(1/60));
+      const t=i/60/clip.duration;
+      assert.ok(Math.abs(t-pose.clock.phase-Math.round(t-pose.clock.phase))<1e-7);
+    }
+    const at=pose.position;
+    pose.drag(clip,at);
+    assert.equal(pose.update(1),false);
+    assert.equal(pose.position,at);
+    assert.equal(pose.playing,false);
+    pose.set(undefined,0,true);
+    for(let i=0;i<60;i++)pose.update(1/60);
+    assert.equal(pose.clock.action,'');
   }
 });
 

@@ -49,7 +49,10 @@ for(const file of models){
         surfaces.add(m.name);
       });
       for(const key of ['RobotMatteGraphite','MachinedAlloy','TeamGlow','HCStatus'])assert.ok(surfaces.has(key));
-      assert.ok(census(template).triangles<81284,'heavy exceeds the dogleg close-up mesh');
+      // ground_finish.test.cjs enforces the H01 export budget. Batching
+      // and team materials must preserve its geometry.
+      assert.equal(census(template).triangles,census(scene).triangles);
+      assert.equal(census(heavy).triangles,census(template).triangles);
       const {lamps}=chassisLighting(heavy);
       assert.ok(lamps.length);
       for(const {m} of lamps)assert.equal(m.toneMapped,false);
@@ -152,6 +155,6 @@ test('305 uses the same CAD asset for simulation, selection and the built-in ski
   const models=require('../player/catalog.json')['drive/models'];
   assert.equal(require('../config/rules.json').robot_designs[305].asset,BALANCE_CAD);
   assert.equal(models.models[305].asset,BALANCE_CAD);
-  assert.deepEqual(models.builtin_skins.filter(s=>s.base_model===305).map(s=>s.asset),[BALANCE_CAD]);
+  assert.deepEqual(models.builtin_skins.filter(s=>s.base_model===305).map(s=>s.asset),[BALANCE_CAD,deps['./rmCad'].BALANCE_THREE]);
   assert.ok(fs.existsSync(path.join(assets,BALANCE_CAD.slice('/assets/'.length))));
 });

@@ -2,8 +2,9 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 const source=fs.readFileSync(path.join(__dirname,'../frontend/src/buffs.ts'),'utf8');
 const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-// `buffs.ts` only needs `frameSeason` at runtime; the frame/robot shapes are types.
-const types={frameSeason:f=>f.season==='2027'||f.court?.name==='rmuc2027'?'2027':'2026'};
+const types={};
+const typeSource=fs.readFileSync(path.join(__dirname,'../frontend/src/types.ts'),'utf8');
+vm.runInNewContext(ts.transpileModule(typeSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:types});
 const scope={exports:{},require:name=>name==='./types'?types:null};
 vm.runInNewContext(code,scope);
 const {robotBuffs}=scope.exports;
@@ -12,6 +13,13 @@ const frame=(season='2027')=>({season,court:{name:season==='2027'?'rmuc2027':'rm
 const robot=(patch={})=>({role:'infantry',model_slot:3,cooling_rate:40,cooling_multiplier:1,cooling_bonus:0,
   attack_multiplier:1,defense_buff:0,vulnerability:0,power_limit:120,shield:0,...patch});
 const chip=(chips,kind)=>chips.find(c=>c.kind===kind);
+
+test('league weakness ends in supply and chassis selection does not generate a power buff',()=>{
+ const chips=robotBuffs(robot({weak:true,power_limit:150}),{...frame(),court:{name:types.RMUL_MAP}});
+ assert.match(chip(chips,'weak').title,/己方补给区/);
+ assert.doesNotMatch(chip(chips,'weak').title,/基地|前哨站/);
+ assert.equal(chip(chips,'power'),undefined);
+});
 
 test('fortress gains print the final cooling rate, not the raw bonus',()=>{
  // Own fortress on a 40/s barrel: w = 75 is a flat +75/s, so the effective rate is 115/s = 288 %.

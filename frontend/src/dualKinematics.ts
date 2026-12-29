@@ -9,7 +9,15 @@ export const name=(s:number)=>s>0?'Right':'Left';
 // Demo proportions from frames 0, 72, 1782. Dimensions in metres, +X forward, +Y up.
 // A single folding spine raises both shoulders. The yoke stays level.
 export const pivot=V(.117,.373,0),spine=.286,half=.128,upper=.212,fore=.201,tool=.121;
-export const dock=.087,handle=.104,span=.142,bay=.108,seat=.19;
+// The palm pivot drives a pin in a longitudinal slot on each finger.
+// Keep the existing transverse pad travel and TCP in all clips.
+export const jawPivotX=-.050,jawPivotZ=.021,jawLink=.040,jawSlotZ=.014;
+export const jawAngle=(gap:number)=>Math.asin((gap+jawSlotZ-jawPivotZ)/jawLink);
+// Forward of the waist bearing, behind the LI01. Tip the shoulders
+// rearward while the caps pass the chest bracket on the vertical stroke.
+export const dock=.087,handle=.104,span=.142,bay=.108,seat=.198;
+export const bayFold=rad(22);
+export const bayFace=.356,bayCentre=bayFace+.075,bayLift=.12;
 // Two identical sprockets. The straight span contains exactly ten pitches.
 export const yawCentres=.11,yawTeeth=24,yawPitch=yawCentres/10;
 export const yawRadius=yawPitch*yawTeeth/(2*PI),yawLinks=20+yawTeeth;
@@ -105,10 +113,13 @@ export function forwardPitch(goals:GripGoal[],assembly=false){
 // The waist is locked during exchange. The nearest shoulder lies on
 // the sagittal arc at the fixed lateral offset of the active arm.
 export function reachPitch(goal:GripGoal,fold:number){
-  const d=goal.point.clone().sub(hub(fold));d.z-=goal.s*half;
-  if(d.length()<=reach+tool)return fold;
-  const v=goal.point.clone().sub(pivot);
-  return -clamp(atan2(v.x,v.y),0,maxLean);
+  const v=goal.point.clone().sub(pivot);v.z-=goal.s*half;
+  const radius=hypot(v.x,v.y);
+  if(radius<1e-9)return fold;
+  // Approach the reach limit on the shoulder arc instead of switching
+  // straight to maximum lean the first time the wrist falls short.
+  const c=(v.lengthSq()+spine**2-(workingReach+tool)**2)/(2*spine*radius);
+  return Math.min(fold,-clamp(atan2(v.x,v.y)-Math.acos(clamp(c,-1,1)),0,maxLean));
 }
 
 // Keep the elbows low and the hands either side of the chest handles.
@@ -123,7 +134,10 @@ export function tucked(s:number){
 export function gripOrientation({s,point,orientation}:GripGoal,fold:number,assembly=false,prior?:T.Quaternion,singlePin=false){
   const d=point.clone().sub(hub(fold));d.z-=s*half;
   const local=d.applyQuaternion(orientation.clone().invert());
-  const span=assembly?clamp(local.length()-tool,workingReach,reach):reach;
+  // Open the elbow farther on the low single pins, keeping the wrist
+  // linkage off the cap even when the chassis pitches on the ramp.
+  const preferred=lerp(workingReach,reach,singlePin ? .75 : .5);
+  const span=assembly?clamp(local.length()-tool,preferred,reach):reach;
   const needed=(local.lengthSq()+tool**2-span**2)/(2*tool);
   if(singlePin){
     // A single inclined pin can pass through either projected axis.
@@ -157,7 +171,7 @@ export function gripOrientation({s,point,orientation}:GripGoal,fold:number,assem
 
 // Solve a triangle with a specified elbow plane. Decompose the shoulder in Y-Z-X,
 // hinge in Z and spherical wrist in X-Z-X. Jaw travel is separate from the seven axes.
-export function solve(s:number,point:T.Vector3,orientation:T.Quaternion,fold=0,limit=false){
+export function solve(s:number,point:T.Vector3,orientation:T.Quaternion,fold=0,limit=false,swivel=0){
   const wrist=point.clone().sub(V(tool,0,0).applyQuaternion(orientation));
   const dir=wrist.sub(hub(fold)).sub(V(0,0,s*half));
   // The game can request points outside this video-fitted linkage. Stop short of
@@ -169,7 +183,9 @@ export function solve(s:number,point:T.Vector3,orientation:T.Quaternion,fold=0,l
   const a=(upper**2-fore**2+r*r)/(2*r);
   // Transport the outward, low elbow from the forward pose. Projecting a
   // fixed pole onto the wrist plane reverses it as the wrist passes the pole.
-  const pole=V(0,-1,s*.84).normalize().applyQuaternion(Q().setFromUnitVectors(X,dir));
+  const pole=V(0,-1,s*.84).normalize();
+  if(swivel)pole.applyAxisAngle(X,-s*swivel);
+  pole.applyQuaternion(Q().setFromUnitVectors(X,dir));
   const elbow=dir.clone().multiplyScalar(a).addScaledVector(pole,sqrt(Math.max(0,upper**2-a*a)));
   const x=elbow.clone().normalize(),f=dir.multiplyScalar(r).sub(elbow).normalize();
   const z=x.clone().cross(f).normalize(),y=z.clone().cross(x);

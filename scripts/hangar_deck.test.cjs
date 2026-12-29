@@ -24,6 +24,45 @@ function load(name,extra=''){
 for(const name of ['world','commandView','teamMaterials','rigidMeshes'])deps['./'+name]=load(name+'.ts');
 const {buildDeck,belowDeck,droneSeatHeight,droneSeatOffset}=load('HangarDeck.tsx','\nexport {buildDeck};');
 
+test('driving batches follow the two lifts and LEDs without merging top markings or losing shadows',()=>{
+  const {batchMobileHardware}=load('matchBatches.ts');
+  const scene=new T.Scene(),deck=buildDeck('red',2);
+  scene.add(deck.root);
+  const lens=new T.Frustum().setFromProjectionMatrix(new T.OrthographicCamera(-1,1,1,-1,.1,6).projectionMatrix);
+  deck.root.position.z=-2;
+  const all=[];
+  deck.root.traverseVisible(o=>{if(o.isMesh)all.push(o);});
+  const restore=batchMobileHardware(scene,lens,new Set(),true);
+  const batches=scene.children.filter(o=>o.name==='MobileHardware');
+  assert.ok(batches.length>=2);
+  assert.ok(all.filter(o=>!o.layers.mask).length>=20);
+  for(const decal of deck.upward)assert.equal(decal.layers.mask,1);
+  const pose=deck.pads[0].platform.position.y;
+  for(const dy of [0,.054,.108,0]){
+    deck.pads[0].move(pose-dy);
+    deck.pads[0].led.emissiveIntensity=1+dy;
+    scene.updateMatrixWorld(true);
+    assert.equal(deck.pads[1].platform.position.y,pose);
+    for(const batch of batches){
+      const shader={...T.ShaderLib.standard,uniforms:{}};
+      batch.material.onBeforeCompile(shader);
+      let length=0;
+      batch.parts.forEach(({mesh},i)=>{
+        assert.equal(batch.castShadow,mesh.castShadow);
+        assert.equal(batch.receiveShadow,mesh.receiveShadow);
+        assert.equal(shader.uniforms.uHardware.value[16*i+13],Math.fround(mesh.matrixWorld.elements[13]));
+        const m=mesh.material;
+        assert.equal(shader.uniforms.uInk.value[8*i+4],Math.fround(m.emissiveIntensity*m.emissive.r));
+        length+=mesh.geometry.index?.count??mesh.geometry.attributes.position.count;
+      });
+      assert.equal(batch.geometry.drawRange.count,length);
+    }
+  }
+  restore();
+  assert.ok(all.every(o=>o.layers.mask===1));
+  deck.dispose();
+});
+
 test('a driving eye clips only aircraft entirely behind a closed well wall',()=>{
   const base=rules.maps.rmuc2027.hangars.red.z;
   assert.equal(belowDeck(base-.4,base,base+.13),true);
@@ -69,6 +108,24 @@ test('stock drones seat on the painted lift and clear the shaft throughout trave
       const top=design.chassis_size_m[2],half=design.drone.radius_m*.4;
       const dock=[bay.x,bay.y,bay.z+top+half];
       const offset=droneSeatOffset({dock,state:'docked'},bay.z,seat);
+      const parked=deck.pads.slice(0,count).map(()=>body.clone(true));
+      for(const drop of [.108,.054,0]){
+        for(const [i,aircraft] of parked.entries()){
+          const {platform,move}=deck.pads[i];
+          move(.19585-drop);
+          assert.equal(platform.name,'DroneBay_'+i);
+          const drive=deck.root.getObjectByName('LiftDrive_'+i);
+          assert.ok(drive);
+          assert.equal(drive.parent.name,'LiftStage_'+i);
+          aircraft.position.copy(platform.position);
+          aircraft.position.y+=platform.children[0].position.y+seat;
+        }
+        const envelope=new T.Box3().setFromObject(deck.root,true);
+        for(const aircraft of parked)envelope.expandByObject(aircraft,true);
+        const size=envelope.getSize(new T.Vector3());
+        assert.ok(size.x<=.300001&&size.z<=.300001&&size.y<=(drop===.108?.200001:.400001),
+          [slot,team,drop,...size.toArray()].join(' '));
+      }
       for(const {platform} of deck.pads)platform.removeFromParent();
       deck.root.updateMatrixWorld(true);
       const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0),0,.12);

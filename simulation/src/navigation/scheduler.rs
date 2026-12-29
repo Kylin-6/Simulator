@@ -77,6 +77,18 @@ impl Scheduler {
             });
         }
         let config = rmuc_sim::config();
+        // League play has no assembly racks, highways, aerial orders or outposts.
+        // Share the same small-court controller with the offline WASM player.
+        if e.court.name == rmuc_sim::RMUL_MAP {
+            *self = Self {
+                // A purchase is a one-tick action. Holding it for the RMUC planning
+                // interval would spend the human player's share of the first grant.
+                interval: 1, court, seats, orders: q["orders"].clone(),
+                held: json!({"red":{},"blue":{}}),
+                ..Self::default()
+            };
+            return Ok(json!({"ready":true,"graph_ms":0}));
+        }
         // Build independent graphs in bounded batches before the first live input.
         let build_start = Instant::now();
         let mut fields = HashMap::new();
@@ -156,6 +168,15 @@ impl Scheduler {
             return Err("built-in scheduler not initialized".into());
         }
         let due = e.tick % self.interval == 0 && self.last != Some(e.tick);
+        if e.court.name == rmuc_sim::RMUL_MAP {
+            if due {
+                for s in &self.seats {
+                    self.held[&s.team][s.slot.to_string()] = e.league_action(&s.team, s.slot);
+                }
+                self.last = Some(e.tick);
+            }
+            return Ok(());
+        }
 
         if due {
             // Sample independent cameras from a single immutable tick. Retain
@@ -277,14 +298,16 @@ impl Scheduler {
                 }
             }
         }
-        self.traffic.apply(
-            e,
-            &mut commands,
-            &q["manual"],
-            &self.orders,
-            &q["patrols"],
-            self.interval,
-        );
+        if e.court.name != rmuc_sim::RMUL_MAP {
+            self.traffic.apply(
+                e,
+                &mut commands,
+                &q["manual"],
+                &self.orders,
+                &q["patrols"],
+                self.interval,
+            );
+        }
         e.advance(&commands);
         let frame = e.dynamic_snapshot();
         self.traffic.resources(&frame);

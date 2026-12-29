@@ -1,4 +1,4 @@
-import {PI,sin,cos,atan2,hypot,V,axis,sides,name,hub,deploy,mix,ease,openPose,flat,solve,mount,gripFrame,bay,seat} from '../../frontend/src/dualKinematics.ts';
+import {PI,sin,cos,atan2,hypot,V,axis,sides,name,hub,deploy,mix,ease,openPose,flat,solve,mount,gripFrame,bay,seat,bayCentre,bayLift} from '../../frontend/src/dualKinematics.ts';
 export * from '../../frontend/src/dualKinematics.ts';
 import * as T from 'three';
 import {readFileSync} from 'node:fs';
@@ -21,14 +21,14 @@ export const clips=[
 // origin, 24.60 s, and leave them on the two deck posts when the jaws withdraw.
 function storeUnits(t,s,fold){
   const lead=s>0?0:.16;
-  const start=V(.394,.595,s*.276),apart=V(.27,.537,s*.392),above=V(seat,.552,s*bay);
+  const start=V(.394,.595,s*.276),apart=V(.27,.537,s*.392),above=V(seat,bayCentre+bayLift,s*bay);
   const spin=rad(s*70)*(1-ease(t,lead+.42,lead+1.86));
-  const point=at(at(at(start,apart,ease(t,lead,lead+.73)),above,ease(t,.73+lead,2.18)),V(seat,.431,s*bay),ease(t,2.18,3));
+  const point=at(at(at(start,apart,ease(t,lead,lead+.73)),above,ease(t,.73+lead,2.18)),V(seat,bayCentre,s*bay),ease(t,2.18,3));
   const yaw=rad(s*lerp(8,90,ease(t,.91+lead,2.12)));
   const orientation=Q().setFromAxisAngle(Y,yaw).multiply(Q().setFromAxisAngle(X,spin));
   const release=ease(t,3.04,3.32);
   const q=solve(s,point.clone().add(V(0,0,s*.038*ease(t,3.32,3.6))),orientation,fold);
-  return {q,point,orientation,gap:.025+.015*release};
+  return {q,point,orientation,gap:.030+.013*release};
 }
 export function steering(x,z,vx,vz,omega){
   const dx=vx+omega*z,dz=vz-omega*x;

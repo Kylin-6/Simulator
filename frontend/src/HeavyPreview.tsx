@@ -4,13 +4,14 @@ import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
 import {useRobotScene} from './customModels';
 import {cloneForTeam} from './teamMaterials';
+import {lightControl} from './techCore';
+import {heavyRound} from './heavyFeed';
 import {HEAVY_CONCEPT,bindHeavyConcept,previewHeavy,demoCore,demoSeat,heavyUnit,poseHeavyShot} from './heavyConcept';
 import type {TeamId} from './types';
 
 export function HeavyPreviewRound({ball}:{ball:MutableRefObject<THREE.Mesh|null>}){
-  return <mesh ref={ball} visible={false}>
-    <sphereGeometry args={[.02125,20,14]}/>
-    <meshStandardMaterial color="#ffffff" emissive="#e8fff6" emissiveIntensity={1.3} toneMapped={false}/>
+  const {geometry,material}=heavyRound();
+  return <mesh ref={ball} visible={false} geometry={geometry} material={material}>
     <mesh>
       <planeGeometry args={[.14,.14]}/>
       <shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}
@@ -34,6 +35,8 @@ export function HeavyPreviewRound({ball}:{ball:MutableRefObject<THREE.Mesh|null>
 
 export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{clock?:ShowClock;team:TeamId;demo:boolean;playing?:boolean;playhead:MutableRefObject<number>;onStage:(i:number)=>void}){
   const source=useRobotScene(HEAVY_CONCEPT),unit=useMemo(heavyUnit,[]),core=useMemo(demoCore,[]);
+  const lamps=useMemo(()=>lightControl(core),[core]);
+  useEffect(()=>lamps.dispose,[lamps]);
   useEffect(()=>core.dispose,[core]);
   const {asset,rig,ore}=useMemo(()=>{
     const asset=cloneForTeam(source,team);
@@ -50,13 +53,23 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
     if(demo&&playing)playhead.current+=Math.min(dt,.05);
     const action=clock?.action,p=clock?.phase??0,cycle=Math.sin(Math.PI*p)**2;
     const joint=action?heavyAxes.indexOf(action):-1;
-    const chassis=action==='底盘行驶'||action==='悬挂压缩';
+    const chassis=action===''||action==='底盘行驶'||action==='悬挂压缩';
     const axis=action==='云台偏航'||action==='云台俯仰'||action==='摩擦轮'?{
       yaw:action==='云台偏航'?.65*Math.sin(2*Math.PI*p):0,
       pitch:.1+(action==='云台俯仰'?.26*cycle:0),
       spinTime:action==='摩擦轮'?p*480/482:0,
     }:undefined;
     const {stage,t,age}=previewHeavy(rig,axis?20:chassis||joint>=0?0:playhead.current,demo&&!chassis,core,axis,joint,cycle);
+    if(action==='兑矿'){
+      // Leave the seated mineral on its pin for inspection after release.
+      core.unit.visible=t>=10.45;
+      const rotation=THREE.MathUtils.radToDeg(core.q.rotation.x);
+      lamps.update(team,{stage:t<10.45?'moving':'inserting',repeat_cooldown_s:0},{
+        inserted:t<10.45?0:.169-core.unit.position.x,lifted:core.slide.position.y+.208,
+        flipped:THREE.MathUtils.radToDeg(core.p.rotation.z),rotation,target_rotation:-70,
+        step_times:[11.14,11.7,12.45,13.15,13.33].map(at=>t>=at?at:null),
+      },t,rotation);
+    }
     if(clock){
       const travel=action==='悬挂压缩'?.02*cycle:0;
       for(let i=0;i<2;i++)rig.suspension(i,travel,travel);
@@ -64,11 +77,11 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
       for(const wheel of rig.wheels)wheel.rotation.z=action==='底盘行驶'?-p*Math.PI*8:0;
     }
     if(stage!==stageRef.current){stageRef.current=stage;onStage(stage);}
-    socket.current!.visible=demo&&!chassis&&joint<0&&t<3.8;
+    socket.current!.visible=demo&&!chassis&&joint<0&&(action==='取矿'||t<3.8);
     bench.current!.visible=demo&&stage===2;
     ore.visible=demo&&!chassis&&joint<0&&t<2.5;
     poseHeavyShot(ball.current!,rig.launcher,rig.root,demo?age:Infinity);
-  });
+  },-.5);
   return <group scale={demo?1.32:1.65} position={[demo?-.27:-.23,0,0]}>
     <primitive object={asset}/>
     <primitive object={core.root}/>

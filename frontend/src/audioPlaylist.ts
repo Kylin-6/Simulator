@@ -1,4 +1,4 @@
-import type {MatchEvent} from './types';
+import type {Frame,MatchEvent} from './types';
 export type BgmCue='home'|'setup'|'lobby'|'hangar'|'self_check_free'|'pick'|'countdown'|'match'|'match_alt'|'victory'|'results'|'mvp'|'highlight';
 // Use the existing MP3 master for dual-format themes. Local overrides still accept both formats.
 const themeMp3=(cue:string)=>`/assets/audio/${cue}-theme.mp3`;
@@ -72,12 +72,33 @@ export function ownDeaths(events:MatchEvent[],self:string|null,last:Map<string,n
   }
   return own;
 }
-export function audibleEvents(events:MatchEvent[]){  // The killing blow on a base lands in the same batch as the finish. The recorded explosion owns that
+export function audibleEvents(events:MatchEvent[],previous?:Frame|null,frame?:Frame){
+  // The killing blow on a base lands in the same batch as the finish. The recorded explosion owns that
   // instant, so the synthesised structure hit underneath it is dropped instead of layered on top.
   const ended=events.some(e=>e.type==='finish'&&e.reason==='base_destroyed');
   const judged=events.filter(e=>['hit','base_hit','outpost_hit'].includes(e.type)&&e.x!==undefined&&e.y!==undefined);
   // The referee emits both a judged hit and a generic contact for the same projectile.
   // Keep the richer steel impact once, rather than adding a second dry tap over it.
-  return events.filter(e=>(e.type==='base_hit'?!ended:true)&&(e.type!=='impact'||!judged.some(h=>h.tick===e.tick&&h.team===e.team&&
-    Math.abs(h.x!-e.x!)<.002&&Math.abs(h.y!-e.y!)<.002&&Math.abs((h.z??0)-(e.z??0))<.002)));
+  const sounds=events.filter(e=>{
+    if(e.type==='base_hit')return !ended;
+    if(e.type==='outpost_hit'&&e.target_team)return !events.some(h=>h.type==='outpost_destroyed'&&
+      h.tick===e.tick&&h.team===e.target_team);
+    // 2027 set_position rebuilds a destroyed outpost and publishes the
+    // change of control in the same tick. One capture sound covers both.
+    if(e.type==='outpost_rebuilt'&&e.position)return !events.some(h=>h.type==='control_changed'&&h.control==='full'&&
+      h.tick===e.tick&&h.position===e.position&&h.team===e.team);
+    return e.type!=='impact'||!judged.some(h=>h.tick===e.tick&&h.team===e.team&&
+      Math.abs(h.x!-e.x!)<.002&&Math.abs(h.y!-e.y!)<.002&&Math.abs((h.z??0)-(e.z??0))<.002);
+  });
+  // dart_open is the order. The broadcast signal is at the start of the firing
+  // window. Derive it from consecutive frames so pause and replay speed apply.
+  if(previous?.darts&&frame?.darts&&frame.tick>previous.tick){
+    for(const team of ['red','blue'] as const){
+      const before=previous.darts[team]?.phase;
+      if((before==='opening'||before==='closed')&&frame.darts[team]?.phase==='open'){
+        sounds.push({type:'dart_gate_open',team,tick:frame.tick});
+      }
+    }
+  }
+  return sounds;
 }

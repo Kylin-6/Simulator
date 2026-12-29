@@ -1,0 +1,51 @@
+/* Side arcs leave the top and bottom of the stage free for the controls. */
+.bay-orbit{
+  position:absolute;pointer-events:none;left:50%;top:var(--display-y,50%);translate:-50% -50%;
+  width:min(calc(var(--display-size,45vh) * 1.21),var(--center));aspect-ratio:1;
+  mask-image:linear-gradient(transparent 4%,#000 27% 73%,transparent 96%);
+}
+.atlas .bay-orbit{width:min(93%,69vh)}
+.bay-orbit i{
+  position:absolute;inset:0;border-radius:50%;color:var(--signal);
+  filter:drop-shadow(0 0 5px #afff0099);animation:bay-orbit-in 1.18s cubic-bezier(.18,.66,.12,1) both;
+}
+.bay-orbit i:before,.bay-orbit i:after{
+  content:"";position:absolute;inset:0;border-radius:50%;
+  mask:radial-gradient(closest-side,transparent 98.4%,#000 98.7% 99.35%,transparent 99.65%);
+  background:repeating-conic-gradient(from 56deg,transparent 0 7deg,#afff0022 8deg,currentColor 22deg 28deg,
+    transparent 28deg 30deg,currentColor 30deg 32deg,transparent 32deg 33deg,currentColor 33deg 34deg,transparent 34deg 180deg);
+}
+.bay-orbit i:after{
+  inset:2.2%;mask:radial-gradient(closest-side,transparent 97%,#000 97.5% 99%,transparent 99.5%);
+  background:repeating-conic-gradient(from 70deg,currentColor 0 .35deg,transparent .35deg 2deg);
+  opacity:.46;
+}
+.bay-orbit i+i{
+  inset:5%;color:#c6a1ff;animation-name:bay-orbit-out;filter:drop-shadow(0 0 7px #a66cff);
+}
+.bay-orbit i+i:before{
+  mask:radial-gradient(closest-side,transparent 98.4%,#000 98.7% 99.4%,transparent 99.9%);
+  background:repeating-conic-gradient(from 60deg,#ac76ff00 0deg,currentColor 26deg 51deg,transparent 51deg 53deg,currentColor 53deg 58deg,transparent 58deg 180deg);
+}
+.bay-orbit i+i:after{
+  inset:-3%;background:repeating-conic-gradient(from 65deg,transparent 0deg 20deg,#c999ff77 20deg 51deg,#f3dcff 51deg 58deg,transparent 58deg 180deg);
+  mask:radial-gradient(closest-side,transparent 96%,#000 96.2% 99%,transparent 99.5%);
+}
+@keyframes bay-orbit-in{
+  from{opacity:0;scale:.61;rotate:-190deg}
+  32%{opacity:1;scale:1.06}
+  to{opacity:.86;scale:1;rotate:0deg}
+}
+@keyframes bay-orbit-out{
+  from{opacity:0;scale:1.26;rotate:216deg}
+  42%{opacity:1;scale:.96}
+  to{opacity:.8;scale:1;rotate:0deg}
+}
+@media(max-height:540px),(max-width:700px){
+  .bay-orbit i:before{mask:radial-gradient(closest-side,transparent 97%,#000 97.5% 99.25%,transparent 99.6%)}
+  .bay-orbit i:after{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .bay-orbit{opacity:.6}
+  .bay .bay-flow,.bay .bay-models button[aria-pressed=true]:after,.bay .gimbal-picker>div:after{display:none}
+}

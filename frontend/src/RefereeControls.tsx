@@ -2,9 +2,15 @@ import {useRef,useState,type FormEvent} from 'react';
 import {teamTitle,roleTitle,sides} from './player/formation';
 import {request} from './player/transport';
 import {secondsLeft,type Decision,type Entry,type Live,type Unit} from './hostTypes';
-import type {TeamId} from './types';
+import {RMUL_MAP,type TeamId} from './types';
+import type {LeagueModules} from './hostTypes';
 
+const moduleNames:Record<keyof LeagueModules,string>={
+  main_offline:'主控离线',armor_offline:'离线装甲数量',supercap_offline:'超级电容离线',
+  speed_offline:'测速模块离线',launcher_loss_percent:'42 mm 发射机构丢包率 (%)',
+};
 const fields={
+  ...moduleNames,
   set:'设定金币',delta:'增减金币',level_cap:'步兵等级上限',energy_units_left:'剩余能量单元',fortress_ammo:'堡垒弹量',
   hp:'当前血量',max_hp:'血量上限',level:'步兵等级',experience:'步兵经验',ammo:'剩余弹量',heat:'当前热量',
   max_heat:'热量上限',cooling_rate:'冷却速率',buffer_energy_j:'缓冲能量 (J)',weak:'虚弱',
@@ -14,7 +20,11 @@ const fields={
   radar_red:'雷达红牌',radar_online:'雷达恢复',radar_offline:'雷达离线',
 };
 type Key=keyof typeof fields;
-const actions:Record<string,Key[]>={
+const leagueActions:Record<string,Key[]>={
+  判罚与设备:['yellow','red','yellow_both','forfeit'],
+  设备状态:Object.keys(moduleNames) as (keyof LeagueModules)[],
+};
+const standardActions:Record<string,Key[]>={
   队伍:['set','delta','level_cap','energy_units_left','fortress_ammo'],
   机器人:['hp','max_hp','level','experience','ammo','heat','max_heat','cooling_rate','buffer_energy_j','weak','fpv_blocked_s','power_cutoff_s','invulnerable_s'],
   判罚与设备:['yellow','red','yellow_both','forfeit','locator_offline','locator_online','dart_offline','dart_red','radar_red','radar_online','radar_offline'],
@@ -34,7 +44,7 @@ const unitName=(r:Unit)=>teamTitle(r.team)+' '+r.slot+' 号'+roleTitle(r);
 function record({command:c,tick,events}:Entry,live:Live){
   const unit=live.robots.find(r=>r.id===c.robot);
   const title=c.kind==='coins'?fields[c.set===undefined?'delta':'set']:
-    c.values?Object.keys(c.values).map(k=>fields[k as Key]).join('、'):fields[c.kind as Key];
+    c.kind==='rmul_modules'?'设备状态 · '+format(c.values):c.values?Object.keys(c.values).map(k=>fields[k as Key]).join('、'):fields[c.kind as Key];
   const error=events.find(e=>e.type==='referee_error');
   const change=events.find(e=>e.type==='referee_adjustment');
   const result=error?'未执行 · '+error.reason:tick===null?(live.running?'排队中，等待引擎回报':'比赛未进行，未确认执行'):change?
@@ -54,15 +64,18 @@ export function RulingLog({live}:{live:Live}){
 export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}:{
   roomSequence?:number;
   live:Live;grant:string|(()=>Promise<string>);offline:boolean;refresh:()=>void;revoke:()=>void}){
-  const [team,setTeam]=useState<TeamId>('red'),[group,setGroup]=useState('队伍');
-  const [action,choose]=useState<Key>('set'),[target,setTarget]=useState('');
+  const league=live.map===RMUL_MAP;
+  const actions=league?leagueActions:standardActions;
+  const [team,setTeam]=useState<TeamId>('red'),[group,setGroup]=useState(league?'判罚与设备':'队伍');
+  const [action,choose]=useState<Key>(actions[group][0]),[target,setTarget]=useState('');
   const [amount,setAmount]=useState(''),[reason,setReason]=useState(''),[error,setError]=useState('');
   const [sending,setSending]=useState(false),sequence=useRef(roomSequence??0);
   const [receipt,setReceipt]=useState(0);
   const side=live.teams[team],ruling=group==='判罚与设备',both=action==='yellow_both';
-  const byRobot=group==='机器人'||['yellow','red','locator_offline','locator_online'].includes(action);
+  const moduleKey=group==='设备状态'?action as keyof LeagueModules:null;
+  const byRobot=!!moduleKey||group==='机器人'||['yellow','red','locator_offline','locator_online'].includes(action);
   const infantry=action==='level'||action==='experience';
-  const units=live.robots.filter(r=>r.team===team&&(!infantry||r.role==='infantry')&&
+  const units=live.robots.filter(r=>r.team===team&&(action!=='launcher_loss_percent'||r.role==='heavy')&&(!infantry||r.role==='infantry')&&
     (!r.red_card||action==='locator_online'||action==='locator_offline')&&
     (r.role!=='aerial'||action==='red'||action==='yellow'));
   const robot=target?units.find(r=>r.id===target):units[0];
@@ -71,7 +84,7 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
     setAmount(v);
   }
   const confirmed=live.log.find(item=>item.index===receipt&&item.tick!==null);
-  const coins=action==='set'||action==='delta',flag=action==='weak';
+  const coins=action==='set'||action==='delta',flag=action==='weak'||!!moduleKey&&moduleKey!=='launcher_loss_percent'&&moduleKey!=='armor_offline';
   let min=0,max=65535,value:number|boolean=0;
   switch(action){
     case 'delta': min=-Math.floor(side.resources); max=Math.floor(65535-side.resources);value=side.resources;break;
@@ -91,19 +104,24 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
     case 'buffer_energy_j': max=60;value=robot?.buffer_energy_j;break;
     case 'weak': case 'ammo': case 'heat': case 'max_heat': case 'cooling_rate':value=robot?.[action];break;
   }
+  if(moduleKey){
+    max=moduleKey==='armor_offline'?4:moduleKey==='launcher_loss_percent'?100:1;
+    value=robot?.rmul?.modules[moduleKey]??0;
+  }
   function reset(key:Key){choose(key);setAmount('');setError('');}
   const waiting=(live.log.at(-1)?.index??0)<receipt||live.log.at(-1)?.tick===null;
   const needAlive=byRobot&&robot&&!robot.alive&&['weak','heat','buffer_energy_j','invulnerable_s'].includes(action);
-  const locked=offline||!live.running||sending||waiting||needAlive||(byRobot&&!robot);
+  const locked=!!moduleKey&&!robot?.rmul?.modules||offline||!live.running||sending||waiting||needAlive||(byRobot&&!robot);
   const number=Number(amount);
   const valid=ruling||!!amount&&Number.isInteger(number)&&min<=number&&number<=max&&(action!=='delta'||number!==0);
   async function submit(e:FormEvent){
     e.preventDefault();
     if(locked||!valid||(byRobot&&!robot))return;
-    const command:Decision={kind:ruling?action:coins?'coins':byRobot?'robot_state':'team_state'};
+    const command:Decision={kind:moduleKey?'rmul_modules':ruling?action:coins?'coins':byRobot?'robot_state':'team_state'};
     if(byRobot&&robot)command.robot=robot.id;
     else if(!both)command.team=team;
-    if(coins)command[action]=number;
+    if(moduleKey&&robot?.rmul)command.values={...robot.rmul.modules,[moduleKey]:flag?amount==='1':number};
+    else if(coins)command[action]=number;
     else if(!ruling)command.values={[action]:flag?amount==='1':number};
     if(reason.trim())command.reason=reason.trim();
     if((ruling||action==='hp'&&number===0)&&!window.confirm('确认执行「'+fields[action]+(ruling?'':'清零')+'」？\n'+
@@ -122,13 +140,13 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
   }
   return <form onSubmit={submit} className="referee">
     <nav>{Object.keys(actions).map(g=><button type="button" key={g} aria-pressed={g===group}
-      onClick={()=>{setGroup(g);reset(actions[g][0]);}}>{g==='判罚与设备'?g:g+'调值'}</button>)}
-      <small>{ruling?'RMUC 2027 · 本局判罚与设备状态':'仅限本局训练 · 65535 为模拟器编辑上限'}，不连接裁判设备</small>
+      onClick={()=>{setGroup(g);reset(actions[g][0]);}}>{league||g==='判罚与设备'?g:g+'调值'}</button>)}
+      <small>{league?'RMUL 2027 · 本局判罚与设备状态':ruling?'RMUC 2027 · 本局判罚与设备状态':'仅限本局训练 · 65535 为模拟器编辑上限'}，不连接裁判设备</small>
     </nav>
     <div className="ref-input">
       {!both&&<label>阵营<select value={team} onChange={e=>{setTeam(e.target.value as TeamId);setTarget('');reset(action);}}>
         {sides.map(s=><option key={s} value={s}>{teamTitle(s)}</option>)}</select></label>}
-      <label>操作<select value={action} onChange={e=>reset(e.target.value as Key)}>
+      <label>操作<select value={action} onChange={e=>{setTarget('');reset(e.target.value as Key);}}>
         {actions[group].map(k=><option key={k} value={k}>{fields[k]}</option>)}</select></label>
       {byRobot&&<label>目标<select value={robot?.id||''} onChange={e=>{setTarget(e.target.value);reset(action);}}>
         {!robot&&<option value="">{units.length?'请重新选择目标':'无可用目标'}</option>}

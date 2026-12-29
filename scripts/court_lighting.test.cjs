@@ -11,10 +11,84 @@ function load(name,append=''){
   return scope.exports;
 }
 deps['../mobile/device']=deps['./mobile/device']=load('mobile/device.ts');
-for(const name of ['player/options','fieldOcclusion','terrain','world','robotSignals'])deps['./'+name]=load(name+'.ts');
+for(const name of ['player/options','fieldOcclusion','terrain','world','robotSignals','hallCues'])deps['./'+name]=load(name+'.ts');
 const {fieldRelief}=deps['./fieldOcclusion'];
 const {setFieldSurface}=load('fieldSurfaces.ts');
 const {fieldLighting}=load('courtLighting.tsx');
+const {hallCues,setHallCues}=deps['./hallCues'];
+
+test('walk-on, inspection and countdown use the announced clock and support reduced motion',()=>{
+  const c=hallCues(),f={time:0,status:'ready',winner:null};
+  const stage={stage:'self_check',duration:38,remaining:27,lineup:true};
+  const cue=c.uHallCue.value;
+  setHallCues(c,f,stage,{kind:'open'},false);
+  assert.equal(cue.y,1);assert.equal(cue.x,11);
+  setHallCues(c,f,stage,{kind:'open'},true);
+  assert.equal(cue.y,1);assert.equal(cue.x,0);
+  setHallCues(c,f,stage,{kind:'robot',team:'red'},false);
+  assert.equal(cue.x,11);assert.equal(cue.z,-1);
+  assert.ok(cue.y<.8);
+  const show=cue.y;
+  setHallCues(c,f,stage,{kind:'team',team:'blue'},false);
+  assert.equal(cue.z,1);
+  setHallCues(c,f,{...stage,lineup:false},undefined,false);
+  assert.equal(cue.z,0);assert.ok(cue.y<show);
+  const count={stage:'countdown',duration:5,remaining:2};
+  setHallCues(c,f,count,undefined,false);
+  assert.equal(cue.w,1);
+  setHallCues(c,f,count,undefined,true);
+  assert.equal(cue.x,0);assert.equal(cue.w,0);
+  setHallCues(c,f,{...count,remaining:0},undefined,false);
+  const last=cue.clone();
+  setHallCues(c,{...f,status:'running'},null,undefined,false);
+  assert.equal(cue.y,last.y);assert.equal(cue.w,last.w);
+});
+
+test('final wash follows the verdict, holds in history and clears on a seek or manual stop',()=>{
+  const c=hallCues(),wash=c.uFinalWash.value;
+  const play={time:15,status:'running',winner:null},end={...play,status:'finished',winner:'red'};
+  setHallCues(c,play,null,undefined,false);
+  const live=c.uHallCue.value.clone();
+  setHallCues(c,end,null,undefined,false,0);
+  assert.equal(wash.w,0);
+  setHallCues(c,end,null,undefined,false,1);
+  assert.ok(wash.x>wash.z&&wash.w===1);
+  setHallCues(c,{...end,winner:'blue'},null,undefined,false);
+  assert.ok(wash.z>wash.x&&wash.w>0);
+  const hold=wash.clone();
+  setHallCues(c,{...end,winner:'blue'},null,undefined,true,0);
+  assert.ok(wash.equals(hold));
+  setHallCues(c,{...end,winner:null},null,undefined,false);
+  assert.ok(wash.x>wash.y&&wash.y>wash.z&&wash.w<hold.w);
+  setHallCues(c,{...end,reason:'stopped'},null,undefined,false);
+  assert.equal(wash.w,0);
+  setHallCues(c,play,null,undefined,false);
+  assert.equal(wash.lengthSq(),0);assert.ok(live.equals(c.uHallCue.value));
+});
+
+test('hall and both field shaders share cues without tinting local plate spill',()=>{
+  const {hallSkin}=load('hallSkin.ts'),grain=new THREE.Texture();
+  const relief=fieldRelief(new THREE.Group(),4,2);
+  for(const low of [true,false]){
+    const lighting=fieldLighting(2,low),mat=new THREE.MeshStandardMaterial();
+    const hall=hallSkin(grain,lighting.cues);
+    lighting.bind(mat,{relief,grain},'rubber');
+    const wall={...THREE.ShaderLib.basic,uniforms:{}},floor={...THREE.ShaderLib.standard,uniforms:{}};
+    mat.onBeforeCompile(floor);hall.onBeforeCompile(wall);
+    for(const k of ['uHallCue','uFinalWash','uDriverView']){
+      assert.equal(wall.uniforms[k],lighting.cues[k]);assert.equal(floor.uniforms[k],wall.uniforms[k]);
+    }
+    const src=floor.fragmentShader;
+    assert.equal(lighting.cues.uDriverView.value,0);
+    assert.ok(src.includes('if(uDriverView>0.)')&&wall.fragmentShader.includes('if(uDriverView>0.)'));
+    lighting.cues.uDriverView.value=1;
+    assert.equal(floor.uniforms.uDriverView.value,1);
+    assert.equal(wall.uniforms.uDriverView.value,1);
+    assert.ok(src.indexOf('if(uFinalWash.w>0.')>0&&src.indexOf('if(uFinalWash.w>0.')<src.indexOf('vec3 spill='));
+    mat.dispose();hall.dispose();
+  }
+  grain.dispose();relief.map.dispose();
+});
 
 test('an overheated speed module can render successive frames near the driver',()=>{
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),cleanups=[];
@@ -27,10 +101,15 @@ test('an overheated speed module can render successive frames near the driver',(
   const window=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0x00ffff}));
   window.geometry.computeBoundingBox();
   const display={value:1},sensor={windows:[window],display,detectorGrid:()=>({grid:new THREE.Vector3(0,0,3),pitch:1})};
-  const lighting={capacity:1,windows:new Map([['sensor',sensor]]),plates:new Map(),update(){}};
+  const lighting={capacity:1,windows:new Map([['sensor',sensor]]),plates:new Map(),cues:hallCues(),update(){}};
   try{
     const layer=ArmourHalos({lighting,feed:{current:{frame:{robots:[]}}}});
     const geo=layer.props.children[1].props.geometry;
+    const halo={...THREE.ShaderLib.points,uniforms:{}};
+    layer.props.children[1].props.children.props.onBeforeCompile(halo);
+    assert.equal(halo.uniforms.uDriverView,lighting.cues.uDriverView);
+    assert.ok(halo.vertexShader.includes('gl_PointSize *= projectionMatrix'));
+    assert.ok(halo.fragmentShader.includes('uDriverView'));
     for(const level of [1,2,2,1]){
       display.value=level;
       tick();scene.onBeforeRender();
@@ -118,7 +197,7 @@ test('the measured field shades the floor and paint together and scatters highli
 });
 
 test('low effects retain contact and team spill with no per-lamp uniforms or dynamic PCF',()=>{
-  const lighting=fieldLighting(2,{overloaded:true},true);
+  const lighting=fieldLighting(2,true);
   const m=new THREE.MeshStandardMaterial();
   const relief=fieldRelief(new THREE.Group(),4,2),grain=new THREE.Texture();
   lighting.bind(m,{relief,grain},'rubber');

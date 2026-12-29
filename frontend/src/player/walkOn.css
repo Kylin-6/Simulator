@@ -1,9 +1,11 @@
 /* Live walk-on. Camera cuts, time and the two teams all come from the match. */
 .walk-on,.soul-count{position:absolute;inset:0;z-index:7;overflow:hidden;color:white;pointer-events:none;font-family:var(--display)}
-.walk-on{background:var(--night);cursor:default;pointer-events:auto;isolation:isolate}
- .walk-backdrop{position:absolute;inset:0;background:
+.walk-on{background:transparent;cursor:default;pointer-events:auto;isolation:isolate}
+.walk-backdrop{position:absolute;inset:0;background:
   repeating-linear-gradient(116deg,transparent 0 95px,#ada7ef08 96px 97px),
-  linear-gradient(0deg,#070711,transparent 60%),linear-gradient(100deg,#580a1a,#110f1f 44%,#100f1b 56%,#043664)}
+  linear-gradient(#080713e6,transparent 25% 71%,#070711f5),
+  linear-gradient(100deg,#420619c4,#110f1f8a 44%,#100f1b8a 56%,#032d5ac4)}
+.walk-versus,.walk-squad,.walk-face{text-shadow:0 2px 9px #050315}
 .walk-on header,.walk-foot{position:absolute;left:4vw;right:4vw;display:flex;align-items:center;gap:16px;z-index:1}
 .walk-on header{top:0;height:10vh;font-size:clamp(13px,1.1vw,21px);font-weight:700;letter-spacing:.11em;border-bottom:1px solid var(--edge)}
 .walk-on header .bay-mark{width:clamp(26px,3.7vh,44px)}
@@ -16,6 +18,8 @@
 .walk-foot progress::-webkit-progress-value,.drive-inspection progress::-webkit-progress-value{background:var(--signal)}
 .walk-foot .cer-skip{position:static;border-radius:0;font-size:clamp(13px,1vw,20px);background:#24163ee8;border:1px solid #bd9dff80;padding:9px 16px;color:white}
 .walk-foot .cer-skip:hover{background:var(--violet)}
+.walk-foot .league-break{white-space:nowrap;background:var(--panel);color:var(--glow);font-size:clamp(12px,1vw,18px);padding:9px;border:1px solid var(--edge)}
+.walk-foot button.league-break:hover{background:var(--iris)}
 .walk-cut{position:absolute;inset:10% 0;display:grid;place-items:center}
 @keyframes walk-side{from{opacity:0;transform:translateX(var(--dx,-6vw))}}
 @keyframes walk-hit{from{opacity:0;scale:1.65;filter:blur(5px)}}
@@ -31,7 +35,9 @@
 .walk-versus strong,.walk-squad>strong,.walk-spec>b{
   display:block;font:italic 1000 min(12vw,22vh)/1 var(--display);letter-spacing:-.045em;
   background:linear-gradient(white 2%,var(--side) 82%);background-clip:text;color:transparent;
-  filter:drop-shadow(0 0 40px color-mix(in srgb,var(--side) 30%,transparent));
+  /* A text shadow paints over background-clip:text. Shadow the filled glyphs instead. */
+  text-shadow:none;
+  filter:drop-shadow(0 2px 6px #050315bb) drop-shadow(0 0 40px color-mix(in srgb,var(--side) 30%,transparent));
 }
 .walk-versus strong{font-size:min(7.4vw,14vh)}
 .walk-versus span{display:block;letter-spacing:.15em;font-size:clamp(13px,1.6vw,3.2vh);margin-top:1.5vh}

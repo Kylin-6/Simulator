@@ -1,4 +1,5 @@
 import {smallArmor} from '../small_armor.mjs';
+import {energyUnitPost} from '../energy_unit_seat.mjs';
 import {populateVT03} from '../tunnel_trio/vt03.mjs';
 import {vt03Lens} from '../ground_parts.mjs';
 import {dualFace,li01Parts} from '../../frontend/src/li01Geometry.ts';
@@ -8,9 +9,10 @@ import {mergeGeometries,mergeVertices} from 'three/examples/jsm/utils/BufferGeom
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {coreGeometry} from '../../frontend/src/techCoreGeometry.ts';
 import {coreFrame,modelName} from './motion.mjs';
+import {jawPivotX,jawPivotZ,jawLink,jawSlotZ,jawAngle} from './motion.mjs';
 import {yawCentres,yawPitch,yawTeeth,yawLinks,yawPin,deckFeed,dualFeedPath,feedPointAt,feedCapacity} from './motion.mjs';
 import {readFileSync} from 'node:fs';
-import {PI,sin,cos,V,pivot,hub,spine,half,upper,fore,tool,dock,handle,span,seat,bay,spec,sides,axis,name,steering} from './motion.mjs';
+import {PI,sin,cos,V,pivot,hub,spine,half,upper,fore,tool,dock,handle,span,seat,bay,bayFace,spec,sides,axis,name,steering,gripFrame} from './motion.mjs';
 
 const metal=(name,color,metalness,roughness,emissive=0)=>new T.MeshStandardMaterial({name,color,metalness,roughness,emissive});
 const carbon=metal('Carbon',0x242933,.42,.38),black=metal('Anodized',0x10141c,.48,.33),
@@ -435,9 +437,17 @@ function chassis(g,compare){
     panel(g,m,race,d,0,y,0,bores).rotation.x=PI/2;
   }
   for(const s of sides){
-    disc(g,black,seat,.332,s*bay,.018,.044,'y');
-    disc(g,steel,seat,.352,s*bay,.026,.006,'y');
-    disc(g,edge,seat,.356,s*bay,.01,.003,'y');
+    const height=bayFace-.0035-.310;
+    disc(g,black,seat,.310+height/2,s*bay,.023,height,'y');
+    disc(g,edge,seat,.313,s*bay,.030,.006,'y');
+    disc(g,black,seat,bayFace-.0065,s*bay,.043,.006,'y',32);
+    disc(g,steel,seat,bayFace-.00175,s*bay,.036,.0035,'y',32);
+    energyUnitPost(g,seat,bayFace,s*bay,black);
+    for(let i=0;i<4;i++){
+      const a=PI*(i+.5)/2,x=seat+.0395*cos(a),z=s*bay+.0395*sin(a);
+      disc(g,steel,x,bayFace-.0025,z,.0025,.002,'y',12);
+      disc(g,black,x,bayFace-.0014,z,.0013,.0002,'y',6);
+    }
     for(const x of [-.16,-.11,-.06,.06,.11,.16]){
       disc(g,alu,x,.311,s*.166,.004,.003,'y',8);
       disc(g,black,x,.313,s*.166,.002,.002,'y',6);
@@ -623,23 +633,58 @@ function arm(chest,s){
   box(w,edge,.065,0,0,.026,.038,.069,.004);
   for(const k of sides)box(w,glow,.066,0,k*.035,.016,.005,.002,.001);
   for(const k of sides){
-    const p=panel(w,k>0?alu:carbon,oct(.021,.036,.006),.003,.066,.021*k,0);p.rotation.x=PI/2;
+    // Keep the rear edge and both fasteners. End the cheek 40 mm from
+    // the TCP so the 36 mm waist rails clear it while the jaws close.
+    const p=panel(w,k>0?alu:carbon,oct(.018,.036,.006),.003,.063,.021*k,0);p.rotation.x=PI/2;
     for(const z of [-.027,.027])disc(w,black,.072,.023*k,z,.003,.003,'y',8);
   }
   const tcp=group(w,side+'TCP',tool,0,0);
+  // Keyed slides keep the two pads parallel while the drive links rotate.
+  for(const b of sides){
+    box(tcp,steel,-.041,b*.009,0,.004,.006,.074);
+    box(tcp,black,-.043,0,b*.036,.008,.029,.003);
+  }
+  // Paired silver links on the outside of the dark palm. The distal
+  // axle slides along the finger slot as the rubber pads close.
+  const links=sides.map((k,i)=>{
+    const link=group(tcp,side+'JawLink'+i,jawPivotX,0,k*jawPivotZ);
+    disc(link,steel,0,0,0,.004,.054,'y',12);
+    disc(link,steel,jawLink,0,0,.0026,.054,'y',10);
+    for(const b of sides){
+      const cheek=panel(link,alu,[[-.005,-.004],[0,-.007],[.014,-.006],[.035,-.0045],
+        [.043,-.0045],[.045,0],[.043,.0045],[.035,.0045],[.014,.006],[0,.007],[-.005,.004]],
+        .003,0,b*.025,0,[[[.008,-.0025],[.033,-.0017],[.033,.0017],[.008,.0025]]]);
+      cheek.rotation.x=Math.PI/2;
+      for(const x of [0,jawLink]){
+        disc(link,black,x,b*.027,0,.0038,.0016,'y',10);
+        disc(link,steel,x,b*.028,0,.0024,.0013,'y',6);
+      }
+    }
+    return link;
+  });
   const jaws=sides.map((k,i)=>{
     const jaw=group(tcp,side+'Pad'+i);
-    box(jaw,steel,-.048,0,k*.001,.009,.021,.029,.002);
-    box(jaw,rubber,0,0,k*.004,.023,.034,.008,.0015);
-    box(jaw,alu,-.006,0,k*.01,.029,.03,.004,.001);
+    // The six tie rods stand 6 mm proud of the Ø60 waist. Straddle
+    // the central rod with two rubber lands, leaving a clear channel.
+    for(const b of sides)box(jaw,rubber,b*.008,0,k*.0035,.008,.034,.007,.001);
+    box(jaw,rubber,0,0,k*.0065,.008,.034,.001);
+    box(jaw,edge,-.002,0,k*.009,.024,.031,.004);
+    box(jaw,alu,.001,0,k*.013,.012,.035,.005);
+    box(jaw,rubber,.011,0,k*.010,.006,.034,.009,.001);
     for(const b of sides){
-      bar(jaw,alu,[-.048,b*.013,k*.007],[-.025,b*.013,k*.019],.004);
-      bar(jaw,alu,[-.025,b*.013,k*.019],[.004,b*.013,k*.009],.0036);
-      for(const x of [-.025,0])disc(jaw,edge,x,b*.015,k*(x===0?.009:.019),.004,.003,'y',8);
+      const plate=panel(jaw,steel,[[-.039,-.005],[-.034,-.008],[-.012,-.008],
+        [.012,-.006],[.012,.001],[.002,.007],[-.029,.009],[-.039,.005]],.003,
+        0,b*.0175,k*jawSlotZ,[[[-.036,-.003],[-.007,-.003],[-.007,.003],[-.036,.003]]]);
+      plate.rotation.x=k*PI/2;
+      for(const x of [0,.007])disc(jaw,edge,x,b*.020,k*.012,.002,.002,'y',6);
     }
+    disc(jaw,alu,-.037,0,k*.014,.002,.034,'y',8);
+    box(jaw,edge,-.037,0,k*.004,.004,.026,.021);
+    for(const b of sides)box(jaw,alu,-.038,b*.009,k*.001,.003,.006,.016);
+    for(const y of [-.009,0,.009])box(jaw,rubber,.001,y,k*.016,.011,.004,.0015);
     return jaw;
   });
-  return {joints,jaws,tcp,pinion};
+  return {joints,jaws,links,tcp,pinion};
 }
 // The output sprocket is open through the centre for the vertical feed.
 function transmission(body,waist,chest){
@@ -834,17 +879,6 @@ function torso(g){
   const yoke=group(chest,'ShoulderLevel');
   return {belt,lift,chest,yoke,balls,mechanism,arms:sides.map(s=>arm(yoke,s))};
 }
-function unit(g){
-  disc(g,black,0,0,0,.0248,.113,'y');
-  for(const h of [-.062,.062]){
-    disc(g,carbon,0,h,0,.038,.023,'y');
-    disc(g,edge,0,h,0,.039,.007,'y');
-  }
-  for(const s of sides){
-    box(g,white,0,0,s*.024,.026,.094,.002,.001);
-    box(g,steel,0,0,s*.025,.005,.086,.002);
-  }
-}
 function carryHandle(g,s){
   // The wrist closes along launcher X. The two replaceable contact faces
   // terminate at ±8 mm; the collars stay outside the 34 mm tall jaw pads.
@@ -965,8 +999,17 @@ export async function rig(compare=false){
   const {belt,lift,chest,yoke,balls,arms,mechanism}=torso(body);
   const station=group(scene,'Station'),module=group(chest,'ChestModule');
   bench(station);await launcher(module);
-  const units=sides.map(s=>{const u=group(scene,name(s)+'Unit');unit(u);return u});
+  const units=sides.map(s=>group(scene,name(s)+'Unit'));
   batch(scene);
+  // StowUnits uses the same open-ended unit as the live gripper.
+  const mineral=coreGeometry().unit;
+  units.forEach((u,i)=>{
+    const ore=mineral.clone();
+    ore.name=name(sides[i])+'Ore';
+    ore.position.y=-.075;
+    ore.quaternion.copy(gripFrame(sides[i])).invert();
+    u.add(ore);
+  });
   // Keep both lenses separate from the team material on the armour.
   const bar=scene.getObjectByName('DualBar');
   for(const part of li01Parts(glow)){
@@ -980,10 +1023,11 @@ export async function rig(compare=false){
   for(const {wheel,steer} of wheels)tracks.push([wheel,'quaternion'],[steer,'quaternion']);
   for(const ball of balls)tracks.push([ball,'position']);
   for(const node of Object.values(mechanism))tracks.push([node,'quaternion']);
-  for(const {joints,jaws,pinion} of arms){
+  for(const {joints,jaws,links,pinion} of arms){
     tracks.push([pinion,'quaternion']);
     for(const joint of joints)tracks.push([joint,'quaternion']);
     for(const jaw of jaws)tracks.push([jaw,'position']);
+    for(const link of links)tracks.push([link,'quaternion']);
   }
   for(const u of units)tracks.push([u,'position'],[u,'quaternion'],[u,'scale']);
   const cores=group(scene,'Level4Station');
@@ -1004,6 +1048,7 @@ export async function rig(compare=false){
       arms[i].joints.forEach((j,k)=>j.quaternion.setFromAxisAngle(axis[k],q[k]));
       arms[i].pinion.rotation.z=-q[5];
       arms[i].jaws.forEach((jaw,j)=>jaw.position.z=sides[j]*gap);
+      arms[i].links.forEach((link,j)=>link.rotation.y=-sides[j]*jawAngle(gap));
       u.scale.setScalar(point?1:0);
       u.position.copy(point??V());u.quaternion.copy(orientation??new T.Quaternion());
     }

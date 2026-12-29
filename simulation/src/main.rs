@@ -91,7 +91,7 @@ mod navigation;
 mod replay;
 
 fn initialize(request: &Value) -> Result<Engine, String> {
-    let mut next = Engine::new_with_terrain(
+    let mut next = Engine::new_for_round(
         request["seed"].as_i64().ok_or("seed must be i64")?,
         request["duration"].as_f64().ok_or("duration required")?,
         request["map"].as_str().ok_or("map required")?,
@@ -103,8 +103,9 @@ fn initialize(request: &Value) -> Result<Engine, String> {
             .map_err(|e| e.to_string())?,
         request.get("battle_settings").cloned(),
         request["player_terrain"] == true,
+        request.get("rmul_series"),
     )?;
-    next.configure_dogleg_gimbals(&request["skins"]);
+    next.configure_gimbals(&request["skins"]);
     next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
     if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
         next.apply_training_scenario(scenario)?;

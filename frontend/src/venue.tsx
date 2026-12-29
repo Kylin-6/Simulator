@@ -1,21 +1,27 @@
 import {useEffect,useMemo,useRef} from 'react';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
-import type {Court} from './types';
+import {RMUL_MAP,type Court} from './types';
 import {hallAtlas} from './hallAtlas';
+import {circuit,hallSkin,trussHaze,trussLights} from './hallSkin';
+import type {HallCues} from './hallCues';
 
 type V=[number,number,number];
 type Tile=[number,number,number,number];
 const white:Tile=[1800,1840,1840,1880],screen:Tile=[3,1027,1021,1597];
+const backlit:Tile=[874,1684,1654,1916],header:Tile=[874,1932,1654,2032];
 const TAU=Math.PI*2,cos=Math.cos,sin=Math.sin;
 
 // Static, vertex-lit architecture. Each group has its own culling boundary,
 // with no shadow casters or material switches inside it.
 class Batch {
+  channel:number=circuit.house;
+  channels:number[]=[];
   pos:number[]=[];uv:number[]=[];rgb:number[]=[];ix:number[]=[];
   quad(a:V,b:V,c:V,d:V,color:number,tile:Tile=white,shade=1,bottom?:[number,number]){
     const n=this.pos.length/3,[l,t,r,f]=tile;
     this.pos.push(...a,...b,...c,...d);
+    this.channels.push(this.channel,this.channel,this.channel,this.channel);
     this.ix.push(n,n+1,n+2,n,n+2,n+3);
     this.uv.push(bottom?.[0]??l,2048-f,bottom?.[1]??r,2048-f,r,2048-t,l,2048-t);
     const col=new THREE.Color(color);
@@ -24,6 +30,7 @@ class Batch {
   triangle(a:V,b:V,c:V,color:number){
     const n=this.pos.length/3,col=new THREE.Color(color);
     this.pos.push(...a,...b,...c);
+    this.channels.push(this.channel,this.channel,this.channel);
     this.ix.push(n,n+1,n+2);
     for(let i=0;i<3;i++){
       this.uv.push(white[0],2048-white[1]);
@@ -42,6 +49,7 @@ class Batch {
   finish(){
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(this.pos,3));
+    g.setAttribute('circuit',new THREE.Uint8BufferAttribute(this.channels,1));
     g.setAttribute('color',new THREE.Float32BufferAttribute(this.rgb,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(this.uv.map(x=>x/2048),2));
     g.setIndex(this.ix);g.computeBoundingSphere();return g;
@@ -50,7 +58,7 @@ class Batch {
 
 // Four straight stands share the same rectangular corners at every height.
 // Local u runs left to right as seen from the court, so signs read inwards.
-function stands(){
+function stands(league:boolean){
   const b=new Batch();
   for(const sign of [-1,1])for(const end of [false,true]){
     const half=end?18:24;
@@ -87,13 +95,17 @@ function stands(){
       }
     }
     band(-1,2.55,0,0,0x181624,undefined,1,.22);
-    band(1.55,.68,0,0,0x79789a,[902,1018],end?3:4);
-    seats(2.23,4.62,0,0xaba7b1,1.02);
-    band(6.85,2.27,7,0,0xb1abb9,[517,760],end?3:4);
+    band(1.55,.68,0,0,0x69648a,[902,1018],end?3:4);
+    b.channel=circuit.crowd;
+    seats(2.23,4.62,0,0xc9c4f4,1.02);
+    band(6.85,2.27,7,0,0x83729a,[517,760],end?3:4);
     band(9.12,.26,7,-.6,0x161420);
+    b.channel=circuit.ribbon;
     band(9.38,.89,6.4,0,0xffffff,[773,891],end?3:4);
+    b.channel=circuit.crowd;
     band(10.27,.28,6.4,.6,0x3c3340);
-    seats(10.55,4.9,7,0x827b8d,1.2);
+    seats(10.55,4.9,7,0x9088ad,1.2);
+    b.channel=circuit.house;
     band(15.45,9,14,0,0x171620,undefined,1,.38);
     for(const y of [2.35,2.81,6.93,7.35,10.77]){
       band(y,.046,y<3?-.06:y<8?6.8:6.97,0,0x696370);
@@ -107,32 +119,95 @@ function stands(){
     }
   }
   // Court floor, raised court skirt and low technical partitions.
+  b.channel=circuit.lane;
   b.quad([-46,-.86,-38],[46,-.86,-38],[46,-.86,38],[-46,-.86,38],0xffffff,[1562,1030,2022,1410]);
-  b.box(0,-.51,0,28.42,.82,15.42,0x252632);
+  b.channel=circuit.house;
+  const stageWidth=league?12.6:28.42,stageDepth=league?8.6:15.42;
+  b.box(0,-.51,0,stageWidth,.82,stageDepth,0x252632);
   for(const s of [-1,1]){
-    b.box(0,-.45,s*7.74,28.6,.07,.24,0x686272);
-    b.box(0,-.12,s*7.71,28.55,.05,.08,0x7a7987);
-    for(const x of [-10,0,10]){
-      for(let i=0;i<4;i++)b.box(x,-.765+i*.19,s*(8.7-i*.27),1.75,.19,.28,0x363640);
+    // Everything here is outside the 28 x 15 metre safety net. Leave a
+    // landing for each staircase and a gap for each tripod.
+    const face=(x:number,y:number,z:number,w:number,h:number,tile:Tile)=>{
+      const p=(u:number,v:number):V=>[x-s*u,y+v,s*z];
+      b.quad(p(-w/2,0),p(w/2,0),p(w/2,h),p(-w/2,h),0xffffff,tile);
+    };
+    for(const d of [-1,1]){
+      const x=d*5.56;
+      b.box(x,-.104,s*8.2,5.46,1.49,.21,0x181b29);
+      b.box(x,.81,s*8.2,5.5,.046,.24,0x4a4757);
+      b.box(x,.13,s*8.2,5.5,.035,.24,0x414456);
+      b.channel=circuit.arrows;
+      face(x,.16,8.09,5.44,.65,white);
+      b.channel=circuit.house;
+      b.box(x,.467,s*8.28,5.46,.65,.06,0x1d2032);
+      for(const u of [-2.64,0,2.64])b.box(x+u,-.1,s*8.32,.075,1.43,.063,0x34313e);
+      b.box(d*6.05,.21,s*12.46,4.55,2.12,.19,0x141421);
+      for(let k=0;k<8;k++){
+        const u=d*(4.14+.53*k);
+        b.box(u,.18,s*12.32,.46,2,.1,0x242535);
+        b.box(u,.17,s*12.255,.39,1.77,.04,0x111322);
+      }
+      b.channel=circuit.portal;
+      b.box(d*6.05,1.22,s*12.29,4.24,.026,.05,0xfffbff);
+      b.channel=circuit.house;
+    }
+    // Central production riser, with a black reveal around the video wall.
+    b.box(0,-.37,s*13,7.5,1,2.5,0x191a28);
+    b.box(0,1.19,s*13.75,7.2,2.26,.24,0x171727);
+    b.channel=circuit.screen;
+    face(0,.2,13.61,7.02,2.08,backlit);
+    b.channel=circuit.house;
+    for(const side of [-1,1]){
+      const u=side*3.68;
+      for(const [offset,distance] of trussLights){
+        const x=side*offset,z=s*distance;
+        b.box(x,1,z,.26,3.54,.29,0x1a1925);
+        b.box(x,2.85,z,.44,.17,.43,0x373543);
+        b.box(x,3.01,z,.31,.24,.33,0x262430);
+        b.channel=circuit.portal;
+        b.box(x,3.14,z,.22,.026,.22,0xffffff);
+        b.channel=circuit.house;
+      }
+      b.box(u,1.01,s*13.68,.094,3.65,.12,0x434352);
+      b.box(u+side*.3,1.01,s*13.68,.094,3.65,.12,0x434352);
+      for(let j=0;j<9;j++){
+        const y=j*.39-.79,x=u+side*.3*(j%2),v=u+side*.3*(1-j%2);
+        b.quad([x,y,s*13.64],[x,y+.065,s*13.64],[v,y+.455,s*13.64],[v,y+.39,s*13.64],0x706c81);
+      }
+    }
+    b.box(0,-.45,s*(stageDepth/2+.03),stageWidth+.18,.07,.24,0x686272);
+    b.box(0,-.12,s*stageDepth/2,stageWidth+.13,.05,.08,0x7a7987);
+    for(const x of league?[-4,4]:[-10,0,10]){
+      for(let i=0;i<4;i++)b.box(x,-.765+i*.19,s*(stageDepth/2+.99-i*.27),1.75,.19,.28,0x363640);
     }
     for(const x of [-10.8,10.8]){
-      const strip=x<0?0xff4358:0x3578ff;
       b.box(x,.22,s*12,5.7,2.16,.2,0x171928);
       b.box(x,1.26,s*12,5.7,.035,.23,0x7c789a);
       // Recessed, staggered entry frames and luminous returns face the field.
       b.box(x,.47,s*11.83,3.9,2.66,.22,0x0a0913);
       b.box(x,1.85,s*11.57,4.12,.32,.72,0x373348);
+      b.channel=circuit.ribbon;
+      face(x,1.685,11.2,4.06,.39,header);
+      b.channel=circuit.house;
       for(const side of [-1,1]){
+        b.box(x+side*1.54,.34,s*12.72,.16,2.38,2.1,0x1e1733);
+        b.channel=circuit.portal;
+        b.box(x+side*1.39,-.77,s*12.35,.055,.07,2.72,0xffffff);
+        b.channel=circuit.house;
         for(let j=0;j<3;j++){
           const u=x+side*(1.45+j*.26),z=s*(11.67-j*.19);
           b.box(u,.42,z,.17,2.56,.23,0x2b273a);
           const ll=(a:number,y:number):V=>[u+side*a,y,z-s*.119];
-          b.quad(ll(-.25,-.82),ll(-.17,-.82),ll(.11,1.62),ll(.03,1.62),strip,white,.63);
+          b.channel=circuit.portal;
+          b.quad(ll(-.25,-.82),ll(-.17,-.82),ll(.11,1.62),ll(.03,1.62),0xffffff,white,.63);
+          b.channel=circuit.house;
         }
-        b.box(x+side*1.08,1.72,s*11.19,1.85,.042,.035,strip);
+        b.channel=circuit.portal;
+        b.box(x+side*1.08,1.655,s*11.19,1.85,.042,.035,0xffffff);
+        b.channel=circuit.house;
         for(let k=0;k<5;k++)b.box(x+side*(2.2+k*.14),.26,s*11.81,.045,2,.18,0x353044);
       }
-      b.box(x,-.43,s*11.8,5.7,.1,.5,0x30313a);
+      b.box(x,-.81,s*11.8,5.7,.1,.5,0x30313a);
     }
     for(const x of [-6,6]){
       const z=s*10.32;
@@ -174,14 +249,24 @@ function stands(){
         b.quad([x,-.85,z+d*.29],[x,-.85,z+d*.33],[x,-.08,z+d*.042],[x,-.08,z],0x444151);
       }
     }
-    const light=s<0?0xff354e:0x3168ff;
     for(const d of [-1,1]){
       b.box(s*19.5,.42,d*3.44,.28,2.56,3.34,0x171624);
       b.box(s*18.87,.62,d*1.77,1.54,2.96,.29,0x272337);
-      for(const t of [0,.25,.5])b.box(s*(18.05+t),.53,d*1.6,.083,2.64,.048,light);
-      b.box(s*18.04,1.86,d*1.62,.06,.038,2.95,light);
+      b.channel=circuit.portal;
+      for(const t of [0,.25,.5])b.box(s*(18.05+t),.53,d*1.6,.083,2.64,.048,0xffffff);
+      b.box(s*18.04,1.86,d*1.62,.06,.038,2.95,0xffffff);
+      b.box(s*19.4,-.785,d*1.52,3.24,.065,.08,0xffffff);
+      b.channel=circuit.house;
+      const p=(u:number,y:number):V=>[s*19.345,y,s*d*3.44+s*u];
+      b.channel=circuit.screen;
+      b.quad(p(-1.62,.03),p(1.62,.03),p(1.62,1.04),p(-1.62,1.04),0xffffff,backlit);
+      b.channel=circuit.house;
     }
     b.box(s*18.82,2.14,0,1.63,.47,6.3,0x323044);
+    const p=(u:number,y:number):V=>[s*17.995,y,s*u];
+    b.channel=circuit.ribbon;
+    b.quad(p(-2.25,1.92),p(2.25,1.92),p(2.25,2.35),p(-2.25,2.35),0xffffff,header);
+    b.channel=circuit.house;
     b.box(s*21,.36,0,.23,2.46,3.54,0x090912);
   }
   return b.finish();
@@ -196,7 +281,9 @@ function cube(){
   };
   for(let i=0;i<4;i++){
     const p=(u:number,y:number)=>side(i,u,y,3.32);
+    b.channel=circuit.screen;
     b.quad(p(-3.23,6.66),p(3.23,6.66),p(3.23,10.3),p(-3.23,10.3),0xffffff,screen);
+    b.channel=circuit.house;
     for(let k=-2;k<=2;k++){
       const [x,,z]=side(i,k*1.22,0,3.07);
       b.box(x,6.46,z,.19,.24,.19,0x282838);
@@ -205,11 +292,14 @@ function cube(){
     const [x,,z]=side(i,3.2,0,3.2);
     b.box(x,15.2,z,.046,9.9,.046,0x555160);
   }
+  b.channel=circuit.screen;
   b.quad([-3.3,6.56,-3.3],[3.3,6.56,-3.3],[3.3,6.56,3.3],[-3.3,6.56,3.3],0xffffff,[5,1625,855,2034]);
   for(let i=0;i<64;i++){
     const p=(j:number,y:number,r=4.83):V=>[r*sin(j*TAU/64),y,r*cos(j*TAU/64)];
     const x=2040/32*(i%32)+4;
+    b.channel=circuit.ribbon;
     b.quad(p(i,10.5),p(i+1,10.5),p(i+1,11.63),p(i,11.63),0xfffaff,[x,773,x+2040/32,891]);
+    b.channel=circuit.house;
     for(const y of [10.39,11.63])b.quad(p(i,y),p(i+1,y),p(i+1,y+.11),p(i,y+.11),0x302e3d);
     b.quad(p(i,10.4),p(i+1,10.4),p(i+1,10.4,3.15),p(i,10.4,3.15),0x242333);
   }
@@ -251,7 +341,9 @@ function rafters(){
       const u=1059+240*Math.abs(k%2);
       b.box(x,16.9,z,2.05,.096,.1,0x4e4854);
       for(const sign of [-1,1])b.box(x+sign*.8,19.78,z,.026,5.8,.026,0x534d58);
+      b.channel=circuit.screen;
       b.quad([x+s,11.1,z],[x-s,11.1,z],[x-s,16.83,z],[x+s,16.83,z],0xede7ff,[u,1028,u+204,1660],.46);
+      b.channel=circuit.house;
     }
   }
   const points=new THREE.BufferGeometry();
@@ -269,27 +361,41 @@ function flare(){
   return new THREE.CanvasTexture(canvas);
 }
 
-export function Venue({season,court}:{season:string;court?:Court}){
+export function Venue({season,court,cues}:{season:string;court?:Court;cues:HallCues}){
   // The scene is keyed by layout in CourtScene. A live snapshot replaces
   // the court object even though its floor plan hasn't changed.
   const map=useMemo(()=>hallAtlas(season,court),[season,court?.asset,court?.layout_revision,court?.width,court?.height]);
-  const bowl=useMemo(stands,[]),roof=useMemo(rafters,[]),board=useMemo(cube,[]),glow=useMemo(flare,[]);
+  const league=court?.name===RMUL_MAP;
+  const bowl=useMemo(()=>stands(league),[league]),roof=useMemo(rafters,[]),board=useMemo(cube,[]),glow=useMemo(flare,[]);
   const high=useRef<THREE.Group>(null),led=useRef<THREE.Mesh>(null);
+  const skin=useMemo(()=>hallSkin(map,cues),[map,cues]);
+  const haze=useMemo(()=>trussHaze(cues),[cues]);
+  const bulbs=useRef<THREE.PointsMaterial>(null);
   useFrame(({camera})=>{
     // Use the final pose after the director, before the sight and main passes.
     if(high.current)high.current.visible=camera.position.y<10.8;
     if(led.current)led.current.visible=camera.position.y<6.15;
+    haze.visible=cues.uHallCue.value.y>0||cues.uFinalWash.value.w>0;
+    if(bulbs.current){
+      const {y:show,w:accent}=cues.uHallCue.value,wash=cues.uFinalWash.value;
+      bulbs.current.opacity=.77-.34*show+.2*accent;
+      bulbs.current.color.setRGB(1.-wash.w*(1.-wash.x),1.-wash.w*(1.-wash.y),1.-wash.w*(1.-wash.z));
+    }
   },.5);
   useEffect(()=>()=>map.dispose(),[map]);
-  useEffect(()=>()=>{bowl.dispose();roof.structure.dispose();roof.points.dispose();board.dispose();glow.dispose();},[bowl,roof,board,glow]);
+  useEffect(()=>()=>skin.dispose(),[skin]);
+  useEffect(()=>()=>{haze.geometry.dispose();haze.material.dispose();},[haze]);
+  useEffect(()=>()=>bowl.dispose(),[bowl]);
+  useEffect(()=>()=>{roof.structure.dispose();roof.points.dispose();board.dispose();glow.dispose();},[roof,board,glow]);
   return <group name="Court hall">
-    <mesh geometry={bowl}><meshBasicMaterial map={map} vertexColors side={THREE.DoubleSide} toneMapped={false}/></mesh>
+    <mesh geometry={bowl} material={skin}/>
+    <primitive object={haze}/>
     <group ref={high} name="Ceiling">
-      <mesh geometry={roof.structure}><meshBasicMaterial map={map} vertexColors side={THREE.DoubleSide} toneMapped={false}/></mesh>
+      <mesh geometry={roof.structure} material={skin}/>
       <points geometry={roof.points} raycast={()=>{}}>
-        <pointsMaterial map={glow} size={7.5} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}/>
+        <pointsMaterial ref={bulbs} map={glow} size={7.5} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}/>
       </points>
-      <mesh ref={led} name="Score cube" geometry={board}><meshBasicMaterial map={map} vertexColors side={THREE.DoubleSide} toneMapped={false}/></mesh>
+      <mesh ref={led} name="Score cube" geometry={board} material={skin}/>
     </group>
   </group>;
 }

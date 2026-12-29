@@ -377,6 +377,34 @@ test('each base has six fixed small stickers, plus the moving four-hole detector
   }
 });
 
+test('shader warmup borrows one round and its real fade materials without displaying a shot',async()=>{
+  const fleet=createDartFleet(await load(DART_ASSET));
+  const slot=fleet.children[0],meshes=[];
+  slot.traverse(o=>{if(o.isMesh)meshes.push(o);});
+  const variants=dartScene.dartShaderVariants(fleet);
+  assert.ok(meshes.length>=3);
+  assert.equal(variants.children.length,meshes.length);
+  assert.ok(fleet.children.every(o=>!o.visible));
+  const copies=new Set();
+  for(const [i,mesh] of meshes.entries()){
+    const proxy=variants.children[i],[solid,fade]=proxy.material;
+    assert.equal(proxy.geometry,mesh.geometry);
+    assert.equal(solid,mesh.material);
+    assert.notEqual(fade,solid);
+    assert.ok(fade.transparent&&!fade.depthWrite);
+    assert.equal(fade.map,solid.map);
+    assert.equal(fade.normalMap,solid.normalMap);
+    copies.add(fade);
+  }
+  const second=dartScene.dartShaderVariants(fleet);
+  second.children.forEach((o,i)=>assert.equal(o.material[1],variants.children[i].material[1]));
+  let disposed=0;
+  for(const material of copies)material.addEventListener('dispose',()=>disposed++);
+  dartScene.disposeDartFades(fleet);
+  assert.equal(disposed,copies.size);
+  meshes.forEach((mesh,i)=>assert.equal(mesh.material,variants.children[i].material[0]));
+});
+
 test('flights keep their launch colours, carbon fins and CAD nose axis through slot reuse',async()=>{
   const source=await load(DART_ASSET),fleet=createDartFleet(source);
   const shot={fired:30,position:[12,6,4],direction:[1,0,-1]};

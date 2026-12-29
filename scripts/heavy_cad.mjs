@@ -55,8 +55,13 @@ function source(key){
       for(let i=1;i<pos.length;i+=3)if(Math.abs(pos[i+1]-.27647455)<.00001)pos[i+1]=.27447455;
     }
     const welded=mergeVertices(g,1e-6);
+    // The two TB48 cradles are behind the solid rear wall of the hopper.
+    // Spend the close-view mesh budget on the exposed fingers and rollers.
+    const enclosed=name==='TB48电池架-1';
+    const sidePlate=name==='侧板-1'||name==='侧板-2';
+    const tolerance=enclosed?.0015:sidePlate?.00058:throat?.00016:.00032;
     const [ix]=MeshoptSimplifier.simplify(Uint32Array.from(welded.index.array),
-      welded.attributes.position.array,3,Math.floor(length/120)*3,throat?.00016:.00032,['ErrorAbsolute']);
+      welded.attributes.position.array,3,enclosed?0:Math.floor(length/120)*3,tolerance,['ErrorAbsolute']);
     welded.setIndex(Array.from(ix));
     parent.add(new T.Mesh(toCreasedNormals(welded,Math.PI/5),material));
   };

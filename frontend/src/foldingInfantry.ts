@@ -1,9 +1,9 @@
 import {Quaternion,Vector3,type Object3D} from 'three';
-import {poseLegs,type LegRig} from './robotRig';
+import {legRig,poseLegs} from './robotRig';
 import {terrainHeight} from './terrain';
 import type {Court,Robot} from './types';
 
-export type WheelGround={court:Court;position:Vector3;rotation:Quaternion;old:Robot;now:Robot};
+export type WheelGround={court:Court;position:Vector3;rotation:Quaternion;old:Robot;now:Robot;alpha?:number};
 
 // Chassis position is cubic between packets, leg lengths are linear. Resolve
 // the small difference in the leg linkage, without moving the hull or camera.
@@ -51,8 +51,7 @@ export function bindFoldingInfantry(asset:Object3D){
   const path=deck.userData.legPath as number[]|undefined;
   const cad=path?joint('Robot'):undefined;
   const data=cad?.userData.originLeg;
-  const rig:LegRig|undefined=cad?{kind:'serial',geometry:typeof data==='string'?JSON.parse(data):data,
-    thigh:['R','L'].map(n=>joint('Leg'+n+'_Thigh')),shank:['R','L'].map(n=>joint('Leg'+n+'_Shank'))}:undefined;
+  const rig=cad?legRig(asset,data):null;
   const wheels=cad?[joint('Wheel_0'),joint('Wheel_1')]:[],lengths=[0,0];
   const angles=[0,0],hub=new Vector3(),sample=new Vector3();
   return (progress:number,legs?:number[],hip=0,fine?:number,dead=false,ground?:WheelGround)=>{
@@ -87,9 +86,16 @@ export function bindFoldingInfantry(asset:Object3D){
       const rest=path[0]*cad.scale.x;
       for(let side=0;side<2;side++){
         const shift=legs?(legs[side]-rest)/cad.scale.x:0;
-        // The tunnel track controls hip swing, but cannot retract a dead robot's gas springs.
+        // After release the snapshot contains actual reach and a free hip
+        // offset from the stopped deck track, even when fully folded.
         let reach=dead&&legs?legs[side]/cad.scale.x:span+shift*(1-t);
-        angles[side]=swing+hip*(1-t);
+        angles[side]=swing+hip*(dead?1:1-t);
+        if(dead&&ground&&(ground.old.alive||ground.old.powered===true)&&ground.old.legs&&t>0){
+          // Blend the last displayed axle, not its standing suspension reading.
+          const previous=ground.old.legs[side];
+          const shown=span*cad.scale.x+(previous-rest)*(1-t);
+          reach+=(shown-previous)*(1-(ground.alpha??1))/cad.scale.x;
+        }
         if(ground&&!dead&&legs){
           const dx=-reach*Math.sin(angles[side]),dy=-reach*Math.cos(angles[side]);
           hub.set(dx,rig.geometry.hip_height_m+dy,wheels[1-side].position.z)

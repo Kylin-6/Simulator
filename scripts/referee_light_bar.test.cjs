@@ -19,6 +19,7 @@ const current={
   '/assets/rm27/robot-2771-spec2027.glb':['Chassis',[-209.635,234.829,.439]],
   '/assets/rm27/robot-2771-three.glb':['Chassis',[-209.635,234.829,.439]],
   '/assets/rm27/balance.glb':['ArmorMount_2',[3.5,80,0]],
+  '/assets/rm27/balance-three.glb':['ArmorMount_2',[3.5,80,0]],
   '/assets/robot-heavy-dual.glb':['DualBar',[21.5,6,0]],
 };
 const urls=fs.readdirSync(folder,{recursive:true}).map(f=>f.replaceAll('\\','/'))

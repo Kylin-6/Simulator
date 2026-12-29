@@ -26,11 +26,15 @@ Electron 桌面包随附上游的 LICENSE 和 LICENSES.chromium.html。源代码
 
 ## 赛事、视觉与模型
 
+- 终场使用 [RoboMaster 2025 机甲大师超级对抗赛选手端界面说明手册·学生版（202507）](https://www.robomaster.com/zh-CN/products/components/detail/6145) 第 26 页的红方胜利、蓝方胜利和平局图。三张图保留原透明度，转为 `frontend/public/assets/rmuc-finish-{red,blue,draw}.webp`。赛事标志与图像权利归原权利人所有。公开分发前需核实使用许可。
 - 模拟规则和场地尺寸参考 RoboMaster 机甲大师超级对抗赛（RMUC）2027 赛季资料。规则实现见 docs/RULES_2027_IMPLEMENTATION.md。模拟器的判定仅用于训练。
 - 界面设计参考南方科技大学 ARTINX 战队公开的《ARTINX-2025 赛季运营（宣传）资料开源》。项目使用战队提供的实验室字标、队徽的 SVG 绘图和吉祥物海报的 WebP 副本，原作品权利归各自权利人所有，设计来源见 docs/ARTINX_VIS.md。
 - 场地采用 STEP 实测模型。机器人与场地机构的模型说明见 assets/README.md。游戏中标注的学校、战队与机型名称用于说明设计来源，相关标识归各自权利人所有。提及这些名称不表示相关机构为本项目背书。
 
 ## 音乐、播报与音效
+
+- 本地试玩版的 `dart-open.wav`、`dart-terminal-hit.wav`、`structure-destroyed.wav`、`double-kill-2026.wav`、`triple-kill-2026.wav` 取自 RoboMaster 机甲大师发布的 2026 全国总决赛第 7、18、84、88、90、92 场回放。见[来源、时间码与处理记录](assets/audio/README.md#飞镖建筑与连杀)。原录音权利归原权利人，公开再分发许可尚未核实。
+- 本地试玩新增的 `frontend/public/assets/audio/match/field-notice.wav` 提取自 RoboMaster 机甲大师发布的 [RoboMaster 2026 全国总决赛第 96 场](https://www.bilibili.com/video/BV1SVum63E7c/) 第一局装配和雷达提示，剪辑与降噪记录见[音频说明](assets/audio/README.md)。原录音权利归原权利人，公开再分发许可尚未核实。
 
 - 项目合成曲目包括 soul-theme.mp3、hangar.m4a、countdown.m4a 和 victory.m4a。制作说明见 assets/audio/README.md。
 - 外部提供的录音包括 home.mp3、intro-free.m4a、pick-bgm.mp3、match-bgm.mp3、summoning-glory.mp3，以及选车、比赛、结算、MVP 和高光页面的备用或主题音乐。播报与比赛音效位于 frontend/public/assets/audio 下的 announcer 和 match 目录。

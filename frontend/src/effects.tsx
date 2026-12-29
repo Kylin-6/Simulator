@@ -5,12 +5,12 @@ import type {Frame,MatchEvent,Projectile,RenderFeed,TeamId} from './types';
 import {baseProtected,outpostHolder} from './types';
 import {terrainHeight} from './terrain';
 import {REBOUND_LIFE,Ricochets} from './ricochets';
-import {liveAlpha,robotWorld,toWorld} from './world';
+import {liveAlpha,robotWorld,sceneNow,toWorld} from './world';
 import {options} from './player/options';
 
 // Last trigger time per key (robot id, `base-red`, `outpost-blue`, `shot:red-3`) so models can flash armour lights and recoil.
 export const pulses=new Map<string,number>();
-export const pulse=(key:string,span=.22)=>{const t=pulses.get(key);return t===undefined?0:Math.max(0,1-(performance.now()-t)/(span*1000));};
+export const pulse=(key:string,span=.22)=>{const t=pulses.get(key);return t===undefined?0:Math.max(0,1-(sceneNow()-t)/(span*1000));};
 
 type RGB=[number,number,number];
 const rgb=(hex:string):RGB=>{const c=new THREE.Color(hex).convertLinearToSRGB();return [c.r,c.g,c.b];};
@@ -271,7 +271,7 @@ class FxWorld{
     robotWorld(feed,r,alpha,this.robot);return {r,offset:this.robot.clone().sub(toWorld(feed.frame!.court,r.x,r.y,r.z))};
   }
   spawn(e:MatchEvent,feed:RenderFeed,alpha:number){
-    const f=feed.frame!,p=toWorld(f.court,e.x??f.court.width/2,e.y??f.court.height/2,e.z??.5),now=performance.now();
+    const f=feed.frame!,p=toWorld(f.court,e.x??f.court.width/2,e.y??f.court.height/2,e.z??.5),now=sceneNow();
     if(e.type==='shot'){
       const s=this.rendered(feed,e.robot,alpha);if(!s)return;pulses.set('shot:'+s.r.id,now);
       const dir=aim(e.angle??s.r.aim,e.pitch??s.r.pitch??0),reach=s.r.muzzle_reach_m??.3;

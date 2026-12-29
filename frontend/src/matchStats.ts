@@ -1,5 +1,5 @@
 import type {Frame,MatchEvent,Robot,TeamId} from './types';
-import {ROLE_NAMES,frameSeason} from './types';
+import {ROLE_NAMES,frameSeason,isLeague} from './types';
 
 export const TEAMS=['red','blue'] as const;
 export const TEAM_LABEL:Record<TeamId,string>={red:'红方',blue:'蓝方'};
@@ -57,6 +57,12 @@ export function verdict(f:Frame):{headline:string;detail:string}{
   if(reason==='forfeit')return {headline:'裁判判负',detail:'严重违规，判负方本局失利'};
   if(reason==='stopped')return {headline:'比赛手动结束',detail:'本局未计入排名'};
   const dmg=(t:TeamId)=>finite((f.teams[t] as {attack_damage?:number}).attack_damage??f.teams[t].score);
+  if(isLeague(f)){
+    if(!w)return {headline:'双方平局',detail:reason==='control_zero'?'双方控制度同时归零':'控制度、攻击伤害和总剩余血量相同'};
+    if(reason==='control_zero')return {headline:'控制度归零',detail:TEAM_LABEL[other(w)]+'控制度归零，'+TEAM_LABEL[w]+'提前获胜'};
+    const lead=f.teams.red.control!==f.teams.blue.control?'剩余控制度':dmg('red')!==dmg('blue')?'全队攻击伤害':'机器人总剩余血量';
+    return {headline:'比赛时间耗尽',detail:TEAM_LABEL[w]+lead+'更高，获得胜利'};
+  }
   if(frameSeason(f)==='2027'){
     const control=(t:TeamId)=>Math.trunc(finite(f.teams[t].control??undefined));
     if(control('red')!==control('blue'))return {headline:'比赛时间耗尽',detail:'双方基地均未被击毁，累计控制度高的一方获胜'};
@@ -83,10 +89,10 @@ export function mvp(f:Frame,stats:MatchStats):Mvp|null{
   const pool=f.robots.filter(r=>!f.winner||r.team===f.winner);if(!pool.length)return null;
   const score=(r:Robot)=>{const t=stats.teams[r.team];return r.damage+300*r.kills+(r.role==='engineer'||r.role==='heavy'?1.5*t.assemblyEconomy+300*t.assemblies.reduce((a,b)=>a+b,0):0);};
   const robot=pool.reduce((best,r)=>score(r)>score(best)?r:best,pool[0]),t=stats.teams[robot.team];
-  if(robot.role==='engineer'||(robot.role==='heavy'&&robot.launcher!=='installed'&&robot.launcher!=='fitted')){
+  if(!isLeague(f)&&(robot.role==='engineer'||(robot.role==='heavy'&&robot.launcher!=='installed'&&robot.launcher!=='fitted'))){
     const done=t.assemblies.map((n,i)=>n?i+1:0).filter(Boolean),top=done.length?Math.max(...done):0,fastest=t.assemblyTimes[top];
     return {robot,score:score(robot),lines:[{label:'装配获得经济',value:String(Math.round(t.assemblyEconomy))},{label:'成功装配次数',value:t.assemblies.join('/')},{label:'最高装配难度',value:top?`Lv.${top}`:'—'},{label:top?`${['一','二','三','四'][top-1]}级装配耗时`:'装配耗时',value:fastest?fastest.toFixed(1):'—',unit:fastest?'s':''}],note:'*成功装配次数：成功装配一级/二级/三级/四级难度的次数'};
   }
   const shots=stats.shots.get(robot.id)||0,calibre=robot.role==='hero'||robot.role==='heavy'?'42mm':'17mm';
-  return {robot,score:score(robot),lines:[{label:'总伤害',value:String(Math.round(robot.damage))},{label:'击毁机器人',value:String(robot.kills)},{label:`${calibre}弹丸发弹量`,value:String(shots)},{label:'最高等级',value:`Lv.${stats.levels.get(robot.id)||robot.level}`}],note:'*总伤害：本局对敌方机器人、前哨站与基地造成的攻击伤害'};
+  return {robot,score:score(robot),lines:[{label:'总伤害',value:String(Math.round(robot.damage))},{label:'击毁机器人',value:String(robot.kills)},{label:`${calibre}弹丸发弹量`,value:String(shots)},isLeague(f)?{label:'剩余血量',value:String(Math.ceil(robot.hp))}:{label:'最高等级',value:`Lv.${stats.levels.get(robot.id)||robot.level}`}],note:isLeague(f)?'*总伤害为本局对敌方机器人造成的攻击伤害':'*总伤害：本局对敌方机器人、前哨站与基地造成的攻击伤害'};
 }

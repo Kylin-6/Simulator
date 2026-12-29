@@ -1,0 +1,142 @@
+/* The 16:9 source plate stays centred over the final stadium camera. */
+.cer-victory{--flare:#ff453b;--ink:#76091b;--rim:#ff9983;--light:#ffe6c7;isolation:isolate}
+.cer-victory.blue{--flare:#238aff;--ink:#072975;--rim:#7cdcff;--light:#defaff}
+.cer-victory.draw{--flare:#9577ee;--ink:#342453;--rim:#ceb8ff;--light:#f8f4ff}
+.vic-shade,.vic-clash,.vic-poster,.vic-banner,.vic-glint{position:absolute;inset:0}
+.vic-shade{
+  background:linear-gradient(90deg,#080717f5 0%,#070813b8 34%,#06071738 66%,#05081747),
+    linear-gradient(0deg,#040513d9,transparent 34%,transparent 75%,#090819a6);
+  animation:vic-in .65s 2.97s both
+}
+.vic-clash{
+  background:radial-gradient(ellipse at center,transparent 35%,#05061773 95%);
+  animation:vic-exit .44s 3.14s both
+}
+.vic-frame{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%)}
+.vic-plate,.vic-surge{position:absolute;inset:0;width:100%;height:100%}
+.vic-plate{
+  mask-image:linear-gradient(90deg,transparent,#000 8% 92%,transparent),
+    linear-gradient(transparent,#000 8% 92%,transparent);
+  mask-composite:intersect
+}
+.vic-plate{animation:vic-land 2.75s .49s both}
+.vic-surge{
+  mask-image:radial-gradient(ellipse 50% 63%,transparent 51%,black 66%,transparent 86%);
+  animation:vic-wave 1.46s .54s cubic-bezier(.18,.65,.17,1) both
+}
+/* Only the leftmost quarter of each source contains the unobstructed fire trail. */
+.vic-trail{position:absolute;top:34%;height:32%;width:70%;right:50%;overflow:hidden;
+  transform-origin:100% 50%;mix-blend-mode:screen;
+  mask-image:radial-gradient(ellipse 72% 48% at 60% 50%,#000 22%,transparent 100%),
+    linear-gradient(90deg,transparent,#000 10% 92%,transparent);
+  mask-composite:intersect;
+  animation:vic-pass 1.55s .08s both}
+.vic-trail img{position:absolute;left:0;width:400%;height:350%;top:-106%;max-width:none;filter:brightness(1.65)}
+.vic-trail.reverse{rotate:180deg;animation-delay:.15s}
+.vic-poster{animation:vic-in .22s 3.03s both}
+.vic-next{position:absolute;bottom:5%;right:4%;color:#fff;border:1px solid #ffffff63;background:#0e0b20c9;
+  padding:14px 30px;font:600 26px/1.3 "Microsoft YaHei UI",sans-serif;animation:vic-ready .3s 4.75s both}
+.vic-next:hover,.vic-next:focus-visible{outline:3px solid var(--rim);background:#0f091f}
+.vic-banner{left:50%;transform:skewX(-24deg);background:linear-gradient(115deg,transparent,var(--ink) 80%);animation:vic-in .32s 3.15s both}
+.vic-banner i{position:absolute;height:130%;top:-15%;left:9%;width:54%;
+  background:linear-gradient(175deg,var(--ink),var(--flare) 40%,var(--ink) 89%);
+  box-shadow:inset 2px 0 #fff9,0 0 75px var(--ink);animation:vic-fin .65s 3.12s cubic-bezier(.12,.78,.09,1) both}
+.vic-banner i::before{content:"";position:absolute;inset:0;
+  background:repeating-linear-gradient(90deg,#fff2 0 1px,transparent 1px 8px);mask-image:linear-gradient(160deg,#000,transparent 52%)}
+.vic-banner i:nth-child(2){width:26%;left:65%;animation-delay:3.27s;animation-name:vic-back;
+  background:linear-gradient(158deg,var(--rim),var(--flare) 30%,transparent 85%)}
+.vic-banner i:nth-child(3){left:6.8%;width:1%;background:var(--rim);box-shadow:0 0 25px var(--flare);animation-delay:3.23s}
+.vic-machine{position:absolute;top:50%;left:74%;width:min(56%,1260px);transform:translate(-50%,-50%);
+  animation:vic-machine .72s 3.19s cubic-bezier(.15,.8,.2,1) both}
+.vic-machine:not(:empty)::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse closest-side,var(--light),transparent)}
+.vic-machine img{display:block;width:100%;filter:drop-shadow(4px 18px 20px #05051dc9);animation:vic-in .26s both, vic-drift 19s ease-out both}
+.vic-copy{position:absolute;top:49%;left:8%;transform:translateY(-50%);color:#fff}
+.vic-team{display:flex;align-items:center;gap:20px;font-size:54px;letter-spacing:4px;font-style:italic;
+  text-shadow:0 4px 15px #0009;animation:vic-team .5s 3.45s ease-out both}
+.vic-team b{max-width:795px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vic-title{margin:20px 0 25px;transform:skewX(-11deg);
+  filter:drop-shadow(0 7px 0 var(--ink)) drop-shadow(0 10px 22px #000a)}
+.vic-title strong{display:block;font:1000 184px/1.22 "Source Han Sans SC","Microsoft YaHei UI",sans-serif;
+  color:transparent;background:linear-gradient(177deg,white 34%,var(--light) 67%,var(--rim) 110%);
+  background-clip:text;-webkit-text-stroke:3px #fff9;letter-spacing:4px;
+  animation:vic-slam .49s 3.18s cubic-bezier(.11,.72,.08,1) both}
+.vic-kicker{display:flex;align-items:center;gap:30px;color:var(--light);font:italic 900 53px/1 var(--num);
+  letter-spacing:18px;text-shadow:0 0 25px var(--flare);animation:vic-team .55s 3.41s both}
+.vic-kicker::before,.vic-kicker::after{content:"";height:35px;transform:skewX(-24deg)}
+.vic-kicker::before{width:65px;background:repeating-linear-gradient(90deg,var(--flare) 0 14px,transparent 14px 22px)}
+.vic-kicker::after{flex:1;height:2px;background:linear-gradient(90deg,var(--rim),transparent)}
+.vic-reason{margin-top:66px;display:flex;align-items:center;gap:36px;font-size:33px;letter-spacing:3px;
+  text-shadow:0 2px 6px #000;animation:vic-team .5s 3.79s both}
+.vic-reason .control-score{width:auto;display:flex;gap:20px;font-size:38px;letter-spacing:1px;background:#080a17ac;border:0}
+.vic-glint{top:50%;height:3px;background:linear-gradient(90deg,transparent 12%,var(--rim),white,transparent 85%);
+  box-shadow:0 0 22px var(--rim);opacity:0;animation:vic-glint .68s 3.19s ease-out}
+.draw .vic-banner{display:none}
+.draw .vic-shade{background:radial-gradient(ellipse,#171029eb,#0c071ca6)}
+.draw .vic-copy{left:50%;transform:translate(-50%,-50%)}
+.draw .vic-team,.draw .vic-reason,.draw .vic-kicker{justify-content:center}
+.draw .vic-kicker::before,.draw .vic-kicker::after{width:auto;flex:1;height:2px;background:var(--rim)}
+@keyframes vic-exit{to{opacity:0;transform:scale(1.26)}}
+@keyframes vic-ready{from{visibility:hidden;opacity:0}to{visibility:visible;opacity:1}}
+@keyframes vic-pass{
+  0%{opacity:0;transform:rotate(-16deg) translateX(-77%) scaleY(.4)}
+  16%{opacity:1}
+  36%{transform:rotate(14deg) translateX(5%) scaleY(.88)}
+  62%{opacity:1;transform:rotate(29deg) translateX(60%) scaleY(1.18)}
+  100%{opacity:0;transform:rotate(42deg) translateX(150%) scaleY(.32)}
+}
+@keyframes vic-land{
+  0%{opacity:0;transform:scale(.42)}
+  7%{opacity:1;transform:scale(1.12)}
+  14%{transform:scale(.97)}
+  100%{transform:scale(1.03)}
+}
+@keyframes vic-wave{
+  0%{opacity:0;transform:scale(.4)}
+  15%{opacity:1}
+  100%{opacity:0;transform:scale(1.85)}
+}
+@keyframes vic-in{from{opacity:0}}
+@keyframes vic-fin{from{transform:translateY(110%)}}
+@keyframes vic-back{from{transform:translateY(-110%)}}
+@keyframes vic-machine{from{opacity:0;transform:translate(-19%,-52%) scale(1.25)}}
+@keyframes vic-drift{from{transform:scale(.98)}to{transform:scale(1.08) translateX(-2%)}}
+@keyframes vic-slam{0%{opacity:0;transform:translateX(-220px) scale(1.5)}70%{opacity:1;transform:scale(.97)}}
+@keyframes vic-team{from{opacity:0;transform:translateX(-68px)}}
+@keyframes vic-glint{0%{opacity:0;transform:translateX(-95%) rotate(-9deg)}38%{opacity:1}100%{opacity:0;transform:translateX(95%) rotate(-9deg)}}
+
+/* Keep the firing lane clear. The clip clock and the action share the same playhead. */
+.hl-hud{position:absolute;inset:0;z-index:6;pointer-events:none;color:white;--team:#b4a0ff;
+  --pad:clamp(12px,3vw,64px);font-family:Roboto,"Source Han Sans SC","Microsoft YaHei UI",sans-serif;
+  background:linear-gradient(0deg,#050715a1,transparent 24%,transparent 88%,#05071566)}
+.hl-hud.red{--team:#ff776e}
+.hl-hud.blue{--team:#69c3ff}
+.reel-tag,.reel-caption{position:absolute;left:var(--pad);animation:vic-team .32s ease-out both}
+.reel-tag{top:var(--pad);display:flex;align-items:center;background:#0b0b1cee;
+  font:700 clamp(11px,1vw,20px)/1.1 Bahnschrift,system-ui;letter-spacing:.07em;transform:skewX(-10deg)}
+.reel-tag b,.reel-tag time,.reel-tag span{padding:.5em .84em}
+.reel-tag time{font-variant-numeric:tabular-nums;color:#dcdced;border-left:1px solid #ffffff40}
+.reel-tag b{background:var(--team);color:#080b18;font-weight:900}
+.reel-caption{bottom:var(--pad);font-size:clamp(13px,1.25vw,26px);min-width:14em;max-width:70vw;
+  padding:.5em 1.35em .62em .85em;border-left:.22em solid var(--team);
+  background:linear-gradient(98deg,#060817f5,#09091ecc 83%,transparent)}
+.reel-caption strong{font-size:1.38em;line-height:1.15;font-style:italic}
+.reel-caption b{margin-left:1.2em;color:var(--team);opacity:0;transition:opacity .18s}
+.landed .reel-caption b{opacity:1}
+.reel-caption small{display:block;margin-top:.3em;color:#e7e8f5;font-size:.86em}
+.reel-caption small i{color:var(--team);margin:0 .8em;font-weight:900}
+.reel-track{position:absolute;left:0;right:0;bottom:0;height:2px;background:#ffffff24}
+.reel-track i{display:block;height:100%;background:var(--team);transform:scaleX(var(--progress,0));transform-origin:left}
+.hl-hud .hl-hud-skip{right:var(--pad);bottom:var(--pad)}
+.hl-hud-skip:focus-visible{outline:3px solid #afff00;outline-offset:3px}
+@media(max-height:460px),(max-width:700px){
+  .reel-caption{max-width:calc(100% - 150px);min-width:0;font-size:12px}
+  .reel-caption b{margin-left:.65em}
+  .reel-caption strong{font-size:1.22em}
+}
+@keyframes vic-still{from{visibility:visible}to{visibility:hidden}}
+@media(prefers-reduced-motion:reduce){
+  .cer-victory *,.hl-hud *{animation:none!important;transition:none!important}
+  .cer-victory .vic-clash{animation:vic-still 2s steps(1,end) forwards!important}
+  .cer-victory .vic-poster{animation:vic-ready 2s step-end backwards!important}
+  .cer-victory .vic-trail,.cer-victory .vic-surge{display:none}
+}

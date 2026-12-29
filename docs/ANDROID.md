@@ -4,11 +4,16 @@
 
 1. 只需把 [ARTINX-Soul.apk](../build/android/ARTINX-Soul.apk) 传到安卓手机。在文件管理器中点 APK，按系统提示允许该来源安装应用，然后点「安装」。安装完成后可关闭这个来源的安装权限。
 2. 从桌面打开 ARTINX-Soul，横持手机。包名为 `org.artinx.soul`，最低系统版本为 Android 8.0（API 26），需要支持 WebGL 2 和 WebAssembly 的新版 Android System WebView 以及 OpenGL ES 3.0。最低版本是安装条件，未逐一验证各系统与硬件组合。
-3. 本地测试包 `0.8.9-mobile.34`（版本号 34）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
+3. [联机测试包 0.8.9-mobile.39](../build/android/lan-0.8.9-mobile.39/ARTINX-Soul-mobile.39.apk)（版本号 39）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
+4. 手机可直接选「单人游戏」。双方各有五个机位，点红方或蓝方再选机位。在中央换型号，点队友右侧的调节图标或对手机位可调整阵容。首次加载机库和比赛场地需要读取机体、赛场和材质，请等画面就绪。点击「跳过展示」可直接进入自检。
 
 ## 画质和联机
 
-手机首次运行默认使用流畅画质。设置中的「机器人细节」控制机体内构和线束，「战斗特效」控制烟尘、火花和动态光。两项可以分别调整，下场比赛生效。精简模式保留机械动作、装甲灯、弹道和命中提示。
+手机首次运行默认使用均衡画质、完整机器人细节和丰富战斗特效。已保存的选项会保留。升级后如仍显示流畅或精简，可在「游戏设置」的「画质」页调整。
+
+均衡和高画质按屏幕像素密度绘制比赛，高画质另开抗锯齿。驾驶中不再根据帧率调低分辨率或跳过绘制。手动选择流畅仍可降低分辨率。比赛规则导致的基地受损图传衰减照常生效。
+
+设置中的「机器人细节」控制机体内构和线束，「战斗特效」控制烟尘、火花和动态光。两项可以分别调整，下场比赛生效。精简模式保留机械动作、装甲灯、弹道和命中提示。
 
 进入联机大厅后，点「实时 Ping」查看本机、房主、各玩家、裁判和观众到服务器的往返延迟。服务器每秒发起一次独立的 WebSocket 探测，客户端立即回送。统计包含客户端处理时间。抖动取近 30 秒相邻采样差的绝对值均值，峰值取同一时间段的最高值。4 秒没有有效结果时显示超时。未入座的访客只查看自己的测量和已入席的成员。
 
@@ -28,7 +33,7 @@
 
 ```powershell
 Start-Process emulator.exe -WindowStyle Hidden -ArgumentList '-avd SoulCapture -port 5576 -no-window -no-audio -no-snapshot -no-boot-anim -read-only -gpu host -feature Vulkan -feature VulkanBatchedDescriptorSetUpdate -feature AsyncComposeSupport -cores 8 -memory 4096'
-adb -s emulator-5576 install -r build/android/ARTINX-Soul-mobile.34.apk
+adb -s emulator-5576 install -r build/android/lan-0.8.9-mobile.39/ARTINX-Soul-mobile.39.apk
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1 -Serial emulator-5576
 ```
 
@@ -36,13 +41,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1
 
 在隔离测试设备上用 `adb logcat -s chromium:I` 查看 `SOUL_DRAW`。每五秒统计一次实际提交的 3D 帧，包含帧数、耗时、平均帧率、95 分位帧间隔和超过 100 毫秒的次数。与 SurfaceFlinger 呈现统计分别核对。单机、联机、录屏分别实测，模拟器结果不能代表真机。
 
-进入驾驶后运行 `python -B scripts/android_fps.py -s <设备序列号> --seconds 60`。可用 `--adb` 指定 adb 路径。脚本跳过跨越采样起点的第一个绘制窗口。分别检查提交（`draw`）和呈现（`present`）的五秒最低帧率 `minWindowFps`、不超过 30 帧的窗口数 `windowsAtOrBelow30` 以及呈现帧间隔 `present.p95Ms`。两组计时起点独立。系统未提供该应用的呈现时间时，只报告绘制数据。
+进入驾驶后运行 `python -B scripts/android_fps.py -s <设备序列号> --seconds 60`。可用 `--adb` 指定 adb 路径。脚本跳过跨越采样起点的第一个绘制窗口。分别检查提交（`draw`）和呈现（`present`）的五秒最低帧率 `minWindowFps`、低于 45 帧的窗口数 `windowsBelow45`、不超过 30 帧的窗口数 `windowsAtOrBelow30` 以及呈现帧间隔 `present.p95Ms`。两组计时起点独立。系统未提供该应用的呈现时间时，只报告绘制数据。
 
 真机 WebView 未导出控制台日志时，可加 `--present-only` 单独统计应用图层的呈现时间。界面刷新也会更新该图层。呈现次数不能证明每次都有新的 3D 画面、服务器状态或已生效的驾驶指令。云房间加载服务器提供的页面。要验收下行快照和输入恢复逻辑，必须同时核对房主程序和前端版本。
 
-4. 手机可直接选「单人游戏」。双方各有五个机位，点红方或蓝方再选机位。在中央换型号，点队友右侧的调节图标或对手机位可调整阵容。首次加载机库和比赛场地需要读取机体、赛场和材质，请等画面就绪。点击「跳过展示」可直接进入自检。
+### 跨端联机对照
 
-### 版本更新
+HTTP 局域网房间由 APK 提供页面、模型和贴图，房主处理联机请求。HTTPS 云房则由服务器提供页面。比较卡顿时要分别核对安卓安装版本和房主版本。
+
+在项目根目录执行 `bun scripts/prepare_play.cjs` 后，可用以下命令在 Windows 上复测同一份前端的触屏和桌面布局。每次建立独立的本地房间，红方 3 号驾驶，其余 9 个机位由 AI 接管。脚本使用高画质、完整机体和丰富特效，检查 WebGL 抗锯齿并模拟移动和转向。
+
+```powershell
+$edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+node scripts/lan_fps.cjs $edge touch 60
+node scripts/lan_fps.cjs $edge desktop 60
+```
+
+持续时间按 5 秒的整数倍指定，至少 10 秒。看 `minWindowFps` 和 `windowsBelow45` 判断稳定性，再查 `maxMs`、`over100ms` 和 `staleInputs`。脚本只统计主相机向画布完成的绘制调用。两组都跑在电脑浏览器中，触屏布局的结果不能代替手机实测。
+
+## 版本更新
 
 - [官方下载页](https://snowstain.github.io/Simulator/#download)提供与本次发布配套的安卓安装包。mobile.10 及更早版本请先手动下载新版并覆盖安装一次。旧版更新地址已迁移。请保留应用数据。
 - 从 mobile.11 起，应用启动时在后台从 GitHub Releases 检查版本。检查失败不影响离线游戏，进入云房时还会重试。只在机库主菜单或云房登录页面显示更新提示。选择「下载 APK」，在系统文件选择器中指定位置。应用通过 GitHub Releases 下载，核对 SHA-256、包名和版本号后写入所选文件。用文件管理器打开保存的安装包，在系统中确认更新。

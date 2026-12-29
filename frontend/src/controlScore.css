@@ -10,10 +10,16 @@
 .control-score span{font:600 .8em/1.2 system-ui}
 .bc-clock .control-score{margin-top:3px}
 .operator-board .control-score+.bc-coins{margin-top:3px}
-.vic-reason{text-align:center;white-space:nowrap}
-.vic-reason .control-score{margin:16px auto 0;letter-spacing:normal;font-size:32px}
 .drive-recap .control-score{margin:0 auto 24px;font-size:clamp(16px,2.2vw,24px)}
 .soul-replay .control-score,.watch .control-score{
   position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2;
   font-size:clamp(14px,1.4vw,20px)
 }
+.league-progress{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:16px;font-weight:600;line-height:25px;color:#fff;text-align:center}
+.league-progress.red{--point:#ff8981;--fill:#842b35}
+.league-progress.blue{--point:#79c3ff;--fill:#114e88}
+.league-progress span{position:relative;isolation:isolate;white-space:nowrap;background:#070e18dc;border-bottom:2px solid #75869a}
+.league-progress i{position:absolute;inset:0 auto 0 0;background:var(--fill);z-index:-1}
+.league-progress [data-held=true]{border-color:var(--point)}
+.league-progress [data-contested=true]{color:#ffda82}
+.br-board .league-progress{font-size:20px;line-height:44px;margin:12px}

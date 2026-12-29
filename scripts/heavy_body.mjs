@@ -1,3 +1,4 @@
+import {station} from './m3508_station.mjs';
 import {fixedShoulder} from './heavy_cad.mjs';
 import {feedLengths,feedPoint,H01_BASE,H01_UPPER} from '../frontend/src/heavyFeed.ts';
 import {sm11} from '../frontend/src/sm11.ts';
@@ -52,9 +53,9 @@ function chassis(p){
   const diskRoot=group(tray,-.049,0,0);
   joints.set(diskRoot,'HCFeedDisk');
   disk(tray,carbon,-.049,-.025,0,.078,.005,'y',48);
-  disk(tray,edge,-.049,-.038,0,.021,.020,'y');
+  disk(tray,edge,-.049,-.0375,0,.021,.020,'y');
   const hub=group(tray,-.049,0,0);
-  collar(hub,steel,0,.078,.073,.045,'y');
+  collar(hub,steel,0,.078,.073,.045,'y',16);
   disk(diskRoot,blue,0,0,0,.025,.041,'y');
   for(let i=0;i<6;i++){
     const spoke=group(diskRoot,0,0,0);
@@ -77,37 +78,6 @@ function detector(parent,glow){
   return g;
 }
 
-// One mirrored pair per wheel. Keep the mount on the stationary frame.
-function motorPlate(frame,s){
-  const outline=[[-51,-21],[-38,-21],[-22,-16],[-11,-21],[11,-21],[22,-16],
-    [38,-23],[56,-23],[56,-10],[46,6],[23,14],[11,21],[-11,21],[-23,14],[-47,7],[-51,3]];
-  const path=points=>points.map(([x,y])=>new T.Vector2(x*.001,y*.001));
-  const face=new T.Shape(path(outline));
-  for(const d of [-1,1]){
-    const slot=[[24,6],[35,2],[36,-2],[26,-8],[23,-6],[22,4]];
-    face.holes.push(new T.Path(path(slot.map(([x,y])=>[d*x,y]))));
-  }
-  const panel=new T.ExtrudeGeometry(face,{depth:.006,bevelEnabled:false});
-  mesh(frame,panel,edge,0,0,s*.019-.003);
-  // Raised lands along the upper edges, clear of the two through windows.
-  for(const d of [-1,1]){
-    plate(frame,steel,[[d*.018,.013],[d*.022,.011],[d*.042,.004],[d*.041,.007],[d*.022,.014]],.0016,s*.0226);
-    for(const [x,y] of [[.043,-.001],[.042,-.013]]){
-      disk(frame,steel,d*x,y,s*.0228,.004,.0018,'z',12);
-      disk(frame,black,d*x,y,s*.024,.0026,.002,'z',6);
-    }
-  }
-  disk(frame,blue,0,0,s*.022,.020,.002,'z',32);
-  disk(frame,steel,0,0,s*.023,.013,.003,'z',24);
-  disk(frame,carbon,0,0,s*.0245,.010,.002,'z',24);
-  for(let j=0;j<4;j++){
-    const a=PI/4+j*PI/2,x=.016*cos(a),y=.016*sin(a);
-    disk(frame,alloy,x,y,s*.0235,.0025,.0015,'z',10);
-    disk(frame,black,x,y,s*.0245,.0014,.001,'z',6);
-  }
-  disk(frame,steel,0,0,s*.0155,.006,.003,'z',16);
-}
-
 // Three sectors of the guide tube run between the wheel contact windows.
 function guideBridge(g,angle){
   const sector=group(g,0,0,0);
@@ -124,6 +94,16 @@ function guideBridge(g,angle){
   }
   arc(steel,.02425,.0275,PI/12,.050,.134);
   arc(edge,.0273,.030,PI/18,.042,.138);
+  // Captive idler, at the gap between driven wheels. Keep its inner race
+  // behind the continuous simulator guide sleeve and the axle in both ears.
+  const x=.092-.02287,y=.0454;
+  for(const s of [-1,1]){
+    plate(sector,edge,[[x-.014,.029],[x+.014,.029],[x+.006,.049],[x-.006,.049]],.002,s*.005);
+    disk(sector,alloy,x,y,s*.0065,.003,.001,'z',12);
+  }
+  disk(sector,black,x,y,0,.015,.006,'z',24);
+  disk(sector,steel,x,y,0,.005,.007,'z',20);
+  disk(sector,carbon,x,y,0,.002,.014,'z',12);
 }
 
 function launcher(p){
@@ -152,31 +132,19 @@ function launcher(p){
     frame.clear().add(rotor);
     g.add(frame);
     rotor.clear();
-    const tyre=[[.020,-.013],[.0335,-.013],[.0353,-.0123],[.036,-.0105],
-      [.036,.0105],[.0353,.0123],[.0335,.013],[.020,.013],[.020,-.013]];
-    mesh(rotor,new T.LatheGeometry(tyre.map(a=>new T.Vector2(...a)),32).rotateX(PI/2),urethane,0,0,0);
-    disk(rotor,carbon,0,0,0,.020,.027);
-    for(const s of [-1,1]){
-      disk(rotor,steel,0,0,s*.014,.012,.002,'z',20);
-      // Off-centre hub fasteners make the spin visible without painted stripes.
-      for(let j=0;j<3;j++){
-        const a=j*2*PI/3;
-        disk(rotor,alloy,.016*cos(a),.016*sin(a),s*.014,.0019,.001,'z',8);
-      }
-      motorPlate(frame,s);
-      disk(frame,steel,s*.043,-.001,0,.004,.033,'z',16);
-      disk(frame,edge,s*.042,-.013,0,.005,.033,'z',16);
-      // Front face screws sit on the same radial lines as the fork cheeks.
-      disk(frame,edge,.060,-.016,s*.019,.004,.002,'x',12);
-      disk(frame,alloy,.0615,-.016,s*.019,.0025,.0015,'x',6);
+    // The pair of 4 mm plates bears on the motor flange and the 6805
+    // retainer at ±23.6 mm. The bell sits INSIDE the 304 wheel insert.
+    for(const [part,material] of [[station.plate,edge],[station.cover,steel],
+      [station.stator,black],[station.terminal,carbon]])mesh(frame,part,material,0,0,0);
+    for(const [part,material] of [[station.bell,edge],[station.shaft,steel],
+      [station.insert,alloy],[station.tread,urethane]])mesh(rotor,part,material,0,0,0);
+    collar(frame,steel,-.0201,.0185,.0145,.007,'z',12);
+    collar(rotor,edge,-.0201,.0145,.0125,.007,'z',12);
+    // Cross ties join the two side plates outside the swept tyre.
+    for(const x of [-.043,.042]){
+      disk(frame,steel,x,0,0,.003,.0472,'z',10);
+      for(const sign of [-1,1])disk(frame,black,x,0,sign*.0285,.0036,.0018,'z',6);
     }
-    disk(frame,steel,0,0,.024,.007,.003,'z',16);
-    disk(frame,black,0,0,.026,.0035,.0015,'z',6);
-    disk(frame,carbon,0,0,-.035,.018,.026);
-    disk(frame,edge,0,0,-.049,.015,.003);
-    for(const z of [-.026,-.044])disk(frame,steel,0,0,z,.0185,.002,'z',24);
-    disk(frame,black,0,0,-.051,.010,.002,'z',20);
-    disk(frame,steel,0,0,-.053,.005,.002,'z',12);
   }
   return {detector:detector(g,p.chassis.lamps),ball};
 }
@@ -396,21 +364,41 @@ function redrawArm(p){
 }
 
 function jaws(p){
-  // The folded forearm sweeps the rear 3 mm of the palm. Keep its front
-  // face at X=61 mm and all wrist, slide and fingertip frames unchanged.
-  const palm=p.gripper.children.find(m=>m.position.x===.03&&m.position.y===0&&m.position.z===0);
-  palm.geometry=new RoundedBoxGeometry(.058,.052,.062,3,.006);
-  palm.position.x=.032;
+  // ARTINX front and spare-car photographs. Keep the wrist, opposing
+  // slides and Ø60 contact datum of the interactive rig.
+  const palm=p.gripper,slider=finish(0xaa8056,.28,.58),strap=finish(0xe4ab38,.22,.5);
+  for(const child of [...palm.children])if(!p.jaws.some(j=>j.g===child))palm.remove(child);
+  disk(palm,black,.021,0,0,.024,.031,'x',16);
+  disk(palm,steel,.037,0,0,.022,.004,'x',16);
+  box(palm,carbon,.029,0,0,.019,.125,.026);
+  for(const k of [-1,1]){
+    box(palm,alloy,.032,0,k*.015,.017,.136,.004);
+    box(palm,steel,.04,0,k*.009,.006,.13,.006);
+    box(palm,edge,.031,k*.066,0,.018,.004,.03);
+    box(palm,strap,.051,0,k*.025,.007,.148,.002);
+    for(const side of [-1,1])box(palm,black,.043,side*.072,k*.020,.023,.004,.012);
+  }
+  disk(palm,edge,.044,0,0,.012,.009,'x',12);
+  disk(palm,alloy,.05,0,0,.006,.005,'x',8);
   for(const {g,s} of p.jaws){
-    // Trim the rear of the HTML finger, leaving the front edge and pivot in place.
-    // The exported wrist cheek extends to X=34 mm in the roll frame.
-    const root=g.children.find(m=>m.position.x===.035&&m.position.y===s*.023);
-    root.geometry=new RoundedBoxGeometry(.028,.012,.028,2,.002);
-    root.position.x=.049;
-    // Opposite slide tongues run in separate tracks inside the palm.
-    box(g,root.material,.043,s*.004,s*.006,.012,.028,.008);
-    // The original pad starts at 22 mm. A 6 mm liner contacts the Ø60 waist
-    // at the 100 mm TCP with the finger origins at ±14 mm, between the rails.
+    g.clear();
+    box(g,slider,.05,s*.016,0,.014,.031,.037);
+    for(const y of [.009,.022])for(const z of [-.006,.006])
+      disk(g,black,.058,s*y,z,.0019,.002,'x',6);
+    // Two radiused cheeks around the waist, tied by three through-posts.
+    const cheek=[[41,3],[58,3],[70,13],[80,19],[90,20],[110,20],
+      [120,19],[125,9],[130,10],[130,19],[116,33],[90,38],[60,35],[41,30]];
+    const posts=[[.073,.026],[.105,.029],[.125,.019]];
+    for(const k of [-1,1]){
+      plate(g,alloy,cheek.map(([x,y])=>[x*.001,s*y*.001]),.003,k*.020);
+      box(g,steel,.065,s*.023,k*.016,.019,.012,.005);
+      box(g,black,.051,s*.011,k*.023,.009,.013,.003);
+      for(const [x,y] of posts)
+        disk(g,black,x,s*y,k*.0228,.003,.0026,'z',6);
+    }
+    for(const [x,y] of posts)
+      disk(g,steel,x,s*y,0,.0027,.037,'z',6);
+    box(g,edge,.100,s*.025,0,.022,.006,.037);
     box(g,rubber,.100,s*.019,0,.020,.006,.022);
   }
 }

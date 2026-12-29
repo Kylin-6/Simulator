@@ -1,4 +1,6 @@
-import {balanceDetails} from './balance_drive.mjs';
+import {balanceChains} from './balance_drive.mjs';
+import chassis from './balance_chassis.json' with {type:'json'};
+// node scripts/ground_finish.mjs --balance refreshes both 305 variants only.
 // node scripts/ground_finish.mjs — refresh the three CAD rigs from their tracked
 // exports. build_heavy_concept.mjs applies the same bake to the fourth rig.
 // After changes also bake_robot_lod.ts and refresh robotAssetUrl revisions.
@@ -24,6 +26,7 @@ const finishes=new Map([
   [0x11151b,[0x272629,.86,.015]],[0x0c1013,[0x17171a,.74,.04]],
   [0x947acb,[0x9071b9,.32,.54]], [0x5f508b,[0x624b83,.36,.52]],
   [0xc9ccd2,[0xcccac3,.32,.74]], [0x89909c,[0x86888c,.34,.69]],
+  [0xaa8056,[0xaa8056,.58,.28]], [0xe4ab38,[0xe4ab38,.50,.22]],
   [0xf6bf63,[0xddbb81,.32,.66]], [0xd39544,[0xaf7943,.36,.64]],
   [0x204564,[0x184860,.14,.27]], [0x112136,[0x142538,.22,.25]],
   [0x234967,[0x235272,.18,.32]], [0x63badd,[0x85d6e4,.17,.37]],
@@ -33,7 +36,7 @@ const finishes=new Map([
 
 // Identify whole solids (even across hard-normal seams). Match the exact
 // donor's local dimensions, never delete triangles by a world-space crop.
-function removeProxies(p,ix,omni,drive=false){
+function removeProxies(p,ix,omni){
   const weld=new Map(),parent=[];
   for(let i=0;i<p.length;i+=3){
     const key=p.slice(i,i+3).map(x=>Math.round(x*1e5)).join();
@@ -51,16 +54,6 @@ function removeProxies(p,ix,omni,drive=false){
     const {min,max,ids}=groups.get(r);
     for(let c=0;c<3;c++){min[c]=Math.min(min[c],p[i*3+c]);max[c]=Math.max(max[c],p[i*3+c]);}
     ids.push(i);
-  }
-  if(drive){
-    const legacy=new Set(['161,70,70,12','164,66,66,3','169,21.1,21.1,2','167,34,34,3']);
-    const removed=new Set();
-    for(const {min,max,ids} of groups.values()){
-      const center=max.map((v,k)=>Math.abs(Math.round((v+min[k])*5000)/10));
-      const size=max.map((v,k)=>Math.round((v-min[k])*1e4)/10);
-      if(center[0]===95&&center[1]===265&&legacy.has([center[2],...size].join()))for(const i of ids)removed.add(i);
-    }
-    return ix.filter(i=>!removed.has(i));
   }
   const discard=new Set(['237,6,127','216,160,5.5','60,19,60','42,24,42','34,3,34','155,26,16','35,9,64','50,39,65','90,70,34']);
   const keep=[];
@@ -112,18 +105,22 @@ function occlude(positions,normals,indices,colors){
 function refinish(id,node,material,doc,p,n,c,indices,three,detail){
   const head=node==='GunPitch_CAD'&&(id===305||id===2771);
   const omni=id===2733&&node==='GunPitch_CAD';
-  let ix=head||omni?removeProxies(p,indices,omni):indices;
-  if(id===305&&node==="Chassis_CAD")ix=removeProxies(p,ix,false,true);
+  const links=id===305&&chassis[node];
+  let ix=links?[]:head||omni?removeProxies(p,indices,omni):indices;
   // Recover the hardware budget from tessellated cylinders and sub-mm
   // fasteners. Do this before adding the new cutouts and their hard edges.
-  const error=id===305?(node==='Chassis_CAD'?.0014:.00082):id===2711?.00076:.00048;
+  const error=id===305?.00082:id===2711?.00076:.00048;
   if(ix.length>300){
     const source=Uint32Array.from(ix),pos=Float32Array.from(p);
     const [reduced]=opt.simplify(source,pos,3,0,head?Math.min(error,.00035):error,['ErrorAbsolute','Prune']);
     if(reduced.length)ix=Array.from(reduced);
   }
   const details=detail??dress(id,node,material,doc,three);
-  if(id===305&&material==='MachinedAlloy')details.push(...balanceDetails(node));
+  if(links){
+    cadParts(links,material,details);
+    if(node==='Chassis_CAD'&&material==='MachinedAlloy')details.push(...balanceChains());
+    if(!details.length)throw Error('Missing 305 joint material '+node+' '+material);
+  }
   for(const {g,color} of details){
     const base=p.length/3;
     const pigment=new Color(color).toArray();
@@ -265,10 +262,12 @@ export function bakeGround(input,id,three=false){
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   for(const [id,file] of [[305,'rm27/balance.glb'],[2733,'robot-2733-spec2027.glb'],[2771,'rm27/robot-2771-spec2027.glb']]){
+    if(process.argv.includes('--balance')&&id!==305)continue;
     const path='frontend/public/assets/'+file;
     const src=execFileSync('git',['show','c651a3845dd47783f8f1ed578888cfab9b1176d4:'+path],{maxBuffer:8<<20});
     writeFileSync(path,bakeGround(src,id));
     if(id===2771)writeFileSync('frontend/public/assets/rm27/robot-2771-three.glb',bakeGround(src,id,true));
   }
   await import('./upgrade_sm01.mjs');
+  if(process.argv.includes('--balance'))await import('./balance_three.cjs');
 }

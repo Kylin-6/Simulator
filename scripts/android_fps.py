@@ -18,6 +18,7 @@ def report(draws, times):
             "windows": len(draws),
             "fps": round(1000 * sum(d["frames"] for d in draws) / sum(d["ms"] for d in draws), 2),
             "minWindowFps": min(rates),
+            "windowsBelow45": sum(d["frames"] * 1000 < 45 * d["ms"] for d in draws),
             "windowsAtOrBelow30": sum(d["frames"] * 1000 <= 30 * d["ms"] for d in draws),
             "worstWindowP95Ms": max(d["p95"] for d in draws),
             "over100ms": sum(d["over100"] for d in draws),
@@ -43,6 +44,7 @@ def report(draws, times):
             left = right
         if counts:
             out["present"].update(windows=len(counts), minWindowFps=min(counts) / 5,
+                                  windowsBelow45=sum(count < 225 for count in counts),
                                   windowsAtOrBelow30=sum(count <= 150 for count in counts))
     return out
 

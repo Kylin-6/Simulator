@@ -4,8 +4,8 @@ export type KillCue='first-blood'|'double-kill'|'triple-kill'|'quadra-kill'|'pen
 export const MULTI_KILL_WINDOW_S=10;
 export const KILL_CUES:Record<KillCue,{title:string;subtitle:string;url:string;gain:number;rank:number}>={
   'first-blood':{title:'第一滴血',subtitle:'FIRST BLOOD',url:'/assets/audio/announcer/first-blood.mp3',gain:.9,rank:1},
-  'double-kill':{title:'双杀',subtitle:'DOUBLE KILL',url:'/assets/audio/announcer/double-kill.mp3',gain:1.8,rank:2},
-  'triple-kill':{title:'三杀',subtitle:'TRIPLE KILL',url:'/assets/audio/announcer/triple-kill.mp3',gain:1.,rank:3},
+  'double-kill':{title:'双杀',subtitle:'DOUBLE KILL',url:'/assets/audio/announcer/double-kill-2026.wav',gain:.9,rank:2},
+  'triple-kill':{title:'三杀',subtitle:'TRIPLE KILL',url:'/assets/audio/announcer/triple-kill-2026.wav',gain:.9,rank:3},
   'quadra-kill':{title:'四杀',subtitle:'QUADRA KILL',url:'/assets/audio/announcer/quadra-kill.mp3',gain:1.,rank:4},
   'penta-kill':{title:'五杀',subtitle:'PENTA KILL',url:'/assets/audio/announcer/penta-kill.mp3',gain:1.5,rank:5},
   aced:{title:'团灭',subtitle:'ACE',url:'/assets/audio/announcer/aced.mp3',gain:2.8,rank:6},
@@ -13,6 +13,22 @@ export const KILL_CUES:Record<KillCue,{title:string;subtitle:string;url:string;g
 export interface KillAnnouncement {key:string;cue:KillCue;team:TeamId;killer:string;victim:string;at:number;count:number}
 export interface KillHighlight extends KillAnnouncement {age:number;life:number}
 const multi:Record<number,KillCue>={2:'double-kill',3:'triple-kill',4:'quadra-kill',5:'penta-kill'};
+const killKey=(e:MatchEvent)=>e.id||`${e.tick}:${e.type}:${e.robot}:${e.killer}`;
+
+// Index once in simulation order. Seeking can then skip straight to a frame
+// without losing the first kill in a streak or replaying earlier speech.
+export function replayKillCalls(frames:Frame[],history:MatchEvent[]=[]){
+  const kills=new KillAnnouncer();
+  return frames.map((frame,index)=>{
+    const events=frame.events??[];
+    if(index||!history.length)return kills.advance(frame,events);
+    // A highlight can begin in the middle of a streak. The first snapshot
+    // already includes any deaths on that tick, so fold them into the batch.
+    const prior=history.filter(e=>e.tick<frame.tick&&(e.type==='destroy'||e.type==='respawn'));
+    const calls=kills.advance(frame,prior.concat(events));
+    return calls.filter(call=>events.some(e=>call.key===`${killKey(e)}:${call.cue}`));
+  });
+}
 
 // Uses simulation timestamps, so playback speed never changes the multi-kill window.
 export class KillAnnouncer {
@@ -39,7 +55,7 @@ export class KillAnnouncer {
     const result:KillAnnouncement[]=[];
     for(const e of events){
       if(e.type!=='destroy'&&e.type!=='respawn')continue;
-      const key=e.id||`${e.tick}:${e.type}:${e.robot}:${e.killer}`;
+      const key=killKey(e);
       if(this.seen.has(key))continue;this.seen.add(key);
       const victim=robots.get(e.robot||'');if(!victim||victim.role==='aerial')continue;
       if(e.type==='respawn'){this.alive.set(victim.id,true);this.wiped.delete(victim.team);this.streaks.delete(victim.id);continue;}

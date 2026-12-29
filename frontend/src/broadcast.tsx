@@ -8,10 +8,11 @@ import {InputStrip} from './InputStrip';
 import {touch} from './mobile/device';
 import {memo,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import type {Frame,MatchEvent,Metadata,Robot,TeamId} from './types';
-import {MODE_LABELS,PLAYER_TEAM_NAMES,baseProtected,frameSeason,outpostHolder} from './types';
+import {MODE_LABELS,PLAYER_TEAM_NAMES,baseProtected,frameSeason,isLeague,outpostHolder,RMUL_MAP} from './types';
 import {TEAM_LABEL,TEAMS,other,robotName,type MatchStats} from './matchStats';
 import {clock} from './media';
 import {ControlScore} from './ControlScore';
+import {LeagueHud} from './LeagueHud';
 import {KillAnnouncer,type KillAnnouncement,type KillHighlight} from './killAnnouncements';
 import {fortressCapture,type FortressCapture} from './fortressAlert';
 import {robotBuffs,type BuffChip} from './buffs';
@@ -38,7 +39,7 @@ export class BroadcastDirector{
   private push(c:Omit<Callout,'key'|'at'>,delay=0){this.items.push({...c,key:`${c.kind}-${this.serial++}`,at:performance.now()+delay});if(this.items.length>24)this.items.splice(0,this.items.length-24);}
   active(kind:Callout['kind'],now=performance.now()){return this.items.filter(c=>c.kind===kind&&now>=c.at&&now<c.at+c.life);}
   frame(f:Frame){
-    const last=this.last;this.last=f;if(!last||f.tick<=last.tick||f.status!=='running'&&f.status!=='finished')return;
+    const last=this.last;this.last=f;if(isLeague(f)||!last||f.tick<=last.tick||f.status!=='running'&&f.status!=='finished')return;
     for(const team of TEAMS){
       const was=last.outposts?.[team],now=f.outposts?.[team];
       if(was&&now&&was.hp>0&&now.hp<=0){this.push({kind:'banner',team,life:2600,title:`${TEAM_LABEL[team]}前哨站被摧毁`});if(f.bases[team].hp>0)this.push({kind:'banner',team,life:2600,title:`${TEAM_LABEL[team]}基地无敌解除`},2700);}
@@ -163,8 +164,8 @@ function RobotCard({r,droneHP,image,selected,onSelect,assemblies,metadata,hidden
     {intel&&!operator&&<span className="bc-card-meta bc-intel"><span>♥ {Math.ceil(intel.hp)}</span><span>≡ {intel.ammo??'—'}</span></span>}
     <CardReadout slot={r.slot} hp={hp} hidden={hidden} reported={!!intel} exposure={exposure||0}
       label={operator?(hidden?(intel?Math.ceil(intel.hp):'—'):air?'机库':dead?'阵亡':Math.ceil(r.hp)):air&&player?'指挥手':air&&metadata?.driver?'空中':robotName(r)}
-      level={!operator&&!hidden?r.level||1:undefined} ammo={hidden?intel?.ammo??undefined:r.ammo}
-      stars={!hidden&&(r.role==='engineer'||r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')
+      level={!operator&&!hidden&&metadata?.map!==RMUL_MAP?r.level||1:undefined} ammo={hidden?intel?.ammo??undefined:r.ammo}
+      stars={metadata?.map!==RMUL_MAP&&!hidden&&(r.role==='engineer'||r.role==='heavy'&&r.launcher!=='installed'&&r.launcher!=='fitted')
         ?assemblies.reduce((mask,n,i)=>n?mask|(1<<i):mask,0):undefined}
       flying={fleet?fleet.filter(d=>d.state==='flying').length+'/'+fleet.filter(d=>d.state!=='disabled').length:undefined}
       support={!hidden&&air&&!fleet?!!r.support_active:undefined}
@@ -220,6 +221,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   </div>);
   const image=(r?:Robot)=>r?images[r.id]??images[`${r.model_asset}|${r.team}`]:undefined,find=(id?:string)=>frame.robots.find(r=>r.id===id);
   // RMUC 2027: control positions decide base invulnerability; control degree decides timeouts.
+  const league=isLeague(frame);
   const season=frameSeason(frame),position=(team:TeamId,kind:'outpost'|'base')=>frame.positions?.[`${team}_${kind}`];
   const positionLabel=(team:TeamId)=>{const p=position(team,'outpost');if(!p)return null;const mine=p.controller===team;return <small className={`bc-position ${p.controller}`} title={`前哨控制点：${p.controller==='red'?'红方':'蓝方'}${p.control==='full'?'完全':'临时'}控制`}>{mine?'⚑':'⚐'} {p.control==='full'?'完全':'临时'}{mine?'':'·失守'}</small>;};
   const invulnerable=(team:TeamId)=>baseProtected(frame,team);
@@ -228,7 +230,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   const notice=armor?.center_mm&&armor.selected_at!=null&&armor.fraction!=null&&frame.status==='running'&&
     <ArmorNotice key={armor.selected_at} x={armor.center_mm[0]} y={armor.center_mm[1]} fraction={armor.fraction} age={frame.time-armor.selected_at} level={pilot?frame.radar?.[pilot]?.level:undefined}/>;
   return <Stage className={pilot?'operator-board':''} compactable={!pilot} minHeight={pilot?1020:840}>
-    <div className="bc-top">
+    {league?<LeagueHud frame={frame} round={round} pilot={pilot} names={pilot?PLAYER_TEAM_NAMES:{red:teamName(metadata,'red'),blue:teamName(metadata,'blue')}}/>:<div className="bc-top">
       {TEAMS.map(team=>{const base=frame.bases[team],op=frame.outposts?.[team],t=frame.teams[team] as {rebuild_credits?:number};return <div key={team} className={`bc-side ${team}`}>
         <div className="bc-outpost"><span>前哨站 <i className="bc-tower"/></span><b className={op&&op.hp<=0?'down':`held-${outpostHolder(frame,team)}`} title={outpostHolder(frame,team)===team?undefined:`已被${TEAM_LABEL[outpostHolder(frame,team)]}重建占领`}>{op?Math.ceil(Math.max(0,op.hp)):'—'}</b>{season==='2027'?positionLabel(team):<small title="可用重建次数">⚒ {t.rebuild_credits??0}</small>}</div>
         <div className="bc-team-main">
@@ -248,11 +250,11 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
         <div className="bc-dmg"><span>{damage('red')}</span><small>DAMAGE</small><span>{damage('blue')}</span></div>
         </>}
       </div>
-    </div>
+    </div>}
     {TEAMS.map(team=>{const list=[...frame.robots.filter(r=>r.team===team)].sort((a,b)=>team==='red'?b.slot-a.slot:a.slot-b.slot);return <div key={team} className={`bc-cards ${team}`}>
       {list.map(r=><RobotCard compact={compact} operator={pilot!==null} key={r.id} r={r} droneHP={r.model_slot?frame.robot_models?.[r.model_slot]?.drone?.impact_integrity:undefined} image={image(r)} selected={selected===r.id} onSelect={onSelect} assemblies={stats.teams[team].assemblies} metadata={metadata} hidden={pilot!==null&&pilot!==team} player={r.id===player} radar={radar} pinned={pin===r.id} buffs={pilot&&pilot!==team?[]:robotBuffs(r,frame)}/>)}
     </div>;})}
-    {TEAMS.map(team=><Tickers key={team} frame={frame} team={team}/>)}
+    {!league&&TEAMS.map(team=><Tickers key={team} frame={frame} team={team}/>)}
     <div className="bc-notices" role="status">
       <div className="bc-toasts">{cards}</div>
       {banner&&<div key={banner.key} className={`bc-banner ${banner.team}`}><span>{banner.title}</span></div>}
@@ -260,6 +262,6 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
     <div className="bc-killfeed">{kills.map(k=>{const killer=find(k.killer),victim=find(k.victim);return <div key={k.key} className={`bc-kill ${k.team}`}>
       <span className={`bc-kill-bot ${killer?.team||other(k.team)}`}>{image(killer)&&<img src={image(killer)} alt=""/>}<em>{killer?.slot??'?'}</em></span><b>摧毁</b>
       <span className={`bc-kill-bot ${victim?.team||other(k.team)}`}>{image(victim)&&<img src={image(victim)} alt=""/>}<em>{victim?.slot??'?'}</em></span></div>;})}</div>
-    <div className="bc-mini">{notice}{mapVisible&&<MiniMap frame={frame} selected={selected} team={pilot||undefined} ghosts={pilot?ghosts:undefined} pin={pin} layered={!!pilot}/>}{pilot&&!touch&&<InputStrip/>}</div>    <div className="bc-plate"><span>对抗赛 · 策略联赛</span><b>ROBOMASTER {season}</b></div>
+    <div className="bc-mini">{notice}{mapVisible&&<MiniMap frame={frame} selected={selected} team={pilot||undefined} ghosts={pilot?ghosts:undefined} pin={pin} layered={!!pilot}/>}{pilot&&!touch&&<InputStrip/>}</div>    <div className="bc-plate"><span>{league?'高校联盟赛 · 3V3':'对抗赛 · 策略联赛'}</span><b>ROBOMASTER {season}</b></div>
   </Stage>;
 }
