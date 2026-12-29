@@ -247,6 +247,8 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await sensitivity.press('Home');
     await sensitivity.press('p');
     await page.waitForFunction(()=>!window.soulDiagnostics().paused);
+    // The snapshot can arrive before React closes the previous pause menu.
+    await page.locator('.drive-menu').waitFor({state:'hidden'});
     await page.keyboard.press('p');
     await page.waitForFunction(()=>window.soulDiagnostics().paused);
     assert.equal(await sensitivity.inputValue(),'10');
