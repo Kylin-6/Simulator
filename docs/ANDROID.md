@@ -4,7 +4,7 @@
 
 1. 只需把 [ARTINX-Soul.apk](../build/android/ARTINX-Soul.apk) 传到安卓手机。在文件管理器中点 APK，按系统提示允许该来源安装应用，然后点「安装」。安装完成后可关闭这个来源的安装权限。
 2. 从桌面打开 ARTINX-Soul，横持手机。包名为 `org.artinx.soul`，最低系统版本为 Android 8.0（API 26），需要支持 WebGL 2 和 WebAssembly 的新版 Android System WebView 以及 OpenGL ES 3.0。最低版本是安装条件，未逐一验证各系统与硬件组合。
-3. [联机测试包 0.8.9-mobile.39](../build/android/lan-0.8.9-mobile.39/ARTINX-Soul-mobile.39.apk)（版本号 39）沿用原签名，安装时保留已有数据。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
+3. [联机测试包 0.8.9-mobile.40](../build/android/lan-0.8.9-mobile.40/ARTINX-Soul-mobile.40.apk)（版本号 40）沿用原签名。该包用于复现本地测试，已有更新版本的设备请保留新版。主界面显示基础游戏版本，安卓安装版本可在系统应用信息中查看。公开下载版本以官网为准。
 4. 手机可直接选「单人游戏」。双方各有五个机位，点红方或蓝方再选机位。在中央换型号，点队友右侧的调节图标或对手机位可调整阵容。首次加载机库和比赛场地需要读取机体、赛场和材质，请等画面就绪。点击「跳过展示」可直接进入自检。
 
 ## 画质和联机
@@ -33,7 +33,7 @@
 
 ```powershell
 Start-Process emulator.exe -WindowStyle Hidden -ArgumentList '-avd SoulCapture -port 5576 -no-window -no-audio -no-snapshot -no-boot-anim -read-only -gpu host -feature Vulkan -feature VulkanBatchedDescriptorSetUpdate -feature AsyncComposeSupport -cores 8 -memory 4096'
-adb -s emulator-5576 install -r build/android/lan-0.8.9-mobile.39/ARTINX-Soul-mobile.39.apk
+adb -s emulator-5576 install -r build/android/lan-0.8.9-mobile.40/ARTINX-Soul-mobile.40.apk
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1 -Serial emulator-5576
 ```
 
@@ -42,6 +42,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/android_emulator.ps1
 在隔离测试设备上用 `adb logcat -s chromium:I` 查看 `SOUL_DRAW`。每五秒统计一次实际提交的 3D 帧，包含帧数、耗时、平均帧率、95 分位帧间隔和超过 100 毫秒的次数。与 SurfaceFlinger 呈现统计分别核对。单机、联机、录屏分别实测，模拟器结果不能代表真机。
 
 进入驾驶后运行 `python -B scripts/android_fps.py -s <设备序列号> --seconds 60`。可用 `--adb` 指定 adb 路径。脚本跳过跨越采样起点的第一个绘制窗口。分别检查提交（`draw`）和呈现（`present`）的五秒最低帧率 `minWindowFps`、低于 45 帧的窗口数 `windowsBelow45`、不超过 30 帧的窗口数 `windowsAtOrBelow30` 以及呈现帧间隔 `present.p95Ms`。两组计时起点独立。系统未提供该应用的呈现时间时，只报告绘制数据。
+
+两组数据的 `fiveSecondFps` 按采样顺序列出每个完整窗口的帧率。应用图层的 `maxMs` 记录最长呈现间隔，方便区分连续低帧和偶发卡顿。
 
 真机 WebView 未导出控制台日志时，可加 `--present-only` 单独统计应用图层的呈现时间。界面刷新也会更新该图层。呈现次数不能证明每次都有新的 3D 画面、服务器状态或已生效的驾驶指令。云房间加载服务器提供的页面。要验收下行快照和输入恢复逻辑，必须同时核对房主程序和前端版本。
 

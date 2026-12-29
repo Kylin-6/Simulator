@@ -38,7 +38,8 @@ async function test(){
     const press=name=>page.getByRole('button',{name}).first().click();
     await page.waitForSelector('.bay-modes');
     await page.locator('.bay-loading').waitFor({state:'hidden'});
-    await press('单人游戏');
+    await press('开始游戏');
+    await press('RMUC · 5V5');
     await page.locator('[data-team="red"] [data-slot="4"]').click();
     await press('开始比赛');
     await press('跳过展示');

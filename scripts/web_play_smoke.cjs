@@ -82,7 +82,11 @@ async function check(browser, mobile, portrait=false) {
       assert.equal(await game.evaluate(()=>performance.timeOrigin),identity);
     }
     await snap('menu');
-    await press('单人训练');
+    const start=game.getByRole('button',{name:'开始游戏',exact:true});
+    if(await start.isVisible()){
+      await use(start);
+      await press('RMUC · 5V5');
+    }else await press('单人训练');
     if(current){
       for(const team of ['red','blue']){
         const rail=game.locator('[data-team="'+team+'"]');

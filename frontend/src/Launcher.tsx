@@ -11,7 +11,7 @@ import {useReducedMotion} from './RobotPreview';
 import {Assembly} from './player/Assembly';
 import {formation,leagueCatalog,planKey,savedPlan,playerHardware,roleTitle,type Catalog,type Hardware,type Plan} from './player/formation';
 import {startSeries,type SeriesFormat} from './player/leagueSeries';
-import {CompetitionPicker} from './player/CompetitionPicker';
+import {CompetitionMenu} from './player/CompetitionPicker';
 import {Multiplayer} from './player/Multiplayer';
 import {CrewPicker} from './player/CrewPicker';
 import {saveCrew,savedCrew,type Crew} from './player/crew';
@@ -54,7 +54,7 @@ export function Launcher(){
   const reduced=useReducedMotion();
   const [arrival,setArrival]=useState(()=>entry()==='home'&&!multiplayer&&!reduced);
   const [session,setSession]=useState<Session>(),[error,setError]=useState(''),[pending,setPending]=useState(false);
-  const [reload,setReload]=useState(0),[showIndex,setShowIndex]=useState(0),[dialog,setDialog]=useState<MenuKind>();
+  const [reload,setReload]=useState(0),[showIndex,setShowIndex]=useState(0),[dialog,setDialog]=useState<MenuKind|'competition'>();
   const [sound,setSound]=useState(()=>{try{return localStorage.getItem('soul.player.sound.v1')!=='off';}catch{return true;}});
   const [hud,setHud]=useState(()=>{
     try{const v=Number(localStorage.getItem('soul.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
@@ -116,6 +116,11 @@ export function Launcher(){
     history.replaceState(null,'',location.pathname+location.search+(to==='home'?'':'#'+(to==='seat'?'drive':to)));
   },[audio]);
   const home=useCallback(()=>navigate('home'),[navigate]);
+  function openModes(){
+    if(locked.current)return;
+    home();
+    setDialog('competition');
+  }
   useEffect(()=>{
     try{
       localStorage.setItem('soul.player.sound.v1',sound?'on':'off');
@@ -186,13 +191,13 @@ export function Launcher(){
       if(e.key==='Escape'){
         if(e.isTrusted&&(inspect||route!=='home'))audio.ui('back');
         if(inspect)setInspect(false);
-        else if(route!=='home')navigate('home');
+        else if(route==='seat'){e.preventDefault();openModes();}
       }
       if(inspect)return;
       if(e.key==='Enter'&&!(e.target instanceof HTMLButtonElement)){
         if(e.isTrusted)audio.ui('confirm');
         if(route==='seat')void launch(startSeries(formation(plan,catalog),format));
-        else prepare();
+        else openModes();
       }
       if(route==='home'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
         const step=e.key==='ArrowLeft'?-1:1;
@@ -205,8 +210,8 @@ export function Launcher(){
   });
 
   if(inHistory&&catalog)return <Suspense fallback={<Loading message="打开比赛回放"/>}>
-    {offline?<TrainingHistory onHome={home} onBattle={()=>navigate('seat')} audio={audio} sound={sound}/>:
-      <HistoryPage lan={lan} onHome={home} onBattle={lan?home:()=>navigate('seat')} sound={sound} audio={audio}/>}
+    {offline?<TrainingHistory onHome={home} onBattle={openModes} audio={audio} sound={sound}/>:
+      <HistoryPage lan={lan} onHome={home} onBattle={lan?home:openModes} sound={sound} audio={audio}/>}
   </Suspense>;
   if(session)return <Suspense fallback={<Loading message="正在加载比赛场地" step={1}/>}>
     <PlayerMatch effects={effects} setEffects={setEffects} onMusic={adjustMusic} key={session.connection.matchId} {...session} audio={audio} sound={sound} onSound={toggleSound} hud={hud}
@@ -229,7 +234,9 @@ export function Launcher(){
   const settingsTitle=tr('游戏设置','遊戲設定','Settings','設定');
   const soundTitle=sound?tr('关闭游戏声音','關閉遊戲聲音','Mute','ミュート'):tr('开启游戏声音','開啟遊戲聲音','Unmute','ミュート解除');
   const settingsButton=<button title={settingsTitle} aria-label={settingsTitle} onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>{settingsTitle}</span></button>;
-  const menu=dialog&&<MenuDialog league={activeLeague} kind={dialog} model={wide?model:catalog.models[pilot.lineup[pilot.seat]]} close={()=>setDialog(undefined)}
+  const menu=dialog==='competition'?<CompetitionMenu league={league} close={()=>setDialog(undefined)} choose={value=>{
+    setLeague(value);setDialog(undefined);navigate('seat');
+  }}/>:dialog&&<MenuDialog league={activeLeague} kind={dialog} model={wide?model:catalog.models[pilot.lineup[pilot.seat]]} close={()=>setDialog(undefined)}
     sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud} onMusic={adjustMusic} onLanguage={setLanguage}/>;
   if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
     <LanLobby crew={crew} applyCrew={applyCrew} cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} settings={settingsButton} onHome={home} onHistory={()=>navigate('history')}
@@ -245,8 +252,6 @@ export function Launcher(){
       setPlan({...plan,squads:{...plan.squads,[season]:{...plan.squads[season],[team]:updated}}});
       setShowIndex(0);navigate('seat');
     }}/>;
-  const prepare=()=>navigate('seat');
-
   return <div className={'bay '+(wide?'bay-home':'bay-prepare')+' side-'+team}>
     <Backdrop/>
     {wide&&<Mascot/>}
@@ -255,10 +260,9 @@ export function Launcher(){
     <div className="bay-veil"/>
     <div className="bay-top">
       {wide?<TeamLogo/>:
-        <button className="bay-back" onClick={home}><ArrowLeft size={17}/>{tr('返回首页','返回首頁','Home','ホーム')}</button>}
-      {!wide&&<CompetitionPicker league={league} disabled={pending} onChange={value=>{
-        setPreview(undefined);setEditing(undefined);setError('');setLeague(value);
-      }}/>}
+        <button className="bay-back" onClick={openModes} disabled={pending}>
+          <ArrowLeft size={17}/>{tr('返回模式选择','返回模式選擇','Back to modes','試合形式に戻る')}
+        </button>}
       {!wide&&league&&<select className="competition-picker" aria-label="联盟赛赛制" value={format} disabled={pending}
         onChange={event=>{const value=event.target.value;if(value==='single'||value==='bo2'||value==='bo3')setFormat(value);}}>
         <option value="single">单局</option><option value="bo2">小组 BO2</option><option value="bo3">淘汰 BO3</option>
@@ -275,7 +279,7 @@ export function Launcher(){
         <h1 aria-label="A-SOUL"><Wordmark/></h1>
         <p>{tr('机器人对抗模拟器','機器人對抗模擬器','Robot combat simulator','ロボット対戦シミュレーター')}</p>
       <nav className="bay-modes" aria-label={tr('主菜单','主選單','Main menu','メインメニュー')}>
-        <button className="bay-action" onClick={prepare}><Gamepad2/><strong>{webBuild?tr('单人训练','單人訓練','Practice','練習'):tr('单人游戏','單人遊戲','Single player','シングルプレイ')}</strong><kbd>ENTER</kbd><ArrowRight/></button>
+        <button className="bay-action" aria-haspopup="dialog" onClick={openModes}><Gamepad2/><strong>{tr('开始游戏','開始遊戲','Start game','ゲーム開始')}</strong><kbd aria-hidden="true">ENTER</kbd><ArrowRight/></button>
           {!webBuild&&<button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>}
           {webBuild&&<button className="bay-action bay-network" onClick={()=>location.assign('https://111.170.46.186:62719/')}><Network/><strong>{tr('线上房间','線上房間','Online room','オンライン対戦')}</strong><ArrowRight/></button>}
           {!webBuild&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}

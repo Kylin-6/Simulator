@@ -31,7 +31,8 @@ page.on('websocket',s=>s.on('framereceived',({payload})=>{
 try{
   await page.goto(url);
   await page.waitForSelector('.bay-modes');
-  await click('单人游戏');
+  await click('开始游戏');
+  await click('RMUC · 5V5');
   await page.locator('[data-team="red"] [data-slot="1"]').click();
   await page.locator('[data-model-picker]').selectOption('2712');
   await page.locator('.bay-loading').waitFor({state:'hidden'});

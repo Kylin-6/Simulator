@@ -16,6 +16,7 @@ def report(draws, times):
         rates = [d["fps"] for d in draws]
         out["draw"] = {
             "windows": len(draws),
+            "fiveSecondFps": rates,
             "fps": round(1000 * sum(d["frames"] for d in draws) / sum(d["ms"] for d in draws), 2),
             "minWindowFps": min(rates),
             "windowsBelow45": sum(d["frames"] * 1000 < 45 * d["ms"] for d in draws),
@@ -30,6 +31,7 @@ def report(draws, times):
             "seconds": round(sum(dt)/1000, 2),
             "fps": round(1000*len(dt)/sum(dt), 2),
             "p95Ms": round(dt[math.ceil(len(dt)*.95)-1], 2),
+            "maxMs": round(dt[-1], 2),
             "over100ms": sum(gap > 100 for gap in dt),
         }
         # Fixed wall-clock windows count only new presentations in (start, end].
@@ -44,6 +46,7 @@ def report(draws, times):
             left = right
         if counts:
             out["present"].update(windows=len(counts), minWindowFps=min(counts) / 5,
+                                  fiveSecondFps=[count / 5 for count in counts],
                                   windowsBelow45=sum(count < 225 for count in counts),
                                   windowsAtOrBelow30=sum(count <= 150 for count in counts))
     return out
