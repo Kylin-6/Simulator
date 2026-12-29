@@ -160,7 +160,17 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
   lights.material.metalness=0;
   lights.material.roughness=1;
   const rack=cloneForTeam(launcher);
-  rack.updateMatrixWorld=updateVisibleDart;
+  // Scene updates force every child even when the open rack is at rest.
+  // Cache only the controller-owned subtree, never the moving gate.
+  const parentWorld=new THREE.Matrix4();
+  let dirty=true;
+  rack.updateMatrixWorld=function(force){
+    if(!this.visible){dirty=true;return;}
+    if(!dirty&&this.parent&&parentWorld.equals(this.parent.matrixWorld))return;
+    if(this.parent)parentWorld.copy(this.parent.matrixWorld);
+    THREE.Object3D.prototype.updateMatrixWorld.call(this,force);
+    dirty=false;
+  };
   rack.name='DartLauncher_'+team;
   root.add(rack);
   const sled=rack.getObjectByName('DartCarriage')!;
@@ -188,6 +198,7 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
   const moveLoader=bindDartLoader(rack.getObjectByName('DartAssembly') as THREE.Mesh);
   gate.position.copy(closed);
   rack.visible=false;
+  let resting=false,lastRemaining=-1,lastTarget='';
   function update(frame:Frame,previous:Frame|null,alpha:number,check?:Prematch|null,detailReady=true){
     const state=frame.darts?.[team],target=state?.gate??0;
     // The lineup also reports self_check. Only cycle during the actual
@@ -202,6 +213,17 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
     const t=THREE.MathUtils.clamp(alpha,0,1);
     const time=THREE.MathUtils.lerp(previous?.time??frame.time,frame.time,t);
     const cycle=state?dartLoad(state,time):1;
+    const modelTarget=state?.target??'outpost';
+    const idle=!shot&&cycle===1;
+    if(idle&&resting&&remaining===lastRemaining&&modelTarget===lastTarget){
+      // LOD selection can swap the index even while the mechanism is still.
+      if(detailReady&&rack.visible)moveLoader(1);
+      return;
+    }
+    dirty=true;
+    resting=idle;
+    lastRemaining=remaining;
+    lastTarget=modelTarget;
     const ease=THREE.MathUtils.smoothstep;
     const down=ease(cycle,.31,.51),catching=ease(cycle,.51,.56);
     const transfer=ease(cycle,.56,.71),up=ease(cycle,.71,.88),refill=ease(cycle,.88,1);
@@ -230,7 +252,7 @@ export function createDartStation(team:TeamId,station:THREE.Object3D,launcher:TH
     rear.position.lerpVectors(near,high,feeding?refill:0);
     front.position.lerpVectors(far,near,feeding?refill:0);
     if(detailReady&&rack.visible)moveLoader(1-down+up);
-    for(const round of rounds)selectDartModel(round,state?.target??'outpost');
+    for(const round of rounds)selectDartModel(round,modelTarget);
   }
   return {root,update};
 }

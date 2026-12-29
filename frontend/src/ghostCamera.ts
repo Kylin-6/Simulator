@@ -1,7 +1,10 @@
 import {MathUtils, type Camera} from 'three';
 import type {Court} from './types';
 
-const keys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyE','KeyQ','Space','ShiftLeft','ShiftRight','KeyR']);
+const keys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyF','KeyC','Space','ShiftLeft','ShiftRight','KeyR']);
+export const BROADCAST_FOV=42;
+const sensitivity=.0023;
+const maxMouseDelta=BROADCAST_FOV*Math.PI/360/sensitivity;
 const limit=Math.PI/2-.01;
 
 // Per viewport, never sent as robot input. Keep our own pose so scene refreshes,
@@ -12,11 +15,11 @@ export class GhostCamera {
   private stick=[0,0];
   move(x:number,y:number){this.stick=[x,y];}
   turn(x:number,y:number){
-    this.yaw-=x*.0023;
-    this.pitch=MathUtils.clamp(this.pitch-y*.0023,-limit,limit);
+    this.yaw-=x*sensitivity;
+    this.pitch=MathUtils.clamp(this.pitch-y*sensitivity,-limit,limit);
   }
   center(){this.reset=true;}
-  hold(code:'KeyE'|'KeyQ'|'ShiftLeft',down:boolean){
+  hold(code:'KeyF'|'KeyC'|'ShiftLeft',down:boolean){
     if(down)this.held.add(code);else this.held.delete(code);
   }
   private held=new Set<string>();
@@ -31,21 +34,45 @@ export class GhostCamera {
     GhostCamera.attached.set(canvas,this);
     let dragging=false,active=true;
     const locked=()=>document.pointerLockElement===canvas;
-    const release=()=>{dragging=false;this.held.clear();this.move(0,0);};
+    let previousY=0,pendingY=0,lastTime=-Infinity;
+    const release=()=>{dragging=false;previousY=pendingY=0;this.held.clear();this.move(0,0);};
     const leave=()=>{release();if(locked())document.exitPointerLock();};
-    const down=(ev:PointerEvent)=>{
+    const down=async(ev:PointerEvent)=>{
       if(ev.button!==0)return;
       canvas.focus({preventScroll:true});
       dragging=true;
       // Drag remains usable when the browser declines pointer lock.
       if(!locked()&&canvas.requestPointerLock){
-        try{canvas.requestPointerLock()?.then(()=>{if(!active)leave();}).catch(()=>{});}catch{}
+        try{
+          try{await canvas.requestPointerLock({unadjustedMovement:true});}
+          catch(error){
+            if(!active||document.pointerLockElement||!(error instanceof TypeError||error instanceof DOMException&&error.code===DOMException.NOT_SUPPORTED_ERR))return;
+            await canvas.requestPointerLock();
+          }
+          if(!active)leave();
+        }catch{/* Keep drag controls when lock is denied. */}
       }
     };
     const up=()=>{dragging=false;};
+    const moveEvent=typeof PointerEvent==='undefined'?'mousemove':'pointermove';
     const look=(ev:MouseEvent)=>{
       if(!locked()&&!dragging)return;
-      this.turn(ev.movementX,ev.movementY);
+      if(!locked()){this.turn(ev.movementX,ev.movementY);return;}
+      // Reject lock warps per sample so a coalesced fast sweep still turns fully.
+      const samples=(ev as PointerEvent).getCoalescedEvents?.();
+      for(const sample of samples?.length?samples:[ev]){
+        const {movementX:x,movementY:y}=sample;
+        if(!Number.isFinite(x+y)||Math.max(Math.abs(x),Math.abs(y))>maxMouseDelta)continue;
+        // A vertical spike below the warp limit can still jump nearly 21 degrees.
+        // Confirm abrupt large steps with a neighbouring sample in the same direction.
+        if(ev.timeStamp-lastTime>40)previousY=pendingY=0;
+        lastTime=ev.timeStamp;
+        const continuous=(a:number,b:number)=>a*b>0&&Math.abs(a)<=4*Math.abs(b);
+        if(continuous(pendingY,y))this.turn(0,pendingY);
+        pendingY=Math.abs(y)>maxMouseDelta/6&&!continuous(y,previousY)?y:0;
+        previousY=y;
+        if(!pendingY||x)this.turn(x,pendingY?0:y);
+      }
     };
     const press=(ev:KeyboardEvent)=>{
       if(ev.code==='Escape'){leave();return;}
@@ -61,7 +88,7 @@ export class GhostCamera {
     canvas.addEventListener('blur',release);
     window.addEventListener('pointerup',up);
     window.addEventListener('pointercancel',up);
-    window.addEventListener('mousemove',look);
+    window.addEventListener(moveEvent,look);
     window.addEventListener('keydown',press);
     window.addEventListener('keyup',lift);
     window.addEventListener('blur',leave);
@@ -74,7 +101,7 @@ export class GhostCamera {
       canvas.removeEventListener('blur',release);
       window.removeEventListener('pointerup',up);
       window.removeEventListener('pointercancel',up);
-      window.removeEventListener('mousemove',look);
+      window.removeEventListener(moveEvent,look);
       window.removeEventListener('keydown',press);
       window.removeEventListener('keyup',lift);
       window.removeEventListener('blur',leave);
@@ -90,7 +117,7 @@ export class GhostCamera {
     }
     const h=this.held;
     const f=this.stick[1]+Number(h.has('KeyW'))-Number(h.has('KeyS')),r=this.stick[0]+Number(h.has('KeyD'))-Number(h.has('KeyA'));
-    const v=Number(h.has('KeyE')||h.has('Space'))-Number(h.has('KeyQ'));
+    const v=Number(h.has('KeyF')||h.has('Space'))-Number(h.has('KeyC'));
     const c=Math.cos(this.yaw),s=Math.sin(this.yaw),p=Math.cos(this.pitch);
     const dx=r*c-f*s*p,dz=-r*s-f*c*p,dy=f*Math.sin(this.pitch)+v;
     const speed=h.has('ShiftLeft')||h.has('ShiftRight')?12:4;

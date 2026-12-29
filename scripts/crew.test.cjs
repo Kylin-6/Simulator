@@ -5,13 +5,14 @@ const {trainingSetup}=require('../frontend/src/mobile/training.ts');
 
 const red={team:'red',slot:1,name:'R',crew:{style:'portrait',operator:'mecha',developer:'engineer'}};
 const blue={team:'blue',slot:1,name:'B',crew:{style:'portrait',operator:'console',developer:'stand'}};
+const ai={name:'',style:'portrait',operator:'anonymous',developer:'programmer'};
 const roster=(...players)=>({driver:{players}});
 
 test('award belongs to the unique starting team and slot even when two players share a slot number',()=>{
   const metadata=roster(blue,{...red,slot:2,crew:blue.crew},red);
   assert.deepEqual(awardCrew(metadata,red),{name:'R',...red.crew});
   assert.deepEqual(awardCrew(metadata,blue),{name:'B',...blue.crew});
-  assert.equal(awardCrew(metadata,{team:'blue',slot:2}),undefined);
+  assert.deepEqual(awardCrew(metadata,{team:'blue',slot:2}),ai);
   assert.equal(awardCrew(roster(red,red),red),undefined);
 });
 
@@ -39,5 +40,10 @@ test('offline training records only the human seat',()=>{
   const {metadata}=trainingSetup({...blue,season:'2027',lineup,opponent_lineup:lineup,modes,red_skins:{},blue_skins:{}},
     {seasons:{2027:{slots:[1]}},skins:[]});
   assert.deepEqual(awardCrew(metadata,blue),{name:'本地玩家',...blue.crew});
-  assert.equal(awardCrew(metadata,red),undefined);
+  assert.deepEqual(awardCrew(metadata,red),ai);
+});
+
+test('spectator games show AI artwork on either team',()=>{
+  const metadata={driver:{spectate:true,players:[]}};
+  for(const robot of [red,blue])assert.deepEqual(awardCrew(metadata,robot),ai);
 });

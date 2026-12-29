@@ -1,3 +1,4 @@
+import {bindCameraExtension} from './lobSight';
 import {feedLengths,feedPoint,H01_BASE as BASE,H01_SHOULDER as SHOULDER,H01_UPPER as UPPER,H01_YAW,H01_BAY,heavyRound,hopperRounds} from './heavyFeed';
 import * as THREE from 'three';
 import rm26Assets from './rm26Assets.json';
@@ -378,8 +379,9 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
   const wrist=get('HCWristPitch'),tool=get('HCWristRoll'),pulley=get('HCPulley'),jaws=list('HCJaw',2);
   const launcher=get('HCLauncher'),round=get('HCRound'),spinners=list('HCSpin',3),locks=list('HCLock',3);
   const cameraServo=get('HCCameraServo'),cameraFollower=get('HCCameraFollower'),cameraDeck=get('HCCameraDeck');
-  // Clockwise travel from (-60,-20) via (-52,36) to (20,60) mm.
-  const directTravel=atan2(4,3),lobTravel=atan2(24,7);
+  // Clockwise travel from (-60,-20) via (-52,36) to (36,52) mm.
+  const directTravel=atan2(4,3),lobTravel=Math.PI/2;
+  const extendCamera=bindCameraExtension(cameraDeck);
   const wheels=list('HCWheel',4),axes=spinners.map(s=>s.quaternion.clone()),spin=new THREE.Quaternion();
   const drive=get('HCYawDrive'),chain=yawChain(mount),tray=get('HCFeedTray'),disk=get('HCFeedDisk');
   const guides=[yaw,shoulder,elbow];
@@ -478,6 +480,9 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     cameraServo.rotation.z=-phase.across*directTravel-lob*lobTravel;
     cameraFollower.rotation.z=cameraServo.rotation.z;
     cameraDeck.rotation.z=-cameraServo.rotation.z;
+    // Keep the second pair folded at low elevation. At the 45° ballistic
+    // limit use the full stroke, including clearance for a depressed sight.
+    extendCamera(lob*(.065+.935*clamp(pitch/(PI/4),0,1)));
     // The order changes the underlying work pose on the first fitting
     // tick. Start alignment at the last rendered joints, not the new order.
     if(!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15||!dock||install<=0||install>=1)

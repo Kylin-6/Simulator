@@ -147,17 +147,44 @@ export type GroundPose=ReturnType<ReturnType<typeof bindGroundOptics>['sample']>
 // The HUD rings and shield effects are siblings of the rig, not occluders.
 export function visionObstacles(rigs:Map<string,T.Object3D>,observer:string){
   const ray=new T.Raycaster(),hits:T.Intersection[]=[];
+  const end=new T.Vector3(),label=new T.Vector3();
   const test=(part:T.Object3D)=>{
     if(!hits.length&&part instanceof T.Mesh)part.raycast(ray,hits);
   };
-  return (lens:GroundPose,dx:number,dz:number):NonNullable<VisionPose['blocked']>=>(point,target)=>{
+  return (lens:GroundPose,dx:number,dz:number):NonNullable<VisionPose['blocked']>=>(point,target,visible)=>{
     ray.ray.origin.copy(lens.vision);
-    const d=ray.ray.direction.set(point[0]-dx,point[2],point[1]-dz).sub(lens.vision);
-    ray.far=d.length();
+    end.set(point[0]-dx,point[2],point[1]-dz);
+    const panel=target===undefined?undefined:rigs.get(target);
+    let labelled=false;
+    if(panel){
+      if(!panel.visible)return true;
+      // Match the closest number within one plate width of the physics datum.
+      // Test the rendered surface before sending the physics face to the solver.
+      let nearest=.135;
+      panel.traverseVisible(node=>{
+        if(node instanceof T.Mesh||!node.name.startsWith('ArmorNumber'))return;
+        label.setFromMatrixPosition(node.matrixWorld);
+        const gap=label.distanceTo(end);
+        if(gap<nearest){
+          nearest=gap;
+          labelled=true;
+          ray.ray.direction.copy(label);
+        }
+      });
+      if(labelled){
+        end.copy(ray.ray.direction);
+        if(visible&&!visible([end.x+dx,end.z+dz,end.y]))return true;
+      }
+    }
+    const d=ray.ray.direction.copy(end).sub(lens.vision);
+    const distance=d.length();
     d.normalize();
     hits.length=0;
     for(const [id,rig] of rigs){
-      if(id===observer||id===target)continue;
+      if(id===observer)continue;
+      // Unlabelled panels are baked into the hull. Allow half a plate
+      // height around their datum only for the target mesh.
+      ray.far=distance-(id===target?(labelled?1e-6:.125/2):0);
       rig.traverseVisible(test);
       if(hits.length)return true;
     }

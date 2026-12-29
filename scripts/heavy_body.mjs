@@ -193,7 +193,7 @@ function armSkins(parent){
   panel(1);panel(-1);
 }
 // Equal rockers, in mm relative to each fixed pivot. The moving pins
-// travel from (-60,-20) to (-52,36) for direct fire, then (20,60) for lob.
+// travel from (-60,-20) to (-52,36) for direct fire, then (36,52) before the second stage.
 function quickCamera(qc,joints){
   const x=.113-qc.position.x-vt03Lens[0]*.001,y=.063-vt03Lens[1]*.001;
   // Stagger the front pivot above the rear one. The two rockers can

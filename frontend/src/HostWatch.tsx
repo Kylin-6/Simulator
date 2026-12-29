@@ -27,12 +27,12 @@ export function GhostControls({ready,ghost}:{ready:boolean;ghost:()=>ReturnType<
           <Hold label="复位" tap={()=>ghost()?.center()}/>
         </div>
         <div className="touch-tools">
-          <Hold label="上升" action={down=>ghost()?.hold('KeyE',down)}/>
-          <Hold label="下降" action={down=>ghost()?.hold('KeyQ',down)}/>
+          <Hold label="上升" action={down=>ghost()?.hold('KeyF',down)}/>
+          <Hold label="下降" action={down=>ghost()?.hold('KeyC',down)}/>
         </div>
       </div>}
       {!touch&&<div className="ghost-guide">
-        <b>点击画面</b> 鼠标转向　<b>WASD</b> 穿行　<b>E / Q</b> 升降　<b>Shift</b> 加速　<b>R</b> 复位　<b>Esc</b> 释放鼠标
+        <b>点击画面</b> 鼠标转向　<b>WASD</b> 穿行　<b>F / C</b> 升降　<b>Shift</b> 加速　<b>R</b> 复位　<b>Esc</b> 释放鼠标
       </div>}
   </>;
 }

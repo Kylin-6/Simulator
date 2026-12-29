@@ -36,6 +36,13 @@ export function awardCrew(metadata:Metadata|null,robot:Pick<Robot,'team'|'slot'>
   const players=metadata?.driver?.players;
   if(!Array.isArray(players))return;
   const seats=players.filter(p=>p?.team===robot.team&&p.slot===robot.slot);
+  if(!seats.length){
+    // Spectator games have an empty roster. Treat incomplete records as unknown.
+    if(!players.length&&!metadata?.driver?.spectate)return;
+    if(players.some(p=>!p||!Number.isInteger(p.slot)||(p.team!=='red'&&p.team!=='blue')))return;
+    const ai={style:'portrait',operator:'anonymous',developer:'programmer'} as const;
+    return {name:'',...ai};
+  }
   if(seats.length!==1)return;
   const {name,crew}=seats[0],selection=readCrew(crew);
   if(selection)return {name:typeof name==='string'?name:'',...selection};

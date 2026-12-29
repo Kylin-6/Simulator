@@ -6,7 +6,7 @@ const solids=new Set(['MeasuredField','MeasuredSide','MeasuredKerb','Step27_Powd
 const pivotHeight=.125; // halfway up the 250 mm passage, measured from the wheel contact plane
 const minNear=.0002,margin=.00005;
 type Part={indices:number[];projection:BufferAttribute;hit:number;offset:Vector3};
-type Face={triangle:Triangle;bounds:Box3;part:Part;stamp:number};
+type Face={floor:boolean;triangle:Triangle;bounds:Box3;part:Part;stamp:number};
 
 // Keep the scene, lights, shadow map, depth-tested silhouettes and optical
 // transform intact. Only the colour pass projects the contacted solid from
@@ -81,7 +81,10 @@ export function bindLensClearance(root:Object3D,width:number,depth:number){
       const triangle=new Triangle(vertex(i),vertex(i+1),vertex(i+2));
       if(!triangle.getArea())continue;
       const bounds=new Box3().setFromPoints([triangle.a,triangle.b,triangle.c]);
-      const face={triangle,bounds,part:parts.get(find(id(i)))!,stamp:0};
+      // Only the upward side of a walkable field surface can be exited
+      // from a low suspension pivot. Roof undersides and walls still block.
+      const floor=mesh.material.name==='MeasuredField'&&triangle.getNormal(new Vector3()).y>Math.SQRT1_2;
+      const face={floor,triangle,bounds,part:parts.get(find(id(i)))!,stamp:0};
       for(let z=row(bounds.min.z);z<=row(bounds.max.z);z++)
         for(let x=col(bounds.min.x);x<=col(bounds.max.x);x++)cells[z*cols+x].push(face);
     }
@@ -123,7 +126,9 @@ export function bindLensClearance(root:Object3D,width:number,depth:number){
           triangle.closestPointToPoint(eye,point);
           const d2=point.distanceToSquared(eye);
           distance2=Math.min(distance2,d2);
-          const hit=ray.intersectTriangle(a,b,c,false,point);
+          // A pivot below the deck must not project the deck over a clear eye.
+          // Keep the closest-point guard for lenses touching the surface.
+          const hit=ray.intersectTriangle(a,b,c,face.floor,point);
           const t=hit?point.distanceToSquared(ray.origin):Infinity;
           if(t>length2&&d2>gap*gap)continue;
           const entry=Math.min(length2,t);

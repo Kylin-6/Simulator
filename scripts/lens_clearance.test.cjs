@@ -156,3 +156,19 @@ test('a side contact affects only the wall in a batch and clears on the next fre
   assert.ok(lensProjection.array.every(x=>x===0));
   guard.dispose();
 });
+
+test('305 replay tick 2649: a low chassis pivot exits the STEP slope without lifting it',async()=>{
+  const field=await load(STEP_FIELD),guard=bindLensClearance(field,court.width,court.height);
+  const base=v(3.939992418043108,.3850775505576981,-.030092725372978357);
+  const floor=terrainHeight(court,base.x+court.width/2,base.z+court.height/2);
+  assert.ok(base.y+.125<floor);
+  for(const dx of [-.1,0,.1]){
+    const eye=base.clone().add(v(dx,.52,0));
+    assert.equal(guard(base,eye,64,1278/464,.01),.01);
+    field.traverse(m=>{
+      const projection=m.geometry?.attributes.lensProjection;
+      if(projection)assert.ok(projection.array.every(x=>x===0));
+    });
+  }
+  guard.dispose();
+});

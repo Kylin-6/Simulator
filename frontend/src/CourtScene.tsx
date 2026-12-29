@@ -15,7 +15,7 @@ import {stockMast} from './stockGripper';
 import {ResourceStation} from './ResourceStation';
 import {SupplyTags} from './SupplyTags';
 import {CommandView} from './commandView';
-import {GhostCamera} from './ghostCamera';
+import {BROADCAST_FOV,GhostCamera} from './ghostCamera';
 import {DroneWake} from './droneWake';
 import {HangarDeck,belowDeck,droneEnvelope,droneSeatOffset} from './HangarDeck';
 import {FortressWarning} from './FortressWarning';
@@ -71,7 +71,7 @@ type Controls=React.ElementRef<typeof OrbitControls>;
 const BROADCAST_EYE:[number,number,number]=[0,20.5,21.3],BROADCAST_TARGET:[number,number,number]=[0,0,-1.2];
 // Broadcast uses the 42° lens of the rulebook stream; a pilot gets a 64° field of view
 // (80° read as too wide: the field edge pulled the eye off the crosshair).
-const BROADCAST_FOV=42,FPV_FOV=64;
+const FPV_FOV=64;
 // Ceilings are 15 % higher too: the broadcast preset and the first-person eye both look down on
 // the field from further up.
 const CINEMATIC_EYE=27.6,FOLLOW_EYE=4.4;
@@ -822,7 +822,7 @@ function introCamera(shot:IntroShot,u:number,frame:Frame,camera:THREE.Camera,loo
 }
 function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,driverLens,driverLight}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:SoulAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|PostShot|null;pilot?:string|null;mobile:MobileFrames|null;driverLens?:THREE.Frustum;driverLight?:FieldLight['cues']['uDriverView']}){
   const {camera,gl,size}=useThree(),controls=useRef<Controls>(null),target=useMemo(()=>new THREE.Vector3(),[]);const previousMode=useRef('');
-  const renderSight=useSightRenderer();
+  const renderSight=useSightRenderer(!!pilot);
   const projection=useMemo(()=>new THREE.Matrix4(),[]);
   useEffect(()=>{
     if(!mobile)return;
@@ -1222,7 +1222,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
         camera.updateMatrixWorld();
         driverLens.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       }
-      renderSight(scene as THREE.Scene,camera as THREE.PerspectiveCamera,size.width,size.height,FPV_FOV,mode==='fpv');
+      renderSight(scene as THREE.Scene,camera as THREE.PerspectiveCamera,FPV_FOV,mode==='fpv');
     }
     mobile?.submitted(gl.getContext());
     if(mobile&&!webBuild){

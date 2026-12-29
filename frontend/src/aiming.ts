@@ -185,7 +185,7 @@ export function lockTarget(robot:Robot,robots:Robot[],court:Court,vision:VisionP
     const distance=Math.hypot(point[0]-eye[0],point[1]-eye[1]);
     if(distance>LOCK_RANGE||distance<.05)return false;
     const angle=project(point);
-    if(angle===null||sightBlocked(court,eye,point,0)||sightBlocked(court,muzzle,point,0)||vision.blocked?.(point,id))return false;
+    if(angle===null||sightBlocked(court,eye,point,0)||sightBlocked(court,muzzle,point,0)||vision.blocked?.(point,id,p=>project(p)!==null&&!sightBlocked(court,eye,p,0)))return false;
     hits.push({id,angle,distance,priority,exposure:-1,side,plate:{point,normal,face,width,height}});
     return true;
   };

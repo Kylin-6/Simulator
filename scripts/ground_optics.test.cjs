@@ -49,9 +49,17 @@ test('armour sight follows each dedicated lens joint independently of VT03 and t
 test('only a visible intervening robot mesh masks the target ray',()=>{
   const box=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial());
   box.position.x=2;box.updateMatrixWorld();
-  const rigs=new Map([['red-3',box],['blue-4',box]]);
+  const target=new T.Group(),plate=new T.Mesh(new T.BoxGeometry(.02,.125,.135),box.material);
+  const number=new T.Group();number.name='ArmorNumber_0';
+  number.position.x=3.99;plate.position.x=4;
+  target.add(number,plate);target.updateMatrixWorld();
+  const rigs=new Map([['red-3',box],['blue-4',target]]);
   const blocked=visionObstacles(rigs,'red-3')({vision:v()},14,7.5);
   assert.ok(!blocked([18,7.5,0],'blue-4'));
+  assert.ok(blocked([18,7.5,0],'blue-4',p=>p[0]>=18));
+  target.add(box);
+  assert.ok(blocked([18,7.5,0],'blue-4'));
+  target.remove(box);
   rigs.set('red-4',box);
   assert.ok(blocked([18,7.5,0],'blue-4'));
   assert.ok(!blocked([15,7.5,0],'blue-4'));
@@ -550,6 +558,61 @@ test('both heavy sights seat on the 3x ray and clear the 11 m ground target',asy
         assert.ok(!ray.intersectObjects(solids,false).some(h=>-cam.worldToLocal(h.point).z>cam.near),
           r.model_slot+' blocked at '+[i,j]);
       }
+    }
+  }
+});
+
+test('H01 folded extension clears the whole 3x cone through the flat arc',async()=>{
+  const {bindLobSight,sightSlope}=require('../frontend/src/lobSight.ts');
+  const {lobScope}=require('../frontend/src/scope.ts');
+  const {trainingAim}=require('../frontend/src/mobile/training.ts');
+  const asset=await load('/assets/robot-heavy-concept.glb'),rig=bindHeavyConcept(asset,heavyUnit());
+  const optics=bindGroundOptics(asset),move=bindLobSight(asset,true),get=name=>asset.getObjectByName(name);
+  const r={role:'heavy',alive:true,team:'red',model_slot:2711,x:0,y:0,z:0,vx:0,vy:0,vz:0,
+    arm_mode:'stow',launcher:'fitted',ammo:1,carried_units:0,muzzle_height_m:.64,muzzle_reach_m:.3};
+  const f={time:0,court:{width:28,height:15,terrain:[]}};
+  function pose(pitch,t=1){
+    poseHeavyFrame(rig,f,null,r,r,1,0,pitch,true,undefined,t);
+    return optics.sample(r,0,pitch);
+  }
+  const end=get('HCEndPitch'),drive=get('LiftDrive'),carrier=get('LiftCarrier');
+  for(let i=0;i<=60;i++){
+    pose(Math.PI/4,i/60);
+    close(get('LiftFollower').localToWorld(v(-72,-32,0)),carrier.localToWorld(v(30,17,0)));
+    assert.ok(drive.getWorldPosition(v()).distanceTo(carrier.getWorldPosition(v()))<.080);
+  }
+  // Bound every launcher triangle by the tangent plane below the aperture.
+  // The gun and the last arm segment share a rigid transform.
+  pose(0);asset.updateMatrixWorld(true);
+  const inv=end.matrixWorld.clone().invert(),xy=[],p=v();
+  rig.launcher.traverseVisible(o=>{
+    if(!o.isMesh)return;
+    const m=inv.clone().multiply(o.matrixWorld),a=o.geometry.attributes.position;
+    for(let i=0;i<a.count;i++){p.fromBufferAttribute(a,i).applyMatrix4(m);xy.push(p.x,p.y);}
+  });
+  assert.ok(xy.length>0);
+  let margin=Infinity;
+  for(let i=-60;i<=180;i++){
+    const pitch=i*Math.PI/720,eye=end.worldToLocal(pose(pitch).position.clone());
+    const angle=pitch+.26+Math.atan(sightSlope/lobScope.zoom),c=Math.cos(angle),s=Math.sin(angle);
+    for(let j=0;j<xy.length;j+=2)
+      margin=Math.min(margin,(eye.y-xy[j+1])*c+(eye.x-xy[j])*s);
+  }
+  assert.ok(margin>.002,'lower rim clearance in m: '+margin);
+  const camera=new T.PerspectiveCamera(64,1.85,groundNear(r),160),ray=new T.Raycaster();
+  const rad=sightSlope/lobScope.zoom/Math.tan(camera.fov*Math.PI/360);
+  for(const d of [3,5,8,11,14,16,18,19,20,20.5]){
+    const {pitch}=trainingAim(f,r,[d,0,0]),view=pose(pitch);
+    const scope={yaw:0,pitch:Math.atan2(-view.position.y,d-view.position.x)};
+    move(1,scope);asset.updateMatrixWorld(true);
+    rideLens(camera,view,scope,true);camera.updateMatrixWorld(true);
+    const parts=[];
+    asset.traverseVisible(o=>{if(o.isMesh&&!['SightRearGlass','SightFrontGlass'].includes(o.name))parts.push(o);});
+    for(let i=0;i<=16;i++){
+      const a=i*Math.PI/8,radius=i?rad:0;
+      ray.setFromCamera(new T.Vector2(radius*Math.sin(a)/camera.aspect,radius*Math.cos(a)),camera);
+      const hit=ray.intersectObjects(parts,false).find(h=>-camera.worldToLocal(h.point).z>camera.near);
+      assert.ok(!hit,d+' m: '+hit?.object.name);
     }
   }
 });

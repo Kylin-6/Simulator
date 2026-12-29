@@ -49,6 +49,13 @@ test('the lighter launcher keeps its mounting envelope and violet hardware separ
     assert.ok(!paint.has('149,23,1')&&!paint.has('93,36,7'));
   }
   const body=model.getObjectByName('DartAssembly').geometry;
+  // The loader updates XYZ triples directly, with no stride or normalization.
+  for(const attr of [body.attributes.position,body.attributes.normal]){
+    assert.ok(attr.isBufferAttribute&&attr.array instanceof Float32Array);
+    assert.equal(attr.itemSize,3);
+    assert.equal(attr.normalized,false);
+    assert.equal(attr.count,43105);
+  }
   // The original rack alone drew 40,734 triangles. Keep the extremities
   // and platform datum of that export even when re-baking its profiles.
   assert.ok(body.index.count/3<=24032);
@@ -644,6 +651,33 @@ test('the raised feeder lowers only after launch, catches both hooks and refills
     }
     assert.notEqual(body.geometry.attributes.position,authored);
   }
+});
+
+test('open idle rack reuses transforms until a seek, target change or parent move',async()=>{
+  const [station,model]=await Promise.all([load(STATION_ASSET),load(DART_ASSET)]);
+  const bay=createDartStation('red',station,model,court);
+  const sled=bay.root.getObjectByName('DartCarriage');
+  const original=sled.updateMatrixWorld;
+  let calls=0;
+  sled.updateMatrixWorld=function(force){calls++;original.call(this,force);};
+  function sample(remaining,target='fixed'){
+    bay.update({time:260,darts:{red:{remaining,target,gate:1,flights:[]}}},null,1);
+    bay.root.updateMatrixWorld(true);
+  }
+  sample(0);
+  const empty=sled.matrixWorld.clone();
+  for(let i=0;i<120;i++)sample(0);
+  assert.equal(calls,1);
+  sample(2);
+  assert.ok(!empty.equals(sled.matrixWorld));
+  sample(2,'terminal_moving');
+  assert.equal(calls,3);
+  bay.root.position.x+=1;
+  sample(2,'terminal_moving');
+  assert.equal(calls,4);
+  const actual=sled.matrixWorld.clone();
+  sled.updateWorldMatrix(true,false);
+  assert.ok(actual.equals(sled.matrixWorld));
 });
 
 test('closed launchers and idle flights skip descendants and catch up on the first visible frame',async()=>{

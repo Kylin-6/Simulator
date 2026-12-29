@@ -19,8 +19,8 @@
    touching what the camera sees. */
 .viewport.pilot-team-red::after,.viewport.pilot-team-blue::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
   background:radial-gradient(120% 90% at 50% 50%,transparent 62%,color-mix(in srgb,var(--hud-accent) 16%,transparent) 100%)}
-/* Death holds the pose and greys the field; the HUD keeps its colours, like the referee view. */
-.viewport.pilot-dead canvas{filter:grayscale(1) brightness(.72) contrast(1.06)}
+/* Keep the dark stands above black after dimming. Only the field loses colour. */
+.viewport.pilot-dead canvas{filter:grayscale(1) brightness(.92) contrast(.88)}
 .viewport.pilot-dead .pilot-vitals{opacity:.45}
 .viewport.prematch .viewport-bottom,
 .viewport.prematch .fullscreen-toggle{display:none}

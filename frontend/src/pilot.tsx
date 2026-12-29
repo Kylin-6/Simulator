@@ -1155,7 +1155,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
           // lets the slope turn the chassis during long P/Q movements.
           parkingHeading.current??=pose.heading;
           action.heading=parkingHeading.current;
-        }else parkingHeading.current=undefined;
+        }
         if(working&&core&&core.stage==='inserting'){
           const index=selectedCore.current;
           const selected=core.cores.find(c=>c.core===index);
@@ -1206,6 +1206,13 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         if(robot.dual_cargo&&unitsOnBoard(robot)>=4)heavyHold.current.pick=false;
         const grabbing=!!robot.unit_pickup;
         if(heavyHold.current.pick&&!robot.weak&&(grabbing||inPlace)&&Math.hypot(robot.vx||0,robot.vy||0)<1.4)action.pick_unit=true;
+        const picking=robot.unit_pickup?.stage!=='carrying'&&(action.pick_unit||grabbing);
+        if(picking&&!working){
+          parkingHeading.current??=pose.heading;
+          action.heading=parkingHeading.current;
+          delete action.heavy_follow;
+          delete action.yaw_rate;
+        }else if(!working)parkingHeading.current=undefined;
         const grab=robot.unit_pickup;
         if(!grab&&heavyHold.current.pick&&!robot.weak){
           // Holding I while still lining up: keep the park vector on screen instead of dropping

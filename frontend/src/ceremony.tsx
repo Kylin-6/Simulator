@@ -5,8 +5,8 @@ import {ControlScore} from './ControlScore';
 import {TEAM_LABEL,TEAMS,nickname,robotName,verdict,type MatchStats,type Mvp} from './matchStats';
 import {ROLE_NAMES} from './types';
 import {clipClock,clipRole,clipStar,type HighlightClip} from './highlights';
-import {awardCrew,type Character} from './player/crew';
-import {CrewArt,characterName} from './player/CrewArt';
+import {awardCrew} from './player/crew';
+import {CrewArt,characterName,type AwardCharacter} from './player/CrewArt';
 import {Stage,TeamCrest,teamName} from './broadcast';
 import {LineupIntro} from './LineupIntro';
 import type {IntroCut} from './intro';
@@ -287,7 +287,7 @@ export function Highlights({clips,frame,metadata,images,onDone}:{clips:Highlight
   </Stage>;
 }
 
-function AwardPortrait({role,character,name}:{role:string;character?:Character;name?:string}){
+function AwardPortrait({role,character,name}:{role:string;character?:AwardCharacter;name?:string}){
   if(character)return <figure className="award-portrait" aria-label={role+' · '+characterName(character)}>
     <div className="award-art"><CrewArt character={character}/></div>
     <figcaption>{role}<small title={name}>{name||characterName(character)}</small></figcaption>

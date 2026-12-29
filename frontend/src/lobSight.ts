@@ -59,6 +59,65 @@ function casting(parent:T.Object3D){
   return {box,rail,pin,servo,lens,finish};
 }
 
+// The first parallelogram still carries the exchange deck. This second one
+// folds back along it, so the camera keeps both original non-lob datums.
+export function bindCameraExtension(deck:T.Object3D){
+  const dx=-72,dy=-32,span=30,rise=17;
+  const travel=Math.atan2(dy,dx)+2*Math.PI-Math.acos(64/Math.hypot(dx,dy));
+  let base=deck.getObjectByName('LobLift');
+  if(!base){
+    const camera=deck.getObjectByName('VT03')!;
+    base=joint(deck,'LobLift');
+    base.scale.setScalar(.001);
+    const rear=joint(base,'LiftDrive',76,48),front=joint(base,'LiftFollower',76+span,48+rise);
+    const carrier=joint(rear,'LiftCarrier',dx,dy);
+    const seat=joint(carrier,'LiftSeat',-4,-16);
+    seat.scale.setScalar(1000);
+    seat.add(camera);
+    const fixed=casting(base),moving=casting(carrier);
+    for(const s of sides){
+      fixed.pin(alloy,24,24,38*s,3,18);
+      fixed.rail(graphite,24,24,76,48,46*s,12,4);
+      if(s>0)fixed.rail(graphite,76,48,76+span,48+rise,46*s,12,4);
+      fixed.pin(alloy,24,14,38*s,2.5,18);
+      fixed.rail(alloy,24,14,76,48,46*s,6,4);
+      moving.rail(graphite,0,0,span,rise,36*s,10,4);
+      for(const x of [0,span]){
+        const y=x?rise:0;
+        moving.rail(alloy,x,y,x,-10,36*s,9,4);
+        moving.box(alloy,x,-10,32*s,9,4,10);
+      }
+    }
+    // The two rockers overlap in side view at both stops. Put their pins
+    // on opposite sides, each with a pair of short cheeks on the same axle.
+    for(const arm of [rear,front]){
+      const bar=casting(arm),s=arm===rear?-1:1;
+      for(const z of [51,57]){
+        bar.rail(blue,0,0,dx,dy,z*s,13,4.4);
+        bar.pin(blue,0,0,z*s,6.5,4.4);
+        bar.pin(blue,dx,dy,z*s,6.5,4.4);
+      }
+      for(const x of [0,dx]){
+        const y=x?dy:0,inner=x?34:44;
+        bar.pin(alloy,x,y,s*(inner+61)/2,3,61-inner);
+        bar.pin(graphite,x,y,s*60,4.5,2);
+      }
+      bar.finish();
+    }
+    fixed.servo(76,48,-64);
+    fixed.rail(alloy,76,48,85,39,-46,6,4);
+    fixed.box(alloy,85,39,-54,5,5,20);
+    fixed.rail(alloy,78,46,85,39,-64,5,3);
+    fixed.finish();moving.finish();
+  }
+  const drive=base.getObjectByName('LiftDrive')!,follower=base.getObjectByName('LiftFollower')!;
+  const carrier=base.getObjectByName('LiftCarrier')!;
+  return (t:number)=>{
+    drive.rotation.z=follower.rotation.z=-travel*t;
+    carrier.rotation.z=travel*t;
+  };
+}
+
 function tandem(base:T.Group){
   // The two fixed pivots are staggered by (12,-9). Both arms turn by
   // the same angle and the carrier cancels their rotation at the rear pin.

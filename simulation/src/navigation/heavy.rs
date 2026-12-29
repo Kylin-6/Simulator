@@ -30,6 +30,7 @@ pub(super) struct Heavy {
     nav: Nav,
     clear_base: bool,
     clear_plinth: bool,
+    single_exit_until: Option<f64>,
     tried: bool,
     grabbing: bool,
     carry: usize,
@@ -404,6 +405,21 @@ impl View<'_> {
             self.state.clear_base = true;
         }
         let h = angle(dir);
+        // Let the gripper retract at the level-two heading, then clear
+        // the fixture diagonally before handing control back to navigation.
+        if !self.dual && self.count == 0 && self.core["stage"] == "complete"
+            && self.core["difficulty"] == 2 && dist(self.p, self.center) < 1.4
+        {
+            if n(&self.core["repeat_cooldown_s"]) > 1. {
+                let mut out = brake(angle(scale(self.y, -1.)));
+                out["_busy"] = json!(true);
+                return out;
+            }
+            if self.t < *self.state.single_exit_until.get_or_insert(self.t + 1.5) {
+                let exit = plus(scale(dir, 0.8), 0.6, [dir[1], -dir[0]]);
+                return json!({"move":exit,"heading":h,"power":200,"_busy":true});
+            }
+        }
         let s = &mut self.state;
         let grabbing = !self.r["unit_pickup"].is_null();
         if s.grabbing && !grabbing && self.count <= s.carry && self.t >= s.retry {

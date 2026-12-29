@@ -41,6 +41,20 @@ const axis=new THREE.Vector3(.0199733594,0,.999800513).normalize();
 const horizontal=new THREE.Vector3(axis.z,0,-axis.x);
 export const trayTravel=horizontal.clone().multiplyScalar(-.06104).setY(.99813).multiplyScalar(.14283245);
 
+// Premerge uploads across short gaps in the fixed frame (indices in vertices).
+function uploadSpans(groups:number[][]){
+  const spans:{start:number;end:number}[]=[];
+  for(const runs of groups)for(let i=0;i<runs.length;i+=2)spans.push({start:runs[i],end:runs[i+1]});
+  const merged:typeof spans=[];
+  for(const span of spans.sort((a,b)=>a.start-b.start)){
+    const last=merged.at(-1);
+    if(last&&span.start-last.end<=64)last.end=Math.max(last.end,span.end);
+    else merged.push(span);
+  }
+  return merged;
+}
+const positions=uploadSpans([tray,motor,...arms]),normals=uploadSpans(arms);
+
 // Bind after the LOD baker's indices have been looked up against the static
 // source. Both teams share the index buffers, never their animated vertices.
 export function bindDartLoader(mesh:THREE.Mesh){
@@ -54,10 +68,14 @@ export function bindDartLoader(mesh:THREE.Mesh){
   g.setAttribute('normal',normal);
   g.boundingSphere=source.boundingSphere;
   g.boundingBox=source.boundingBox;
-  const a=new THREE.Vector3(),b=new THREE.Vector3(),offset=new THREE.Vector3(),hub=new THREE.Vector3();
+  // The exported positions and normals are tightly packed float triples.
+  const src=p.array,dst=position.array,srcN=n.array,dstN=normal.array;
+  const offset=new THREE.Vector3(),hub=new THREE.Vector3();
   const pivot=new THREE.Vector3(),rotation=new THREE.Quaternion();
   function pose(runs:number[],shift?:THREE.Vector3,pin?:number[],angle=0){
     if(pin)rotation.setFromAxisAngle(axis,angle);
+    const dx=shift?.x??0,dy=shift?.y??0,dz=shift?.z??0;
+    const qx=rotation.x,qz=rotation.z,qw=rotation.w;
     for(let r=0;r<runs.length;r+=2){
       const start=runs[r],end=runs[r+1];
       if(pin){
@@ -65,18 +83,29 @@ export function bindDartLoader(mesh:THREE.Mesh){
         pivot.copy(horizontal).multiplyScalar(pin[0]+(front?.00167:0));
         pivot.y=pin[1]+(front?.00111:0);
       }
-      for(let i=start;i<end;i++){
-        a.fromBufferAttribute(p,i);
-        if(pin){
-          a.sub(pivot).applyQuaternion(rotation).add(pivot);
-          b.fromBufferAttribute(n,i).applyQuaternion(rotation);
-          normal.setXYZ(i,b.x,b.y,b.z);
+      if(!pin){
+        for(let i=start*3;i<end*3;i+=3){
+          dst[i]=src[i]+dx;
+          dst[i+1]=src[i+1]+dy;
+          dst[i+2]=src[i+2]+dz;
         }
-        if(shift)a.add(shift);
-        position.setXYZ(i,a.x,a.y,a.z);
+        continue;
       }
-      position.addUpdateRange(3*start,3*(end-start));
-      if(pin)normal.addUpdateRange(3*start,3*(end-start));
+      // Same operation order as Vector3.applyQuaternion. The hinge axis
+      // has no Y component. Normals rotate about the origin, without shift.
+      const px=pivot.x,py=pivot.y,pz=pivot.z;
+      for(let i=start*3;i<end*3;i+=3){
+        const x=src[i]-px,y=src[i+1]-py,z=src[i+2]-pz;
+        const tx=-2*qz*y,ty=2*(qz*x-qx*z),tz=2*qx*y;
+        dst[i]=x+qw*tx-qz*ty+px+dx;
+        dst[i+1]=y+qw*ty+qz*tx-qx*tz+py+dy;
+        dst[i+2]=z+qw*tz+qx*ty+pz+dz;
+        const nx=srcN[i],ny=srcN[i+1],nz=srcN[i+2];
+        const ux=-2*qz*ny,uy=2*(qz*nx-qx*nz),uz=2*qx*ny;
+        dstN[i]=nx+qw*ux-qz*uy;
+        dstN[i+1]=ny+qw*uy+qz*ux-qx*uz;
+        dstN[i+2]=nz+qw*uz+qx*uy;
+      }
     }
   }
   let last=-1;
@@ -96,6 +125,8 @@ export function bindDartLoader(mesh:THREE.Mesh){
     pose(tray,offset);
     pose(motor,hub);
     for(let i=0;i<arms.length;i++)pose(arms[i],i<2?hub:i<4?undefined:offset,pins[i],sample(i+2));
+    for(const {start,end} of positions)position.addUpdateRange(3*start,3*(end-start));
+    for(const {start,end} of normals)normal.addUpdateRange(3*start,3*(end-start));
     position.needsUpdate=normal.needsUpdate=true;
   };
 }

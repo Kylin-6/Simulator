@@ -18,6 +18,7 @@ import '../intro.css';
 import '../broadcast.css';
 import {PlayerCockpit} from '../pilot';
 import {OperatorJournal,OperatorLog} from '../OperatorHud';
+import {WatchWheel} from './WatchWheel';
 import {GhostControls,views} from '../HostWatch';
 import {GhostCamera} from '../ghostCamera';
 import {SpectatorCockpit} from '../pilot';
@@ -326,7 +327,13 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
         </>}
         <BroadcastHud fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
           images={images} selected={selected} onSelect={id=>{setFocus(id);setCamera(config.spectate?'fpv':'follow');}} round={round}/>
-        <div className="drive-watch">
+        {config.spectate&&!touch?<WatchWheel canvas={canvas} mode={camera} actions={[
+          ...views.map(([id,label])=>({label,current:camera===id,run:()=>setCamera(id)})),
+          {label:'观战目标',options:frame.robots.map(r=>({label:teamTitle(r.team)+' '+r.slot+' 号'+roleTitle(r),current:r.id===target?.id,run:()=>{setFocus(r.id);setCamera('fpv');}}))},
+          ...(air?[{label:'机库云台',options:sideNames.map((label,i)=>({label,current:i===side,run:()=>{gimbal.current.side=i;setSide(i);}}))}]:[]),
+          {label:paused?'继续比赛':'暂停',run:()=>menu(!paused)},
+          {label:'结束观战',options:[{label:'确认结束观战',run:stop}]}
+        ]}/>:<div className="drive-watch">
           <button onClick={()=>menu(!paused)}>{paused?tr('继续比赛','繼續比賽','Resume','試合再開'):tr('暂停','暫停','Pause','一時停止')}</button>
           {config.spectate?<>{views.map(([id,title])=><button key={id} aria-pressed={camera===id} onClick={()=>setCamera(id)}>{title}</button>)}
       <select aria-label="观战目标" value={target?.id} onChange={e=>{setFocus(e.target.value);setCamera('fpv');e.currentTarget.blur();}}>
@@ -340,7 +347,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
           <button aria-pressed={camera==='top'} onClick={()=>setCamera('top')}>俯视</button>
           <button aria-pressed={camera==='follow'} onClick={()=>setCamera('follow')}>跟随</button></>}
           {config.spectate?<button onClick={stop}>结束观战</button>:<button onClick={returnToSeat}>{!touch&&'P '}返回{commander?tr('指挥','指揮','Command','指揮'):tr('驾驶','駕駛','Pilot','操縦')}</button>}
-        </div>
+        </div>}
       </>}
       {drawn&&commander&&!stage&&!watching&&<>
         <CommanderStation gimbal={gimbal.current} mouseScale={sensitivity.scale} frame={frame} hangar={robot} events={allEvents.current} matchId={connection.matchId}

@@ -1,7 +1,8 @@
 import {gameUrl} from '../mobile/device';
 import {characterNames,type Character} from './crew';
 
-export function characterName(id:Character){return characterNames[id];}
-export function CrewArt({character}:{character:Character}){
-  return <img src={gameUrl(character==='mecha'?'/assets/crew/mecha.png':'/assets/crew/'+character+'.webp')} alt={characterName(character)} draggable={false}/>;
+export type AwardCharacter=Character|'anonymous';
+export function characterName(id:AwardCharacter){return id==='anonymous'?'AI':characterNames[id];}
+export function CrewArt({character}:{character:AwardCharacter}){
+  return <img src={gameUrl(character==='anonymous'?'/assets/crew/anonymous.png':character==='mecha'?'/assets/crew/mecha.png':'/assets/crew/'+character+'.webp')} alt={characterName(character)} draggable={false}/>;
 }
