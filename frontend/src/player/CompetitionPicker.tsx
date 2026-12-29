@@ -16,19 +16,24 @@ export function CompetitionMenu({league,close,choose}:{league:boolean;close:()=>
     initial.current?.focus();
     return()=>el.close();
   },[]);
+  function dismiss(){
+    dialog.current!.close();
+    close();
+  }
   return <dialog className="bay-dialog" ref={dialog} aria-labelledby="competition-title"
-    onCancel={event=>{event.preventDefault();close();}} onClick={event=>{if(event.target===dialog.current)close();}}>
+    onCancel={event=>{event.preventDefault();dismiss();}} onClick={event=>{if(event.target===dialog.current)dismiss();}}>
     <div>
       <div className="bay-dialog-head">
         <div><div className="bay-overline"><i/>ROBOMASTER 2027</div>
           <h2 id="competition-title">{tr('选择比赛模式','選擇比賽模式','Choose a mode','試合形式を選択')}</h2></div>
-        <button aria-label={tr('返回首页','返回首頁','Home','ホーム')} onClick={close}><X size={19}/></button>
+        <button aria-label={tr('返回首页','返回首頁','Home','ホーム')} onClick={dismiss}><X size={19}/></button>
       </div>
       <div className="competition-options" onKeyDown={event=>{
         if(event.repeat&&event.key==='Enter')event.preventDefault();
-        if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+        const first=event.key==='ArrowLeft'||event.key==='ArrowUp';
+        if(!first&&event.key!=='ArrowRight'&&event.key!=='ArrowDown')return;
         event.preventDefault();
-        event.currentTarget.querySelectorAll('button')[event.key==='ArrowLeft'?0:1].focus();
+        event.currentTarget.querySelectorAll('button')[first?0:1].focus();
       }}>
         {competitions.map(({map,code,size,title})=>
           <button key={map} ref={league===(map===RMUL_MAP)?initial:undefined} data-sound="confirm"

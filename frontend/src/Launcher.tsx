@@ -55,6 +55,7 @@ export function Launcher(){
   const [arrival,setArrival]=useState(()=>entry()==='home'&&!multiplayer&&!reduced);
   const [session,setSession]=useState<Session>(),[error,setError]=useState(''),[pending,setPending]=useState(false);
   const [reload,setReload]=useState(0),[showIndex,setShowIndex]=useState(0),[dialog,setDialog]=useState<MenuKind|'competition'>();
+  const startButton=useRef<HTMLButtonElement>(null);
   const [sound,setSound]=useState(()=>{try{return localStorage.getItem('soul.player.sound.v1')!=='off';}catch{return true;}});
   const [hud,setHud]=useState(()=>{
     try{const v=Number(localStorage.getItem('soul.player.hud.v1'));return [.85,1,1.1].includes(v)?v:1;}catch{return 1;}
@@ -195,6 +196,8 @@ export function Launcher(){
       }
       if(inspect)return;
       if(e.key==='Enter'&&!(e.target instanceof HTMLButtonElement)){
+        // The browser would also send this Enter to the newly focused mode.
+        e.preventDefault();
         if(e.isTrusted)audio.ui('confirm');
         if(route==='seat')void launch(startSeries(formation(plan,catalog),format));
         else openModes();
@@ -234,7 +237,9 @@ export function Launcher(){
   const settingsTitle=tr('游戏设置','遊戲設定','Settings','設定');
   const soundTitle=sound?tr('关闭游戏声音','關閉遊戲聲音','Mute','ミュート'):tr('开启游戏声音','開啟遊戲聲音','Unmute','ミュート解除');
   const settingsButton=<button title={settingsTitle} aria-label={settingsTitle} onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>{settingsTitle}</span></button>;
-  const menu=dialog==='competition'?<CompetitionMenu league={league} close={()=>setDialog(undefined)} choose={value=>{
+  const menu=dialog==='competition'?<CompetitionMenu league={league} close={()=>{
+    setDialog(undefined);startButton.current?.focus({preventScroll:true});
+  }} choose={value=>{
     setLeague(value);setDialog(undefined);navigate('seat');
   }}/>:dialog&&<MenuDialog league={activeLeague} kind={dialog} model={wide?model:catalog.models[pilot.lineup[pilot.seat]]} close={()=>setDialog(undefined)}
     sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud} onMusic={adjustMusic} onLanguage={setLanguage}/>;
@@ -279,7 +284,7 @@ export function Launcher(){
         <h1 aria-label="A-SOUL"><Wordmark/></h1>
         <p>{tr('机器人对抗模拟器','機器人對抗模擬器','Robot combat simulator','ロボット対戦シミュレーター')}</p>
       <nav className="bay-modes" aria-label={tr('主菜单','主選單','Main menu','メインメニュー')}>
-        <button className="bay-action" aria-haspopup="dialog" onClick={openModes}><Gamepad2/><strong>{tr('开始游戏','開始遊戲','Start game','ゲーム開始')}</strong><kbd aria-hidden="true">ENTER</kbd><ArrowRight/></button>
+        <button className="bay-action" ref={startButton} aria-haspopup="dialog" onClick={openModes}><Gamepad2/><strong>{tr('开始游戏','開始遊戲','Start game','ゲーム開始')}</strong><kbd aria-hidden="true">ENTER</kbd><ArrowRight/></button>
           {!webBuild&&<button className="bay-action bay-network" onClick={()=>{setMultiplayer(true);history.replaceState(null,'','#multiplayer');}}><Network/><strong>{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</strong><kbd>LAN</kbd><ArrowRight/></button>}
           {webBuild&&<button className="bay-action bay-network" onClick={()=>location.assign('https://111.170.46.186:62719/')}><Network/><strong>{tr('线上房间','線上房間','Online room','オンライン対戦')}</strong><ArrowRight/></button>}
           {!webBuild&&<button onClick={()=>navigate('history')}><History/><strong>{tr('比赛回放','比賽回放','Replays','リプレイ')}</strong><ChevronRight/></button>}
