@@ -20,13 +20,13 @@ const official = 'https://space.bilibili.com/zh-Hans/645940972';
 import catalog from '../player/catalog.json';
 const drive = catalog['drive/models'];
 const ids = drive.seasons['2027'].legal_models;
-const first = [2774,2734,2735];
+const first = [2733,2734,2735,2711,2764,2771];
 const models = [...first.filter(id=>ids.includes(id)),...ids.filter(id=>!first.includes(id))]
   .map(id=>drive.models[String(id) as keyof typeof drive.models]);
 const guide = [
-  ['驾驶视角','用第一视角开车','点击场地锁定鼠标，WASD 移动，鼠标转向，左键开火，O 购弹。手机横屏后，左手推摇杆，右手滑动瞄准。'],
-  ['单人训练','选边、选车，和 AI 打一局','点「开始游戏」，选 RMUC 5V5 或 RMUL 3V3。第一次玩 5V5 可以试试 7 号哨兵。3V3 可驾驶 1 号重装或 3 号步兵，7 号哨兵自动行动。'],
-  ['多人联机','和队友加入同一间云房','打开云房间，输入房间密码，和队友各选一个机位。也可以在观众席切换视角，看队友如何争夺控制点。'],
+  ['联盟赛场','3V3，先抢哪个点？','选「RMUL · 3V3」，驾驶 3 号步兵抢中场。看一眼两侧控制区的颜色，队友守住中路后就去补边路。'],
+  ['安卓离线训练','没网也能打完整一局','安装安卓完整包，在机库点「开始游戏」。3V3 可以驾驶重装和步兵，7 号哨兵由 AI 操作。想自己开哨兵就选 5V5。'],
+  ['哨兵姿态','转弯时也能切姿态','在 5V5 驾驶 7 号哨兵，左手保持移动，右手按住「姿态」滑向进攻、防御或移动，松开确认。滑回中心可取消。'],
 ];
 
 type Asset = {name:string, size:number, digest:string, browser_download_url:string, state:string};
@@ -85,7 +85,7 @@ if(process.env.GITHUB_OUTPUT&&release.some(a=>a.name===archive)){
   const {href,hash}=assetInfo(archive);
   fs.appendFileSync(process.env.GITHUB_OUTPUT,'web_url='+href+'\nweb_hash='+hash+'\n');
 }
-const description='ARTINX-Soul 是面向 RMUC 2027 的 5v5 机器人对抗模拟器。在浏览器里选车、驾驶、与 AI 对战，或加入云房间和队友联机。';
+const description='ARTINX-Soul 是支持 RMUL 3V3 和 RMUC 5V5 的 机器人对抗模拟器。在浏览器里选车、驾驶、与 AI 对战，或加入云房间和队友联机。';
 function Page(){return <html lang="zh-CN"><head>
   <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>ARTINX-Soul · 机器人对抗模拟器</title>
@@ -98,9 +98,9 @@ function Page(){return <html lang="zh-CN"><head>
   <main>
     <section className="cover"><div className="rays"/><div className="wrap hero">
       <div className="pitch">
-        <div className="eyebrow"><i/>ROBOMASTER <span>/</span> RMUC 2027</div>
+        <div className="eyebrow"><i/>ROBOMASTER <span>/</span> 2027</div>
         <h1><span className="sr">ARTINX-Soul </span><Wordmark/>机器人对抗模拟器</h1>
-        <p>在浏览器里打一场 5v5。<br/>亲自驾驶地面机器人，或坐上 6 号指挥席。</p>
+        <p>高校联盟赛 3V3 上线。<br/>选步兵抢点，或切到 5V5 指挥无人机。</p>
         <div className="actions">
           <a className="primary" href={play}><Play size={20} fill="currentColor"/>开始游戏</a>
           <a className="secondary" href="#download"><ArrowDownToLine size={19}/>下载客户端</a>
@@ -113,7 +113,7 @@ function Page(){return <html lang="zh-CN"><head>
         <div aria-live="polite">{models.map(({slot:id,name,focus},i)=>
           <figure key={id} hidden={i!==0}>
             <img src={id+'.webp'} width="1300" height="1050" alt={name+'，'+focus} fetchPriority={i?'low':'high'}/>
-            <figcaption><div><small>{i+1} / {models.length}</small><strong>{name}</strong><em>GPT6.3 Astra 识图生成</em></div></figcaption>
+            <figcaption><div><small>{i+1} / {models.length}</small><strong>{name}</strong><em>机体编号 {id}　/　2027</em></div></figcaption>
           </figure>)}</div>
         <div className="switch">
           <button data-dir="-1" aria-label="上一台机体"><ChevronLeft/></button>
@@ -127,14 +127,14 @@ function Page(){return <html lang="zh-CN"><head>
     </div></section>
     <HomeGuide/>
     <section id="intro" className="wrap section">
-      <div><div className="eyebrow"><i/>GAMEPLAY</div><h2>手机上怎么玩</h2>
+      <div><div className="eyebrow"><i/>GAMEPLAY</div><h2>从 3V3 开始</h2>
         <div className="modes">{guide.map(([caption,title,body],i)=>
           <button key={caption} aria-pressed={!i} data-mode={i}><b>{title}</b><ChevronRight size={18}/><span>{body}</span></button>
         )}</div>
       </div>
       <div className="shots">{guide.map(([caption],i)=>
         <figure key={caption} hidden={!!i}>
-          <button aria-label={'放大'+caption+'截图'}><img src={'game'+i+'.png'} alt={'安卓游戏画面 · '+caption} loading="lazy"/><Maximize2 size={19}/></button>
+          <button aria-label={'放大'+caption+'截图'}><img src={'game'+i+'.png'} alt={'ARTINX-Soul · '+caption} loading="lazy"/><Maximize2 size={19}/></button>
           <figcaption><Gamepad2 size={18}/>游戏实录　/　{caption}</figcaption>
         </figure>)}</div>
       <dialog className="viewer" aria-label="游戏实录"><form method="dialog"><button aria-label="关闭大图"><X/></button></form><img alt=""/></dialog>
@@ -159,7 +159,7 @@ function Page(){return <html lang="zh-CN"><head>
     <section className="wrap help" id="guide"><div><div className="eyebrow"><i/>FAQ</div><h2>常见问题</h2></div><div>
       <details><summary>单人训练需要安装或登录吗？</summary><p>直接点「开始游戏」进入机库，无需账号。浏览器需要支持 WebGL 2 和 WebAssembly。首次进入会加载模型、场地和音频，建议使用 Wi-Fi。手机竖着打开也会自动排成横屏。把手机横过来，两手就能分别操作摇杆和开火键。</p></details>
       <details><summary>怎样和队友联机？单人训练会保存回放吗？</summary><p>网页单人训练在本机运行，使用简易 AI，不保存比赛回放。在机库点「线上房间」即可<a href="#online">创建房间或加入对局</a>。本地回放与导出功能见<a href="./replay.html">回放指南</a>。</p></details>
-      <details><summary>怎么判断一局比赛的胜负？</summary><p>先摧毁对方基地即可获胜。双方基地都在时，时间到先比较控制度。<a href="./match.html">查看 2027 赛季规则说明</a></p></details>
+      <details><summary>怎么判断一局比赛的胜负？</summary><p>联盟赛双方各有 600 点。每占领一处控制区，每秒扣对方 1 点，己方机器人阵亡一次扣己方 10 点。超级对抗赛先摧毁对方基地即可获胜，双方基地都在时，时间到先比较控制度。<a href="./match.html">查看 2027 赛季规则说明</a></p></details>
       <details><summary>画面卡顿或加载失败怎么办？</summary><p>请检查浏览器是否开启图形加速，关闭其他占用显卡的应用后刷新。仍然无法进入时，请在<a href={repo+'/issues'}> GitHub Issues </a>附上设备型号、浏览器版本和出错画面。</p></details>
     </div></section>
   </main>

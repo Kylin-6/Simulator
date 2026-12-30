@@ -64,7 +64,7 @@ h2{font-size:clamp(32px,3.2vw,54px);letter-spacing:.035em;margin:9px 0 25px}
 .modes button{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;text-align:left;padding:18px 5px;width:100%;align-items:center}
 .modes b{font-size:20px}.modes span{color:var(--mute);grid-column:1/-1;padding-top:9px;line-height:1.85}
 .modes [aria-pressed=false] span{display:none}.modes [aria-pressed=true]{color:var(--signal)}
-.shots img{display:block;width:100%;aspect-ratio:2.16;object-fit:contain;background:#090619;border:1px solid var(--line)}
+.shots img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#090619;border:1px solid var(--line)}
 .shots figcaption{font:14px monospace;color:var(--mute);gap:10px;margin-top:16px}
 #download{background:linear-gradient(120deg,#211445,#100b24);border-block:1px solid var(--line)}
 #download h2{margin-bottom:8px}.downloads{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:35px 0 24px;align-items:start}

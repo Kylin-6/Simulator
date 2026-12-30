@@ -12,29 +12,29 @@ import fs from 'node:fs';
 const repo=pkg.homepage;
 const groups=['认识比赛','上场与复盘','查阅与开发'];
 export function Video(){
-  return <figure className="film"><video controls playsInline preload="none" poster="./drive.png" src="./gameplay.mp4" aria-label="红方 7 号 TDT 哨兵选车、五秒倒计时与第一视角实录"/>
-    <figcaption>v0.8.5 单人游戏 · TDT 哨兵选车、开赛倒计时与第一视角　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
+  return <figure className="film"><video controls playsInline preload="none" poster="./game0.png" src="./gameplay.mp4" aria-label="高校联盟赛 3V3 抢点、安卓哨兵姿态切换和交流群二维码"/>
+    <figcaption>v0.9.1 · 联盟赛抢点与安卓操作　12 秒　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
 }
 
 function Demo(){
   return <>
-    <section id="watch"><h2>跟着红方 7 号出发</h2>
-      <p>先看一遍出车过程。片头在机库切换机体，备战时选中 7 号 A234。进入驾驶后，可以从右下角小地图找到自己，再对照画面中央的队友判断前进方向。</p>
+    <section id="watch"><h2>12 秒看联盟赛和安卓操作</h2>
+      <p>先看全场的三处控制区，再跟着步兵靠近中路。切到手机画面时，留意右手边的姿态轮盘。</p>
       <Video/>
-      <p>这段画面来自网页版 0.8.4。为方便看操作，剪去了加载、赛前展示和倒计时，播放速度有调整。</p>
+      <p>联盟赛由 AI 操作 7 号哨兵。要练片中的手动姿态切换，请进入超级对抗赛 5V5。</p>
     </section>
     <section id="hud"><h2>从一帧图传读懂战况</h2>
-      <img src="./drive.png" loading="lazy" alt="红方 A234 哨兵的电脑驾驶视角，画面前方是我方 3 号步兵"/>
-      <ul><li><strong>顶部看比赛。</strong>计时还剩 7 分钟，双方控制度都是 0。红蓝两侧最宽的血条是基地，旁边是前哨站。</li>
-        <li><strong>中间看目标。</strong>前方装甲板上的 3 是机号。这是己方步兵，跟车先给它留出转向空间。</li>
-        <li><strong>下方看自己。</strong>左下角有 7 号的 400 点血量，中间是底盘速度和功率。准星右侧还能看到可发射量 300。</li></ul>
+      <img src="./drive.png" loading="lazy" alt="网页版超级对抗赛驾驶视角"/>
+      <ul><li><strong>顶部看比赛。</strong>确认剩余时间和双方控制度。红蓝两侧的长血条对应基地，旁边是前哨站。</li>
+        <li><strong>中间看目标。</strong>先看装甲板的队色，再认机号。跟车时给前方队友留出转向空间。</li>
+        <li><strong>下方看自己。</strong>左下角确认机号和血量，开火时留意准星附近的可发射量。</li></ul>
       <h3>换成手机，怎么边开车边看路？</h3>
-      <img src="./touch.png" loading="lazy" alt="蓝方 7 号横屏驾驶，左侧摇杆，右侧开火和姿态按钮"/>
+      <img src="./touch.png" loading="lazy" alt="红方 7 号横屏驾驶，左侧摇杆，右侧开火和姿态按钮"/>
       <p>左手拇指管底盘，右手滑动转向。先只练边走边看队友，再加上按住开火和拖动瞄准。<a href="./controls.html#touch">查看触屏操作</a></p>
     </section>
     <section id="overview"><h2>切到全场，看看队友在哪儿</h2>
-      <img src="./overview.png" loading="lazy" alt="桌面回放的全场视角，红方基地在左，蓝方基地在右，两座前哨分列中央高地两角"/>
-      <p>这张桌面回放截取自另一局。先在左右找到红蓝基地，再沿着灰色斜坡找到两个前哨站。画面正中的装配台旁边有两张中央高地卡，队友从哪边进场，决定另一台车要往哪里补位。</p>
+      <img src="./overview.png" loading="lazy" alt="联盟赛场中央和两侧控制区"/>
+      <p>联盟赛每队三台车，视野拉远就能同时观察两侧路线。复盘时先看谁进了中路，再看边路空出来的那几秒有没有队友能赶上。</p>
       <p><a href="./match.html#map">对照赛场标注</a>　<a href="./replay.html#views">练习三个复盘视角</a></p>
     </section>
   </>;
@@ -82,7 +82,7 @@ function Dev(){
 export const chapters=[
   ['match','赛场与胜负','看地图找出两座前哨，算一算落后时还要守多久。',0,MatchGuide],
   ['roster','机位与机型','从 1 号重装到 7 号哨兵，按任务选车、换阵容。',0,RosterGuide],
-  ['demo','实战演示','看一段出车实录，读懂准星周围的数字和战术地图。',0,Demo],
+  ['demo','实战演示','看一段联盟赛抢点，读懂准星周围的数字和战术地图。',0,Demo],
   ['start','新手第一局','从进入机库到完成自检，开出自己的第一台车。',1,StartGuide],
   ['controls','操作手册','查键鼠和手机操作，练习过洞、登阶和无人机指挥。',1,ControlsGuide],
   ['online','多人联机','创建云房间或局域网房间，和队友选边、准备、观战。',1,OnlineGuide],
@@ -122,12 +122,12 @@ export function HomeGuide(){
       const [id,title,intro]=chapters[i];
       return <a key={id} href={'./'+id+'.html'}><strong>{title}<ArrowUpRight size={19}/></strong><span>{intro}</span></a>
     })}</div>
-    <section className="wrap spotlight"><div><div className="eyebrow"><i/>RMUC 2027</div><h2>先看一局怎么开</h2>
-      <p>一边五个机位。重装去资源岛取件，两台步兵分路抢点，哨兵掩护，指挥手从机库调度无人机。</p>
-      <p>这段实录跟着红方 7 号出场。先看左下角的机号和血量，再看右下角小地图里的队友。</p>
+    <section className="wrap spotlight"><div><div className="eyebrow"><i/>RMUL 2027　/　3V3</div><h2>三台车，怎么抢三处点？</h2>
+      <p>1 号重装去工作台装发射机构，3 号步兵先抢中场，7 号哨兵自动行动。</p>
+      <p>一局 5 分钟。占住一个点，对手每秒少 1 点。出发前先看哪条路空着。</p>
       <a href="./demo.html">图传里的数字怎么看<ChevronRight size={18}/></a>
     </div><Video/></section>
-    <section className="wrap arena"><div className="eyebrow"><i/>FIELD GUIDE</div><h2>从两端的基地认路</h2>
+    <section className="wrap arena"><div className="eyebrow"><i/>RMUC 2027　/　5V5</div><h2>从两端的基地认路</h2>
       <div><div><p>红方在左，蓝方在右。沿着高地的对角线找两座前哨站，中央是重装要去的装配区。点选地图下的地名，可以同时看到两方对应的位置。</p>
         <h3>为什么还要抢点？</h3><p>先摧毁对方基地就能提前结束比赛。打满 7 分钟时，先比双方的控制度。比如同时守住两个前哨控制点，每过 1 秒就能拿 1 点。</p>
         <a href="./match.html#positions">试算反超需要的时间<ChevronRight size={18}/></a>
@@ -165,7 +165,7 @@ export function Handbook(out:string,home:string){
           <details className="local"><summary>本页目录</summary>{toc}</details>
           {parts.map(part=><React.Fragment key={part.props.id}>{part}
             {id==='match'&&part.props.id==='positions'&&<Score/>}
-            {id==='replay'&&part.props.id==='playback'&&<img src="./overview.png" loading="lazy" alt="桌面比赛回放的视角选择、倍速和时间轴"/>}
+            {id==='replay'&&part.props.id==='playback'&&<img src="./overview.png" loading="lazy" alt="联盟赛全场视角示例"/>}
             {id==='roster'&&part.props.id==='lineup'&&<img src="./ready.png" loading="lazy" alt="单人备战中的 7 号选型"/>}
           </React.Fragment>)}
           <div className="turn">{index>0&&<a href={'./'+chapters[index-1][0]+'.html'}><ChevronLeft/>{chapters[index-1][1]}</a>}
