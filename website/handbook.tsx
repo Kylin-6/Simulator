@@ -1,3 +1,4 @@
+import mediaFile from './media.cjs';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {Search, ChevronLeft, ChevronRight, ArrowUpRight, X, Menu, Github, Play} from 'lucide-react';
@@ -12,8 +13,8 @@ import fs from 'node:fs';
 const repo=pkg.homepage;
 const groups=['认识比赛','上场与复盘','查阅与开发'];
 export function Video(){
-  return <figure className="film"><video controls playsInline preload="none" poster="./ready.png" src="./gameplay.mp4" aria-label="安卓 0.9.1 从机库进入高校联盟赛，选择红方 3 号步兵并开出出生区"/>
-    <figcaption>v0.9.1 · 选赛制、选机位、倒计时与出车　12 秒　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
+  return <figure className="film"><video controls playsInline preload="none" poster={mediaFile('ready.png')} src={mediaFile('gameplay.mp4')} aria-label="Windows 0.9.1 从机库进入高校联盟赛，选择红方 3 号步兵并开始比赛"/>
+    <figcaption>Windows v0.9.1 · 联盟赛出车　4K / 60 fps　12 秒　<a href={mediaFile('gameplay.mp4')} download>下载无声片段</a></figcaption></figure>
 }
 
 function Demo(){
@@ -21,19 +22,19 @@ function Demo(){
     <section id="watch"><h2>12 秒进入联盟赛</h2>
       <p>在机库点「开始游戏」，选择「RMUL · 3V3」。选中红方 3 号步兵，确认底栏的机号后，点「开始比赛」。</p>
       <Video/>
-      <p>这段安卓实录略去加载和自检，倒计时与出车部分加速播放。倒计时结束后，用左下角的摇杆移动。</p>
+      <p>片中用电脑端最高画质演示，略去了加载和部分倒计时。自检后点击「进入倒计时」，开局后点击场地锁定鼠标，用 WASD 移动。</p>
     </section>
     <section id="hud"><h2>从一帧图传读懂战况</h2>
-      <img src="./drive.png" loading="lazy" alt="网页版超级对抗赛驾驶视角"/>
+      <img src={mediaFile('drive.png')} loading="lazy" alt="网页版超级对抗赛驾驶视角"/>
       <ul><li><strong>顶部看比赛。</strong>确认剩余时间和双方控制度。红蓝两侧的长血条对应基地，旁边是前哨站。</li>
         <li><strong>中间看目标。</strong>先看装甲板的队色，再认机号。跟车时给前方队友留出转向空间。</li>
         <li><strong>下方看自己。</strong>左下角确认机号和血量，开火时留意准星附近的可发射量。</li></ul>
       <h3>换成手机，怎么边开车边看路？</h3>
-      <img src="./touch.png" loading="lazy" alt="红方 7 号横屏驾驶，左侧摇杆，右侧开火和姿态按钮"/>
+      <img src={mediaFile('touch.png')} loading="lazy" alt="红方 7 号横屏驾驶，左侧摇杆，右侧开火和姿态按钮"/>
       <p>左手拇指管底盘，右手滑动转向。先只练边走边看队友，再加上按住开火和拖动瞄准。<a href="./controls.html#touch">查看触屏操作</a></p>
     </section>
     <section id="overview"><h2>切到全场，看看队友在哪儿</h2>
-      <img src="./overview.png" loading="lazy" alt="联盟赛场中央和两侧控制区"/>
+      <img src={mediaFile('overview.png')} loading="lazy" alt="联盟赛场中央和两侧控制区"/>
       <p>联盟赛每队三台车，视野拉远就能同时观察两侧路线。复盘时先看谁进了中路，再看边路空出来的那几秒有没有队友能赶上。</p>
       <p><a href="./match.html#map">对照赛场标注</a>　<a href="./replay.html#views">练习三个复盘视角</a></p>
     </section>
@@ -124,7 +125,7 @@ export function HomeGuide(){
     })}</div>
     <section className="wrap spotlight"><div><div className="eyebrow"><i/>RMUL 2027　/　3V3</div><h2>先看一局怎么开</h2>
       <p>在机库点「开始游戏」，选「RMUL · 3V3」。点红方 3 号步兵，确认底栏的机号，再点「开始比赛」。</p>
-      <p>倒计时结束，左手推摇杆出发，右手滑动转向。片中省略了加载和自检，倒计时与出车已加速。</p>
+      <p>自检后点「进入倒计时」。开局后点击场地锁定鼠标，用 WASD 移动，鼠标转向，左键开火。</p>
       <a href="./demo.html">图传里的数字怎么看<ChevronRight size={18}/></a>
     </div><Video/></section>
     <section className="wrap arena"><div className="eyebrow"><i/>RMUC 2027　/　5V5</div><h2>从两端的基地认路</h2>
@@ -165,8 +166,8 @@ export function Handbook(out:string,home:string){
           <details className="local"><summary>本页目录</summary>{toc}</details>
           {parts.map(part=><React.Fragment key={part.props.id}>{part}
             {id==='match'&&part.props.id==='positions'&&<Score/>}
-            {id==='replay'&&part.props.id==='playback'&&<img src="./overview.png" loading="lazy" alt="联盟赛全场视角示例"/>}
-            {id==='roster'&&part.props.id==='lineup'&&<img src="./ready.png" loading="lazy" alt="单人备战中的 7 号选型"/>}
+            {id==='replay'&&part.props.id==='playback'&&<img src={mediaFile('overview.png')} loading="lazy" alt="联盟赛全场视角示例"/>}
+            {id==='roster'&&part.props.id==='lineup'&&<img src={mediaFile('ready.png')} loading="lazy" alt="联盟赛备战中的红方 3 号步兵"/>}
           </React.Fragment>)}
           <div className="turn">{index>0&&<a href={'./'+chapters[index-1][0]+'.html'}><ChevronLeft/>{chapters[index-1][1]}</a>}
             {index+1<chapters.length?<a href={'./'+chapters[index+1][0]+'.html'}>{chapters[index+1][1]}<ChevronRight/></a>:<a href="./">返回官网<ChevronRight/></a>}</div>

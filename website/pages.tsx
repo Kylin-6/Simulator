@@ -1,3 +1,4 @@
+import mediaFile from './media.cjs';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {Signature,Wordmark,Orbit} from '../frontend/src/player/Identity';
@@ -24,9 +25,9 @@ const first = [2733,2734,2735,2711,2764,2771];
 const models = [...first.filter(id=>ids.includes(id)),...ids.filter(id=>!first.includes(id))]
   .map(id=>drive.models[String(id) as keyof typeof drive.models]);
 const guide = [
-  ['联盟赛场','3V3，先抢哪个点？','选「RMUL · 3V3」，驾驶 3 号步兵抢中场。看一眼两侧控制区的颜色，队友守住中路后就去补边路。'],
+  ['RMUL 3V3 全场','3V3，先抢哪个点？','选「RMUL · 3V3」，驾驶 3 号步兵抢中场。看一眼两侧控制区的颜色，队友守住中路后就去补边路。'],
   ['安卓离线训练','没网也能打完整一局','安装安卓完整包，在机库点「开始游戏」。3V3 可以驾驶重装和步兵，7 号哨兵由 AI 操作。想自己开哨兵就选 5V5。'],
-  ['哨兵姿态','转弯时也能切姿态','在 5V5 驾驶 7 号哨兵，左手保持移动，右手按住「姿态」滑向进攻、防御或移动，松开确认。滑回中心可取消。'],
+  ['RMUC 5V5 哨兵姿态','转弯时也能切姿态','在 5V5 驾驶 7 号哨兵，左手保持移动，右手按住「姿态」滑向进攻、防御或移动，松开确认。滑回中心可取消。'],
 ];
 
 type Asset = {name:string, size:number, digest:string, browser_download_url:string, state:string};
@@ -91,8 +92,8 @@ function Page(){return <html lang="zh-CN"><head>
   <title>ARTINX-Soul · 机器人对抗模拟器</title>
   <meta name="theme-color" content="#0f091f"/><meta name="description" content={description}/>
   <meta property="og:title" content="ARTINX-Soul · 机器人对抗模拟器"/><meta property="og:description" content={description}/>
-  <meta property="og:image" content={home+'game0.png'}/><link rel="canonical" href={home}/>
-  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css"/><script defer src="site.js"/>
+  <meta property="og:image" content={home+mediaFile('game0.png')}/><link rel="canonical" href={home}/>
+  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=0.9.1"/><script defer src="site.js"/>
 </head><body id="top">
   <Header/>
   <main>
@@ -112,7 +113,7 @@ function Page(){return <html lang="zh-CN"><head>
         <Orbit/><div className="base"/><div className="shadow"/>
         <div aria-live="polite">{models.map(({slot:id,name,focus},i)=>
           <figure key={id} hidden={i!==0}>
-            <img src={id+'.webp'} width="1300" height="1050" alt={name+'，'+focus} fetchPriority={i?'low':'high'}/>
+            <img src={mediaFile(id+'.webp')} width="1300" height="1050" alt={name+'，'+focus} fetchPriority={i?'low':'high'}/>
             <figcaption><div><small>{i+1} / {models.length}</small><strong>{name}</strong><em>机体编号 {id}　/　2027</em></div></figcaption>
           </figure>)}</div>
         <div className="switch">
@@ -134,7 +135,7 @@ function Page(){return <html lang="zh-CN"><head>
       </div>
       <div className="shots">{guide.map(([caption],i)=>
         <figure key={caption} hidden={!!i}>
-          <button aria-label={'放大'+caption+'截图'}><img src={'game'+i+'.png'} alt={'ARTINX-Soul · '+caption} loading="lazy"/><Maximize2 size={19}/></button>
+          <button aria-label={'放大'+caption+'截图'}><img src={mediaFile('game'+i+'.png')} alt={'ARTINX-Soul · '+caption} loading="lazy"/><Maximize2 size={19}/></button>
           <figcaption><Gamepad2 size={18}/>游戏实录　/　{caption}</figcaption>
         </figure>)}</div>
       <dialog className="viewer" aria-label="游戏实录"><form method="dialog"><button aria-label="关闭大图"><X/></button></form><img alt=""/></dialog>
@@ -177,7 +178,11 @@ fs.writeFileSync(out+'index.html','<!doctype html>'+renderToStaticMarkup(<Page/>
 for(const ext of ['js','css']) fs.copyFileSync('website/pages.'+ext,out+'site.'+ext);
 fs.copyFileSync('frontend/public/favicon.svg',out+'favicon.svg');
 fs.copyFileSync('THIRD_PARTY_NOTICES.md',out+'notices.txt');
-for(const file of [...models.map(({slot:id})=>id+'.webp'),...guide.map((_,i)=>'game'+i+'.png'),'gameplay.mp4','menu.png','ready.png','drive.png','touch.png','overview.png']) fs.copyFileSync('website/media/'+file,out+file);
+for(const file of [...models.map(({slot:id})=>id+'.webp'),...guide.map((_,i)=>'game'+i+'.png'),'gameplay.mp4','menu.png','ready.png','drive.png','touch.png','overview.png']){
+  // Keep bookmarked media links working while each new page uses immutable URLs.
+  fs.copyFileSync('website/media/'+file,out+mediaFile(file));
+  fs.copyFileSync('website/media/'+file,out+file);
+}
 fs.writeFileSync(out+'files.json',JSON.stringify(Object.fromEntries(packages.map((pkg,i)=>[pkg[3],assets[i].hash]))));
 Handbook(out,home);
 for(const [name,info] of [['android',mobile],['desktop',desktop]] as const){

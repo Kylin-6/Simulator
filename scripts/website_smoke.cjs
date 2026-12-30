@@ -1,4 +1,5 @@
 // node scripts/website_smoke.cjs [public homepage URL] [screenshot directory]
+const mediaFile=require('../website/media.cjs');
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const path=require('node:path');
@@ -76,7 +77,7 @@ async function guides(page,fit,width,snap){
       assert.ok(await button.evaluate(el=>el===document.activeElement));
     }
   }
-  const assets=new Set(['play/','notices.txt','gameplay.mp4']);
+  const assets=new Set(['play/','notices.txt',mediaFile('gameplay.mp4')]);
   for(const {name,href} of links){
     const target=new URL(href);
     if(target.origin!==base.origin)continue;
@@ -123,6 +124,10 @@ async function guides(page,fit,width,snap){
       const click=name=>page.getByRole('button',{name,exact:true}).click();
       const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' overflow: '+page.url());
       await fit();
+      const video=page.locator('.spotlight video');
+      assert.equal(await video.getAttribute('src'),mediaFile('gameplay.mp4'));
+      assert.equal(await video.getAttribute('poster'),mediaFile('ready.png'));
+      assert.equal(await page.locator('.shots figure:not([hidden]) img').getAttribute('src'),mediaFile('game0.png'));
       await snap('home');
       const credits=page.locator('footer #contact');
       assert.match(await credits.innerText(),/特别鸣谢/);
@@ -144,7 +149,7 @@ async function guides(page,fit,width,snap){
         await gallery.evaluate(img=>img.decode());
         images.add(await gallery.getAttribute('src'));
       }
-      assert.deepEqual(images,new Set(fleet.map(id=>id+'.webp')));
+      assert.deepEqual(images,new Set(fleet.map(id=>mediaFile(id+'.webp'))));
       await click('下一台机体');
       if(width<=800)await click('导航菜单');
       await page.getByRole('link',{name:'玩法介绍'}).click();

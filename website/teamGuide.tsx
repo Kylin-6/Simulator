@@ -18,7 +18,6 @@ export function OnlineGuide() {
         <li><strong>队友已经开好房。</strong>在空机位旁点「加入」。只想看比赛就点「加入观众席」，不用占用玩家机位。</li>
         <li><strong>已经有人在打。</strong>同一时间只开放一间云房。想开下一场就点「排队创建」，再点「进入观战」。观战保留排位，加入玩家机位会取消排队。轮到你后，在大厅倒计时结束前创建房间。</li>
       </ol>
-      <img src="./game2.png" alt="安卓多人联机页面，上方进入云房间，下方填写局域网玩家地址" loading="lazy"/>
       <aside>云房间使用自签发证书。浏览器提示证书风险时，可以改用<a href="./#download">线上版客户端</a>。首次登录要加载模型和音频，建议在约定开赛时间前先登录一次。</aside>
     </section>
     <section id="lan">

@@ -3,7 +3,7 @@ const catalog=require('../player/catalog.json')['drive/models'];
 const models=Object.fromEntries(catalog.seasons['2027'].legal_models.map(id=>[id,catalog.models[id].asset]));
 // Use the same fittings, lights, surface finishes and team paint as the hangar.
 const kit=require('esbuild').buildSync({
- stdin:{contents:"export {prepareRobotScene} from './frontend/src/customModels'; export {cloneForTeam} from './frontend/src/teamMaterials';",resolveDir:process.cwd()},
+ stdin:{contents:"export {HEAVY_CONCEPT,bindHeavyConcept,heavyUnit,previewHeavy} from './frontend/src/heavyConcept';export {prepareRobotScene} from './frontend/src/customModels'; export {cloneForTeam} from './frontend/src/teamMaterials';",resolveDir:process.cwd()},
  bundle:true,write:false,platform:'browser',format:'esm',external:['three'],define:{'process.env.NODE_ENV':'"production"'},
 }).outputFiles[0].text;
 (async()=>{
@@ -31,18 +31,47 @@ const scene=new T.Scene(),camera=new T.PerspectiveCamera(29,1300/1050,.001,1000)
 const {prepareRobotScene,cloneForTeam}=await import('/kit.js');
 const gltf=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/frontend/public'+name);
 const model=cloneForTeam(prepareRobotScene(gltf.scene,name,!!gltf.animations.length),'red',true);
+const {HEAVY_CONCEPT,bindHeavyConcept,heavyUnit,previewHeavy}=await import('/kit.js');
+const heavy=name===HEAVY_CONCEPT?bindHeavyConcept(model,heavyUnit()):null;
+function poseArm(){
+  if(!heavy)return;
+  previewHeavy(heavy,0,false);
+  for(let side=0;side<2;side++)heavy.suspension(side,0,0);
+  model.updateMatrixWorld(true);
+  const coupling=model.getObjectByName('HCConnector');
+  const gap=coupling.getWorldPosition(new T.Vector3()).distanceTo(heavy.forearm.getWorldPosition(new T.Vector3()));
+  const angle=coupling.getWorldQuaternion(new T.Quaternion()).angleTo(heavy.forearm.getWorldQuaternion(new T.Quaternion()));
+  if(gap>1e-6||angle>1e-5||!heavy.forearm.visible||heavy.launcher.visible)throw Error(JSON.stringify({gap,angle,forearm:heavy.forearm.visible,launcher:heavy.launcher.visible}));
+}
+poseArm();
 scene.add(model);
 const pm=new T.PMREMGenerator(renderer);scene.environment=pm.fromScene(new RoomEnvironment(),.04).texture;
 scene.environmentIntensity=.38;
 function light(c,v,x,y,z){const l=new T.DirectionalLight(c,v);l.position.set(x,y,z);scene.add(l)}
 light(0xfff4ff,2.1,4,5,-1);light(0xb48aff,5,-2,1.5,3);light(0xff4d5d,3.6,-2,.5,-3);light(0xaacfff,1.8,3,2,3);
-const box=new T.Box3().setFromObject(model,true),center=box.getCenter(new T.Vector3());
+const box=new T.Box3();
+if(heavy){
+  // Exclude the parked launcher and empty payload slots from the portrait.
+  const bounds=new T.Box3();
+  model.traverseVisible(node=>{
+    if(!node.isMesh)return;
+    if(node.isInstancedMesh){
+      if(!node.count)return;
+      node.computeBoundingBox();bounds.copy(node.boundingBox);
+    }else{
+      if(!node.geometry.boundingBox)node.geometry.computeBoundingBox();
+      bounds.copy(node.geometry.boundingBox);
+    }
+    box.union(bounds.applyMatrix4(node.matrixWorld));
+  });
+}else box.setFromObject(model,true);
+const center=box.getCenter(new T.Vector3());
 model.position.sub(center);model.updateMatrixWorld(true);
 const dir=new T.Vector3(1,id==='2764'?.94:.55,1.32).normalize();
 camera.position.copy(dir).multiplyScalar(box.getSize(new T.Vector3()).length()*2);
 camera.lookAt(0,0,0);camera.updateMatrixWorld(true);
 let bounds=new T.Box3();
-if(id==='2764'){
+if(id==='2764'||heavy){
   // The hangar's repeated rails and carriages use per-instance transforms.
   model.traverseVisible(o=>{
     if(!o.isMesh)return;
