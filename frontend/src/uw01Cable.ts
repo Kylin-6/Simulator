@@ -43,7 +43,8 @@ export function wireUW01(root:T.Object3D,url:string){
     cable(get('Turret'),[[0,arm.position.y*1000,-175],[-26,191,-180],[-60,190,-177],[-91,198,-166],[-91,198,-143]],true);
   }else if(url==='/assets/rm27/TCR4.glb'||url==='/assets/rm27/TCR4Leg.glb'){
     const tray=get('UwbTray'),level=get('LevelCarrier');
-    cable(tray,[[-37,13,-154],[-38,13,-140],[-45,5,-120],[-45,5,-79],[-28,10,-66],[0,0,-68]]);
+    const start=mm([-58.7,5.35,-7.75]).applyQuaternion(u.quaternion).add(u.position).multiplyScalar(1000).toArray() as Pin;
+    cable(tray,[start,[start[0],start[1],start[2]+7],[-45,5,-112],[-45,5,-79],[-28,10,-66],[0,0,-68]]);
     cable(get('ElevationLink'),[[tray.position.x*1000,tray.position.y*1000,-68],[-24,133,-63],[-14,114,-62],
       [level.position.x*1000,level.position.y*1000,-60]]);
     cable(get('GunPitch'),[[0,0,-60],[-17,8,-57],[-66,13,-62],[-91,9,-58],[-91,9,-37]],true);
@@ -56,9 +57,10 @@ export function wireUW01(root:T.Object3D,url:string){
         cable(link,[start,[-183,83,208],[-172,86,207],[-164,75,182],[-161,59,170],[-161,52,150]],true);
         break;
       case 'AftBay':
-        if(url==='/assets/rm27/Taurus3.glb')
-          cable(link,[start,[-152,37,175],[-137,40,170],[-122,36,161],[-122,34,141]],true);
-        else cable(link,[start,[-169,37,152],[-159,44,156],[-144,44,150],[-129,34,141]],true);
+        cable(link,[start,[-154,35,215],[-149,31,224],[-141,21,224],[-136,16,215],[-139,15.5,195]],true);
+        break;
+      case 'UwbTray':
+        cable(link,[start,[-23,7,107],[-33,3,89],[-49,3,61],[-52,4.2,36]],true);
         break;
       case 'Turret':{
         if(url==='/assets/rm27/A234.glb'){
@@ -83,8 +85,8 @@ export function wireUW01(root:T.Object3D,url:string){
           [-77,50,17],[-65,39,14],[-63,15,14]],true);
         break;
       case 'UW01Level':
-        cable(link,[start,[-70,16,-8],[-79,7,-10],[-68,-3,-10],[-33,-4,-7],[0,0,-6]]);
-        cable(get('OriginElectronics'),[[-181,33,-115],[-165,32,-111],[-113,32,-109],[-61,32,-109],[-41,29,-96],[-41,29,-62]],true);
+        cable(link,[start,[-28,16,-8],[-32,6,-10],[-24,-3,-10],[-12,-4,-7],[0,0,-6]]);
+        cable(get('OriginElectronics'),[[-211,33,-6],[-202,30,-6],[-191,29,-6],[-182,29,-6],[-173,29,-6]],true);
         break;
       case 'UW01Coupler':
         cable(link,[start,[-37,34,229],[-10,29,223],[20,24,215],[39,21,205],[43,6,198]]);

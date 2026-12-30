@@ -106,11 +106,19 @@ function fadeFor(slot:THREE.Object3D){
 // round against the live court lights, including the normally hidden fins and
 // the transparent impact materials. Never change a live slot or render a
 // dummy shot. The proxies borrow the actual geometry and material references.
-export function dartShaderVariants(fleet:THREE.Group){
+export function dartShaderVariants(fleet:THREE.Group,renderer?:Pick<THREE.WebGLRenderer,'initTexture'>){
   const variants=new THREE.Group();
+  const textures=new Set<THREE.Texture>();
   for(const {mesh,original,copy} of fadeFor(fleet.children[0]).parts){
     variants.add(new THREE.Mesh(mesh.geometry,[original,copy]));
+    if(renderer&&original instanceof THREE.MeshStandardMaterial){
+      if(original.map)textures.add(original.map);
+      if(original.normalMap)textures.add(original.normalMap);
+    }
   }
+  // The rack and flights share the carbon weave. Compile alone leaves
+  // texture allocation and mipmap generation until the first open gate.
+  if(renderer)for(const texture of textures)renderer.initTexture(texture);
   return variants;
 }
 
@@ -120,6 +128,12 @@ function opacityFor(slot:THREE.Object3D,opacity:number){
   if(!fade)return;
   if(active!==fade.active){
     for(const p of fade.parts)p.mesh.material=active?p.copy:p.original;
+    // Restore each separately sorted wing for the transparent impact pass.
+    const guided=slot.getObjectByName('GuidedDart');
+    if(guided)for(const part of guided.children){
+      if(part.name==='GuidedWing'||part.name==='GuidedFuselage')part.visible=active;
+      if(part.name==='GuidedCarbonBatch'||part.name==='GuidedPaintBatch')part.visible=!active;
+    }
     fade.active=active;
   }
   if(active)for(const material of fade.copies)material.opacity=opacity;
@@ -176,14 +190,14 @@ export function updateDartFlights(fleet:THREE.Group,frame:Frame,previous:Frame|n
       // cannot keep the two hooks pointing down into the carriage slots.
       const seated=tip.userData.seated as THREE.Quaternion|undefined;
       if(seated&&f.origin){
-        const slope=(frame.court.floor_slope_deg??0)*Math.PI/180;
-        const mount=new THREE.Quaternion().setFromEuler(new THREE.Euler(-slope,team==='red'?0:-Math.PI,0,'YXZ')).multiply(seated);
         const distance=Math.hypot(tip.position.x+frame.court.width/2-f.origin[0],
           tip.position.z+frame.court.height/2-f.origin[1],tip.position.y-f.origin[2]);
-        const turn=new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(mount),heading);
         // Ease out of the launch roll after clearing the rail. Rapier
         // initializes the free body with this same nose-axis rotation.
         if(distance<2){
+          const slope=(frame.court.floor_slope_deg??0)*Math.PI/180;
+          const mount=new THREE.Quaternion().setFromEuler(new THREE.Euler(-slope,team==='red'?0:-Math.PI,0,'YXZ')).multiply(seated);
+          const turn=new THREE.Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(mount),heading);
           const free=tip.quaternion.clone();
           tip.quaternion.copy(mount).slerp(turn.multiply(mount),THREE.MathUtils.smoothstep(distance,.4105676308700983,.735));
           tip.quaternion.slerp(free,THREE.MathUtils.smoothstep(distance,.735,2));

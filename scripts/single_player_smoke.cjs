@@ -133,7 +133,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     for(const value of await hangar.locator('option').evaluateAll(options=>options.map(option=>option.value))){
       await hangar.selectOption(value);
       assert.equal(await hangar.inputValue(),value);
-      assert.equal(await commanderSeat.locator('strong').innerText(),'指挥手');
+      // Active cards carry the model. The role is on the seat and console.
+      assert.equal(await commanderSeat.getAttribute('title'),'选用红方 6 号指挥手 · '+await page.locator('.bay-unit-title h2').innerText());
+      assert.equal(await page.locator('.bay-console').getAttribute('aria-label'),'红方 6 号指挥手');
       assert.equal(await page.locator('.bay-deploy span').last().innerText(),'指挥手');
     }
     await hangar.selectOption(original);
@@ -155,8 +157,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await edit(3);
     await mode('idle').click();
     await edit(6);
-    assert.equal(await slot(6).locator('strong').innerText(),'指挥手');
+    assert.equal(await page.locator('.bay-console').getAttribute('aria-label'),'红方 6 号指挥手');
     await mode('off').click();
+    assert.equal(await slot(6).locator('strong').innerText(),'指挥手');
     await slot(3,'blue').click();
     await page.locator('[data-model-picker]').selectOption('305');
     await slot(1,'blue').click();

@@ -68,7 +68,7 @@ pub(super) fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
             if r.players.is_empty() || r.players.iter().any(|p| !p.ready) {
                 return Err("请等待所有玩家准备".into());
             }
-            r.begin(a, &V::Null)?;
+            r.begin(a, &json!({"detailed_mechanisms":q["detailed_mechanisms"] == true}))?;
             Ok(summary(a, &r))
         }
         "referee" => {

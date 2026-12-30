@@ -5,6 +5,7 @@ import type {Robot,TeamId} from './types';
 // measurements of the supplied SM01 photograph, in millimetres.
 const pitchX=4.2,pitchY=3,diameter=2.1;
 const heatDisplays=new WeakMap<THREE.Object3D,{value:number}>();
+export const detectorLevel=(root:THREE.Object3D)=>heatDisplays.get(root);
 const detectorGrids=new WeakMap<THREE.Mesh,{grid:THREE.Vector4,pitch:number}>();
 function detectorDisplay(mesh:THREE.Mesh,material:THREE.MeshStandardMaterial,level:{value:number}){
   const g=mesh.geometry;
@@ -186,13 +187,12 @@ export function chassisLighting(asset:THREE.Object3D){
     if(display)display.value=r.overheated?2:r.max_heat>0?THREE.MathUtils.clamp(r.heat/r.max_heat,0,1):0;
   }
   const signals=main?[...lamps,main]:lamps;
-  function flash(time:number,hit:number,card=1){
+  function flash(time:number,card=1){
     if(disabled)return;
-    // Stay close to the diffuser's steady output. All windows still share
-    // the match clock, but only a hit calls for a strong white transient.
+    // Armour hits only interrupt the struck pair, never the other signals.
     const peak=.5+.5*Math.cos(time*4*Math.PI);
-    const gain=(.84+.10*peak)*(1+hit*1.5);
-    const highlight=.018*peak+(1-.018*peak)*hit*.45;
+    const gain=.84+.10*peak;
+    const highlight=.018*peak;
     for(const g of signals){
       if(g===main&&protectedBar)continue;
       g.m.emissive.copy(g.emissive).lerp(white,highlight);

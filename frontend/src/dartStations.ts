@@ -96,6 +96,7 @@ function dartSlot(model:THREE.Mesh,team:TeamId){
   model.position.copy(tip).negate().applyQuaternion(align);
   const guided=createGuidedDart(carbon,trigger);
   guided.updateMatrixWorld=updateVisibleDart;
+  for(const part of guided.children)part.updateMatrixWorld=updateVisibleDart;
   // Both variants use the same two retaining hooks from DartRound1.
   const hooks=new THREE.BufferGeometry();
   for(const [key,attr] of Object.entries(model.geometry.attributes))hooks.setAttribute(key,attr);

@@ -76,6 +76,11 @@ fn lobbed_42mm_follows_the_solved_flat_arc() {
         r.vz = 0.0;
     }
     // The cockpit solves this for a point twelve metres out: 0.21 rad is the flat-arc elevation.
+    // Keep this range measurement free of the opposing turret, now
+    // a physical obstacle along the former centreline.
+    for (k,r) in m.robots.iter_mut().enumerate(){
+        if k!=i && r.role!="aerial" && (r.y-7.5).abs()<1. && r.x>14. {r.y+=2.;}
+    }
     let pitch = 0.21;
     let idle = json!({"red":{"1":{"fire":false,"aim":0.0,"pitch":pitch,"move":[0.0,0.0]}}});
     for _ in 0..120 {
@@ -296,6 +301,8 @@ fn drone_impact_experience_is_shared_with_living_infantry() {
     let d = &mut m.robots[i].drones[0];
     d.ready_at_outpost("blue", [d.x, d.y, d.z]);
     m.drone_strikes();
+    assert_eq!(m.outposts["blue"].hp, before);
+    m.settle_drone_impacts(m.time() + 0.1);
     assert_eq!(before - m.outposts["blue"].hp, 200.0);
     assert_eq!(red_xp(&m), (200.0, 200.0));
 }

@@ -91,6 +91,12 @@ const direct=/* glsl */`
   #include <lights_physical_pars_fragment>
   void robotDirect(IncidentLight light, vec3 p, vec3 n, vec3 eye, vec3 coat,
                    PhysicalMaterial surface, inout ReflectedLight energy) {
+    // A light outside its range contributes zero. Clearcoat can still
+    // catch a highlight on a separate normal when the base faces away.
+    if(!light.visible)return;
+    #ifndef USE_CLEARCOAT
+      if(dot(n,light.direction)<=0.)return;
+    #endif
     float blocked=clamp(.52*vOcclusion.w+1.55*dot(vOcclusion.xyz,light.direction),0.,.82);
     light.color*=1.-blocked;
     RE_Direct_Physical(light,p,n,eye,coat,surface,energy);

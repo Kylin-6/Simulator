@@ -86,11 +86,12 @@ function remapProfiles(g:THREE.BufferGeometry,src:Uint32Array,full:THREE.BufferG
 }
 
 const wheelsOnly=process.argv.includes('--wheels')
+const doglegOnly=process.argv.includes('--dogleg')
 const omniOnly=process.argv.includes('--omni')
 const lineupOnly=process.argv.includes('--lineup')
 const handsetOnly=process.argv.includes('--handset')
-const lineup=['/assets/rm27/NJUST.glb','/assets/rm27/ORIGIN.glb','/assets/rm27/TDT.glb',...Object.keys(rm26Assets)]
-const previous=wheelsOnly||omniOnly||lineupOnly||handsetOnly?await readFile('frontend/src/robotLod.bin'):null
+const lineup=['/assets/rm27/Taurus3National.glb','/assets/rm27/NJUST.glb','/assets/rm27/NJUSTRegional.glb','/assets/rm27/NJUSTProvincial.glb','/assets/rm27/ORIGIN.glb','/assets/rm27/TDT.glb',...Object.keys(rm26Assets)]
+const previous=doglegOnly||wheelsOnly||omniOnly||lineupOnly||handsetOnly?await readFile('frontend/src/robotLod.bin'):null
 const ranges=previous?levelRanges(Uint8Array.from(previous).buffer):[];
 // Collapse subpixel features *within each rigid link*, never across a hinge.
 // Use an actual vertex closest to the cell centre, preserving all exported
@@ -134,6 +135,7 @@ async function bake(tolerance:number){
     if(lineupOnly&&!lineup.includes(url))continue;
     const prop=[STEP_FIELD,STATION_ASSET,DART_ASSET,STEP_OUTPOST,'/assets/rune-rmuc2027.glb'].includes(url);
     if(phone&&url==='/assets/rune-ch4v2.glb')continue;
+    if(doglegOnly&&url!==BALANCE_CAD&&url!=='/assets/rm27/DreamChaser7.glb'&&url!=='/assets/rm27/robot-2771-spec2027.glb'&&url!=='/assets/rm27/robot-2771-three.glb')continue;
     if(omniOnly&&url!==OMNI_CAD)continue;
     if(wheelsOnly&&prop)continue;
     const loader=new GLTFLoader();

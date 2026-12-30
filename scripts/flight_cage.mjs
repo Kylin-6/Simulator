@@ -138,7 +138,7 @@ function craft(design){
   }
   return root;
 }
-for(const id of [2761,2762,2763]){
+for(const id of [2761,2764]){
   const design=robot_designs[id],root=craft(design);
   const bounds=new T.Box3().setFromObject(root,true);
   assert(Math.max(...bounds.getSize(v()).toArray())<=design.drone.size_m);

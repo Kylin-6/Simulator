@@ -27,9 +27,9 @@ const dualSurfaces:Record<string,Finish>={
   Windings:['#bc7346',.41,.52,Surface.Alloy],
   Optics:['#165579',.16,.33,Surface.Plain],
 };
-const sticker:Finish=['#19191a',.76,.035,Surface.Plate];
+const sticker:Finish=['#19191a',.29,0,Surface.Plate];
 const surround:Finish=['#131315',.64,.09,Surface.Plain];
-const numeral:Finish=['#faf9f2',.77,.01,Surface.Plain];
+const numeral:Finish=['#faf9f2',.29,0,Surface.Plate];
 const silver:Finish=['#a2a199',.43,.67,Surface.Alloy];
 const ivory:Finish=['#e3d6af',.69,.03,Surface.Rubber];
 function surfaceFor(mesh:THREE.Mesh,material:string):Finish|undefined {
@@ -52,17 +52,21 @@ function surfaceFor(mesh:THREE.Mesh,material:string):Finish|undefined {
 // passes. UV islands in the exported primitives have no shared physical scale.
 // Eight bytes per vertex, once per template. No per-frame uploads or samplers.
 function encodePart(mesh:THREE.Mesh,kind:Surface){
-  const geometry=!Array.isArray(mesh.material)&&mesh.material.name==='RobotHardware'?mesh.geometry:mesh.geometry.clone();
+  // All four housings instance one shell. Keep its finish in shell coordinates.
+  const panel=mesh.geometry.userData.numberPanel;
+  if(panel&&mesh.geometry.hasAttribute('aFinish'))return;
+  const shared=panel||(!Array.isArray(mesh.material)&&mesh.material.name==='RobotHardware');
+  const geometry=shared?mesh.geometry:mesh.geometry.clone();
   const pos=geometry.getAttribute('position');
   const data=new Int16Array(pos.count*4),v=new THREE.Vector3();
   mesh.updateMatrix();
   for(let i=0;i<pos.count;i++){
     v.fromBufferAttribute(pos,i);
-    v.applyMatrix4(mesh.matrix);
+    if(!panel)v.applyMatrix4(mesh.matrix);
     data[i*4]=Math.round(v.x*10000);
     data[i*4+1]=Math.round(v.y*10000);
     data[i*4+2]=Math.round(v.z*10000);
-    data[i*4+3]=kind;
+    data[i*4+3]=panel&&i>=panel.start&&i<panel.end?Surface.Plate:kind;
   }
   geometry.setAttribute('aFinish',new THREE.BufferAttribute(data,4));
   mesh.geometry=geometry;
@@ -77,6 +81,7 @@ export function finishHeavyLights(scene:THREE.Object3D){
 export function finishRobot(source:THREE.Object3D,url:string,batch:(scene:THREE.Object3D)=>THREE.Object3D){
   const cached=templates.get(source);if(cached)return cached;
   if(url==='/assets/robot-heavy-concept.glb')return finishHeavyLights(batch(source));
+  if(url==='/assets/robot-2764-spec2027.glb')return finishCadRobot(batch(source));
   // Only the construction-manual palette. In particular the independently
   // authored heavy concept and the legacy low-poly robots keep their materials.
   const dual=url==='/assets/robot-heavy-dual.glb';
@@ -168,33 +173,12 @@ function finishShader(fragment:string,surface:string){
     .replace('#include <lights_physical_fragment>',`
       #include <lights_physical_fragment>
       material.specularColor*=finishReflectance;
-    `)
-    .replace('#include <lights_fragment_maps>',`
-      #include <lights_fragment_maps>
-      #if defined( FINALS_RIBBON ) && defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-        // Resolve the light panels in the existing filtered probe. Its dark
-        // underside lacks the return from the mat beneath the vehicle.
-        if(alloyResponse>0.){
-          vec3 ray=inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix);
-          float matReturn=1.-smoothstep(-.46,.08,ray.y);
-          // venue.tsx stands: the 890 mm ribbon is centred at 9.825 m
-          // and recessed 6.4 m from the 24 x 18 m half extents.
-          vec3 pos=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
-          vec2 wall=vec2(30.4,24.4)-sign(ray.xz)*pos.xz;
-          vec2 invRange=abs(ray.xz)/max(wall,vec2(.1));
-          float invDist=max(invRange.x,invRange.y);
-          float width=.445*invDist+material.roughness*material.roughness;
-          float delta=(ray.y-(9.825-pos.y)*invDist)/width;
-          float ribbon=exp2(-delta*delta)*(.89*invDist/width);
-          radiance+=alloyResponse*(radiance+vec3(.092,.093,.104)*matReturn
-                                  +vec3(3.6,3.55,3.45)*ribbon);
-        }
-      #endif
     `);
 }
 // All distances in millimetres. Fade subpixel tooling out at broadcast range.
 // vFinish is constant in the moving part's frame, including a spinning wheel.
 const detail=/* glsl */`
+#define ROBOT_FINISH
 float finishReflectance=1.,alloyResponse=0.;
 {
   vec3 p=vFinish.xyz;
@@ -202,31 +186,40 @@ float finishReflectance=1.,alloyResponse=0.;
   // Fade the 1/1.7 mm grain before one pixel spans several random cells.
   // The longer screen axis also catches a panel seen nearly edge-on.
   float px=max(length(dFdx(p)),length(dFdy(p)));
-  float nearDetail=1.0-smoothstep(.18,.68,px);
   vec2 q=vec2(p.x+p.z,p.y+p.z);
-  vec3 hashP=fract(floor(p*1.7)*vec3(.1031,.1030,.0973));
-  hashP+=dot(hashP,hashP.yzx+33.33);
-  float grain=(fract((hashP.x+hashP.y)*hashP.z)-.5)*nearDetail;
+  // Evaluate each texture only inside its original smoothstep support.
+  // Keep the material response and all derivatives at every distance.
+  float grain=0.;
+  if(px<.68){
+    float nearDetail=1.0-smoothstep(.18,.68,px);
+    vec3 hashP=fract(floor(p*1.7)*vec3(.1031,.1030,.0973));
+    hashP+=dot(hashP,hashP.yzx+33.33);
+    grain=(fract((hashP.x+hashP.y)*hashP.z)-.5)*nearDetail;
+  }
   float shade=1.0+.085*grain;
   float polish=.06*grain;
   if(kind==${Surface.Twill}||kind==${Surface.WheelCarbon}){
     // Two-over-two twill. The lid lies in XZ, both wheel cheeks in axle-local XY.
-    vec2 weave=(kind==${Surface.WheelCarbon}?p.xy:p.xz)/2.25;
-    float over=step(2.,mod(floor(weave.x)-floor(weave.y),4.));
-    float strand=mix(fract(weave.x),fract(weave.y),over);
-    float fibre=(.28*(over-.5)-.11*cos(6.283185*strand))*(1.-smoothstep(.42,1.18,px));
-    shade+=fibre;
-    polish-=fibre*.34;
+    if(px<1.18){
+      vec2 weave=(kind==${Surface.WheelCarbon}?p.xy:p.xz)/2.25;
+      float over=step(2.,mod(floor(weave.x)-floor(weave.y),4.));
+      float strand=mix(fract(weave.x),fract(weave.y),over);
+      float fibre=(.28*(over-.5)-.11*cos(6.283185*strand))*(1.-smoothstep(.42,1.18,px));
+      shade+=fibre;
+      polish-=fibre*.34;
+    }
     finishReflectance=.68;
     roughnessFactor=max(.39,roughnessFactor-.045);
   }else if(kind==${Surface.Carbon}){
     finishReflectance=.79;
     roughnessFactor=max(.36,roughnessFactor-.17);
     shade*=.82;
-    vec2 t=vec2(q.x+q.y,q.x-q.y)*.24;
-    float twill=sin(3.14159*t.x)*sin(3.14159*t.y)*(1.-smoothstep(.48,1.36,px));
-    shade+=.13*twill;
-    polish+=.036*twill;
+    if(px<1.36){
+      vec2 t=vec2(q.x+q.y,q.x-q.y)*.24;
+      float twill=sin(3.14159*t.x)*sin(3.14159*t.y)*(1.-smoothstep(.48,1.36,px));
+      shade+=.13*twill;
+      polish+=.036*twill;
+    }
   }else if(kind==${Surface.Laminate}){
     finishReflectance=.42;
     shade+=.065*grain;
@@ -244,10 +237,17 @@ float finishReflectance=1.,alloyResponse=0.;
     float minRough=mix(.30,.22,bare)+.065*smoothstep(1.,5.,px);
     roughnessFactor=max(minRough,roughnessFactor-mix(.162,.18,bare));
     finishReflectance=mix(1.14,1.,bare);
-    float tool=sin((q.y+.025*q.x)*4.4+grain*.55)*(1.-smoothstep(.22,.68,px));
-    shade+=.055*tool;
-    polish+=.055*tool;
-  }else if(kind==${Surface.Rubber}||kind==${Surface.Plate}){
+    if(px<.68){
+      float tool=sin((q.y+.025*q.x)*4.4+grain*.55)*(1.-smoothstep(.22,.68,px));
+      shade+=.055*tool;
+      polish+=.055*tool;
+    }
+  }else if(kind==${Surface.Plate}){
+    roughnessFactor=.29;
+    metalnessFactor=0.;
+    shade=1.;
+    polish=0.;
+  }else if(kind==${Surface.Rubber}){
     shade+=.13*grain;
   }
   if(kind!=${Surface.Plain}){
@@ -316,6 +316,9 @@ function finishWheelPlates(scene:THREE.Object3D){
 // Keep the original per-joint batches for both studio and match rendering.
 export function finishCadRobot(scene:THREE.Object3D){
   finishWheelPlates(scene);
+  scene.traverse(o=>{
+    if(o instanceof THREE.Mesh&&o.geometry.userData.numberPanel)encodePart(o,Surface.Plain);
+  });
   robotFinishes.set(scene,applyCadFinish);
   return scene;
 }
@@ -364,6 +367,7 @@ function applyCadFinish(m:THREE.MeshStandardMaterial,g:THREE.BufferGeometry,team
     }
     return;
   }
+  if(g.userData.numberPanel)return applyFinish(m,g,team);
   const colors=g.getAttribute('color');
   const packed=colors?.itemSize===4&&colors.normalized&&colors.array.BYTES_PER_ELEMENT===2;
   const named=namedCad.get(m.name);

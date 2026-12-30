@@ -4,7 +4,7 @@ const THREE=require(path.join(path.dirname(require.resolve('three')),'three.modu
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 function loadModule(file,imports){
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',file),'utf8');
-  const context={exports:{},require:name=>name==='three'?THREE:imports[name]};
+  const context={exports:{},performance,require:name=>name==='three'?THREE:imports[name]};
   vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
   return context.exports;
 }
@@ -214,6 +214,37 @@ test('both guided targets stay filtered from launch to contact, all fixed target
   }
 });
 
+test('two dart feeds and the launcher share one scene update and restore automatic transforms',()=>{
+  const {CommandView}=loadModule('commandView.ts',{});
+  const view=new CommandView(),feed=new DartCamera('red'),scene=new THREE.Scene();
+  const station=new THREE.Group();station.name='DartStation_red';scene.add(station);
+  const flights=[{fired:37},{fired:37.2}];
+  const frame={court,time:38,darts:{red:{gate:1,phase:'open',flights}}};
+  const draw=()=>view.draw(gl,scene,frame,{team:'red'},1280,720,{mode:'launcher',dartCamera:feed});
+  let updates=0,views=0;
+  scene.updateMatrixWorld=function(force){updates++;THREE.Scene.prototype.updateMatrixWorld.call(this,force);};
+  const gl={
+    domElement:{width:640,height:400},getPixelRatio:()=>1,getViewport(){},getScissor(){},getScissorTest:()=>false,
+    setScissorTest(){},setViewport(){},setScissor(){},toneMappingExposure:1,
+    render(world){if(world.matrixWorldAutoUpdate)world.updateMatrixWorld();views++;},
+  };
+  for(const {fired} of flights){
+    feed.connect(fired,{width:640,height:400,style:{},getContext(){return {canvas:this,drawImage(){}};}},'');
+    feed.track(fired,new THREE.Vector3(),new THREE.Vector3(1,1,0));
+  }
+  draw();
+  assert.equal(views,3);assert.equal(updates,1);
+  assert.equal(scene.matrixWorldAutoUpdate,true);
+  scene.matrixWorldAutoUpdate=false;
+  draw();
+  assert.equal(views,6);assert.equal(updates,1);
+  assert.equal(scene.matrixWorldAutoUpdate,false);
+  scene.matrixWorldAutoUpdate=true;
+  gl.render=()=>{throw Error('interrupted exposure');};
+  assert.throws(draw,/interrupted exposure/);
+  assert.equal(scene.matrixWorldAutoUpdate,true);
+});
+
 test('staggered guided cameras sample at 30 Hz and retain the final filtered exposure',()=>{
   for(const hz of [30,60,75,120,144]){
     const scene=new THREE.Scene(),feed=new DartCamera('red'),team='red';
@@ -411,7 +442,11 @@ test('shader warmup borrows one round and its real fade materials without displa
   const fleet=createDartFleet(await load(DART_ASSET));
   const slot=fleet.children[0],meshes=[];
   slot.traverse(o=>{if(o.isMesh)meshes.push(o);});
-  const variants=dartScene.dartShaderVariants(fleet);
+  const textures=[];
+  const variants=dartScene.dartShaderVariants(fleet,{initTexture:t=>textures.push(t)});
+  const carbon=slot.getObjectByName('DartTailFins').material;
+  assert.equal(textures.length,new Set(textures).size);
+  assert.ok(textures.includes(carbon.map)&&textures.includes(carbon.normalMap));
   assert.ok(meshes.length>=3);
   assert.equal(variants.children.length,meshes.length);
   assert.ok(fleet.children.every(o=>!o.visible));
@@ -472,17 +507,29 @@ test('impact hands one shot to physics, then fades its entire model independentl
   const monitor={team:'red',finish(e,slot){assert.equal(e,event);assert.equal(slot,fleet.children[0]);}};
   updateDartFlights(fleet,contact,approach,1,monitor);
   const [first,second]=fleet.children;
+  const visibleMeshes=slot=>{
+    const parts=[];
+    slot.traverseVisible(o=>{if(o.isMesh)parts.push(o);});
+    return parts;
+  };
+  const opaque=visibleMeshes(first);
+  assert.equal(opaque.length,4);
   assert.equal(fleet.children.filter(x=>x.visible).length,1);
   assert.ok(first.position.distanceTo(new THREE.Vector3(25-court.width/2,1,7.5-court.height/2))<1e-6);
   assert.ok(new THREE.Vector3(0,1,0).applyQuaternion(first.quaternion).distanceTo(new THREE.Vector3(1,-1,0).normalize())<1e-6);
   const rolling=frame([],[{...body,position:[25.4,7.7,.1],quaternion:[0,0,0,1],opacity:.5}]);
   updateDartFlights(fleet,rolling,contact,.5);
+  const faded=visibleMeshes(first);
+  assert.equal(faded.length,19);
+  const triangles=meshes=>meshes.reduce((n,m)=>n+(m.geometry.index?.count??m.geometry.attributes.position.count)/3,0);
+  assert.equal(triangles(opaque),triangles(faded));
   assert.ok(Math.abs(first.position.y-.55)<1e-6);
   assert.ok(Math.abs(first.quaternion.angleTo(new THREE.Quaternion())-3*Math.PI/8)<1e-6);
   const wing=slot=>slot.getObjectByName('GuidedCarbonWing').material;
   assert.equal(wing(first).opacity,.75);
   const simultaneous=frame([{...shot,fired:41}],rolling.darts.red.spent);
   updateDartFlights(fleet,simultaneous,rolling,1);
+  assert.deepEqual(visibleMeshes(first),opaque);
   assert.equal(wing(first).opacity,1);
   assert.equal(wing(second).opacity,.5);
   assert.notEqual(wing(first),wing(second));

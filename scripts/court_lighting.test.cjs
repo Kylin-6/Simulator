@@ -13,6 +13,7 @@ function load(name,append=''){
 deps['../mobile/device']=deps['./mobile/device']=load('mobile/device.ts');
 for(const name of ['collisionFlashes','player/options','fieldOcclusion','terrain','world','lightStrips','robotSignals','hallCues'])deps['./'+name]=load(name+'.ts');
 const {fieldRelief}=deps['./fieldOcclusion'];
+deps['./fieldGrain']=load('fieldGrain.ts');
 const {setFieldSurface}=load('fieldSurfaces.ts');
 const {fieldLighting}=load('courtLighting.tsx');
 const {hallCues,setHallCues}=deps['./hallCues'];
@@ -118,8 +119,16 @@ test('an overheated speed module can render successive frames near the driver',(
       tick();scene.onBeforeRender();
       assert.equal(geo.instanceCount,level?2:0);
       if(!level)continue;
-      for(const name of ['startPoint','endPoint','across'])
-        assert.deepEqual(geo.getAttribute(name).updateRanges,[{start:0,count:6}]);
+      const stream=geo.getAttribute('startPoint').data;
+      assert.ok(stream.isInstancedInterleavedBuffer);
+      assert.equal(stream.stride,13);
+      for(const [name,offset,size] of [['startPoint',0,3],['endPoint',3,3],['across',6,3],['tint',9,4]]){
+        const attr=geo.getAttribute(name);
+        assert.equal(attr.data,stream);
+        assert.equal(attr.offset,offset);
+        assert.equal(attr.itemSize,size);
+      }
+      assert.deepEqual(stream.updateRanges,[{start:0,count:26}]);
       assert.equal(geo.getAttribute('tint').getX(0)>0,level===2);
       assert.ok(geo.getAttribute('across').getY(0)<0&&geo.getAttribute('across').getY(1)>0);
     }
@@ -204,25 +213,45 @@ test('STEP print stays on its own floor and receives light in both effect modes'
       keys.add(material.customProgramCacheKey());
       const shader={...THREE.ShaderLib.standard,uniforms:{}};
       material.onBeforeCompile(shader);
-      const code=shader.fragmentShader,print=code.indexOf('float floorY=');
+      const code=shader.fragmentShader,print=code.indexOf('float paintGrain=');
       assert.equal(print>=0,stepFloor&&kind==='rubber');
       const rubberGrain=code.indexOf('dot(grain,vec3(.86,.43,.12))+.13*wear');
       assert.equal(rubberGrain>=0,kind==='rubber');
-      assert.equal(code.includes('float paintGrain='),print>=0);
       if(print>=0){
-        const clean=code.indexOf('float cleanMat='),coverage=code.indexOf('float aa=');
-        assert.ok(clean>print&&clean<code.indexOf('float chroma='));
-        assert.ok(clean<rubberGrain&&rubberGrain<coverage&&coverage<code.indexOf('vec3 spill='));
-        assert.ok(code.includes('ink*paintGrain'));
-        // #24852: three 40 mm bars at 201 mm pitch on the inner side of each base.
-        assert.equal(code.split('float inner=abs(row-.201*clamp(round(row/.201),-1.,1.))-.020;').length-1,1);
-        assert.ok(code.includes('fwidth(white)')&&code.includes('fwidth(teamInk)'));
+        const color=code.indexOf('#include <color_fragment>');
+        assert.ok(color>=0&&color<code.indexOf('vec3 albedo=diffuseColor.rgb'));
+        assert.ok(rubberGrain<print&&print<code.indexOf('vec3 spill='));
+        assert.ok(code.includes('diffuseColor.rgb=albedo*paintGrain'));
+        assert.ok(!code.includes('cleanMat'));
       }
       material.dispose();
     }
     assert.equal(keys.size,3);
   }
   relief.map.dispose();grain.dispose();
+});
+
+test('pigment and relief keep the same real-world grain size across effect presets',()=>{
+  const relief=fieldRelief(new THREE.Group(),4,2),grain=new THREE.Texture(),normal=new THREE.Texture();
+  for(const [name,tiles] of [['MeasuredField',.66],['MeasuredKerb',.84],['MeasuredSide',.84],['Step27_Powder',.86]]){
+    const material=new THREE.MeshStandardMaterial({name}),kind=setFieldSurface(material);
+    const plane=kind==='rubber'?'vFieldPoint.xz':'st';
+    for(const low of [true,false]){
+      fieldLighting(1,low).bind(material,{relief,grain,normal},kind);
+      const shader={...THREE.ShaderLib.standard,uniforms:{}};
+      material.onBeforeCompile(shader);
+      const code=shader.fragmentShader;
+      assert.ok(code.includes(`texture2D(uGrain,${plane}*${tiles})`),name);
+      assert.equal(code.includes(`vec2 uv=st*${tiles};`),!low);
+      assert.equal(code.includes('texture2D(uFieldNormal,uv)'),!low);
+      if(kind==='rubber')assert.ok(code.includes('texture2D(uGrain,vFieldPoint.zx*.153)'));
+      if(kind==='aggregate')assert.ok(code.includes('texture2D(uGrain,st.yx*.93)'));
+      assert.equal(code.includes('dot(slope,delta)'),!low,'compare depth at each shadow texel');
+      assert.equal(code.includes('smoothHeight(uv+outward'),!low,'filter the wall contact band');
+    }
+    material.dispose();
+  }
+  relief.map.dispose();grain.dispose();normal.dispose();
 });
 
 test('relief follows the sloped floor and the top of transformed fixed solids only',()=>{
@@ -304,6 +333,9 @@ test('low effects retain contact and team spill with no per-lamp uniforms or dyn
   assert.equal(uGroundCount.value,1);
   assert.equal(uGroundCentre.value[0].w,-.35);
   assert.equal(uGroundPower.value[0],1);
+  lighting.strips.set(robot.id,{mask:{value:1}});
+  lighting.update(feed);
+  assert.equal(uGroundPower.value[0],Math.fround(.62));
   robot.alive=false;
   lighting.update(feed);
   assert.equal(uGroundCount.value,1);
@@ -312,6 +344,47 @@ test('low effects retain contact and team spill with no per-lamp uniforms or dyn
   lighting.update(feed);
   assert.equal(uGroundCount.value,0);
   relief.map.dispose();grain.dispose();lamp.geometry.dispose();lamp.material.dispose();m.dispose();
+});
+
+test('desktop ground light grid preserves overlaps, edge cells and compacted chassis indices',()=>{
+  const lighting=fieldLighting(10,false),m=new THREE.MeshStandardMaterial();
+  lighting.bind(m,{relief:fieldRelief(new THREE.Group(),32,16),grain:new THREE.Texture()},'rubber');
+  const shader={...THREE.ShaderLib.standard,uniforms:{}};
+  m.onBeforeCompile(shader);
+  const {uGroundAxes,uGroundData}=shader.uniforms;
+  assert.ok(uGroundAxes&&uGroundData);
+  const robots=[[0,0],[15.9,7.99],[16.5,8.3],[32,16],[10,13],[2,6],[13,3],[4,3],[7,9],[29,6]]
+    .map(([x,y],i)=>({id:'red-'+i,team:'red',role:'infantry',x,y,z:0,radius:.35,alive:true,grounded:true}));
+  const feed={paused:true,frame:{time:0,court:{width:32,height:16,terrain:[]},robots}};
+  const plate=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({emissive:0xff0000,emissiveIntensity:1}));
+  plate.position.set(.75,.2,.3);plate.updateMatrixWorld();
+  lighting.plates.set(robots[2].id,[plate]);
+  function check(){
+    lighting.update(feed);
+    const active=robots.filter(r=>r.grounded);
+    const axes=uGroundAxes.value,data=uGroundData.value;
+    assert.equal(data.length,Math.max(1,active.length)*36);
+    for(let z=0;z<16;z++)for(let x=0;x<32;x++){
+      let mask=0;
+      active.forEach((r,i)=>{
+        if(x>=Math.floor(r.x-1.11)&&x<=Math.floor(r.x+1.11)&&
+           z>=Math.floor(r.y-1.11)&&z<=Math.floor(r.y+1.11))mask|=1<<i;
+      });
+      assert.equal(axes[x]&axes[32+z],mask);
+    }
+    active.forEach((r,i)=>{
+      assert.equal(data[36*i],Math.fround(r.x-16));
+      assert.equal(data[36*i+2],Math.fround(r.y-8));
+      assert.equal(data[36*i+23],r===robots[2]?Math.fround(.56):0);
+    });
+  }
+  check();
+  robots[1].grounded=false;
+  check();
+  for(const r of robots)r.grounded=false;
+  check();
+  robots[2].grounded=true;
+  check();
 });
 
 test('ground light follows posed lamps, cuts out with the plate, and retains unpowered wheel contact',()=>{
@@ -335,6 +408,12 @@ test('ground light follows posed lamps, cuts out with the plate, and retains unp
   assert.equal(uGroundCentre.value[0].w,-robot.radius);
   assert.ok(uPlate.value[0].w>0);
   assert.equal(uPlate.value[0].x,.25);
+  lighting.strips.set(robot.id,{mask:{value:1}});
+  lighting.update(feed);
+  assert.equal(uPlate.value[0].w,0);
+  lighting.strips.get(robot.id).mask.value=2;
+  lighting.update(feed);
+  assert.ok(uPlate.value[0].w>0);
   mount.position.y=.4;mount.updateMatrixWorld();lighting.update(feed);
   assert.equal(uPlate.value[0].y,.4);
   mount.visible=false;lighting.update(feed);
@@ -375,7 +454,7 @@ test('FI02 lenses drive local halos and floor reflection, including offsets and 
   lighting.windows.set(r.id,lights);
   function update(){
     lights.power(r.alive);
-    lights.flash(.25,0,readerPower(r,.25));
+    lights.flash(.25,readerPower(r,.25));
     lighting.update(feed);
     return uReader.value[0].w;
   }
@@ -533,6 +612,58 @@ test('crowded combat labels clear a neighbouring health bar in the current camer
   bar.visible=false;label.position.set(0,0,-6);
   alignBillboards(eye,{width:1440,height:900});
   assert.ok(label.position.y<lifted);
+});
+
+test('spectator bars sample one eye per render and keep the original camera fit on cuts',()=>{
+  for(const name of ['types','pilotRune','matchBatches','mechanismProgress','teamMaterials'])deps['./'+name]={};
+  const {BILLBOARDS,alignBillboards,fitPlate,fitStructure}=load('hud.tsx','\nexport {BILLBOARDS,fitPlate,fitStructure};');
+  const {screenFit}=deps['./world'],size={width:1920,height:1080};
+  const eye=new THREE.PerspectiveCamera(42,16/9,.1,220),parent=new THREE.Group();
+  parent.add(eye);eye.position.set(1,1.5,4);
+  for(let i=0;i<14;i++){
+    const root=new THREE.Group();
+    root.position.set(i-7,.5,-i);
+    BILLBOARDS.set(root,i<10?fitPlate:fitStructure);
+  }
+  let samples=0;
+  eye.getWorldPosition=function(p){samples++;return THREE.Camera.prototype.getWorldPosition.call(this,p);};
+  for(const yaw of [0,.85,-1.38]){
+    parent.rotation.y=yaw;parent.position.x=yaw*3;eye.fov=42+yaw*10;eye.updateProjectionMatrix();
+    samples=0;alignBillboards(eye,size);
+    assert.equal(samples,1);
+    for(const [root,fit] of BILLBOARDS){
+      const scale=fit===fitPlate?screenFit(root.position,eye,size,1.12,.075,.14):screenFit(root.position,eye,size,1.5,.12,.2);
+      assert.deepEqual(root.scale.toArray(),[scale,scale,scale]);
+    }
+  }
+  for(const root of BILLBOARDS.keys())root.visible=false;
+  samples=0;alignBillboards(eye,size);assert.equal(samples,0);
+});
+
+test('spectator ammo, cargo and drone labels preserve the refresh interval and buff order',()=>{
+  for(const name of ['pilotRune','matchBatches','mechanismProgress','teamMaterials'])deps['./'+name]={};
+  deps['./types']=load('types.ts');
+  const {ammoLabel,buffMask,buffOrder}=load('hud.tsx','\nexport {ammoLabel,buffMask,buffOrder};');
+  const shown={kind:'empty',value:0,total:0,at:0},r={role:'infantry',ammo:30};
+  assert.equal(ammoLabel(r,shown,.25),undefined);
+  assert.equal(ammoLabel(r,shown,.26),'≡ 30');
+  assert.equal(ammoLabel(r,shown,.99),undefined);
+  r.ammo=24;assert.equal(ammoLabel(r,shown,1),'≡ 24');
+  r.role='heavy';r.launcher='installing';r.launcher_progress=.456;
+  assert.equal(ammoLabel(r,shown,1.1),undefined);
+  assert.equal(ammoLabel(r,shown,1.3),'装配 46%');
+  r.carried_units=2;assert.equal(ammoLabel(r,shown,1.6),'◆ 2');
+  r.carried_units=0;r.launcher='locked';assert.equal(ammoLabel(r,shown,2),'');
+  r.role='aerial';r.drones=['flying','disabled','docked'].map(state=>({state}));
+  assert.equal(ammoLabel(r,shown,2.4),'✈ 1/2');
+  r.drones[1].state='flying';assert.equal(ammoLabel(r,shown,2.9),'✈ 2/3');
+  assert.deepEqual([...buffOrder],['attack','defense','cooling','invulnerable','weak']);
+  for(let i=0;i<32;i++){
+    const robot={alive:true,attack_multiplier:i&1?2:1,crossing_defense:i&2,
+      cooling_multiplier:i&4?1.2:1,invulnerable:!!(i&8),weak:!!(i&16)};
+    assert.equal(buffMask(robot),i);
+    robot.alive=false;assert.equal(buffMask(robot),0);
+  }
 });
 
 test('A234 and PlateFace exports distinguish armour from LI01 and speed modules',()=>{

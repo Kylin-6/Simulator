@@ -93,6 +93,18 @@ for(const [file,faces,vertices] of budgets){
       }
       assert.ok(driveFaces<=67000&&drivePoints<=82000);
     }
+    if(file==='rm27/balance.glb'||file==='rm27/robot-2771-spec2027.glb'){
+      const limits=[['BalanceYawBelt',1200,1200]];
+      if(file==='rm27/robot-2771-spec2027.glb')limits.push(
+        // Four bored, chamfered spacers and their through bolts share this batch.
+        ['DoglegYawMount',6000,7400],['BalanceYawInput',1900,2600],['BalanceYawOutput',4050,5400]);
+      for(const [name,faces,vertices] of limits){
+        const g=root.getObjectByName(name).geometry;
+        assert.ok(g.index.count/3<=faces&&g.attributes.position.count<=vertices,name);
+        driveFaces+=g.index.count/3;
+        drivePoints+=g.attributes.position.count;
+      }
+    }
     // The 305 frame, wheel carriers and moving links replace the original
     // 16,076-face chassis. Keep the head and unrelated models on their old budgets.
     if(file==='rm27/balance.glb'){

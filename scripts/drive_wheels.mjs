@@ -14,7 +14,7 @@ const normal=[0,1,2,3],reverse=[1,0,3,2]
 const layouts=new Map([
   [2734,[omni,reverse]],[2774,[omni,reverse]],
   [2736,[omni,normal]],[2737,[omni,normal]],[2775,[omni,normal]],[2776,[omni,normal]],
-  [2738,[dog,normal]],[2711,[dog,reverse]],
+  [2711,[dog,reverse]],
 ])
 
 // These exports contain only rigid meshes. Remove unused geometry without
@@ -45,7 +45,9 @@ function prune(doc,data){
   return data.filter((_,i)=>views.has(i))
 }
 
-export function fitWheels(bytes,id){
+export function fitWheels(bytes,id,national=false){
+  if(id===2738)return Buffer.from(bytes) // Keep the four HEXROLL 16 D154 assemblies.
+  if(id===2736&&!national)return Buffer.from(bytes) // Taurus exports both OTOW rows directly.
   const [src,order]=layouts.get(id),{doc,data,node}=read(Buffer.from(bytes))
   const materials=new Map(),removed=new Set()
   function copy(index){

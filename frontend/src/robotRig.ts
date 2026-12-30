@@ -1,3 +1,4 @@
+import {screwPose} from './allianceSuspension';
 import * as THREE from 'three';
 
 // Front view, mm from the plate centre (+Y up). Traced against the four
@@ -25,7 +26,7 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
   const model=chassis?.rm27;
   const sentry=model==='dogleg'||model==='A234'||chassis?.sentryBadge===true||slot==='7';
   const white=sentry||asset.userData.whiteArmorDigits===true;
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=sentry?256:128;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=512;
   const cadDigit=white&&(model==='balance'||model==='omni');
   const size=cadDigit?.12:white?.104:.043;
   const ctx=canvas.getContext('2d')!;ctx.fillStyle=white?'#f6f4ec':'#15202a';
@@ -39,6 +40,8 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
     }
     ctx.fill('evenodd');
   }else{
+    // Rasterize the original 128-unit layout directly at full resolution.
+    ctx.scale(canvas.width/128,canvas.height/128);
     ctx.font=cadDigit?'bold 140px Arial':white?'bold 120px Arial':'bold 104px Arial';
     // Centre the ink rather than the font's line box. The 1 and 4 have
     // different side bearings even at the same point size.
@@ -49,19 +52,20 @@ export function applyArmorNumber(asset:THREE.Object3D,slot:string){
     ctx.fillText(slot,64+x*Math.min(1,118/ink.width),64+y,118);
   }
   const texture=new THREE.CanvasTexture(canvas),geometry=new THREE.PlaneGeometry(size,size).rotateX(-Math.PI/2);
-  if(white)texture.colorSpace=THREE.SRGBColorSpace;
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=8;
   // Each decal is one plane. Its two sides never overlap, so a second
   // transparency pass only repeats the draw and the material switches.
-  const material=new THREE.MeshBasicMaterial({map:texture,transparent:true,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false});
+  const material=new THREE.MeshStandardMaterial({roughness:.29,metalness:0,map:texture,transparent:true,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false});
   const labels:THREE.Mesh[]=[];
   asset.traverse(node=>{if(node.name.startsWith('ArmorNumber')&&!(node instanceof THREE.Mesh)){
-    node.children.forEach(child=>{child.visible=false;});const label=new THREE.Mesh(geometry,material);node.add(label);labels.push(label);
+    node.children.forEach(child=>{child.visible=false;});const label=new THREE.Mesh(geometry,material);label.receiveShadow=true;node.add(label);labels.push(label);
   }});
   return()=>{labels.forEach(label=>label.removeFromParent());texture.dispose();geometry.dispose();material.dispose();};
 }
 
 type FiveBarRig={kind:'five_bar';upper:THREE.Object3D[];lower:THREE.Object3D[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;pivot_x_m:number;pivot_above_hip_m:number}};
-type SerialRig={kind:'serial';thigh:THREE.Object3D[];shank:THREE.Object3D[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;cadRadiusDelta?:number;cadForwardKnee?:boolean}};
+type SerialRig={kind:'serial';thigh:THREE.Object3D[];shank:THREE.Object3D[];links:ReturnType<typeof bindSerialLinks>[];geometry:{hip_height_m:number;upper_m:number;lower_m:number;cadRadiusDelta?:number;cadForwardKnee?:boolean}};
 // Simulation order is rear left, rear right, front left, front right.
 // A mirrored axle also reverses the local rotation for forward travel.
 export function wheelChannels(asset:THREE.Object3D,wheels:THREE.Object3D[]){
@@ -91,35 +95,27 @@ export function bindFoldSuspension(asset:THREE.Object3D,wheels:THREE.Object3D[])
     if(deck.userData.rm27==='NJUST'){
       const fork=get('Fork'+i),top=get('Bar'+i+'Top'),bottom=get('Bar'+i+'Bottom');
       // Parallel links in scripts/tunnel_trio/models.mjs, both ending on the same fork.
-      const length2=fork.position.x**2+fork.position.y**2;
+      const nut=asset.getObjectByName('ScrewNut'+i),rod=asset.getObjectByName('ScrewRod'+i);
+      const length2=fork.position.x**2+fork.position.y**2,length=Math.sqrt(length2);
       return (rise:number)=>{
-        const y=THREE.MathUtils.clamp(fork.position.y+rise,-Math.sqrt(length2),Math.sqrt(length2));
+        const y=THREE.MathUtils.clamp(fork.position.y+rise,-length,length);
         const x=Math.sqrt(Math.max(0,length2-y*y));
         fork.position.set(x,y,0);
         top.rotation.z=bottom.rotation.z=Math.atan2(y,x);
+        if(nut&&rod)screwPose(top.rotation.z,nut,rod,.001);
       };
     }
     if(deck.userData.rm27==='TCR4Leg'){
       const swing=get('Swing'+i),ankle=get('Ankle'+i);
-      const cap=get('DamperBody'+i),rod=get('DamperRod'+i);
-      const side=Math.sign(swing.position.x),hip=Math.abs(swing.position.x),arm=Math.abs(ankle.position.x);
-      // Solve the same rocker and damper eyes as legSuspension in
-      // scripts/rm26/chassisDetails.mjs at the loaded wheel centre.
+      const side=Math.sign(swing.position.x),arm=Math.abs(ankle.position.x)
+      // The assembled 154 mm roller and its sprung mount rotate about the
+      // same hip. Use the CAD axle datum even between two baked samples.
       return (rise:number)=>{
-        const y=wheel.position.y+rise-deck.position.y;
-        const x=.100+Math.sqrt(Math.max(0,.125**2-(y+.015)**2));
-        const dx=x-hip,d=Math.hypot(dx,y);
-        const along=(arm*arm-.036**2-.014**2+d*d)/(2*d);
-        const normal=Math.sqrt(Math.max(0,arm*arm-along*along));
-        const ax=(along*dx-normal*y)/d,ay=(along*y+normal*dx)/d;
-        const a=Math.atan2(ay,ax),b=Math.atan2(ay-y,ax-dx)-Math.atan2(.014,.036);
-        wheel.position.set(side*x,deck.position.y+y,wheel.position.z);
-        swing.rotation.z=side*a;
-        ankle.rotation.z=side*(b-a);
-        cap.position.set(side*(hip+.034*Math.cos(a)-.014*Math.sin(a)),.034*Math.sin(a)+.014*Math.cos(a),wheel.position.z);
-        rod.position.set(side*(x-.084*Math.cos(b)-.012*Math.sin(b)),y-.084*Math.sin(b)+.012*Math.cos(b),wheel.position.z);
-        cap.rotation.z=rod.rotation.z=Math.atan2(rod.position.x-cap.position.x,cap.position.y-rod.position.y);
-      };
+        const y=wheel.position.y+rise-deck.position.y-swing.position.y
+        const dx=Math.sqrt(Math.max(0,arm*arm-y*y))
+        wheel.position.set(swing.position.x+side*dx,deck.position.y+swing.position.y+y,wheel.position.z)
+        swing.rotation.z=side*Math.atan2(y,dx)
+      }
     }
     const axle=get('Axle'+i),neutral=axle.position.y;
     return (rise:number)=>{axle.position.y=neutral+rise;};
@@ -129,6 +125,11 @@ export function bindFoldSuspension(asset:THREE.Object3D,wheels:THREE.Object3D[])
   };
 }
 
+// Writing an Euler component always rebuilds its quaternion. Compare the
+// actual component (including the sign of zero) in case a preview moved it.
+function rollerY(node:THREE.Object3D|undefined,angle:number){
+  if(node&&!Object.is(node.rotation.y,angle))node.rotation.y=angle;
+}
 // Absolute shaft angles keep a paused replay and a scrubbed preview identical.
 export function bindLauncherRollers(asset:THREE.Object3D){
   const kind=asset.getObjectByName('Chassis')?.userData.rm27;
@@ -138,70 +139,90 @@ export function bindLauncherRollers(asset:THREE.Object3D){
     const right=get(kind==='ORIGIN'?'OriginRightRoller':'DriveRight');
     const leftHub=get('NjustHubLeft'),rightHub=get('NjustHubRight');
     return (angle:number)=>{
-      if(left)left.rotation.y=angle;
-      if(right)right.rotation.y=-angle;
-      if(leftHub)leftHub.rotation.y=angle;
-      if(rightHub)rightHub.rotation.y=-angle;
+      rollerY(left,angle);rollerY(right,-angle);
+      rollerY(leftHub,angle);rollerY(rightHub,-angle);
     };
   }
   if(get('ChestModule')){
     const shafts=[0,1,2].map(i=>get('HCSpin'+i)).filter((o):o is THREE.Object3D=>!!o);
     const rest=shafts.map(o=>o.quaternion.clone());
-    return (angle:number)=>shafts.forEach((o,i)=>{o.quaternion.copy(rest[i]);o.rotateZ(angle);});
+    const z=new THREE.Vector3(0,0,1),spin=new THREE.Quaternion(),pose=new THREE.Quaternion();
+    return (angle:number)=>{
+      spin.setFromAxisAngle(z,angle);
+      for(let i=0;i<shafts.length;i++){
+        const current=shafts[i].quaternion;
+        pose.multiplyQuaternions(rest[i],spin);
+        if(!current.equals(pose))current.copy(pose);
+      }
+    };
   }
   if(kind==='TDT'){
     const rollers=[0,1,2].map(i=>get('TdtFriction'+i));
-    return (angle:number)=>{for(const wheel of rollers)if(wheel)wheel.rotation.z=angle;};
+    return (angle:number)=>{for(const wheel of rollers)if(wheel&&!Object.is(wheel.rotation.z,angle))wheel.rotation.z=angle;};
   }
   if(get('DoglegRoller0')){
     const s=Math.sqrt(3)/2;
     const axes=[new THREE.Vector3(0,-s,.5),new THREE.Vector3(0,0,-1),new THREE.Vector3(0,s,.5)];
     const wheels=axes.map((_,i)=>get('DoglegRoller'+i)!);
-    return (angle:number)=>wheels.forEach((wheel,i)=>wheel.quaternion.setFromAxisAngle(axes[i],angle));
+    const pose=new THREE.Quaternion();
+    return (angle:number)=>{
+      for(let i=0;i<wheels.length;i++){
+        const current=wheels[i].quaternion;
+        pose.setFromAxisAngle(axes[i],angle);
+        if(!current.equals(pose))current.copy(pose);
+      }
+    };
   }
   const left=get('LeftRoller'),right=get('RightRoller');
-  if(left&&right)return (angle:number)=>{left.rotation.y=angle;right.rotation.y=-angle;};
+  if(left&&right)return (angle:number)=>{rollerY(left,angle);rollerY(right,-angle);};
   return ()=>{};
 }
 
 export type LegRig=FiveBarRig|SerialRig;
 export function legRig(asset:THREE.Object3D,raw=asset.userData?.leg_geometry??asset.getObjectByName('Robot')?.userData?.leg_geometry):LegRig|null{
   if(!raw)return null;
-  const geometry=typeof raw==='string'?JSON.parse(raw):raw;
+  // The 305 now simulates the same 60 mm radius as its CAD wheel.
+  // Ignore the old 100-to-60 mm offset embedded in the exported rig.
+  const geometry=typeof raw==='string'?JSON.parse(raw):
+    asset.getObjectByName('Chassis')?.userData.rm27==='balance'
+      ?{...raw,cadRadiusDelta:0}:raw;
   // Model side 0 = R (Wheel_0), 1 = L (Wheel_1).
   if(geometry.type==='serial'){
     const thigh=['R','L'].map(n=>asset.getObjectByName(`Leg${n}_Thigh`)),shank=['R','L'].map(n=>asset.getObjectByName(`Leg${n}_Shank`));
     if(thigh.some(o=>!o)||shank.some(o=>!o))return null;
-    return {kind:'serial',thigh:thigh as THREE.Object3D[],shank:shank as THREE.Object3D[],geometry};
+    const sides=thigh as THREE.Object3D[];
+    return {kind:'serial',thigh:sides,shank:shank as THREE.Object3D[],geometry,links:sides.map(bindSerialLinks)};
   }
   const names=['RF','RB','LF','LB'];const upper=names.map(n=>asset.getObjectByName(`Leg${n}_Upper`)),lower=names.map(n=>asset.getObjectByName(`Leg${n}_Lower`));
   if(upper.some(o=>!o)||lower.some(o=>!o))return null;
   return {kind:'five_bar',upper:upper as THREE.Object3D[],lower:lower as THREE.Object3D[],geometry};
 }
-const angle=(p:number[],q:number[])=>Math.atan2(-(q[0]-p[0]),-(q[1]-p[1]));
+const angle=(x:number,y:number,x2:number,y2:number)=>Math.atan2(-(x2-x),-(y2-y));
 // RM27 secondary four-bar, in the thigh frame. Only the hand-drawn 305 has
 // these six pivots. Keep the original serial rig, wheel motion and engine input.
-function followSerialLinks(thigh:THREE.Object3D,knee:number){
+function bindSerialLinks(thigh:THREE.Object3D){
+  if(!thigh.userData.rm27Linkage)return;
   const rocker=thigh.getObjectByName(thigh.name+'_Rocker');
   if(!rocker)return;
   const joint=(id:string)=>thigh.getObjectByName(thigh.name+'_'+id)!;
+  return {rocker,parallel:joint('Parallel'),crank:joint('Crank'),tie:joint('Tie'),piston:joint('Piston'),strut:joint('Strut')};
+}
+function followSerialLinks(links:NonNullable<ReturnType<typeof bindSerialLinks>>,knee:number){
+  const {rocker,parallel,crank,tie,piston,strut}=links;
   const angle=knee+Math.PI/2,x=Math.cos(angle),y=Math.sin(angle);
   rocker.rotation.z=-angle;
-  const parallel=joint('Parallel');
   parallel.position.x=-.064778*x+.017111*y;
   parallel.position.y=-.1134+.064778*y+.017111*x;
   // The two opposite links have equal lengths. Reflect the rocker centre
   // across the line between hip and tie pin to obtain the other intersection.
   const bx=-.135*x,by=-.1134-.135*y,k=-.2268*by/(bx*bx+by*by);
   const ax=k*bx,ay=.1134+k*by;
-  joint('Crank').rotation.z=-Math.atan2(ay,ax);
-  const tie=joint('Tie');
+  crank.rotation.z=-Math.atan2(ay,ax);
   tie.position.set(-ax,ay,0);
   tie.rotation.z=-Math.atan2(by-ay,bx-ax);
-  const piston=joint('Piston');
   piston.position.set(-.0486*Math.sin(knee),-.21-.0486*Math.cos(knee),0);
   const a=Math.atan2(piston.position.y+.0156,.0485-piston.position.x);
-  joint('Strut').rotation.z=-a;
+  strut.rotation.z=-a;
   piston.rotation.z=Math.PI-a;
 }
 // Same closed-form two-link solutions as assets/blender/robot_specs.py. `hip` is the serial
@@ -209,29 +230,34 @@ function followSerialLinks(thigh:THREE.Object3D,knee:number){
 export function poseLegs(rig:LegRig,legs:number[],wheels:THREE.Object3D[],hip:number|number[]=0){
   if(rig.kind==='serial'){
     const {hip_height_m:z,upper_m:a,lower_m:b}=rig.geometry;
-    legs.forEach((raw,engineSide)=>{
+    for(let engineSide=0;engineSide<legs.length;engineSide++){
+      const raw=legs[engineSide];
       const side=1-engineSide,length=Math.max(Math.abs(a-b)+.002,Math.min(a+b-.002,raw+(rig.geometry.cadRadiusDelta??0)));
       const bend=(rig.geometry.cadForwardKnee?-1:1)*Math.acos(Math.max(-1,Math.min(1,(a*a+length*length-b*b)/(2*a*length))));
       const swing=typeof hip==='number'?hip:hip[engineSide];
-      const pivot=[0,z],knee=[-a*Math.sin(swing+bend),z-a*Math.cos(swing+bend)],axle=[-length*Math.sin(swing),z-length*Math.cos(swing)];
-      const au=angle(pivot,knee),al=angle(knee,axle);
+      const kx=-a*Math.sin(swing+bend),ky=z-a*Math.cos(swing+bend);
+      const x=-length*Math.sin(swing),y=z-length*Math.cos(swing);
+      const au=angle(0,z,kx,ky),al=angle(kx,ky,x,y);
       rig.thigh[side].rotation.z=-au;rig.shank[side].rotation.z=-(al-au);
-      if(rig.thigh[side].userData.rm27Linkage)followSerialLinks(rig.thigh[side],-rig.shank[side].rotation.z);
-      if(wheels[side]){wheels[side].position.x=axle[0];wheels[side].position.y=axle[1];}
-    });
+      const links=rig.links[side];
+      if(links)followSerialLinks(links,-rig.shank[side].rotation.z);
+      if(wheels[side]){wheels[side].position.x=x;wheels[side].position.y=y;}
+    }
     return;
   }
   const g=rig.geometry,pivotZ=g.hip_height_m+g.pivot_above_hip_m;
   // Engine leg 0 is the right (-y) leg; the mirrored model draws it as the 'L' side, Wheel_1.
-  legs.forEach((length,engineSide)=>{
-    const side=1-engineSide,axle=[0,g.hip_height_m-length];
-    [[g.pivot_x_m,1],[-g.pivot_x_m,-1]].forEach(([px,out],k)=>{
-      const pivot=[px,pivotZ],dx=axle[0]-pivot[0],dz=axle[1]-pivot[1],d=Math.max(1e-6,Math.hypot(dx,dz));
+  for(let engineSide=0;engineSide<legs.length;engineSide++){
+    const side=1-engineSide,y=g.hip_height_m-legs[engineSide];
+    for(let k=0;k<2;k++){
+      const out=k===0?1:-1,px=g.pivot_x_m*out;
+      const dx=0-px,dz=y-pivotZ,d=Math.max(1e-6,Math.hypot(dx,dz));
       const cos=Math.max(-1,Math.min(1,(g.upper_m**2+d*d-g.lower_m**2)/(2*g.upper_m*d))),a=Math.atan2(dz,dx)+out*Math.acos(cos);
-      const knee=[pivot[0]+g.upper_m*Math.cos(a),pivot[1]+g.upper_m*Math.sin(a)],au=angle(pivot,knee),al=angle(knee,axle);
+      const kx=px+g.upper_m*Math.cos(a),ky=pivotZ+g.upper_m*Math.sin(a);
+      const au=angle(px,pivotZ,kx,ky),al=angle(kx,ky,0,y);
       rig.upper[side*2+k].rotation.z=-au;rig.lower[side*2+k].rotation.z=-(al-au);
-    });
-    if(wheels[side])wheels[side].position.y=axle[1];
-  });
+    }
+    if(wheels[side])wheels[side].position.y=y;
+  }
 }
 

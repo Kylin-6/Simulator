@@ -229,6 +229,9 @@ pub fn project_frame(f: &mut V, side: Option<&str>, cache: &mut V, court: &V) {
     }
     if let Some(events) = f["events"].as_array_mut() {
         events.retain_mut(|ev| {
+            if ev["kind"] == "tactic" && ev["team"].as_str() != side {
+                return false;
+            }
             if matches!(
                 ev["type"].as_str(),
                 Some("armor_selected" | "radar_wave" | "radar_double")

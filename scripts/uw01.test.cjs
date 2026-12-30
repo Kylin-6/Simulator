@@ -18,7 +18,31 @@ for(const url of list)test('UW01 mounting and cable '+url,async()=>{
   const root=cloneForTeam(prepareRobotScene(scene,url,!!animations.length),'red');
   const get=n=>root.getObjectByName(n);
   root.updateMatrixWorld(true);
-  const uw=get('UW01'),native=get('AntennaCarrier')||get('UwbTray');
+  const uw=get('UW01'),native=get('AntennaCarrier');
+  if(url==='/assets/rm27/Taurus3National.glb'||url==='/assets/rm27/Taurus7.glb'){
+    const cad=require('../frontend/src/uw01Cad.json');
+    assert.ok(uw.isMesh);
+    assert.equal(uw.geometry.index.count,cad.idx.length);
+    assert.deepEqual(uw.geometry.attributes.position.array,Float32Array.from(cad.pos,v=>v/100000));
+    assert.equal(uw.parent,get('AftBay'));
+    assert.ok(uw.position.distanceTo(new T.Vector3(-.147,.030,.146))<1e-6);
+    assert.equal(get('UW01Cable').parent,uw.parent);
+    assert.ok(!get('UW01Rack'));
+    const box=new T.Box3().setFromObject(uw,true);
+    assert.ok(Math.abs(box.max.y-.2455)<1e-6);
+    const plate=new MeshBVH(get('AftBay_Frame').geometry.clone());
+    const seat=plate.raycastFirst(new T.Ray(uw.position.clone().addScaledVector(up,.01),up.clone().negate()),T.DoubleSide);
+    assert.ok(seat&&seat.point.distanceTo(uw.position)<1e-6);
+    for(const part of [uw,get('UW01Cable')]){
+      const tree=new MeshBVH(part.geometry.clone());
+      for(const name of ['LightBarHousing','LightBarMain']){
+        const lamp=get(name),geometry=lamp.geometry.clone();
+        if(!geometry.index)geometry.setIndex(Array.from({length:geometry.attributes.position.count},(_,i)=>i));
+        assert.ok(!tree.intersectsGeometry(geometry,part.matrixWorld.clone().invert().multiply(lamp.matrixWorld)),name);
+      }
+    }
+
+  }
   assert.ok(get('UW01Cable')?.isMesh);
   assert.equal(root.getObjectsByProperty('name','UW01').length,native?0:1);
   if(native)return;

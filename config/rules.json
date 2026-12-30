@@ -1683,7 +1683,7 @@
       ],
       "wheelbase_m": 0,
       "track_m": 0.5,
-      "wheel_radius_m": 0.1,
+      "wheel_radius_m": 0.06,
       "wheel_width_m": 0.05,
       "chassis_type": "wheel_legged",
       "speed_reference_mps": 4.4,
@@ -2093,7 +2093,7 @@
       ],
       "launcher_module_voltage_v": 24,
       "launcher_capacitance_mf": 40,
-      "launcher_install_s": 6.0,
+      "launcher_install_s": 9.0,
       "muzzle_speed_mps": 15.6,
       "carried_units_max": 2,
       "referee_modules": [
@@ -2490,7 +2490,7 @@
       ],
       "launcher_module_voltage_v": 24,
       "launcher_capacitance_mf": 40,
-      "launcher_install_s": 6.0,
+      "launcher_install_s": 9.0,
       "muzzle_speed_mps": 15.6,
       "carried_units_max": 2,
       "referee_modules": [
@@ -3272,17 +3272,17 @@
         }
       }
     },
-    "2762": {
-      "slot": 2762,
+    "2764": {
+      "slot": 2764,
       "role": "aerial",
-      "name": "AS-2 重型双机机库",
-      "focus": "两架加固小机，护罩更耐撞，续航短",
-      "name_en": "AS-2 Twin Heavy-guard Hangar",
-      "focus_en": "Two compact reinforced drones survive more strikes",
+      "name": "云隼 AS-4 四机机库",
+      "focus": "对向展舱，四机同步弹射，独立回收充电",
+      "name_en": "Yunsun AS-4 Spring Launch Hangar",
+      "focus_en": "Four synchronized launch rails and individual recovery",
       "season": "2027",
       "revision": "construction-2027-v1",
-      "asset": "/assets/robot-2762-spec2027.glb",
-      "bare_mass_kg": 2.84,
+      "asset": "/assets/robot-2764-spec2027.glb",
+      "bare_mass_kg": 3.08,
       "referee_mass_kg": 0.55,
       "battery_wh": 120,
       "voltage_v": 24,
@@ -3292,9 +3292,9 @@
         0.2
       ],
       "extended_m": [
-        0.58,
+        0.6,
         0.3,
-        0.38
+        0.4
       ],
       "chassis_size_m": [
         0.3,
@@ -3312,7 +3312,7 @@
       "wheel_radius_m": 0,
       "wheel_width_m": 0,
       "chassis_type": "hangar",
-      "speed_reference_mps": 4.6,
+      "speed_reference_mps": 6.0,
       "tire_friction": 0,
       "lateral_friction_ratio": 0,
       "drive_efficiency": 0,
@@ -3363,7 +3363,7 @@
       "transform_allowed": false,
       "arm_count": 0,
       "rotor_count": 4,
-      "drone_count": 2,
+      "drone_count": 4,
       "hangar_capacity": 4,
       "referee_modules": [
         "main_controller",
@@ -3371,185 +3371,28 @@
         "video_transmitter"
       ],
       "drone": {
-        "mass_kg": 0.205,
-        "size_m": 0.095,
-        "size_limit_m": 0.096,
-        "battery_wh": 3.9,
-        "voltage_v": 11.1,
-        "rotor_count": 4,
-        "rotor_radius_m": 0.02,
-        "guard_hole_m": 0.012,
-        "guard": "enclosed above, below and around every rotor",
-        "thrust_max_n": 4.6,
-        "speed_reference_mps": 4.6,
-        "climb_mps": 2.0,
-        "tilt_limit_rad": 0.6,
-        "impact_integrity": 6,
-        "radius_m": 0.0475,
-        "nav_light": "7 x XL-3528SURUBC, 22 mm circle, top centre",
-        "emergency_stop_rc": true,
-        "hover_efficiency": 0.48,
-        "avionics_w": 2.0
-      },
-      "source_status": "chosen hangar and micro-drone parameters; impact thresholds are simulation assumptions (manual: TBD)",
-      "mass_kg": 3.39,
-      "capabilities": {
-        "deployment": false,
-        "transformation": false,
-        "jump": false,
-        "self_righting": false,
-        "tunnel": false,
-        "arms": 0,
-        "drive": "hangar",
-        "launcher": "none",
-        "drones": 2,
-        "step_climb_m": 0
-      },
-      "seasons": {
-        "2026": {
-          "legal": false,
-          "role": "aerial",
-          "issues": [
-            {
-              "code": "launcher",
-              "zh": "2026空中机器人须搭载17mm发射机构",
-              "en": "A 2026 aerial robot needs a 17 mm launcher"
-            },
-            {
-              "code": "aerial",
-              "zh": "缺少2026要求的保护杆与1.5m以上航行灯",
-              "en": "Missing the 2026 safety mast and 1.5 m navigation lights"
-            }
-          ]
-        },
-        "2027": {
-          "legal": true,
-          "role": "aerial",
-          "issues": []
-        }
-      }
-    },
-    "2763": {
-      "slot": 2763,
-      "role": "aerial",
-      "name": "AS-3 均衡三机机库",
-      "focus": "三架中型机，速度与耐撞折中",
-      "name_en": "AS-3 Balanced Three-drone Hangar",
-      "focus_en": "Three mid-size drones balance speed and robustness",
-      "season": "2027",
-      "revision": "construction-2027-v1",
-      "asset": "/assets/robot-2763-spec2027.glb",
-      "bare_mass_kg": 2.96,
-      "referee_mass_kg": 0.55,
-      "battery_wh": 120,
-      "voltage_v": 24,
-      "stowed_m": [
-        0.3,
-        0.3,
-        0.2
-      ],
-      "extended_m": [
-        0.58,
-        0.3,
-        0.38
-      ],
-      "chassis_size_m": [
-        0.3,
-        0.3,
-        0.2
-      ],
-      "ground_clearance_m": 0,
-      "com_m": [
-        0,
-        0,
-        0.08
-      ],
-      "wheelbase_m": 0,
-      "track_m": 0,
-      "wheel_radius_m": 0,
-      "wheel_width_m": 0,
-      "chassis_type": "hangar",
-      "speed_reference_mps": 5.3,
-      "tire_friction": 0,
-      "lateral_friction_ratio": 0,
-      "drive_efficiency": 0,
-      "rolling_resistance": 0,
-      "drag_area_m2": 0,
-      "motor_force_max_n": 0,
-      "brake_force_max_n": 0,
-      "yaw_torque_max_nm": 0,
-      "velocity_gain_per_s": 0,
-      "yaw_gain_per_s": 0,
-      "suspension_rest_m": 0,
-      "suspension_travel_m": 0,
-      "suspension_static_compression_m": 0.018,
-      "suspension_stiffness_npm": 0,
-      "suspension_damping_nspm": 0,
-      "inertia_kgm2": [
-        0.02,
-        0.02,
-        0.02
-      ],
-      "supercap_nominal_j": 0,
-      "supercap_max_current_a": 0,
-      "charge_receiver": false,
-      "hero_profile": "ranged",
-      "chassis_profile": "hp",
-      "weapon_profile": "cooling",
-      "armor_count": 0,
-      "armor_width_m": 0,
-      "armor_height_m": 0,
-      "armor_center_z_m": 0,
-      "armor_inset_m": 0,
-      "armor_normal_to_up_deg": 75,
-      "armor_mount_offset_m": 0,
-      "armor_hit_face_offset_m": 0,
-      "turret_yaw_rate_rad_s": 0,
-      "turret_pitch_rate_rad_s": 0,
-      "pitch_limits_rad": [
-        0,
-        0
-      ],
-      "muzzle_z_m": 0.12,
-      "muzzle_reach_m": 0,
-      "trigger_interval_s": 0,
-      "finish_gloss_gs": 20,
-      "contact_restitution": 0.1,
-      "launcher": "none",
-      "deploy_allowed": false,
-      "transform_allowed": false,
-      "arm_count": 0,
-      "rotor_count": 4,
-      "drone_count": 3,
-      "hangar_capacity": 4,
-      "referee_modules": [
-        "main_controller",
-        "power_management",
-        "video_transmitter"
-      ],
-      "drone": {
-        "mass_kg": 0.175,
-        "size_m": 0.12,
-        "size_limit_m": 0.12,
-        "battery_wh": 3.9,
+        "mass_kg": 0.145,
+        "size_m": 0.141,
+        "size_limit_m": 0.141,
+        "battery_wh": 3.8,
         "voltage_v": 7.4,
         "rotor_count": 4,
-        "rotor_radius_m": 0.024,
+        "rotor_radius_m": 0.028,
         "guard_hole_m": 0.012,
         "guard": "enclosed above, below and around every rotor",
-        "thrust_max_n": 3.9,
-        "speed_reference_mps": 5.3,
+        "thrust_max_n": 3.3,
+        "speed_reference_mps": 6.0,
         "climb_mps": 2.0,
         "tilt_limit_rad": 0.6,
-        "impact_integrity": 4,
-        "radius_m": 0.06,
+        "impact_integrity": 3,
+        "radius_m": 0.0705,
         "nav_light": "7 x XL-3528SURUBC, 22 mm circle, top centre",
         "emergency_stop_rc": true,
         "hover_efficiency": 0.48,
         "avionics_w": 2.0
       },
       "source_status": "chosen hangar and micro-drone parameters; impact thresholds are simulation assumptions (manual: TBD)",
-      "mass_kg": 3.51,
+      "mass_kg": 3.63,
       "capabilities": {
         "deployment": false,
         "transformation": false,
@@ -3559,7 +3402,7 @@
         "arms": 0,
         "drive": "hangar",
         "launcher": "none",
-        "drones": 3,
+        "drones": 4,
         "step_climb_m": 0
       },
       "seasons": {
@@ -3591,7 +3434,7 @@
       "role": "infantry",
       "friction_wheels": 2,
       "name": "南京理工主动悬挂步兵",
-      "focus": "四角平行臂主动悬挂，轮组外展与瞄具侧收联动",
+      "focus": "省赛丝杆舵轮、分区赛直驱全向轮、国赛无悬挂全向轮，MG4010 平行四连杆云台",
       "revision": "construction-2027-v1",
       "asset": "/assets/rm27/NJUST.glb",
       "bare_mass_kg": 21.1,
@@ -3602,12 +3445,12 @@
       "stowed_m": [
         0.519902,
         0.519902,
-        0.360198
+        0.30583
       ],
       "extended_m": [
         0.588892,
         0.588892,
-        0.360198
+        0.30583
       ],
       "chassis_size_m": [
         0.382,
@@ -3663,22 +3506,22 @@
       "turret_yaw_rate_rad_s": 5.5,
       "turret_pitch_rate_rad_s": 2.5,
       "pitch_limits_rad": [
-        -0.20943951023931956,
-        0.4188790204786391
+        -0.1658062789394613,
+        0.6108652381980153
       ],
-      "muzzle_z_m": 0.282,
-      "muzzle_reach_m": 0.1355,
+      "muzzle_z_m": 0.27533,
+      "muzzle_reach_m": 0.20383,
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
       "contact_restitution": 0.08,
-      "source_status": "Video-fitted simulation geometry. Existing 2733 omni drive and 2027 infantry profile. No physical inspection or manufacturer performance data.",
+      "source_status": "Alliance RM26 national assembly with two selectable tournament appearances. Shared 2027 game hardware profile. See scripts/rm26/README.md.",
       "coast_friction": 0.22,
       "transform_allowed": true,
-      "folded_muzzle_z_m": 0.212,
-      "folded_height_m": 0.249193,
+      "folded_muzzle_z_m": 0.20533,
+      "folded_height_m": 0.23583,
       "transform_time_s": 0.75,
       "name_en": "NJUST Active Suspension Infantry",
-      "focus_en": "Omni wheels, active suspension and folding sight",
+      "focus_en": "Omni wheels, active suspension and side-mounted video transmitter",
       "arm_count": 0,
       "rotor_count": 0,
       "capabilities": {
@@ -4039,30 +3882,30 @@
       "battery_wh": 260,
       "voltage_v": 24,
       "stowed_m": [
-        0.52573905,
-        0.498,
-        0.39135001
+        0.72822776,
+        0.59745,
+        0.39470983
       ],
       "extended_m": [
-        0.57270558,
-        0.498,
-        0.39135001
+        0.76889048,
+        0.59745,
+        0.39470983
       ],
       "chassis_size_m": [
-        0.398,
-        0.271,
-        0.09
+        0.43828,
+        0.38689,
+        0.1232
       ],
-      "ground_clearance_m": 0.125,
+      "ground_clearance_m": 0.08306542,
       "com_m": [
         0,
         0,
         0.13
       ],
-      "wheelbase_m": 0.37139428,
-      "track_m": 0.404,
-      "wheel_radius_m": 0.064,
-      "wheel_width_m": 0.054,
+      "wheelbase_m": 0.57420774,
+      "track_m": 0.47834,
+      "wheel_radius_m": 0.077,
+      "wheel_width_m": 0.041,
       "chassis_type": "mecanum",
       "speed_reference_mps": 5,
       "tire_friction": 0.9,
@@ -4094,7 +3937,7 @@
       "armor_count": 4,
       "armor_width_m": 0.135,
       "armor_height_m": 0.125,
-      "armor_center_z_m": 0.17,
+      "armor_center_z_m": 0.18156542,
       "armor_inset_m": 0,
       "armor_normal_to_up_deg": 75,
       "armor_mount_offset_m": 0,
@@ -4105,7 +3948,7 @@
         -0.20943951023931953,
         0.41887902047863906
       ],
-      "muzzle_z_m": 0.31684208,
+      "muzzle_z_m": 0.32906542,
       "muzzle_reach_m": 0.20028,
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
@@ -4113,8 +3956,8 @@
       "source_status": "RM26 game reconstruction. See scripts/rm26/README.md for measured and fitted geometry. Simulation profile 2734.",
       "coast_friction": 0.22,
       "transform_allowed": true,
-      "folded_muzzle_z_m": 0.198,
-      "folded_height_m": 0.23361951,
+      "folded_muzzle_z_m": 0.18946,
+      "folded_height_m": 0.22404826,
       "transform_time_s": 0.75,
       "name_en": "TCR4Leg RM26 Infantry",
       "focus_en": "Four swing arms and folding gimbal",
@@ -4186,19 +4029,19 @@
       "stowed_m": [
         0.57112,
         0.57112,
-        0.33235001
+        0.33235
       ],
       "extended_m": [
         0.57112,
         0.57112,
-        0.33235001
+        0.33235
       ],
       "chassis_size_m": [
         0.343,
         0.346,
         0.09
       ],
-      "ground_clearance_m": 0.051,
+      "ground_clearance_m": 0.0445,
       "com_m": [
         0,
         0,
@@ -4259,7 +4102,7 @@
       "coast_friction": 0.22,
       "transform_allowed": true,
       "folded_muzzle_z_m": 0.204,
-      "folded_height_m": 0.23961951,
+      "folded_height_m": 0.2396195,
       "transform_time_s": 0.8,
       "name_en": "TCR4 RM26 Infantry",
       "focus_en": "Linear suspension and direct-drive folding gimbal",
@@ -4320,7 +4163,7 @@
       "role": "infantry",
       "friction_wheels": 2,
       "name": "华农 Taurus 过洞步兵",
-      "focus": "单大 Yaw，俯仰支架前置，云台向后收进两侧背舱之间",
+      "focus": "单大 Yaw，同轴下支点，电脑仓随大俯仰折叠",
       "revision": "construction-2027-v1",
       "asset": "/assets/rm27/Taurus3.glb",
       "bare_mass_kg": 21.1,
@@ -4329,28 +4172,28 @@
       "battery_wh": 260,
       "voltage_v": 24,
       "stowed_m": [
-        0.59399933,
-        0.58599933,
-        0.332
+        0.58579001,
+        0.59453905,
+        0.36798
       ],
       "extended_m": [
-        0.59399933,
-        0.58599933,
-        0.332
+        0.58579001,
+        0.59453905,
+        0.36798
       ],
       "chassis_size_m": [
         0.343,
         0.346,
         0.09
       ],
-      "ground_clearance_m": 0.066,
+      "ground_clearance_m": 0.0195,
       "com_m": [
         0,
         0,
         0.13
       ],
-      "wheelbase_m": 0.36542,
-      "track_m": 0.35742,
+      "wheelbase_m": 0.40305086,
+      "track_m": 0.40305086,
       "wheel_radius_m": 0.0775,
       "wheel_width_m": 0.042,
       "chassis_type": "omni",
@@ -4395,19 +4238,19 @@
         -0.3490658503988659,
         1.0471975511965976
       ],
-      "muzzle_z_m": 0.305,
-      "muzzle_reach_m": 0.164,
+      "muzzle_z_m": 0.2582,
+      "muzzle_reach_m": 0.20683,
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
       "contact_restitution": 0.08,
       "source_status": "RM26 game reconstruction. See scripts/rm26/README.md for measured and fitted geometry. Simulation profile 2734.",
       "coast_friction": 0.22,
       "transform_allowed": true,
-      "folded_muzzle_z_m": 0.219,
-      "folded_height_m": 0.246,
+      "folded_muzzle_z_m": 0.19063649,
+      "folded_height_m": 0.22733649,
       "transform_time_s": 0.8,
       "name_en": "Taurus3 RM26 Infantry",
-      "focus_en": "Single yaw with forward mount and rear-folding gimbal",
+      "focus_en": "Single yaw with centred pivot and folding computer bay",
       "arm_count": 0,
       "rotor_count": 0,
       "capabilities": {
@@ -4476,7 +4319,7 @@
       "stowed_m": [
         0.504,
         0.527618,
-        0.32605
+        0.32885
       ],
       "extended_m": [
         0.65458,
@@ -4496,7 +4339,7 @@
       ],
       "wheelbase_m": 0,
       "track_m": 0.393878333,
-      "wheel_radius_m": 0.053,
+      "wheel_radius_m": 0.055,
       "wheel_width_m": 0.026,
       "chassis_type": "wheel_legged",
       "speed_reference_mps": 5.0,
@@ -4537,19 +4380,19 @@
       "turret_yaw_rate_rad_s": 5.5,
       "turret_pitch_rate_rad_s": 2.5,
       "pitch_limits_rad": [
-        -0.20943951023931956,
-        0.5235987755982988
+        -0.1658062789394613,
+        0.6108652381980153
       ],
-      "muzzle_z_m": 0.268,
-      "muzzle_reach_m": 0.169,
+      "muzzle_z_m": 0.2708,
+      "muzzle_reach_m": 0.218,
       "trigger_interval_s": 0.05,
       "finish_gloss_gs": 20,
       "contact_restitution": 0.08,
       "source_status": "Video-fitted simulation geometry. Existing 305 balance drive and 2027 infantry profile. No physical inspection or manufacturer performance data.",
       "coast_friction": 0.22,
       "transform_allowed": true,
-      "folded_muzzle_z_m": 0.192202122,
-      "folded_height_m": 0.248393,
+      "folded_muzzle_z_m": 0.196895867,
+      "folded_height_m": 0.24953,
       "transform_time_s": 1.25,
       "name_en": "ECUST ORIGIN Serial-Leg Infantry",
       "focus_en": "Normal and high jumps and step climbing in balance stance, trailing support for tunnels",
@@ -11426,33 +11269,57 @@
           "kind": "fortress",
           "x": 6.571,
           "y": 7.5,
-          "radius": 0.56,
+          "radius": 1.3517503467726577,
           "owner": "red",
-          "source": "2027 chapter 4 placement + figure 5-23 buff-card outline",
+          "source": "2027 figures 4-5 and 4-8 fortress white outline",
           "polygon": [
             [
-              7.2239831544534665,
+              7.098,
+              6.33
+            ],
+            [
+              7.248,
+              6.33
+            ],
+            [
+              7.851,
               7.5
             ],
             [
-              6.897491577226734,
-              8.0655
+              7.771,
+              7.615
             ],
             [
-              6.244508422773267,
-              8.0655
+              7.323,
+              8.54
             ],
             [
-              5.918016845546533,
+              7.248,
+              8.67
+            ],
+            [
+              5.894,
+              8.67
+            ],
+            [
+              5.819,
+              8.54
+            ],
+            [
+              5.371,
+              7.615
+            ],
+            [
+              5.291,
               7.5
             ],
             [
-              6.244508422773266,
-              6.9345
+              5.894,
+              6.33
             ],
             [
-              6.897491577226734,
-              6.9345
+              6.044,
+              6.33
             ]
           ]
         },
@@ -11883,33 +11750,57 @@
           "kind": "fortress",
           "x": 21.429,
           "y": 7.5,
-          "radius": 0.56,
+          "radius": 1.3517503467726577,
           "owner": "blue",
-          "source": "2027 chapter 4 placement + figure 5-23 buff-card outline",
+          "source": "2027 figures 4-5 and 4-8 fortress white outline",
           "polygon": [
             [
-              22.081983154453464,
+              20.902,
+              8.67
+            ],
+            [
+              20.752,
+              8.67
+            ],
+            [
+              20.149,
               7.5
             ],
             [
-              21.75549157722673,
-              8.0655
+              20.229,
+              7.385
             ],
             [
-              21.102508422773266,
-              8.0655
+              20.677,
+              6.46
             ],
             [
-              20.776016845546533,
+              20.752,
+              6.33
+            ],
+            [
+              22.106,
+              6.33
+            ],
+            [
+              22.181,
+              6.46
+            ],
+            [
+              22.629,
+              7.385
+            ],
+            [
+              22.709,
               7.5
             ],
             [
-              21.102508422773266,
-              6.9345
+              22.106,
+              8.67
             ],
             [
-              21.75549157722673,
-              6.9345
+              21.956,
+              8.67
             ]
           ]
         },
@@ -12407,7 +12298,7 @@
           "y": 8.489949,
           "z": 1.770472,
           "yaw": 2.356194,
-          "pad_m": 0.32,
+          "pad_m": 0.4,
           "platform_m": 0.4
         },
         "blue": {
@@ -12415,7 +12306,7 @@
           "y": 6.510051,
           "z": 1.770472,
           "yaw": -0.785398,
-          "pad_m": 0.32,
+          "pad_m": 0.4,
           "platform_m": 0.4
         }
       },
@@ -12432,8 +12323,7 @@
           "owner": "red",
           "kind": "base",
           "zones": [
-            "red_base",
-            "red_fortress"
+            "red_base"
           ]
         },
         "blue_outpost": {
@@ -12448,8 +12338,7 @@
           "owner": "blue",
           "kind": "base",
           "zones": [
-            "blue_base",
-            "blue_fortress"
+            "blue_base"
           ]
         }
       },
@@ -12746,7 +12635,7 @@
               0.26
             ],
             "hangar_platform_m": 0.4,
-            "hangar_pad_m": 0.32,
+            "hangar_pad_m": 0.4,
             "hangar_platform_above_plinth_m": 1.2,
             "hangar_platform_center_m": 1.4
           },
@@ -16197,9 +16086,9 @@
   "rulebook_2027": {
     "source": {
       "title": "RoboMaster 2027 机甲大师超级对抗赛比赛规则手册",
-      "version": "1.0.0",
-      "date": "2026-10-15",
-      "sha256": "9e2eed9295536c6fd547b62d634df1d5e70a2e1e2250e5dff3521d557e5d54be"
+      "version": "1.1.0",
+      "date": "2026-12-30",
+      "sha256": "26a7a7e45f324f680b781f5fc54a01257df4d9d6ba47cb48f54efdfa48cfc424"
     },
     "season": "2027",
     "speed_limits": {
@@ -16276,18 +16165,25 @@
         "outpost_middle_armor"
       ],
       "aerial_impact_robot_armor": false,
-      "aerial_impact_detection": "contact time and surface impulse thresholds are TBD in V1.0.0; see seasons.2027.simulation_assumptions.drone_impact",
+      "aerial_impact_detection": {
+        "source": "RMUC 2027 V1.1.0 p.63 table 5-1",
+        "force_threshold_n": 35,
+        "min_contact_ms": 50,
+        "max_contact_ms": 2000,
+        "min_patch_diameter_mm": 5,
+        "min_surface_impulse_n_s_mm2": 34
+      },
       "heavy_idle_42_mask_s": 4,
       "heavy_dead_42_mask_s": 3,
       "heavy_dead_shot_mask_count": 3,
+      "launcher_loss_percent": 5,
       "heavy_overfire_masks_42": true,
       "rune_42mm_forbidden": true,
       "rounding": "half_up_integer",
       "source_pages": [
         64,
-        65,
         76,
-        77
+        104
       ]
     },
     "projectiles": {
@@ -16318,10 +16214,10 @@
       "unlock_heat": 0,
       "permanent_extra_17": 100,
       "permanent_extra_42": 200,
-      "permanent_boundary": "at_or_above_Q2_per_figure_5_1",
+      "permanent_boundary": "above_Q2_per_figure_5_1",
       "source_pages": [
-        66,
-        67
+        65,
+        66
       ]
     },
     "overspeed": {
@@ -16509,7 +16405,7 @@
           "power_w": 50
         },
         {
-          "after": "assembly_3_or_launcher",
+          "after": "launcher_installed",
           "hp": 600,
           "power_w": 50,
           "max_heat": 300,
@@ -16530,19 +16426,18 @@
       "launcher_unlock": {
         "assembly_difficulty": 3,
         "elapsed_s": "300 - M/50 - 2N/3",
-        "M": "max over the game of (opponent base hp - own base hp)",
-        "N": "max over the game of (opponent control - own control)"
+        "M": "max(0, peak opponent base hp minus own base hp difference)",
+        "N": "max(0, peak opponent control minus own control difference)"
       },
-      "launcher_install": "at the own workbench; the first referee-detected 42 mm shot completes the installation and counts no heat, speed or damage",
-      "launcher_install_before_unlock": "allowed (rules Q&A clarification); the fitted launcher stays unpowered and the opponent shields 42 mm damage until the usage right is unlocked",
+      "launcher_install": "own workbench, usage right unlocked and 42 mm speed module online. Every shot counts.",
+      "launcher_install_before_unlock": "mechanical fitting only. The launcher remains unpowered until unlocked.",
       "supply_invulnerable": true,
       "source_pages": [
         22,
         23,
+        90,
         91,
-        92,
-        107,
-        108
+        107
       ]
     },
     "sentry": {
@@ -16601,7 +16496,7 @@
             "cooling_ratio": 0.3333333333333333
           },
           "enhanced": {
-            "defense": 0.99,
+            "defense": 1.0,
             "power_ratio": 0.5,
             "cooling_ratio": 0.3333333333333333
           }
@@ -16931,20 +16826,19 @@
           "central"
         ],
         "base": [
-          "base",
-          "fortress"
+          "base"
         ]
       },
       "capture_s": 5,
       "release_s": 5,
-      "interrupted_progress": "decays at the same rate; paused while both teams activate",
+      "interrupted_progress": "capture and recovery require activation by the opposing team. Progress decays at the same rate and pauses during simultaneous activation.",
       "outpost_destroyed": "fully controlled -> same team temporary; temporary -> same team full; a full-control change by destruction rebuilds the outpost for the new owner at 500 HP",
       "base_full_control": "original owner only",
       "outpost_pair_rate_per_s": 1,
       "base_pair_rate_per_s": 3,
       "source_pages": [
-        96,
-        97
+        95,
+        96
       ]
     },
     "buffs": {
@@ -16953,7 +16847,7 @@
       "base_defense": 0.5,
       "high_point_defense": 0.5,
       "central_defense": 0.25,
-      "central_exclusive": true,
+      "central_exclusive": false,
       "assembly_invulnerability_budget_s": 45,
       "assembly_budget_resets_on_new_best": true,
       "supply_heavy_invulnerable": true,
@@ -16983,6 +16877,7 @@
         }
       },
       "different_crossing_defense": 0.5,
+      "different_crossing_duration": "maximum initial duration of the defense buffs only",
       "fortress": {
         "active_when_own_outpost_position_not_controlled_by_owner": true,
         "own_defense": 0.5,
@@ -17290,10 +17185,30 @@
       "assembly": "own_only",
       "base": "nobody",
       "dart_station": "nobody",
-      "source_page": 133
+      "source_pages": [132, 133]
+    },
+    "radar_wave": {
+      "source_pages": [139, 140, 141, 142],
+      "protocol": "V1.0.0 (2026-10-29), tables 1-41 to 1-46",
+      "push_hz": 10,
+      "information": {"center_mhz": 433.2, "sync": "2F6F4C74", "bytes_s": 1500, "power_dbm": -60, "commands": ["0x0A01", "0x0A02", "0x0A03", "0x0A04", "0x0A05"]},
+      "interference": {"centers_mhz": [432.7, 432.9, 433.1], "sync": "16E8D377", "bytes_s": 1350, "power_dbm": -40, "commands": ["0x0A06"]},
+      "bandwidth_khz": 540,
+      "modulation": "2-GFSK",
+      "sample_rate_hz": 1000000,
+      "samples_per_symbol": 47,
+      "bt": 0.35,
+      "packet_bytes": 27,
+      "payload_bytes": 21,
+      "length_bytes": 2,
+      "byte_order": "big-endian",
+      "bit_order": "MSB first"
     },
     "aerial": {
       "system": "hangar on the own hangar platform plus up to four fully automatic aerial robots",
+      "emergency_stop_s": 5,
+      "red_card_zones": ["enemy_supply", "dart_station"],
+      "platform": {"material": "metal", "rubber_m": [0.4, 0.4]},
       "impact_damage": 200,
       "impact_targets": [
         "base_armor",
@@ -17307,12 +17222,14 @@
       "communication": "only through the hangar",
       "leaving_field": "red card",
       "source_pages": [
-        27,
-        53,
-        64,
-        65,
-        129,
-        134
+        26,
+        52,
+        123,
+        124,
+        128,
+        130,
+        132,
+        133
       ]
     },
     "penalties": {
@@ -17323,6 +17240,8 @@
       "teammate_fpv_s": 2,
       "sentry_chassis_off_s": 2,
       "yellow_limit": 3,
+      "yellow_limit_ground_only": true,
+      "pre_match_forfeit_control": 1680,
       "yellow_min_hp": 1,
       "card_authority": "trusted_referee_only; subjective intent is not randomly judged",
       "source_pages": [
@@ -17414,10 +17333,10 @@
       },
       {
         "pages": [
-          64
+          63
         ],
-        "issue": "aerial impact contact time and impulse thresholds are TBD",
-        "resolution": "simulation threshold disclosed in seasons.2027.simulation_assumptions.drone_impact"
+        "issue": "The force trace of the deformable guard is not measured in the rigid body simulation",
+        "resolution": "Estimate the local sensor response from the relative normal impulse and guard deformation, then apply table 5-1"
       },
       {
         "pages": [
@@ -17436,13 +17355,6 @@
       },
       {
         "pages": [
-          96
-        ],
-        "issue": "temporary control release conditions name only the absent team",
-        "resolution": "a temporary controller absent for 5 s hands full control to the other team; both present pauses"
-      },
-      {
-        "pages": [
           45
         ],
         "issue": "refilling the six energy units during a game is not stated",
@@ -17452,9 +17364,9 @@
     "construction": {
       "source": {
         "title": "RoboMaster 2027 机甲大师高校系列赛机器人制作规范手册",
-        "version": "1.0.0",
-        "date": "2026-10-15",
-        "sha256": "3287fe5f521f8801ce69632032ea17a9c8d8a099091558f58618cd7721154a3c"
+        "version": "1.1.0",
+        "date": "2026-12-30",
+        "sha256": "95b3d3c5d426871b8d48a32109ddae11df0bf7279a14ebbc2064606afbaccb0b"
       },
       "envelope": {
         "heavy": {
@@ -17468,6 +17380,10 @@
             0.6
           ],
           "stowed_excludes_launcher_module": true,
+          "extended_states": [
+            "unfitted",
+            "fitted"
+          ],
           "extended_m": [
             1.2,
             1.2,
@@ -17494,9 +17410,10 @@
               0.9,
               1.25
             ],
+            "x_axis": "one horizontal direction of travel, unchanged for reverse test",
             "pages": [
-              27,
-              28
+              29,
+              30
             ]
           },
           "launcher": "modular_42mm",
@@ -17511,8 +17428,19 @@
             "voltage_v": 140,
             "no_battery": true,
             "capacitance_max_mf": 80,
+            "isolation_checks": [
+              "before_docking",
+              "after_docking"
+            ],
+            "contacts": [
+              "referee",
+              "custom"
+            ],
+            "sealed_connector_exemption": "S149",
             "pages": [
-              29
+              31,
+              80,
+              81
             ]
           },
           "referee": [
@@ -17525,10 +17453,10 @@
             "light_bar"
           ],
           "pages": [
-            26,
-            27,
             28,
-            29
+            29,
+            30,
+            31
           ]
         },
         "infantry": {
@@ -17560,8 +17488,8 @@
             "supercap_manager"
           ],
           "pages": [
-            29,
-            30
+            31,
+            32
           ]
         },
         "sentry": {
@@ -17594,8 +17522,8 @@
             "video_transmitter"
           ],
           "pages": [
-            30,
-            31
+            32,
+            33
           ]
         },
         "aerial": {
@@ -17610,6 +17538,12 @@
           "nav_light_leds": 7,
           "nav_light_circle_max_m": 0.024,
           "emergency_stop_rc": true,
+          "nav_light": {
+            "led": "XL-3528SURUBC",
+            "drive": "continuous_dc",
+            "upward_tilt_max_deg": 10,
+            "mount": "center of highest body surface in normal hover, excluding motors, mounts and propellers"
+          },
           "hangar": {
             "battery_wh": 300,
             "voltage_v": 30,
@@ -17624,6 +17558,14 @@
               0.4
             ],
             "capacity": 4,
+            "launch_angle_max_deg": 15,
+            "empty_inspection": true,
+            "connector_counted_once": true,
+            "controller_ir_target_m": [
+              0.15,
+              0.15
+            ],
+            "controller_orientation": "S113",
             "referee": [
               "main_controller",
               "power_management",
@@ -17631,13 +17573,119 @@
             ]
           },
           "pages": [
-            31,
-            32,
-            33,
             34,
-            35
+            35,
+            36,
+            37,
+            38
+          ]
+        },
+        "dart": {
+          "extended_m": [
+            0.25,
+            0.25,
+            0.15
+          ],
+          "axes": "figure 2-5",
+          "trigger_on_dart_only": true,
+          "rack_extended_m": [
+            1.0,
+            0.6,
+            1.0
+          ],
+          "rack_all_states": true,
+          "pages": [
+            39,
+            40,
+            41
+          ]
+        },
+        "radar": {
+          "mains_max_w": 750,
+          "rated_power_limit_w": null,
+          "pages": [
+            44
           ]
         }
+      },
+      "communications": {
+        "near_field": {
+          "allowed": [
+            "drone_in_own_hangar",
+            "dart_on_own_rack",
+            "launcher_on_heavy"
+          ],
+          "range_exclusive_m": 0.1,
+          "pairing_required": true,
+          "power_before_pairing": false
+        },
+        "visible_light": {
+          "allowed": [
+            "drone",
+            "hangar"
+          ],
+          "illuminance_max_lx": 300,
+          "distance_m": 0.04,
+          "drone_indicator_team_color": true
+        },
+        "no_interference_ghz": [
+          [
+            0.432,
+            0.434
+          ],
+          [
+            2.3,
+            2.55
+          ],
+          [
+            3.75,
+            4.75
+          ],
+          [
+            5,
+            7.5
+          ],
+          [
+            57.24,
+            63.72
+          ]
+        ],
+        "pages": [
+          15,
+          16,
+          37
+        ]
+      },
+      "modules": {
+        "speed": {
+          "magnetic_error_max_deg": 6,
+          "magnetic_exclusion_diameter_m": 0.05,
+          "tilt_max_deg": 5
+        },
+        "positioning": {
+          "level_during_transform": true,
+          "transmitter_spacing_m": 0.15,
+          "measure": "closest edges",
+          "clear_cone_deg": 145
+        },
+        "temporary_tunnel_exemptions": [
+          "S143",
+          "S147",
+          "S156",
+          "S157"
+        ],
+        "temporary_tunnel_occlusion": [
+          "main_controller",
+          "video_transmitter",
+          "light_bar"
+        ],
+        "pages": [
+          48,
+          79,
+          80,
+          88,
+          89
+        ]
       },
       "energy": {
         "electric_ground_drive": true,
@@ -17652,11 +17700,13 @@
         "other_chassis_capacitance_max_f": 0.01,
         "batteries": {
           "ground": "DJI or regular dry cells only",
-          "aerial": "DJI, dry cells or regular lithium"
+          "aerial": "DJI, dry cells or regular lithium",
+          "hangar": "DJI, dry cells or regular lithium"
         },
+        "voltage_measurement": "actual supply across supply and return, energy storage or drive",
         "pages": [
-          10,
-          11
+          11,
+          28
         ]
       },
       "armor": {
@@ -17726,7 +17776,10 @@
         "EMI",
         "drop tests",
         "rigid-mount force tests",
-        "referee wiring"
+        "referee wiring",
+        "electrical isolation",
+        "irradiance",
+        "radio power"
       ]
     }
   },
@@ -17767,7 +17820,7 @@
     },
     "2027": {
       "label": "RMUC 2027",
-      "rules_profile": "rmuc-2027-v1.0.0-soul-v1",
+      "rules_profile": "rmuc-2027-v1.1.0-soul-v1",
       "rules_key": "rulebook_2027",
       "map": "rmuc2027",
       "roster": [
@@ -17796,7 +17849,7 @@
         "1": 2711,
         "3": 2733,
         "4": 305,
-        "6": 2762,
+        "6": 2761,
         "7": 2771
       },
       "specs": {
@@ -17874,7 +17927,7 @@
         "max_carried_units": 2,
         "resource_stock": "six physical units per station (rules 4.2.6)",
         "launcher_install": {
-          "stationary_s": 6.0,
+          "stationary_s": 9.0,
           "dock_radius_m": 0.45,
           "max_speed_mps": 0.05,
           "note": "workbench fitting time and tolerance are design choices; the module adds its mass to the chassis"
@@ -17882,7 +17935,6 @@
         "drone_impact": {
           "min_normal_speed_mps": 1.5,
           "min_impulse_n_s": 0.18,
-          "plate_interval_s": 0.2,
           "restitution": 0.35,
           "recovery_s": 3.0,
           "command_delay_s": 3.0,
@@ -17890,7 +17942,7 @@
           "wait_s": 2.0,
           "recognition_s": 2.0,
           "player_guard_wear": 0.25,
-          "note": "manual thresholds are TBD; a valid strike wears one guard point in strategy games, player_guard_wear in single player"
+          "note": "Local contact force is approximated by one solver step of normal impulse followed by an exponential guard response. The speed and impulse cutoffs here apply only to vehicle recovery. Only valid strikes wear the guard."
         },
         "drone_projectile_hits": {
           "17mm_integrity_wear": 0.25,

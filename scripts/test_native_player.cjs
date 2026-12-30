@@ -26,6 +26,7 @@ const roster=Array.from({length:rounds},(_,round)=>{
 });
 assert.deepEqual(new Set(roster.flatMap(lineup=>Object.values(lineup))),new Set(ids));
 async function test(lan,lineup){
+const detailed=lan||lineup===roster[0];
 const cwd=require('./test_directory.cjs')('test-player-');
 const child=spawn(exe,['--dist',dist,'--port','0',...(lan?['--lan']:[])],{cwd,windowsHide:true,stdio:['ignore','pipe','inherit']});
 try{
@@ -57,10 +58,11 @@ assert.equal(seat.you.friction_wheels??2,team==='red'?3:2);
 await api('lan/ready',{player_id,ready:true});auth.push({player_id,team,slot:7,sequence:0});
 }
 await api('lan/start',{player_id:auth[1].player_id},409);
-const state=await api('lan/start',{player_id:auth[0].player_id});
+const state=await api('lan/start',{player_id:auth[0].player_id,detailed_mechanisms:detailed});
 for(const a of auth)a.match_id=state.match.match_id;
 }else{
-const data=await api('drive/start',{season:'2027',team:'blue',slot:7,lineup,blue_skins:{2771:'dogleg-three'}});
+const data=await api('drive/start',{season:'2027',team:'blue',slot:7,lineup,blue_skins:{2771:'dogleg-three'},
+  ...(detailed?{detailed_mechanisms:true}:{})});
 auth.push({player_id:data.player_id,match_id:data.match_id,team:'blue',slot:7,sequence:0})
 }
 let latest;const ws=new WebSocket(url.replace('http:','ws:')+'api/drive/ws');
@@ -109,7 +111,7 @@ await api('drive/input',q);await api('drive/input',q,409)
 }
 // Keep one replay past drone takeoff. Its power enters both the drone
 // and the aerial robot snapshots, checked exactly by the separate CLI.
-const checkFlight=!lan&&lineup[6]===2762;
+const checkFlight=!lan&&[2761,2764].includes(lineup[6]);
 await wait(s=>s.frame.tick>=(checkFlight?90:9));await control('pause');if(!lan)await wait(s=>s.paused);await control('resume');if(lan)auth.reverse();await control('stop');await wait(s=>!s.busy);ws.close();
 if(lan){
   assert(acknowledged>1,'LAN stream must advance after acknowledgements');
@@ -118,6 +120,9 @@ if(lan){
 const file=path.join(cwd,'.soul_data/native',auth[0].match_id+'.json');
 for(let i=0;i<60&&!fs.existsSync(file);i++)await delay();
 const replay=JSON.parse(fs.readFileSync(file));assert(replay.actions.some(a=>a.blue['7'].move[0]===1));
+assert.equal(replay.metadata.detailed_mechanisms,detailed);
+assert.equal(replay.frames.at(-1).robots.some(r=>r.mechanical_joints>0),detailed);
+assert(replay.frames.at(-1).robots.every(r=>r.self_contacts===0));
 if(checkFlight)assert(replay.frames.some(f=>f.robots.some(r=>r.id==='blue-6'&&r.drones.some(d=>d.state==='flying'&&d.power_w>0))));
 for(const team of ['red','blue']){
   if(replay.frames[0].robots.find(r=>r.id===team+'-7').model_slot!==2771)continue;

@@ -54,6 +54,21 @@ export type FieldRelief=ReturnType<typeof fieldRelief>;
 export const fieldOcclusion=/* glsl */`
 uniform sampler2D uRelief;
 uniform vec3 uReliefScale;
+// Reconstruct a cubic B-spline from four bilinear samples at one mip.
+// A single bilinear footprint leaves scallops along diagonal wall bases.
+float smoothHeight(vec2 uv,int level){
+  vec2 size=vec2(textureSize(uRelief,level));
+  vec2 p=uv*size-.5,f=fract(p),g=1.-f;
+  vec2 w0=g*g*g/6.,w3=f*f*f/6.;
+  vec2 left=w0+(2./3.-f*f*(1.-.5*f));
+  vec2 centre=floor(p)+.5;
+  vec2 lo=(centre-w0/left)/size,hi=(centre+1.+w3/(1.-left))/size;
+  float lod=float(level);
+  vec2 row=vec2(
+    mix(textureLod(uRelief,vec2(hi.x,lo.y),lod).r,textureLod(uRelief,lo,lod).r,left.x),
+    mix(textureLod(uRelief,hi,lod).r,textureLod(uRelief,vec2(lo.x,hi.y),lod).r,left.x));
+  return mix(row.y,row.x,left.y)*uReliefScale.y;
+}
 float floorShade(vec3 p,vec3 n,float sand){
   vec2 uv=p.xz*uReliefScale.xz+.5;
   float wall=1.0-smoothstep(.25,.78,abs(n.y));
@@ -75,9 +90,10 @@ float floorShade(vec3 p,vec3 n,float sand){
     return overhead*(1.-recess)*(1.-.34*joint)*(1.-.08*wall);
     #endif
   }
-  float nearHeight=textureLod(uRelief,uv+outward*.046,1.6).r*uReliefScale.y;
-  float midHeight=textureLod(uRelief,uv+outward*.12,3.2).r*uReliefScale.y;
-  float wideHeight=textureLod(uRelief,uv+outward*.36,5.1).r*uReliefScale.y;
+  // Keep the near footprint clear of the wall's own top face.
+  float nearHeight=smoothHeight(uv+outward*.068,1);
+  float midHeight=smoothHeight(uv+outward*.18,3);
+  float wideHeight=smoothHeight(uv+outward*.42,5);
   vec3 rise=vec3(nearHeight,midHeight,wideHeight)-p.y;
   float blocked=dot(smoothstep(vec3(.009,.012,.022),vec3(.052,.094,.154),rise),vec3(.34,.29,.23));
   float foot=wall*(1.0-smoothstep(.0,.19,abs(nearHeight-p.y)));

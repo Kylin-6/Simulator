@@ -331,6 +331,8 @@ fn heat_locks_and_timed_overrides_follow_normal_settlement() {
         json!([{"kind":"robot_state","robot":"red-4","values":{"heat":150}},
         {"kind":"robot_state","robot":"red-4","values":{"heat":0}}]),
     );
+    assert!(!m.robots[i].overheated && !m.robots[i].heat_permanent_lock);
+    apply(&mut m,json!([{"kind":"robot_state","robot":"red-4","values":{"heat":151}}]));
     assert!(m.robots[i].overheated && m.robots[i].heat_permanent_lock);
     m.tick = 102;
     m.advance(&json!({}));

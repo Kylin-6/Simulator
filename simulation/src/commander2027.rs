@@ -21,6 +21,7 @@ fn order_kind(action: &Value) -> Option<&str> {
     let valid = match kind.as_str() {
         "dart_open" | "dart_switch" | "radar_wave" => value.is_string(),
         "dart_fire" => value == true,
+        "tactic" => matches!(value.as_str(), Some("auto" | "guard" | "push" | "pincer")),
         "drone_mode" => valid_task(value),
         "drone_order" => value.as_object().is_some_and(|o| o.len() == 2
             && matches!(value["index"].as_u64(), Some(1..=4)) && valid_task(&value["mode"])),
@@ -95,6 +96,12 @@ impl Engine {
             let mut receipt = json!({"request_id":id, "team":team, "robot":idx.map(|i| &self.robots[i].id),
                 "kind":kind, "fee":0, "cost":0});
             let result = match (idx, kind) {
+                (Some(i), Some("tactic")) if !self.is_rmul() && self.robots[i].role == "aerial" && !self.robots[i].red_card => {
+                    receipt["mode"] = action["tactic"].clone();
+                    self.uc_tactics.insert(team.into(), action["tactic"].as_str().unwrap().into());
+                    Ok((0.,0.))
+                }
+                (_, Some("tactic")) => Err("仅在场的 UC 指挥手可下发地面战术".into()),
                 (Some(i), Some("drone_mode" | "drone_order")) if self.robots[i].role == "aerial" => {
                     let individual = &action["drone_order"];
                     let mode = action["drone_mode"].as_str().unwrap_or_else(|| individual["mode"].as_str().unwrap());
@@ -152,7 +159,7 @@ impl Engine {
 
     fn apply_commander_order_2027(&mut self, i: usize, kind: &str, action: &Value, fee: f64) -> Result<f64, String> {
         let r = &self.robots[i];
-        if r.red_card {
+        if r.red_card || r.main_offline() {
             return Err("该哨兵已被罚下".into());
         }
         if !r.alive && !matches!(kind, "revive" | "confirm_revive") {

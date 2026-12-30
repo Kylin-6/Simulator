@@ -12,7 +12,7 @@ fn deck_models_are_independent_from_deployment_ids() {
                 Deployment { slot: 9, model: 305 },
             ],
         ),
-        ("blue".into(), vec![Deployment { slot: 1, model: 2762 }]),
+        ("blue".into(), vec![Deployment { slot: 1, model: 2761 }]),
     ]
     .into();
     let mut engine = Engine::new_with_lineups(42, 1.0, "rmuc2027", Some(lineups())).unwrap();

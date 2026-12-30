@@ -4,21 +4,24 @@ export const graphics=['performance','balanced','high'] as const;
 export type Quality=typeof graphics[number];
 export const robotDetails=['low','high'] as const;
 export const effectLevels=['low','medium','high'] as const;
+export const motionLevels=['off','light','standard'] as const;
 export const actions=['KeyW','KeyS','KeyA','KeyD','KeyC','KeyX','Space','KeyZ','KeyF','KeyQ','KeyE','KeyU','KeyO','KeyH'] as const;
 export type Action=typeof actions[number];
 export type Keys=Record<Action,string>;
 export const choices:readonly string[]=[...actions,'KeyB','KeyG','KeyK','KeyT'];
 export const defaults=Object.fromEntries(actions.map(code=>[code,code])) as Keys;
-type Options={language:Language;quality:Quality;robotDetail:typeof robotDetails[number];effects:typeof effectLevels[number];keys:Keys};
+type Options={language:Language;quality:Quality;robotDetail:typeof robotDetails[number];effects:typeof effectLevels[number];motionBlur:typeof motionLevels[number];keys:Keys;detailedMechanisms:boolean};
 const storage='soul.player.options.v1';
 export function decodeOptions(value:Partial<Options>|null):Options{
   const language=value?.language,quality=value?.quality,keys=value?.keys;
-  const robotDetail=value?.robotDetail,effects=value?.effects;
+  const robotDetail=value?.robotDetail,effects=value?.effects,motionBlur=value?.motionBlur;
   return {
+    detailedMechanisms:value?.detailedMechanisms===true,
     language:typeof language==='string'&&Object.hasOwn(languages,language)?language:'zh-CN',
     quality:quality&&graphics.includes(quality)?quality:'balanced',
     robotDetail:robotDetail&&robotDetails.includes(robotDetail)?robotDetail:'high',
     effects:effects&&effectLevels.includes(effects)?effects:'high',
+    motionBlur:motionBlur&&motionLevels.includes(motionBlur)?motionBlur:'standard',
     keys:keys&&actions.every(a=>choices.includes(keys[a]))&&new Set(actions.map(a=>keys[a])).size===actions.length?keys:defaults
   };
 }

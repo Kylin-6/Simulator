@@ -37,7 +37,7 @@ export function displayMesh(bytes,id){
     return 0;
   }
   for(const [i,node] of doc.nodes.entries()){
-    if(node.mesh===undefined)continue;
+    if(node.mesh===undefined||node.name==='HCRollPlate')continue;
     const group=parents.get(i);
     if(!heavy&&['Turret_Black','GunPitch_Rubber','GunPitch_Black','GunPitch_Steel','VT03Inverted','LightBarMain','GunPitch_Lens','GunPitch_Optic'].includes(node.name))continue;
     if(heavy?['HCFeedDisk','HCFeedTray','HCConnector','VT03','HCCameraDeck','HCCameraServo','HCCameraFollower','HCLock0','HCLock1','HCLock2','HCPinion','HCSpin0','HCSpin1','HCSpin2','HCRound','MuzzleSpeedModule','HCSideGrip','HCJaw0','HCJaw1'].includes(group):
@@ -68,7 +68,8 @@ export function displayMesh(bytes,id){
           if(group==='HCYawDrive')weight=0;
           if(group==='HCRootPitch')weight=z<-.074||x>.215||x<.065?0:.55;
           if(group==='HCEndPitch')weight=z<-.085?0:.15;
-          if(group==='HCForearm')weight=.18;
+          if(group==='HCForearm')weight=x>=.0383?0:.18;
+          if(group==='HCInputRoll'&&x<.016)weight=0;
           if(group==='Chassis'&&Math.abs(z)<.135&&x<.09)weight=0;
           // Keep the front electrical tray flush with its sill and sockets.
           if(group==='Chassis'&&x>=.09&&x<=.25&&Math.abs(z)<.135&&y<.237)weight=0;

@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Check,Keyboard,Languages,Maximize2,Minimize2,Monitor,Users,Volume2,VolumeX} from 'lucide-react';
 import {touch} from '../mobile/device';
-import {actions,assign,choices,defaults,effectLevels,graphics,languages,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
+import {actions,assign,choices,defaults,effectLevels,graphics,languages,motionLevels,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
 
 export type SettingsProps={
   onSound:()=>void;sound:boolean;effects:number;setEffects:(value:number)=>void;
@@ -13,7 +13,7 @@ function actionNames():Record<Action,string>{
     KeyA:tr('左移','左移','Move left','左移動'),KeyD:tr('右移','右移','Move right','右移動'),
     KeyC:tr('超电加速','超電加速','Boost','加速'),KeyX:tr('登阶','登階','Climb','段差越え'),
     Space:tr('跳跃 / 开火','跳躍 / 開火','Jump / Fire','ジャンプ / 射撃'),KeyZ:tr('大跳','大跳','High jump','大ジャンプ'),
-    KeyF:tr('启动能量机关','啟動能量機關','Activate rune','ルーン起動'),KeyQ:tr('切换自瞄','切換自瞄','Switch aim','照準切替'),
+    KeyF:tr('启动能量机关','啟動能量機關','Activate rune','ルーン起動'),KeyQ:tr('切换自瞄 / 重装头尾跟随','切換自瞄 / 重裝頭尾跟隨','Switch aim / heavy front or rear','照準切替 / 重装の前後切替'),
     KeyE:tr('变形','變形','Transform','変形'),KeyU:tr('起跳线','起跳線','Jump guide','踏切線'),
     KeyO:tr('本地购弹','本地購彈','Buy ammo','弾薬購入'),KeyH:tr('远程补给','遠端補給','Resupply','遠隔補給')
   };
@@ -67,6 +67,19 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
           tr('精简会减少烟尘、火花和动态光，保留弹道与命中提示。','精簡會減少煙塵、火花和動態光，保留彈道與命中提示。',
             'Low reduces smoke, sparks and lighting. Tracers and hit indicators stay visible.',
             '軽量では煙、火花、動的な光を減らします。弾道と命中表示は維持します。'))}
+        {graphic(tr('第一视角运动模糊','第一視角動態模糊','First-person motion blur','一人称視点のモーションブラー'),motionLevels,
+          [tr('关闭','關閉','Off','オフ'),tr('轻微','輕微','Light','弱'),levels[1]],prefs.motionBlur,v=>update({motionBlur:v}))}
+        <div className="bay-setting prefs-render prefs-mechanisms">
+          <strong id="mechanism-label">{tr('开启物理模拟','開啟物理模擬','Enable physics simulation','物理シミュレーションを有効化')}</strong>
+          <button type="button" role="switch" aria-labelledby="mechanism-label" aria-describedby="mechanism-warning"
+            aria-checked={prefs.detailedMechanisms} onClick={()=>update({detailedMechanisms:!prefs.detailedMechanisms})}>
+            {prefs.detailedMechanisms?tr('已开启','已開啟','On','オン'):tr('已关闭','已關閉','Off','オフ')}<i aria-hidden/>
+          </button>
+          <p id="mechanism-warning"><b>{tr('物理模拟非常不稳定','物理模擬非常不穩定','Physics simulation is very unstable','物理シミュレーションは非常に不安定です')}</b>
+            {tr('。仅控制精细机构仿真。关闭后保留底盘、外部碰撞和命中判定。联机由房主决定。','。僅控制精細機構模擬。關閉後保留底盤、外部碰撞及命中判定。連線由房主決定。',
+              '. Only detailed mechanisms are optional. Chassis, external collisions and hit detection stay active. The host decides in multiplayer.',
+              '。詳細な機構のみが対象です。オフでも車体、外部衝突、命中判定は有効です。対戦時はホストが設定します。')}</p>
+        </div>
         <p>{tr('以上设置在下场比赛生效。','以上設定於下一場比賽生效。','These settings apply from the next match.','上記の設定は次の試合から反映されます。')}</p>
         {(touch||document.fullscreenEnabled)&&<div className="bay-setting"><strong>{tr('显示模式','顯示模式','Display','表示')}</strong>
           {!document.fullscreenEnabled?<span>全屏 · 系统控制</span>:

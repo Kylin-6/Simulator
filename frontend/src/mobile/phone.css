@@ -326,3 +326,6 @@
 .training-history button:last-child{background:#245864;border-color:#66dac9}
 .handset .training-replay .soul-transport{gap:6px;padding:5px 1vw;justify-content:center}
 .handset .training-replay .soul-transport :is(button,select){padding:0 6px}
+
+.touch-drive[data-drive-only=true] .touch-motion{left:5vw;right:auto;bottom:calc(17vh + clamp(94px,28vh,154px) + 6px)}
+.handset #viewport .pilot-panel.pilot-assembly{left:auto;right:2vw;transform:translateY(-50%);width:min(600px,64vw)}

@@ -88,6 +88,7 @@ fn observation_batch(
 }
 
 mod navigation;
+mod rollout;
 mod replay;
 
 fn initialize(request: &Value) -> Result<Engine, String> {
@@ -105,6 +106,10 @@ fn initialize(request: &Value) -> Result<Engine, String> {
         request["player_terrain"] == true,
         request.get("rmul_series"),
     )?;
+    // Replays written before the switch always solved detailed mechanisms.
+    if let Some(enabled) = request.get("detailed_mechanisms").and_then(Value::as_bool) {
+        next = next.with_player_mechanisms(enabled);
+    }
     next.configure_gimbals(&request["skins"]);
     next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
     if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
@@ -135,6 +140,8 @@ fn main() {
         }
         return;
     }
+    #[cfg(not(target_arch="wasm32"))]
+    let mut environments = rollout::Environments::default();
     let mut engine: Option<Engine> = None;
     // The court never changes during a match; observations reuse its encoding.
     let mut scheduler = navigation::Scheduler::default();
@@ -158,6 +165,10 @@ fn main() {
                     json!({"specs":c.specs,"maps":c.maps,"dt":rmuc_sim::DT,"engine":"rust","version":"0.2.0"}),
                 );
             }
+            #[cfg(not(target_arch="wasm32"))]
+            if op == "rollout_batch" {
+                return environments.run(&request);
+            }
             if op == "init" {
                 let next = initialize(&request)?;
                 engine = Some(next);
@@ -169,6 +180,7 @@ fn main() {
             }
             let e = engine.as_mut().ok_or("engine not initialized")?;
             match op {
+                "rollout" => rollout::rollout(e, &request),
                 "builtin_setup" => scheduler.setup(e, &request),
                 "builtin_step" => {
                     let (frame, commands) = scheduler.step(e, workers, &request)?;

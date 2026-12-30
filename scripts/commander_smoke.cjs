@@ -58,10 +58,10 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    await press('开始游戏');
    await press('RMUC · 5V5');
    await page.locator('[data-team="red"] [data-slot="6"]').click();
-   await page.getByLabel('无人机库').selectOption('2761');
+   await page.getByLabel('无人机库').selectOption(process.argv.includes('--deck')?'2764':'2761');
    await page.getByLabel('哨兵控制方式').selectOption('semi_automatic');
    // Keep the sentry out of combat so both remote purchases can be exercised.
-   for(const slot of [1,3,4,7]){
+   if(!process.argv.includes('--tactics'))for(const slot of [1,3,4,7]){
      await page.locator('[data-team="red"] [data-edit-slot="'+slot+'"]').click();
      await page.locator('[data-mode="idle"]').click();
      await page.locator('[data-team="blue"] [data-slot="'+slot+'"]').click();
@@ -96,6 +96,20 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    await page.locator('.command-station').waitFor();
    await page.waitForFunction(()=>window.soulDiagnostics().tick>130);
    assert.equal(await page.evaluate(()=>!!document.pointerLockElement),false);
+   if(process.argv.includes('--tactics')){
+     await key('v');
+     const tactics=page.getByRole('group',{name:'地面战术'});
+     for(const [label,tactic] of [['固守','guard'],['抢点','push'],['包夹','pincer'],['自动','auto']]){
+       const button=tactics.getByRole('button',{name:label});
+       assert.deepEqual(await order(()=>button.click()),{tactic});
+       await tactics.locator('button[aria-pressed=true]:enabled').filter({hasText:label}).waitFor();
+       if(tactic==='pincer')await snap('tactics');
+     }
+     await key('v');await key('p');await press('退出驾驶');await press('确认结束比赛');
+     assert.deepEqual(errors,[]);
+     console.log('UC tactical orders OK');
+     return;
+   }
    if(fallback){
      const gimbal=page.getByRole('region',{name:'机库二轴云台'});
      await gimbal.waitFor();
@@ -152,7 +166,29 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
    }
    if(process.argv.includes('--deck')){
      const crew=()=>frame.robots.find(r=>r.team==='red'&&r.role==='aerial').drones;
-     assert.ok(crew().every(d=>d.state==='docked'&&d.lift_drop_m>.107));
+     assert.ok(crew().every(d=>d.state==='docked'&&d.lift_drop_m>.093));
+     const channel=page.locator('.command-channel');
+     await channel.filter({hasText:'云隼云台'}).waitFor();
+     const angle=()=>page.locator('.command-gimbal .pilot-heatring g').last().evaluate(g=>
+       Number(g.getAttribute('transform').slice(7).split(' ')[0]));
+     const start=await angle();
+     for(const code of ['q','e','[',']']){
+       await key(code);
+       assert.match(await channel.innerText(),/云隼云台/);
+     }
+     await page.mouse.move(720,450);
+     await page.mouse.wheel(0,120);
+     await page.waitForTimeout(150);
+     assert.equal(await angle(),start);
+     for(let i=0;i<112;i++)await key('ArrowRight');
+     await page.waitForFunction(initial=>Number(document.querySelector('.command-gimbal .pilot-heatring g:last-child')
+       .getAttribute('transform').slice(7).split(' ')[0])<initial-360,start);
+     await page.waitForTimeout(350);
+     const turned=await angle();
+     await key('n');await page.locator('.command-grid').waitFor();
+     await key('n');await channel.filter({hasText:'云隼云台'}).waitFor();
+     assert.equal(await angle(),turned);
+     console.log('2764 single lens, full turn and video return OK',start,turned);
      await key('h');
      await page.locator('.command-channel').filter({hasText:'机库甲板'}).waitFor();
      await page.waitForTimeout(600);
@@ -168,7 +204,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await key('v');
      await page.waitForFunction(()=>{
        const pad=window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1');
-       return pad.position.y>.12&&pad.position.y<.193;
+       return Math.abs(pad.position.x)>.09&&Math.abs(pad.position.x)<.206;
      });
      await snap('raising');
      await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y>=.19599);
@@ -177,7 +213,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await page.waitForTimeout(450);await snap('launch');
      await page.waitForTimeout(1050);await snap('depart');
      assert.equal(crew()[1].state,'flying');
-     assert.ok(crew().every(d=>d.index===2||d.state==='docked'&&d.lift_drop_m>.107));
+     assert.ok(crew().every(d=>d.index===2||d.state==='docked'&&d.lift_drop_m>.093));
      await key('v');
      await menu.getByRole('button',{name:'4 号机'}).click();
      assert.deepEqual(await order(()=>key('3')),{drone_order:{index:4,mode:'intercept'}});
@@ -193,7 +229,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      await page.locator('.command-health>div').nth(1).filter({hasText:'返航'}).waitFor();
      await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.185);
      await snap('lowering');
-     await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.08801);
+     await page.waitForFunction(()=>window.courtScene.getObjectByName('robot:red-6').getObjectByName('DroneBay_1').position.y<.10601);
      assert.equal(crew()[1].state,'docked');
      if(crew()[3].state==='docked')await page.locator('.command-health>div').nth(3).locator('span').filter({hasText:/^起飞 [1-3]s$/}).waitFor();
      assert.equal(crew()[3].state,'flying');

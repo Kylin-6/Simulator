@@ -8,7 +8,7 @@ export type Posture=NonNullable<Robot['posture']>;
 export const POSTURE_NAMES:Record<Posture,string>={attack:'进攻',defense:'防御',move:'移动'};
 const POSTURE_OPTIONS=[
   {id:'attack' as const,normal:'冷却 ×3',decayed:'冷却 ×2',enhanced:'射击无热量',Icon:Swords},
-  {id:'defense' as const,normal:'防御 50%',decayed:'防御 25%',enhanced:'防御 99%',Icon:Shield},
+  {id:'defense' as const,normal:'防御 50%',decayed:'防御 25%',enhanced:'防御 100%',Icon:Shield},
   {id:'move' as const,normal:'功率 ×1.5',decayed:'功率 ×1.2',enhanced:'功率 200 W',Icon:Move},
 ];
 

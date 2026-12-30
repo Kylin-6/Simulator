@@ -2,6 +2,9 @@
 .watch-hint{bottom:3%;transform:translateX(-50%);padding:6px 14px;font-size:13px;border-radius:20px}
 .posture-wheel.watch-wheel{z-index:60;pointer-events:none}
 .posture-wheel.watch-wheel .name{font-size:18px}
+/* The spectator shares the cockpit HUD, but the wheel starts on the court canvas. */
+.drive-view.pilot-active:has(>.watch-hint) canvas{pointer-events:auto}
+.drive-view.pilot-active:has(>.watch-hint) :is(.command-station,.pilot-penalty,.watch-respawn){pointer-events:none}
 .drive-view:has(.watch-wheel) canvas{cursor:none!important}
 .drive-view:has(.watch-wheel) :is(.watch-hint,.ghost-guide){visibility:hidden}
 .watch-options button[aria-pressed=true]{background:#643ec3;border-color:#c0aaff}

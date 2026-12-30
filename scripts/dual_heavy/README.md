@@ -8,11 +8,11 @@
 
 ### 胸装机构与底盘侧供
 
-依次运行 `node scripts/dual_heavy/build.mjs --compare` 和 `node scripts/dual_heavy/inspect.mjs`，打开 [2712 离线预览](../../build/dual-heavy/2712.html)。可在相同视角切换 A 侧梁、B 桁架和 C 护罩。离线演示使用 90 mm 虚拟台阶，默认显示 C。游戏构建只包含 C 版护罩。
+依次运行 `bun scripts/dual_heavy/build.mjs --compare` 和 `node scripts/dual_heavy/inspect.mjs`，打开 [2712 离线预览](../../build/dual-heavy/2712.html)。可在相同视角切换 A 侧梁、B 桁架和 C 护罩。离线演示使用 90 mm 虚拟台阶，默认显示 C。游戏构建只包含 C 版护罩。
 
 2027 单人驾驶中，车头正对高地台阶，持续向前即可自动上阶。两侧前轮位置的护杆都抵近同一级台阶后，后桥沿气动导轨下伸，前轮上阶后后桥收回。物理引擎按地形控制支撑和复位，最大行程 200 mm。对局和回放共用 `rear_slide_m`，旧回放缺少该字段时按零行程显示。运行 `cargo test --manifest-path simulation/Cargo.toml --lib dual_pneumatic_stair` 检查红方南侧高地连续四级上阶。
 
-大 yaw 由 8009P 以 1∶1 等齿数双链轮传动。下仓通道沿从动轮中心向上，经大 pitch 同轴侧口进入立柱鹅颈，最后接到胸前安装座。链内最多显示 12 颗直径 42 mm 的弹丸，显示节距 48 mm，实际剩弹量读取对局状态。回放按帧时间和上次发射时间恢复进弹位置。
+大 yaw 由 8009P 以 1∶1 等齿数双链轮传动。下仓通道沿从动轮中心向上，经大 pitch 同轴侧口进入立柱鹅颈，最后接到胸前安装座。链内最多显示 11 颗直径 42 mm 的弹丸，显示节距 48 mm，实际剩弹量读取对局状态。回放按帧时间和上次发射时间恢复进弹位置。
 
 四张华农工程实拍用来核对底盘轮组、护框、线束及折叠外形。胸装发射机构、内部传动、侧供和下仓为 2712 游戏设计，未做实车标定。专项测试覆盖连杆闭合、轴线衔接、弹丸间距和回放定位，未验证实物输弹可靠性。
 
@@ -22,15 +22,21 @@
 
 生成对比模型后执行 `node scripts/dual_heavy/bridge.test.mjs`。大 pitch 从 0° 到 80° 每 1° 检测一次，上下两段供弹中心线另以不超过 1 mm 的弧长步距检查直径 42 mm 的弹丸。加强件与供弹导轨最小采样间隙 3.00 mm，支撑件与弹丸表面最小采样间隙 9.59 mm。数值仅针对指定几何对，未包含制造公差、挠度或冲击载荷。
 
-执行 `bun scripts/dual_heavy/sweep.mjs` 检查右板与两臂、夹爪、胸装模块和俯仰机构。机库动作采样 161 帧，起立及俯仰各采样 81 帧。最近的俯仰座距板 10.16 mm，右臂距板 15.47 mm。未覆盖任意双臂关节组合。
+执行 `bun scripts/dual_heavy/sweep.mjs` 检查右板与两臂、夹爪、胸装模块和俯仰机构。机库动作采样 161 帧，起立及俯仰各采样 81 帧。俯仰座距板 18.00 mm，右臂距板 30.69 mm，胸装模块距板 1.80 mm。未覆盖任意双臂关节组合。
 
 ### 双臂抓持
 
 在「发射把手」视角检查横纹接触面和上下限位，在「双臂抓持」查看夹紧姿态。两个把手的中心沿用原有装配坐标，夹持面沿发射模块 X 轴分布，闭合宽度 16 mm。上下镂空支架分别连接前承载环和后转接座。
 
-常规构建后运行 `bun scripts/dual_heavy/handles.mjs`。每秒采样 60 次，检查 6 秒机库装配动作，夹爪和上下支架的最小采样距离为 36.45 mm。侧向进入、夹紧、松开和撤出期间，夹指到限位面的最小轴向余量为 14 mm。该检查不涉及夹紧力、摩擦系数或把手承载能力。
+常规构建后运行 `bun scripts/dual_heavy/handles.mjs`。每秒采样 60 次，检查 6 秒机库装配动作，夹爪和上下支架的最小采样距离为 28.58 mm。侧向进入、夹紧、松开和撤出期间，夹指到限位面的最小轴向余量为 2.35 mm。该检查不涉及夹紧力、摩擦系数或把手承载能力。
 
 ### 肩肘与腕部
+
+躯干轴距从 286 mm 缩至 250 mm。水平肩架把两侧 yaw 轴前移 18 mm、上移 36 mm，直立肩高仍为 659 mm，前倾 30° 时保留原肩轴前伸量。双臂平展夹持中心间距 1324 mm。胸装和肩轴分开定位，取件台面不变。
+
+左右肩各有 9 mm 背板和上下两块 10 mm 支板，轴承中心距 116 mm。两台 DM4340P 分别固定在左右下支板下方，输出轴朝上。电机端面沿直径 50 mm 的分布圆用六颗螺钉锁紧 4.5 mm 法兰，螺钉头沉入板内。带斜筋的转接座跨过齿轮层，用三颗螺钉与肩架下支板相连。主动轴上端由下支板内的轴套支承。20 齿输入轮带动 40 齿输出轮，输入角为肩部 yaw 的 −2 倍。大臂滚转电机沿臂外移，叉板跨过下支承。以上结构为游戏设计，未做实物强度校核。
+
+运行 `bun scripts/dual_heavy/rear.test.mjs` 以 60 Hz 检查收纳到展开的 145 帧，胸架及随动件与后桅杆、后桥支架等指定部件最小采样间隙 4.61 mm。运行 `bun scripts/dual_heavy/motor-clearance.test.mjs` 检查下置电机与底盘的间隙，最小采样值 5.41 mm。运行 `bun scripts/dual_heavy/shoulder.test.mjs` 以 10 Hz 检查六段动作中两侧固定肩座与 J1、J2、J3 的相交情况。
 
 原片约 2.4 秒的正面近景可见腕部外齿、轴端与开窗侧板，约 59 秒的平展画面可见分段壳体、绑带和回弯线束。模拟器沿用两臂各七轴，肩部叉架跟随 J2，肘部电机壳在大臂上，输出法兰随 J4。腕部两根轴由 J5 支承，输出齿轮随 J6，输入齿轮反转。20 齿等径轮、40 mm 中心距和壳体内部连接为游戏设计。游戏和六段离线动作共用同一套关节角。
 
@@ -77,7 +83,7 @@
 在 ARTINX-Soul 根目录使用项目依赖、Node.js 24、Edge 与 Python 的 PyAV 和 Pillow。先把原片路径作为实参传给 `python scripts/dual_heavy/frames.py`，再执行以下命令。
 
 ```sh
-node scripts/dual_heavy/build.mjs
+bun scripts/dual_heavy/build.mjs
 node --test scripts/dual_heavy/motion.test.mjs scripts/dual_heavy/game.test.mjs scripts/tech_core.test.cjs
 node scripts/dual_heavy/angles.mjs
 node scripts/dual_heavy/review.mjs

@@ -190,6 +190,82 @@ export function unpackPose(previous:Frame,changes:Record<string,unknown[]>):Part
   return result;
 }
 
+type StaticFrame={match_id:string|null;frame:Partial<Frame>};
+export type SnapshotResult={type:'static';state:StaticFrame;offered:boolean}|
+  {type:'snapshot';state:ServerState;reuseMetadata?:true}|{type:'binaryError'|'invalid'}|undefined;
+
+// Each socket owns its wire baseline, separately from the skinned display state.
+export function snapshotDecoder(projected:boolean,binary:boolean,isolated=false){
+  let decode:ReturnType<typeof binarySnapshots>|undefined;
+  let base:ServerState|undefined,offered=false,fullPacket:string|undefined,deltaStream=false;
+  function invalidDelta():SnapshotResult{return {type:'invalid'};}
+  return (wire:string|ArrayBuffer):SnapshotResult=>{
+    let packet:ReturnType<ReturnType<typeof binarySnapshots>>|undefined;
+    if(typeof wire!=='string'){
+      if(!binary)return invalidDelta();
+      try{packet=(decode??=binarySnapshots())(wire);}
+      catch{return {type:'binaryError'};}
+    }
+    const message=typeof wire==='string'?JSON.parse(wire):packet!.message;
+    if(message.type==='static'){offered=message.pose_version===1;return {type:'static',state:message.state,offered};}
+    if(message.type!=='snapshot')return;
+    const state:ServerState=message.state;
+    if(projected){
+      state.wireChars=typeof wire==='string'?wire.length:wire.byteLength;
+      if(message.input_ack)state.input_ack=message.input_ack;
+      if(state.base_revision!==undefined){
+        // Older hosts may start sending deltas without advertising pose v1.
+        // Restore the first baseline from the original, unmodified message.
+        if(fullPacket!==undefined){base=JSON.parse(fullPacket).state;fullPacket=undefined;}
+        deltaStream=true;
+        if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id)return invalidDelta();
+        state.metadata=base.metadata;
+        if(packet){
+          try{state.frame={...base.frame,...state.frame,...packet.apply(base.frame)};}
+          catch{return {type:'binaryError'};}
+        }else if(message.state.pose){
+          try{
+            state.frame={...base.frame,...state.frame,...unpackPose(base.frame,message.state.pose)};
+            state.events??=state.frame.events;
+            delete message.state.pose;
+          }catch{return invalidDelta();}
+        }else{
+          const changes=message.state.frame?.robots,original=base.frame.robots;
+          if(!Array.isArray(changes)||original.length!==changes.length)return invalidDelta();
+          const robots=[];
+          for(let i=0;i<original.length;i++){
+            const change=changes[i];
+            if(change?.replace&&typeof change.replace==='object'&&!Array.isArray(change.replace))
+              robots.push(change.replace);
+            else if(change?.patch&&typeof change.patch==='object'&&!Array.isArray(change.patch))
+              robots.push({...original[i],...change.patch});
+            else return invalidDelta();
+          }
+          state.frame={...base.frame,...state.frame,robots};
+        }
+      }
+      // postMessage already isolates the renderer's mutable copy.
+      if(isolated)base=state;
+      // Defer the baseline copy until the peer actually sends a delta.
+      else if(!offered&&!deltaStream&&typeof wire==='string')fullPacket=wire;
+      else{
+        base={...state};
+        state.frame={...state.frame,robots:state.frame.robots.map(robot=>({...robot}))};
+        // The opening-field preview fills these in locally before tick 1.
+        if(!state.frame.tick&&state.frame.bases&&state.frame.teams){
+          const {bases,teams}=state.frame;
+          state.frame.bases={red:{...bases.red},blue:{...bases.blue}};
+          state.frame.teams={red:{...teams.red},blue:{...teams.blue}};
+        }
+      }
+    }
+    return {type:'snapshot',state};
+  };
+}
+
+let makeDecoder:(()=>Worker)|undefined;
+export function installSnapshotWorker(create:()=>Worker){makeDecoder=create;}
+
 // One subscription per mounted mode. A new connection must receive its own
 // static frame, even when both rooms happen to be idle with a null match id.
 export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,onConnection:(online:boolean)=>void,
@@ -198,7 +274,9 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
   let watchdog:number|undefined;
   let mobileDelta=subscription?.mobileDelta===true;
   let binary=mobileDelta;
-  let decode:ReturnType<typeof binarySnapshots>|undefined;
+  let background=path==='/api/drive/ws'?makeDecoder:undefined;
+  let worker:Worker|undefined;
+  const release=()=>{worker?.terminate();worker=undefined;};
   const connect=()=>{
     if(disposed)return;
     const stream=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}${path}`);
@@ -211,6 +289,7 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       window.clearTimeout(watchdog);
       watchdog=window.setTimeout(()=>{
         if(disposed||socket!==stream)return;
+        release();
         socket=undefined;
         onConnection(false);
         stream.close();
@@ -218,9 +297,9 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       },delay);
     }
     if(subscription?.mobileDelta)arm(5000);
-    let cached:{match_id:string|null;frame:Partial<Frame>}|undefined;
-    let online=false,base:ServerState|undefined,offered=false,packed=false;
-    let fullPacket:string|undefined,deltaStream=false;
+    let cached:StaticFrame|undefined;
+    let metadata:ServerState['metadata']=null,metadataMatch:string|null=null;
+    let online=false,offered=false,packed=false;
     // A legacy host ignores the capability. After a broken delta chain ask
     // for ordinary snapshots on reconnect instead of repeating the failure.
     function invalidDelta(){mobileDelta=false;stream.close();}
@@ -228,64 +307,19 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       if(!disposed&&socket===stream)stream.send(JSON.stringify(mobileDelta?
         {...subscription.hello,mobile_delta:1,binary_delta:binary?1:undefined}:subscription.hello));
     };
-    stream.onmessage=event=>{
-      if(disposed||stream!==socket)return;
-      let packet:ReturnType<ReturnType<typeof binarySnapshots>>|undefined;
-      if(typeof event.data!=='string'){
-        if(!binary||!mobileDelta)return invalidDelta();
-        try{packet=(decode??=binarySnapshots())(event.data);}
-        catch{binary=false;stream.close();return;}
-      }
-      const message=packet?packet.message:JSON.parse(event.data);
-      if(message.type==='static'){cached=message.state;offered=message.pose_version===1;return;}
+    const deliver=(message:SnapshotResult)=>{
+      if(!message||disposed||stream!==socket)return;
+      if(message.type==='binaryError'){binary=false;stream.close();return;}
+      if(message.type==='invalid')return invalidDelta();
+      if(message.type==='static'){cached=message.state;offered=message.offered;metadata=null;return;}
       if(message.type!=='snapshot')return;
-      const state:ServerState=message.state;
-      if(subscription){
-        state.wireChars=packet?event.data.byteLength:event.data.length;
-        if(message.input_ack)state.input_ack=message.input_ack;
-        if(state.base_revision!==undefined){
-          // Older hosts may start sending deltas without advertising pose v1.
-          // Restore the first baseline from the original, unmodified message.
-          if(fullPacket!==undefined){base=JSON.parse(fullPacket).state;fullPacket=undefined;}
-          deltaStream=true;
-          if(!base||base.revision!==state.base_revision||base.match_id!==state.match_id)return invalidDelta();
-          state.metadata=base.metadata;
-          if(packet){
-            try{state.frame={...base.frame,...state.frame,...packet.apply(base.frame)};}
-            catch{binary=false;stream.close();return;}
-          }else if(message.state.pose){
-            try{
-              state.frame={...base.frame,...state.frame,...unpackPose(base.frame,message.state.pose)};
-              state.events??=state.frame.events;
-              delete message.state.pose;
-            }catch{return invalidDelta();}
-          }else{
-            const changes=message.state.frame?.robots,original=base.frame.robots;
-            if(!Array.isArray(changes)||original.length!==changes.length)return invalidDelta();
-            const robots=[];
-            for(let i=0;i<original.length;i++){
-              const change=changes[i];
-              if(change?.replace&&typeof change.replace==='object'&&!Array.isArray(change.replace))
-                robots.push(change.replace);
-              else if(change?.patch&&typeof change.patch==='object'&&!Array.isArray(change.patch))
-                robots.push({...original[i],...change.patch});
-              else return invalidDelta();
-            }
-            state.frame={...base.frame,...state.frame,robots};
-          }
-        }
-        // Defer the baseline copy until the peer actually sends a delta.
-        if(!offered&&!deltaStream)fullPacket=event.data;
-        else{
-          base={...state};
-          state.frame={...state.frame,robots:state.frame.robots.map(robot=>({...robot}))};
-          // The opening-field preview fills these in locally before tick 1.
-          if(!state.frame.tick&&state.frame.bases&&state.frame.teams){
-            const {bases,teams}=state.frame;
-            state.frame.bases={red:{...bases.red},blue:{...bases.blue}};
-            state.frame.teams={red:{...teams.red},blue:{...teams.blue}};
-          }
-        }
+      const state=message.state;
+      if(message.reuseMetadata){
+        if(!metadata||metadataMatch!==state.match_id){stream.close();return;}
+        state.metadata=metadata;
+      }else if(!subscription){
+        metadata=state.metadata;
+        metadataMatch=state.match_id;
       }
       if(!state.frame.court){
         // A new match can start between the server's static and live reads.
@@ -307,13 +341,36 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       accept(state);
       if(subscription&&!state.busy){
         // A completed LAN session must not follow a new match into another lobby.
-        disposed=true;stream.close();return;
+        disposed=true;release();stream.close();return;
       }
       if(!online){online=true;onConnection(true);}
+    };
+    // Use one ordered decoder. A failed job must reconnect for a fresh
+    // baseline before switching back to local decoding.
+    const decode=snapshotDecoder(!!subscription,binary&&mobileDelta);
+    const failed=()=>{
+      if(disposed||stream!==socket)return;
+      background=undefined;release();stream.close();
+    };
+    if(background){
+      try{
+        worker=background();
+        worker.onmessage=event=>deliver(event.data);
+        worker.onerror=worker.onmessageerror=(event:Event)=>{event.preventDefault();failed();};
+        worker.postMessage({projected:!!subscription,binary:binary&&mobileDelta});
+      }catch{release();background=undefined;}
+    }
+    stream.onmessage=event=>{
+      if(disposed||stream!==socket)return;
+      const data=event.data;
+      if(!worker){deliver(decode(data));return;}
+      try{worker.postMessage(data,typeof data==='string'?[]:[data]);}catch{failed();}
     };
     stream.onerror=()=>stream.close();
     stream.onclose=event=>{
       if(disposed||stream!==socket)return;
+      socket=undefined;
+      release();
       window.clearTimeout(watchdog);
       if(subscription&&event.code===1008){subscription.expired();return;}
       onConnection(false);
@@ -321,6 +378,6 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
     };
   };
   connect();
-  return()=>{disposed=true;window.clearTimeout(watchdog);window.clearTimeout(retry);socket?.close();};
+  return()=>{disposed=true;release();window.clearTimeout(watchdog);window.clearTimeout(retry);socket?.close();};
 }
 

@@ -1,4 +1,7 @@
-import {useEffect,useMemo,useRef} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef} from 'react';
+import type {VenueAtlas} from './metalReflections';
+import {WorkingLights} from './workingLights';
+import {options} from './player/options';
 import {useFrame} from '@react-three/fiber';
 import * as THREE from 'three';
 import {RMUL_MAP,type Court} from './types';
@@ -308,7 +311,7 @@ function cube(){
 
 // Longitudinal catwalks, diagonal truss webs, suspended loudspeakers and banners.
 function rafters(){
-  const b=new Batch(),lamps:number[]=[];
+  const b=new Batch(),lamps:number[]=[],beams:number[]=[];
   b.quad([-42,23,-36],[-42,23,36],[42,23,36],[42,23,-36],0x15151e);
   for(let z=-30;z<=30;z+=3)b.box(0,22.85,z,76,.19,.12,0x33313a);
   for(let x=-36;x<=36;x+=3)b.box(x,22.75,0,.15,.2,64,0x2e2b36);
@@ -329,6 +332,7 @@ function rafters(){
       b.box(x,y-.21,z,.38,.4,.38,0x2a2936);
       b.box(x,y-.42,z,.25,.025,.25,0xfffbea);
       lamps.push(x,y-.48,z);
+      if((Math.abs(x)===10&&Math.abs(z)===8)||([5,16].includes(Math.abs(x))&&Math.abs(z)===4))beams.push(x,y-.48,z);
     }
   }
   for(const s of [-1,1]){
@@ -348,7 +352,7 @@ function rafters(){
   }
   const points=new THREE.BufferGeometry();
   points.setAttribute('position',new THREE.Float32BufferAttribute(lamps,3));
-  return {structure:b.finish(),points};
+  return {structure:b.finish(),points,beams};
 }
 
 function flare(){
@@ -361,10 +365,11 @@ function flare(){
   return new THREE.CanvasTexture(canvas);
 }
 
-export function Venue({season,court,cues}:{season:string;court?:Court;cues:HallCues}){
+export function Venue({season,court,cues,atlas}:{season:string;court?:Court;cues:HallCues;atlas:VenueAtlas}){
   // The scene is keyed by layout in CourtScene. A live snapshot replaces
   // the court object even though its floor plan hasn't changed.
   const map=useMemo(()=>hallAtlas(season,court),[season,court?.asset,court?.layout_revision,court?.width,court?.height]);
+  useLayoutEffect(()=>{atlas.value=map;return ()=>{atlas.value=null;};},[map,atlas]);
   const league=court?.name===RMUL_MAP;
   const bowl=useMemo(()=>stands(league),[league]),roof=useMemo(rafters,[]),board=useMemo(cube,[]),glow=useMemo(flare,[]);
   const high=useRef<THREE.Group>(null),led=useRef<THREE.Mesh>(null);
@@ -388,14 +393,17 @@ export function Venue({season,court,cues}:{season:string;court?:Court;cues:HallC
   useEffect(()=>()=>bowl.dispose(),[bowl]);
   useEffect(()=>()=>{roof.structure.dispose();roof.points.dispose();board.dispose();glow.dispose();},[roof,board,glow]);
   return <group name="Court hall">
-    <mesh geometry={bowl} material={skin}/>
+    {/* Opaque architecture goes behind the court's depth writes. The
+        additive fixtures still follow the ordinary transparent pass. */}
+    <mesh geometry={bowl} material={skin} renderOrder={1}/>
     <primitive object={haze}/>
+    {options.effects!=='low'&&<WorkingLights lamps={roof.beams} cues={cues} ceiling={10.8}/>}
     <group ref={high} name="Ceiling">
-      <mesh geometry={roof.structure} material={skin}/>
+      <mesh geometry={roof.structure} material={skin} renderOrder={1}/>
       <points geometry={roof.points} raycast={()=>{}}>
         <pointsMaterial ref={bulbs} map={glow} size={7.5} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}/>
       </points>
-      <mesh ref={led} name="Score cube" geometry={board} material={skin}/>
+      <mesh ref={led} name="Score cube" geometry={board} material={skin} renderOrder={1}/>
     </group>
   </group>;
 }

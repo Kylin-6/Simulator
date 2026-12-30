@@ -43,10 +43,11 @@ for(const [model,node,x,y,z] of [
 test('ORIGIN HIK shell shares the stepped bridge beside VT03',async()=>{
  const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public/assets/rm27/ORIGIN.glb'))
  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
- const pitch=scene.getObjectByName('GunPitch')
+ const receiver=scene.getObjectByName('OriginReceiver')
+ assert.equal(receiver.parent.name,'GunPitch')
  const box=name=>{
   const item=scene.getObjectByName(name)
-  assert.equal(item.parent,pitch)
+  assert.ok(item.parent===receiver,name)
   return new T.Box3().setFromObject(item.clone(),true)
  }
  const cam=box('OriginAimCamera'),vt=box('VT03'),roller=box('OriginLeftRoller')

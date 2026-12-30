@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 
 // Exercise the same private cockpit functions without a renderer or room.
 const source=fs.readFileSync(path.join(__dirname,'../frontend/src/pilot.tsx'),'utf8');
-const code=ts.transpileModule(source+'\nexport {command,armDriveYaw,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion,stickEdge};',{
+const code=ts.transpileModule(source+'\nexport {command,assemblyAxis,heavyHeading,assemblyDrive,assemblyDriveKey,armDriveYaw,steeringCadence,SEND_MS,REFRESH_MS,serialJumpKey,applyMouseMotion,stickEdge};',{
   fileName:'pilot.tsx',compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
 const imports={};
@@ -294,4 +294,54 @@ test('pair and first-hit clocks never exceed the overall 20 s window',()=>{
   assert.equal(runeWindow(state,181).left,1.5);
   assert.equal(runeWindow({...state,pair_deadline:181.5},181).left,.5);
   assert.equal(runeWindow({...state,pair_deadline:200.5},199.75).left,.25);
+});
+
+test('open assembly panel keeps keyboard and stick drive through completion and parks at the new angle',()=>{
+  const {assemblyDrive,assemblyDriveKey}=scope.exports;
+  assert.equal(assemblyDriveKey('Space'),false);
+  assert.equal(assemblyDriveKey('KeyI'),false);
+  for(const [codes,spin,stick] of [[['KeyS'],0],[['KeyW','KeyD','KeyC'],0],[['ShiftLeft','KeyA'],4],
+    [['ShiftRight'],-4],[['ArrowLeft'],0],[['ArrowRight'],0],[[],0,[0,-1]]]){
+    const keys=new Set(codes.filter(assemblyDriveKey));
+    assert.equal(keys.size,codes.length);
+    const action=command(0,0,keys,spin,{stick,fire:true,boost:keys.has('KeyC'),limit:50,heavyFollow:true});
+    const expected={...action,fire:false};
+    assert.equal(assemblyDrive(action,keys,1,2),undefined);
+    assert.deepEqual({...action},expected);
+    assert.equal(action.brake,undefined);
+  }
+  const idle=command(0,0,new Set(),0,{fire:false,boost:false,limit:50,heavyFollow:true});
+  const parked=assemblyDrive(idle,new Set(),1);
+  assert.equal(parked,1);
+  assert.equal(assemblyDrive(idle,new Set(),1.01,parked),1);
+  assert.equal(idle.heading,1);
+});
+
+test('heavy Q swaps the leading end without changing movement, camera or spin',()=>{
+  const {heavyHeading,assemblyAxis,assemblyDriveKey}=scope.exports;
+  assert.equal(assemblyDriveKey('KeyQ'),true);
+  const drive=(spin=0)=>command(0,.1,new Set(['KeyW']),spin,{fire:false,boost:false,limit:50,heavyFollow:true});
+  const rear=drive();
+  heavyHeading(rear,true);
+  assert.deepEqual({...rear},{...drive(),heading:Math.PI});
+  const spin=drive(4);
+  heavyHeading(spin,true,[0,1]);
+  assert.deepEqual(spin,drive(4));
+  for(const team of ['red','blue']){
+    const axis=[0,team==='red'?1:-1];
+    const robot={team,last_raw_zones:[team+'_assembly']};
+    const frame={court:{assembly_frames:{[team]:{x_axis:axis}}},assemblies:{}};
+    assert.equal(assemblyAxis(frame,robot,false),undefined);
+    assert.equal(assemblyAxis(frame,robot,true),axis);
+    frame.assemblies[team]={stage:'inserting'};
+    assert.equal(assemblyAxis(frame,robot,false),axis);
+    assert.equal(assemblyAxis(frame,{team},true),undefined);
+    for(const rear of [true,false]){
+      const action=drive();
+      heavyHeading(action,rear,axis);
+      assert.ok(Math.abs(Math.sin(action.heading)*axis[1]-(rear?1:-1))<1e-9);
+      assert.deepEqual(action.move,drive().move);
+      assert.equal(action.aim,0);
+    }
+  }
 });

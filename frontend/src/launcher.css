@@ -262,6 +262,8 @@
 .bay-dialog .prefs-tabs button,.bay-dialog .prefs-languages button{justify-content:center;min-height:42px;padding:4px}
 .bay-dialog .prefs-tabs button[aria-pressed=true],.bay-dialog .prefs-languages button[aria-pressed=true]{background:#4e319b;border-bottom:2px solid var(--signal)}
 .prefs-body{display:grid;align-content:start;gap:14px;min-height:0}
+.prefs-body:has(.prefs-render){gap:9px}
+.prefs-body:has(.prefs-render) .bay-setting{padding-bottom:8px}
 .prefs-body p{margin:0}
 .prefs-body:has(.prefs-credits,.prefs-languages){align-content:safe center}
 @media(min-height:640px){
@@ -278,6 +280,12 @@
 .prefs-body .prefs-render>p{flex-basis:100%;font-size:13px;line-height:1.45}
 .prefs-body .prefs-render button{min-width:5.4em;min-height:42px;justify-content:center;padding:5px 9px;white-space:nowrap}
 .prefs-body .prefs-render button[aria-pressed=true]{border-bottom:2px solid var(--signal)}
+.prefs-body .prefs-mechanisms button[role=switch]{flex:none;gap:9px;padding-inline:12px}
+.prefs-mechanisms button i{display:block;width:34px;height:18px;border-radius:10px;background:#716c83;position:relative}
+.prefs-mechanisms button i:after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;background:white;border-radius:50%}
+.prefs-mechanisms button[aria-checked=true] i{background:var(--signal)}
+.prefs-mechanisms button[aria-checked=true] i:after{left:19px;background:#201632}
+.prefs-mechanisms p b{color:#ffbd79}
 @media(max-width:540px){
   .prefs-body .prefs-render>div{width:100%}
   .prefs-body .prefs-render button{flex:1;min-width:0;padding:5px}

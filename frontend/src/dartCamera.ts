@@ -196,7 +196,7 @@ export class DartCamera {
     return {x:(left+right+2)/4,y:(2-top-bottom)/4,width:(right-left)/2,height:(top-bottom)/2};
   }
 
-  draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,now:number){
+  draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,now:number,prepareScene?:()=>void){
     if(!this.screens.size)return;
     const darts=frame.darts?.[this.team];
     const blocked=hangar.team!==this.team||hangar.red_card||!darts||darts.phase==='disabled'||
@@ -227,6 +227,8 @@ export class DartCamera {
         if(now+.001<screen.nextFrame)continue;
         screen.nextFrame+=(1+Math.floor((now+.001-screen.nextFrame)/guidedPeriodMs))*guidedPeriodMs;
       }
+      prepareScene?.();
+      prepareScene=undefined;
       if(!this.capture(gl,scene,ctx,eye,screen.contact?.body))continue;
       const detect=screen.guided&&screen.pitch<=0;
       screen.instruments?.(screen.pitch,screen.heading,detect?this.targetMark(scene,screen):null);

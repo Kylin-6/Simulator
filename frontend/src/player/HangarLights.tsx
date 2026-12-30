@@ -45,7 +45,7 @@ const dialFragment=`
 // Instanced slivers rise from the platform. The second batch leaves the
 // pitch bearing in a short radial fan as the new assembly seats.
 const streakVertex=`
-  uniform float phase;
+  uniform float phase,turn;
   uniform bool coupling;
   varying vec2 tex;
   varying float fade,tint;
@@ -54,6 +54,9 @@ const streakVertex=`
     float id=float(gl_InstanceID)+1.;
     float h=hash(id),s=hash(id+81.);
     float t=clamp((phase-h*.26)/(.47+s*.27),0.,1.);
+    // Stagger the continuous trails so the entry burst can finish independently.
+    bool ambient=!coupling&&id<=28.;
+    if(ambient)t=fract(h+turn*(.65+.48*s));
     float a=id*2.39996+t*.24;
     vec3 radial=vec3(cos(a),0.,sin(a));
     vec3 up=vec3(0.,1.,0.);
@@ -73,6 +76,7 @@ const streakVertex=`
     gl_Position=projectionMatrix*eye;
     tex=uv;
     fade=smoothstep(0.,.13,t)*(1.-smoothstep(.48,1.,t));
+    if(ambient)fade*=.68;
     tint=step(.48,h);
   }`;
 const streakFragment=`
@@ -110,7 +114,7 @@ export function HangarLights({stage,reduced}:{stage:Stage;reduced:boolean}){
     floor.turn.value=turn;
     floor.wave.value=Math.min(entry,seat);
     floor.phase.value=entry;
-    rise.current!.visible=entry<1;
+    rise.current!.visible=!reduced;
     const contact=1-seat;
     const visible=!!swap&&(lift>0||contact>0);
     dock.current!.visible=visible;

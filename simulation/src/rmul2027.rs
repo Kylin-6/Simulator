@@ -80,6 +80,9 @@ pub struct RobotState {
 }
 
 impl Robot {
+    pub fn main_offline(&self) -> bool {
+        self.offline_at.is_some() || self.rmul_offline()
+    }
     pub fn rmul_offline(&self) -> bool {
         self.rmul.as_ref().is_some_and(|s| s.modules.main_offline)
     }

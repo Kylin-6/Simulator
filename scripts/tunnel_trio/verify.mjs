@@ -35,11 +35,14 @@ for(const {index:i,key} of data){
   assert(positions.at(-1).pitchCenterMm[2]<positions[0].pitchCenterMm[2])
   assert(positions.at(-1).tipMm[1]<positions[0].tipMm[1])
  }else if(i===2){
-  for(const sight of [1,.5,0]){
-   rig.pose({sight});positions.push({sight,centerMm:pos('Sight')})
+  for(const pitch of rig.info.pitchLimits){
+   rig.pose({pitch})
+   const scope=rig.root.getObjectByName('Sight')
+   assert.equal(scope.parent,rig.root.getObjectByName('Pitch'))
+   positions.push({pitch,centerMm:pos('Sight')})
   }
-  assert(positions[2].centerMm[1]<positions[0].centerMm[1])
-  assert(positions[2].centerMm[2]<positions[0].centerMm[2])
+  assert(positions[1].centerMm[1]>positions[0].centerMm[1])
+  assert.equal(positions[0].centerMm[2],positions[1].centerMm[2])
  }else{
   rig.pose()
   const strip=rig.root.getObjectByName('LI01').children.find(o=>o.material?.name==='TeamBlue')

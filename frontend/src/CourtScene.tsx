@@ -6,6 +6,7 @@ import {handsetDpr,MobileFrames} from './mobile/frameBudget';
 import {bindBalanceDrive} from './balancePitch';
 import {bindFoldSuspension,bindLauncherRollers,wheelChannels} from './robotRig';
 import {bindDogleg} from './dogleg';
+import {bindDriveMatrices} from './driveMatrices';
 import {batchCoreMetal,batchDroneRotors,batchMatchJoints,batchMeasuredFloor,batchMobileHardware,batchSidePlates,sortMatchSurfaces} from './matchBatches';
 import {bindFoldingOmni} from './foldingOmni';
 import {sentryFine} from './sentryYaw';
@@ -30,29 +31,34 @@ import type {IntroSegment} from './intro';
 import {TEAM_COLORS} from './types';
 import {isJumpView,JumpApproach} from './jumpApproach';
 import {Effects,pulse,shieldSurfaceFor} from './effects';
+import {spriteRenderStats} from './spriteRenderer';
+import {createSpriteRenderer,preloadFieldGrain,fieldWorker} from './renderWorkers';
 import {CombatText,MechanismHud,OrePlate,PickupHud,RobotHud,RuneBoard,StructureHud,alignBillboards} from './hud';
 import {chassisLighting,cloneForTeam,LED_COLORS,SHELL} from './teamMaterials';
 import {Venue} from './venue';
 import {LeagueVenue} from './leagueVenue';
 import type {SoulAudio} from './media';
-import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld,chassisOrientation} from './world';
+import {FPV_EYE_LIFT,beginSceneFrame,endSceneFrame,dampFactor,displayRate,feedAlpha,liveAlpha,robotWorld,chassisOrientation,beyondDriverRange} from './world';
 import {fpvResolutionScale} from './logistics';
 import {bindGroundOptics,groundNear,rideLens,visionObstacles,type GroundPose} from './groundOptics';
 import {bindLensClearance} from './lensClearance';
 import {lobScope,pilotAim,tdtSight,groundSight,visionSight} from './scope';
 import {bindTdtSightMask,tdtClearRadius} from './tdt';
 import {useSightRenderer,advanceSight} from './sight';
+import {firstPersonBlur} from './firstPersonBlur';
 import {bindLobSight} from './lobSight';
 import {legRig,poseLegs,applyArmorNumber} from './robotRig';
 import {bindBalanceFall} from './balanceFall';
 import {robotStrips} from './robotStrips';
-import {plateLamp,readerPower} from './robotSignals';
-import {bindHeavyConcept,HEAVY_CONCEPT,HEAVY_DUAL,heavyUnit,poseHeavyFrame} from './heavyConcept';
+import {readerPower} from './robotSignals';
+import {armorBlackout,armorLights,structureArmorLights} from './armorLights';
+import {bindHeavyConcept,HEAVY_CONCEPT,HEAVY_DUAL,heavyUnit,poseHeavyFrame,robotAssetUrl} from './heavyConcept';
 import {bindDualHeavy} from './dualHeavy';
+import {runeViews,type RuneView} from './aiming';
 import {runeArmLight} from './runeLights';
 import {batchRuneLamps} from './runeDisplay';
 import {useRobotScene,isCustomAsset} from './customModels';
-import {robotSurface} from './robotFinish';
+import {bindVenueMetal} from './metalReflections';
 import {batchStaticStructure} from './rigidMeshes';
 import {bindRobotLod,fieldDetailNodes,preloadRobotLod,STEP_FIELD,STEP_OUTPOST} from './robotLod';
 import {DART_ASSET,STATION_ASSET,createDartFleet,createDartStation,removeStaticDartStations} from './dartStations';
@@ -211,7 +217,7 @@ function useAsset(url:string,team?:TeamId,part?:THREE.Object3D,originalBase?:THR
 }
 
 type FieldLight=ReturnType<typeof fieldLighting>;
-function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCockpit}:{lens?:THREE.Frustum;mobile:MobileFrames|null;lowCockpit:boolean;bounce:FieldLight;id:string;role:string;team:TeamId;url:string;feed:MutableRefObject<RenderFeed>;selected:string;onSelect:(id:string)=>void;hidden?:boolean}){
+function RobotModel({groundView,mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,bounce,lowCockpit}:{groundView:boolean;lens?:THREE.Frustum;mobile:MobileFrames|null;lowCockpit:boolean;bounce:FieldLight;id:string;role:string;team:TeamId;url:string;feed:MutableRefObject<RenderFeed>;selected:string;onSelect:(id:string)=>void;hidden?:boolean}){
   const asset=useAsset(url,team),group=useRef<THREE.Group>(null),body=asset.getObjectByName('Chassis'),turret=asset.getObjectByName('Turret'),pitch=asset.getObjectByName('GunPitch');
   const poseNow=useMemo(()=>new THREE.Quaternion(),[]),poseOld=useMemo(()=>new THREE.Quaternion(),[]),posePos=useMemo(()=>new THREE.Vector3(),[]);
   useLayoutEffect(()=>{
@@ -236,52 +242,41 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
   const foldOmni=useMemo(()=>bindFoldingOmni(asset),[asset]);
   const sampledWheelPose=useMemo(()=>Array.isArray(asset.getObjectByName('Chassis')?.userData.foldTracks),[asset]);
   const dogleg=useMemo(()=>bindDogleg(asset),[asset]);
-  const lighting=useMemo(()=>chassisLighting(asset),[asset]);
+  const {lighting,strips}=useMemo(()=>{
+    const strips=isCustomAsset(url)?undefined:robotStrips(asset,url,armorLights(asset));
+    return {strips,lighting:chassisLighting(asset)};
+  },[asset,url]);
   const carried=[asset.getObjectByName('CarriedUnit_0'),asset.getObjectByName('CarriedUnit_1')];
   const heldUnit=useRef<THREE.Group>(null),unitAsset=useAsset('/assets/energy-unit-ch4.glb');
   const mast=useMemo(()=>stockMast(url)?bindStockMotion(asset):null,[url,asset]);
-  const concept=useMemo(()=>url===HEAVY_CONCEPT?bindHeavyConcept(asset,heavyUnit(),mobile?batchStaticStructure:undefined):null,[url,asset,mobile]);
+  const concept=useMemo(()=>url===HEAVY_CONCEPT?bindHeavyConcept(asset,heavyUnit(),batchStaticStructure):null,[url,asset]);
   const dual=useMemo(()=>url===HEAVY_DUAL?bindDualHeavy(asset):null,[url,asset]);
   const rotorNodes=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(o.name.startsWith('Rotor_')&&!(o instanceof THREE.Mesh))nodes.push(o);});return nodes;},[asset]);
   const wheelNodes=useMemo(()=>{const nodes:THREE.Object3D[]=[];asset.traverse(o=>{if(/^Wheel_\d+$/.test(o.name)&&!(o instanceof THREE.Mesh))nodes.push(o);});return nodes.sort((a,b)=>Number(a.name.slice(6))-Number(b.name.slice(6)));},[asset]);
   const channels=useMemo(()=>wheelChannels(asset,wheelNodes),[asset,wheelNodes]);
   const foldSuspension=useMemo(()=>bindFoldSuspension(asset,wheelNodes),[asset,wheelNodes]);
   useEffect(()=>{
-    const plates:THREE.Mesh[]=[];
-    asset.traverse(o=>{
-      if(o instanceof THREE.Mesh&&!isCustomAsset(url)&&plateLamp(o,url)){
-        if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
-        plates.push(o);
-      }
-    });
-    if(!isCustomAsset(url))bounce.strips.set(id,robotStrips(asset,url));
+    if(strips){
+      bounce.strips.set(id,strips);
+      bounce.plates.set(id,strips.plates);
+    }
     bounce.windows.set(id,lighting);
-    bounce.plates.set(id,plates);
     bounce.axles.set(id,concept?.wheels??wheelNodes);
     return ()=>{bounce.windows.delete(id);bounce.strips.delete(id);bounce.axles.delete(id);bounce.plates.delete(id);};
-  },[asset,id,bounce,wheelNodes,concept,url,lighting]);
+  },[id,bounce,wheelNodes,concept,strips,lighting]);
   const ring=useRef<THREE.Mesh>(null),shield=useRef<THREE.Mesh>(null);const lastPosition=useRef(new THREE.Vector3());
   const shieldSurface=useMemo(()=>shieldSurfaceFor(team),[team]);
   const balanceFall=useMemo(()=>bindBalanceFall(url,asset,legs,wheelNodes),[url,asset,legs,wheelNodes]);
   const handsetLens=!!mobile&&!!lens;
   const finals=!!feed.current.frame&&!isLeague(feed.current.frame);
-  const updateDetail=useMemo(()=>bindRobotLod(asset,handsetLens,isCustomAsset(url)?undefined:()=>options.robotDetail),[asset,handsetLens,url]);
+  const maxVertexUniforms=useThree(s=>mobile?0:s.gl.capabilities.maxVertexUniforms);
+  const updateDetail=useMemo(()=>bindRobotLod(asset,handsetLens,isCustomAsset(url)?undefined:()=>options.robotDetail,!touch),[asset,handsetLens,url]);
   useLayoutEffect(()=>{
     if(isCustomAsset(url))return;
-    const unbatch=batchMatchJoints(asset,url===HEAVY_DUAL,lens);
-    // StandardMaterial.clone resets its defines, so include the newly
-    // assembled joint batches as well as the standalone metal surfaces.
-    asset.traverse(o=>{
-      if(o instanceof THREE.Mesh&&robotSurface(o)){
-        const m=o.material as THREE.MeshStandardMaterial & {defines:Record<string,number|string>};
-        if(!!m.defines.FINALS_RIBBON===finals)return;
-        if(finals)m.defines.FINALS_RIBBON=1;
-        else delete m.defines.FINALS_RIBBON;
-        m.needsUpdate=true;
-      }
-    });
-    return ()=>{unbatch();updateDetail.reset();};
-  },[asset,url,lens,updateDetail,finals]);
+    const unbatch=batchMatchJoints(asset,url===HEAVY_DUAL,lens,maxVertexUniforms);
+    const restore=options.effects!=='low'&&bindVenueMetal(asset,bounce.atlas,!finals);
+    return ()=>{if(restore)restore();unbatch();updateDetail.reset();};
+  },[asset,url,lens,updateDetail,finals,bounce,maxVertexUniforms]);
   const clearSight=useMemo(()=>({value:0}),[]);
   useLayoutEffect(()=>{
     if(body?.userData.rm27==='TDT')return bindTdtSightMask(asset,clearSight);
@@ -311,7 +306,8 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     group.current.position.copy(posePos);
     // R3F's viewport.dpr stays fixed when the feed or frame budget changes.
     // Select the mesh for the real drawing buffer, keeping our own rig intact.
-    updateDetail(camera,posePos,gl.domElement.height,!!hidden);
+    const driverFar=!touch&&groundView&&!hidden&&!lobScope.active&&lobScope.optic===0&&beyondDriverRange(camera,posePos);
+    updateDetail(camera,posePos,gl.domElement.height,!!hidden,0,driverFar);
     if(r.quaternion)group.current.quaternion.copy(chassisOrientation(r.quaternion,old.quaternion,alpha,poseOld,poseNow));
     else group.current.rotation.y=-r.heading;
     // Turret and gun are posed with the same interpolation the first-person eye uses, so the view
@@ -329,8 +325,8 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
       elevation=pose.pitch;
       fold=pose.fold;
     }
-    if(turret)turret.rotation.y=yaw;
-    if(pitch)pitch.rotation.z=elevation;
+    if(turret&&turret.rotation.y!==yaw)turret.rotation.y=yaw;
+    if(pitch&&pitch.rotation.z!==elevation)pitch.rotation.z=elevation;
     drivePitch(elevation);
     if(r.model_slot===2734||r.model_slot===2735){
       const lengths=r.model_slot===2735?r.legs?.map((l,k)=>l+((old.legs?.[k]??l)-l)*(1-alpha)):undefined;
@@ -341,7 +337,8 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
         lengths?{court:f.court,position:posePos,rotation:group.current.quaternion,old,now:r,alpha}:undefined);
     }else foldOmni(fold,undefined,undefined,sentryFine(old,r,alpha));
     // Visual phase only. A complete number of turns ends at the rest pose.
-    const shotAge=THREE.MathUtils.lerp(feed.current.previous?.time??f.time,f.time,alpha)-(r.last_shot_time??-Infinity);
+    const sampleTime=THREE.MathUtils.lerp(feed.current.previous?.time??f.time,f.time,alpha);
+    const shotAge=sampleTime-(r.last_shot_time??-Infinity);
     rollers(r.alive&&r.last_shot_time&&shotAge>=0&&shotAge<.5?shotAge*Math.PI*16:0);
     optics.steer(yaw,elevation);
     // A rigid dual-pivot feed has no linear recoil joint. Index the discs
@@ -350,13 +347,14 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     else if(pitch&&gunRest)pitch.position.x=gunRest.x-pulse('shot:'+id,is42(r.role)?.22:.08)*(is42(r.role)?.06:.015);
     if(launcherModule)launcherModule.visible=r.launcher==='fitted'||r.launcher==='installed';
     const lobLift=hidden&&r.alive&&(r.launcher==='fitted'||r.launcher==='installed')?lobScope.sight:0;
+    lighting.heat(r);
     if(concept)poseHeavyFrame(concept,f,feed.current.previous,r,old,alpha,headingNow-aimNow,
       old.pitch+(r.pitch-old.pitch)*alpha,!!hidden&&r.alive,displayedSeats.get(feed),lobLift);
     if(feedLight)feedLight.visible=r.alive&&r.powered!==false&&r.ammo>0;
     lighting.power(physicalAlive,r.hp,r.max_hp,r.invulnerable);
-    lighting.heat(r);
-    const previousTime=feed.current.previous?.time??f.time;
-    lighting.flash(previousTime+(f.time-previousTime)*alpha,pulse(id,.18),readerPower(r,f.time));
+    lighting.flash(sampleTime,readerPower(r,f.time));
+    // A predicted pose can run ahead of the next confirmed contact.
+    if(strips)strips.mask.value=armorBlackout(Math.min(sampleTime,f.time),r.armor_hit_times,old.armor_hit_times);
     dual?.live(f,feed.current.previous,r,old,alpha,headingNow-aimNow,
       old.pitch+(r.pitch-old.pitch)*alpha,!!hidden&&r.alive,displayedSeats.get(feed));
     // Mirrored model: engine wheel index k sits at model index k^1 (four wheels) or 1-k (two).
@@ -367,14 +365,24 @@ function RobotModel({mobile,lens,id,role,team,url,feed,selected,onSelect,hidden,
     const steerAt=(k:number)=>r.steering_angles?(old.steering_angles?old.steering_angles[k]+yawDelta(old.steering_angles[k],r.steering_angles[k])*alpha:r.steering_angles[k]):0;
     const suspAt=(k:number)=>r.suspension?(old.suspension?old.suspension[k]+(r.suspension[k]-old.suspension[k])*alpha:r.suspension[k]):0;
     if(hardware&&r.suspension)foldSuspension?.(hardware.suspension_rest_m,suspAt);
-    steering.forEach((node,i)=>{if(node&&r.steering_angles)node.rotation.y=-steerAt(i^1);});
+    if(r.steering_angles)for(let i=0;i<steering.length;i++){
+      const node=steering[i];
+      if(!node)continue;
+      const angle=-steerAt(i^1);
+      if(node.rotation.y!==angle)node.rotation.y=angle;
+    }
     const travel=lastPosition.current.distanceTo(posePos);
-    if(travel<1)for(const [i,node] of wheelNodes.entries()){
-      const {channel:k,forward}=channels[i];
-      const radius=hardware?.wheel_radius_m||((r.model_slot??r.slot)===1?.09:(r.model_slot??r.slot)===2||(r.model_slot??r.slot)===7?.085:(r.model_slot??r.slot)===4?.08:.075);
-      node.rotation.z+=forward*(r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/radius);
-      if(legs||sampledWheelPose||!r.suspension)continue;
-      node.position.y=(steering[i]?0:radius)+(hardware?.suspension_rest_m||.09)-suspAt(k);
+    if(travel<1&&wheelNodes.length){
+      const slot=r.model_slot??r.slot;
+      const radius=hardware?.wheel_radius_m||(slot===1?.09:slot===2||slot===7?.085:slot===4?.08:.075);
+      for(let i=0;i<wheelNodes.length;i++){
+        const node=wheelNodes[i];
+        const {channel:k,forward}=channels[i];
+        const angle=r.wheel_angular_velocity?r.wheel_angular_velocity[k]*dt:travel/radius;
+        if(angle!==0)node.rotation.z+=forward*angle;
+        if(legs||sampledWheelPose||!r.suspension)continue;
+        node.position.y=(steering[i]?0:radius)+(hardware?.suspension_rest_m||.09)-suspAt(k);
+      }
     }
     lastPosition.current.copy(posePos);
     // Only the rear steering pods slide. The pneumatic command
@@ -460,7 +468,9 @@ function DroneModel({robot,droneId,index,team,url,feed,selected,onSelect,groundV
     if(bay&&envelope)asset.position.y=THREE.MathUtils.lerp(
       droneSeatOffset(old,bay.z,envelope.seat),droneSeatOffset(d,bay.z,envelope.seat),alpha);
     group.current.visible=true;group.current.position.copy(point(d,0,f.court.width,f.court.height)).lerp(point(old,0,f.court.width,f.court.height),1-alpha);
-    if(touch)asset.visible=!(groundView&&bay&&envelope&&d.state==='docked'&&old.state==='docked'&&
+    // The same opaque well shields both desktop and handset ground cameras.
+    // Keep the launch transition, multi-camera station and overhead views live.
+    asset.visible=!(groundView&&bay&&envelope&&d.state==='docked'&&old.state==='docked'&&
       belowDeck(camera.position.y,bay.z,group.current.position.y+asset.position.y+envelope.top));
     const a=d.quaternion,b=old.quaternion||a;now.set(-a[0],-a[2],-a[1],a[3]).normalize();was.set(-b[0],-b[2],-b[1],b[3]).normalize();group.current.quaternion.copy(was.slerp(now,alpha)).normalize();
     const before=feed.current.previous?.time??f.time;
@@ -468,9 +478,10 @@ function DroneModel({robot,droneId,index,team,url,feed,selected,onSelect,groundV
     wake.update(d,group.current.position,time,feed.current.generation);
     const step=THREE.MathUtils.clamp(time-spin.current.time,0,.1);
     spin.current.time=time;
-    const spooling=d.state==='docked'&&d.flight_phase==='dispatch'&&d.lift_drop_m===0;
+    const spooling=d.state==='docked'&&d.flight_phase==='dispatch'&&(r?.model_slot===2764?(d.phase_until??0)-time<.85:d.lift_drop_m===0);
     spin.current.speed+=((d.state==='flying'?120:spooling?62:0)-spin.current.speed)*dampFactor(10,step);
-    for(const [k,node] of rotors.entries())node.rotation.y+=step*spin.current.speed*(k%2?1:-1);
+    const turn=step*spin.current.speed;
+    if(turn!==0)for(let k=0;k<rotors.length;k++)rotors[k].rotation.y+=turn*(k%2?1:-1);
     lighting.power(d.state!=='disabled');
     // The hangar paints all of its drones, whether the hangar itself or one of them is followed;
     // the body the camera rides gets a brighter pulsing ring.
@@ -502,6 +513,7 @@ function BaseModel({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed
   useLayoutEffect(()=>url==='/assets/base-ch4.glb'?installBaseStickers(asset,sticker,detectorSticker):undefined,
     [asset,sticker,detectorSticker,url]);
   const poseDetector=useMemo(()=>bindDartDetector(asset,team),[asset,team]);
+  const armor=useMemo(()=>structureArmorLights(asset),[asset]);
   // The three complete STEP solids carry their own ribs and lamps. The open
   // transform is fitted to the two views in fig. 4-12, in each base's local frame.
   const {covers,hinges,lower}=useMemo(()=>{
@@ -526,7 +538,10 @@ function BaseModel({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed
     group.current.position.copy(point(b,0,frame.court.width,frame.court.height));
     // The structure's own turn: blue's base faces the field, half a turn from the asset's own axes.
     group.current.rotation.y=-(b.yaw??(team==='blue'?Math.PI:0));
-    poseDetector?.(frame,previous,liveAlpha(feed.current));
+    const alpha=liveAlpha(feed.current);
+    poseDetector?.(frame,previous,alpha);
+    const time=THREE.MathUtils.lerp(previous?.time??frame.time,frame.time,Math.min(1,alpha));
+    armor.value=armorBlackout(time,b.armor_hit_times,previous?.bases[team]?.armor_hit_times);
     opening.current=b.armor_open_progress??THREE.MathUtils.damp(opening.current,b.armor_open?1:0,5,dt);
     const progress=THREE.MathUtils.clamp(opening.current,0,1);
     // Full visual travel matches the selected blue base pose at half stroke.
@@ -538,13 +553,14 @@ function BaseModel({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed
     if(lower)lower.visible=progress>0;
     // Older assets retain their original rig. STEP groups contain no hinges.
     for(const h of hinges)h.node.quaternion.copy(h.original).multiply(rotation.setFromAxisAngle(up,h.swing*progress*1.15));
-    const glow=1.1+Math.sin(clock.elapsedTime*2)*.15+pulse('base-'+team,.25)*2.5;for(const m of glows)m.emissiveIntensity=glow;});
+    const glow=1.1+Math.sin(clock.elapsedTime*2)*.15;for(const m of glows)m.emissiveIntensity=glow;});
   return <group ref={group}><primitive object={asset}/>{!part&&<StructureDetails asset={asset} url={url}/>}<pointLight color={LED_COLORS[team]} intensity={2.2} distance={3.2} decay={2} position={[0,.9,0]}/></group>;
 }
 
 // A 2027 outpost rebuilt by the other team carries that team's lights and shell tint.
 function OutpostModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFeed>}){
   const asset=useAsset(STEP_OUTPOST,team),group=useRef<THREE.Group>(null),rotor=asset.getObjectByName('ArmorRotor');
+  const armor=useMemo(()=>structureArmorLights(asset),[asset]);
   const detail=useMemo(()=>bindRobotLod(asset,touch),[asset]);
   // Same as the base: the glowing and tinted materials are collected once instead of walking the
   // whole outpost model on every frame.
@@ -552,9 +568,12 @@ function OutpostModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFeed>
   useFrame(({camera,gl})=>{const f=feed.current.frame,b=f?.outposts?.[team];if(!b||!group.current)return;
     group.current.position.set(b.x-f!.court.width/2,b.z??0,b.y-f!.court.height/2);
     detail?.(camera,group.current.position,gl.domElement.height,false,1.578);
-    const was=feed.current.previous?.outposts?.[team]?.rotation??b.rotation??0,turn=(b.rotation||0)-was;
-    if(rotor)rotor.rotation.y=-(was+Math.atan2(Math.sin(turn),Math.cos(turn))*liveAlpha(feed.current));const held=b.owner??team;
-    for(const m of tinted.glow){m.emissiveIntensity=b.hp>0?(m.userData.glow??=m.emissiveIntensity)*(1+pulse('outpost-'+team,.25)*2.5):0;m.color.set(b.hp>0?LED_COLORS[held]:'#1a1c20');m.emissive.set(LED_COLORS[held]);}
+    const previous=feed.current.previous,old=previous?.outposts?.[team],alpha=liveAlpha(feed.current);
+    const time=THREE.MathUtils.lerp(previous?.time??f!.time,f!.time,Math.min(1,alpha));
+    armor.value=armorBlackout(time,b.armor_hit_times,old?.armor_hit_times);
+    const was=old?.rotation??b.rotation??0,turn=(b.rotation||0)-was;
+    if(rotor)rotor.rotation.y=-(was+Math.atan2(Math.sin(turn),Math.cos(turn))*alpha);const held=b.owner??team;
+    for(const m of tinted.glow){m.emissiveIntensity=b.hp>0?(m.userData.glow??=m.emissiveIntensity):0;m.color.set(b.hp>0?LED_COLORS[held]:'#1a1c20');m.emissive.set(LED_COLORS[held]);}
     for(const m of tinted.primary)m.color.set(SHELL[held]);});
   return <group ref={group}><primitive object={asset}/></group>;
 }
@@ -569,7 +588,19 @@ function runeAsset(frame:Frame){
 }
 
 // One coaxial lamp face per team (5.5.2): red faces the red half, blue the blue half.
+function useRuneView(feed:MutableRefObject<RenderFeed>,team:TeamId){
+  const view=useMemo<RuneView>(()=>({points:new Map(),hit_deadline:0,pair_deadline:0}),[]);
+  useLayoutEffect(()=>{
+    const sides=runeViews.get(feed)??{};
+    runeViews.set(feed,sides);
+    sides[team]=view;
+    return ()=>{if(sides[team]===view)delete sides[team];};
+  },[feed,team,view]);
+  return view;
+}
+
 function RuneFace({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>;url:string}){
+  const view=useRuneView(feed,team);
   const asset=useAsset(url,team),group=useRef<THREE.Group>(null),rotor=asset.getObjectByName('RuneRotor');
   const detail=useMemo(()=>{
     if(url!==STEP_RUNE)return null;
@@ -584,18 +615,32 @@ function RuneFace({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>
     return ()=>{lamps.current=null;display.dispose();};
   },[rotor,team]);
   const armIds=useMemo(()=>[0,1,2,3,4],[]);
+  const angles=useMemo<number[]>(()=>[],[]);
   const local=useMemo(()=>new THREE.Vector3(),[]),inverse=useMemo(()=>new THREE.Matrix4(),[]);
-  useFrame(({camera,gl})=>{const f=feed.current.frame,rune=f?.court.rune,state=f?.runes?.[team];if(!f||!rune||!state||!group.current||!rotor)return;
+  useFrame(({camera,gl})=>{view.points.clear();const f=feed.current.frame,rune=f?.court.rune,state=f?.runes?.[team];if(!f||!rune||!state||!group.current||!rotor)return;
     const yaw=rune.axis_yaw||0,sign=team==='red'?-1:1,offset=rune.face_offset_m??.35;
-    group.current.position.set(rune.x+sign*offset*Math.cos(yaw)-f.court.width/2,rune.z,rune.y+sign*offset*Math.sin(yaw)-f.court.height/2);
+    const cos=Math.cos(yaw),sin=Math.sin(yaw);
+    group.current.position.set(rune.x+sign*offset*cos-f.court.width/2,rune.z,rune.y+sign*offset*sin-f.court.height/2);
     detail?.select(camera,group.current.position,gl.domElement.height,false,detail.radius);
-    group.current.rotation.set(0,Math.atan2(-sign*Math.sin(yaw),sign*Math.cos(yaw)),0);group.current.updateWorldMatrix(true,false);
+    const facing=Math.atan2(-sign*sin,sign*cos);
+    if(group.current.rotation.y!==facing)group.current.rotation.set(0,facing,0);
+    group.current.updateWorldMatrix(true,false);
     const targets=(state.targets||[]) as {x:number;y:number;z:number;arm:number}[];
     inverse.copy(group.current.matrixWorld).invert();
     const blend=liveAlpha(feed.current),previous=feed.current.previous?.runes?.[team]?.targets||[];
-    const angles=targets.map(t=>{const old=previous.find((o:{arm:number})=>o.arm===t.arm)||t,px=old.x+(t.x-old.x)*blend,py=old.y+(t.y-old.y)*blend,pz=old.z+(t.z-old.z)*blend;
+    view.hit_deadline=state.hit_deadline;
+    view.pair_deadline=state.pair_deadline;
+    angles.length=targets.length;
+    for(let i=0;i<targets.length;i++){
+      const t=targets[i];
+      let old=t;
+      for(let k=0;k<previous.length;k++)if(previous[k].arm===t.arm){old=previous[k];break;}
+      const px=old.x+(t.x-old.x)*blend,py=old.y+(t.y-old.y)*blend,pz=old.z+(t.z-old.z)*blend;
+      if(lamps.current&&runeArmLight(state,t.arm,f.time)==='target')view.points.set(t.arm,[px,py,pz]);
       // Inline of `point(x, y, z, 0)`: this runs for five arms on each of the two faces every frame.
-      local.set(px-f.court.width/2,pz,py-f.court.height/2).applyMatrix4(inverse);return Math.atan2(local.z,local.y);});
+      local.set(px-f.court.width/2,pz,py-f.court.height/2).applyMatrix4(inverse);
+      angles[i]=Math.atan2(local.z,local.y);
+    }
     if(angles.length)rotor.rotation.x=angles[0];
     // Map each modelled arm to the engine arm it covers after the rotation.
     for(let node=0;node<5;node++){
@@ -603,7 +648,9 @@ function RuneFace({team,feed,url}:{team:TeamId;feed:MutableRefObject<RenderFeed>
       let best=Infinity;
       armIds[node]=node;
       for(let k=0;k<angles.length;k++){
-        const diff=angles[k]-want,d=Math.abs(Math.atan2(Math.sin(diff),Math.cos(diff)));
+        // Both angles are already in radians. Reduce to the nearest full
+        // turn instead of three transcendental calls for every pair of arms.
+        const diff=angles[k]-want,d=Math.abs(diff-Math.round(diff/(2*Math.PI))*(2*Math.PI));
         if(d<best){best=d;armIds[node]=targets[k].arm;}
       }
     }
@@ -677,13 +724,17 @@ function LegacyTechCore({team,feed,url}:TechCoreProps){
 function LegacyRuneModel({team,feed}:{team:TeamId;feed:MutableRefObject<RenderFeed>}){
   const heads=useRef<Array<THREE.Group|null>>([]),cards=useRef<Array<THREE.Mesh|null>>([]),beams=useRef<Array<THREE.Mesh|null>>([]);
   const direction=useMemo(()=>new THREE.Vector3(),[]),beamCenter=useMemo(()=>new THREE.Vector3(),[]),beamTarget=useMemo(()=>new THREE.Vector3(),[]);
-  useFrame(()=>{const f=feed.current.frame,state=f?.runes?.[team],targets=state?.targets;if(!f||!targets?.length)return;
+  const view=useRuneView(feed,team);
+  useFrame(()=>{view.points.clear();const f=feed.current.frame,state=f?.runes?.[team],targets=state?.targets;if(!f||!targets?.length)return;
+    view.hit_deadline=state.hit_deadline;
+    view.pair_deadline=state.pair_deadline;
     const center=beamCenter.set(targets.reduce((s:number,t:any)=>s+t.x,0)/5-f.court.width/2,targets.reduce((s:number,t:any)=>s+t.z,0)/5,targets.reduce((s:number,t:any)=>s+t.y,0)/5-f.court.height/2);
     const yaw=f.court.rune?.axis_yaw||0;
     const blend=liveAlpha(feed.current),previous=feed.current.previous?.runes?.[team]?.targets||[];
     targets.forEach((t:any,i:number)=>{const old=previous.find((o:{arm:number})=>o.arm===t.arm)||t;const x=old.x+(t.x-old.x)*blend,y=old.y+(t.y-old.y)*blend,z=old.z+(t.z-old.z)*blend,target=beamTarget.set(x-f.court.width/2,z,y-f.court.height/2),head=heads.current[i],card=cards.current[i];
       if(head){head.position.copy(target);head.rotation.y=Math.PI/2-yaw;}
       const light=runeArmLight(state,t.arm??i,f.time),tint=colors[team];
+      if(card&&light==='target')view.points.set(t.arm??i,[x,y,z]);
       if(card)lamp(card.material as THREE.MeshStandardMaterial,light!=='off',tint,1.4);
       const beam=beams.current[i];if(beam){direction.copy(target).sub(center);beam.position.copy(center).add(target).multiplyScalar(.5);beam.scale.y=direction.length();beam.quaternion.setFromUnitVectors(Y_UP,direction.normalize());}
       if(beam)lamp(beam.material as THREE.MeshStandardMaterial,light==='active'||light==='hit',tint,1.1);
@@ -719,10 +770,12 @@ function DartStations({feed,court}:{feed:MutableRefObject<RenderFeed>;court:Fram
 }
 
 function LeagueMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:MutableRefObject<RenderFeed>}){
+  const grain=preloadFieldGrain(options.effects!=='low');
+  if(grain)use(grain);
   const court=frame.court;
   const field=useMemo(()=>createLeagueField(court,touch),[court.layout_revision,court.width,court.height]);
   useLayoutEffect(()=>{
-    const finish=fieldFinish(field.root,court.width,court.height);
+    const finish=fieldFinish(field.root,court.width,court.height,options.effects!=='low');
     if(finish)for(const [material,kind] of finish.surfaces){
       bounce.bind(material,finish,kind);
       material.needsUpdate=true;
@@ -731,7 +784,7 @@ function LeagueMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:Mutab
     lensClearances.set(feed,clearance);
     return ()=>{
       lensClearances.delete(feed);clearance.dispose();
-      finish?.relief.map.dispose();finish?.grain.dispose();
+      finish?.dispose();
     };
   },[bounce,court.width,court.height,feed,field]);
   useEffect(()=>()=>field.dispose(),[field]);
@@ -742,11 +795,13 @@ function LeagueMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:Mutab
 function CourtMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:MutableRefObject<RenderFeed>}){
   // A replay's asset URL, its terrain flag and the teams' station snapshots
   // are never inputs to map selection. Use one terrain for the whole match.
+  const grain=preloadFieldGrain(options.effects!=='low');
   const asset=useAsset(STEP_FIELD);
   const bake=use(preloadFieldBake());
-  const finish=useMemo(()=>fieldFinish(asset,frame.court.width,frame.court.height),
+  if(grain)use(grain);
+  const finish=useMemo(()=>fieldFinish(asset,frame.court.width,frame.court.height,options.effects!=='low'),
     [asset,frame.court.width,frame.court.height]);
-  useEffect(()=>()=>{finish?.relief.map.dispose();finish?.grain.dispose();},[finish]);
+  useEffect(()=>()=>finish?.dispose(),[finish]);
   useLayoutEffect(()=>finish?.stepFloor?bindStepFloorPaint(asset):undefined,[asset,finish?.stepFloor]);
   // Bind before the static batch copies the secondary texture coordinates.
   useLayoutEffect(()=>{
@@ -760,6 +815,9 @@ function CourtMap({frame,feed,bounce}:{bounce:FieldLight;frame:Frame;feed:Mutabl
       material.needsUpdate=true;
     }
   },[bounce,finish]);
+  useLayoutEffect(()=>{
+    if(options.effects!=='low')return bindVenueMetal(asset,bounce.atlas,false,true);
+  },[asset,bounce]);
   useLayoutEffect(()=>{
     const restore=batchMeasuredFloor(asset);
     const clearance=bindLensClearance(asset,frame.court.width,frame.court.height);
@@ -823,6 +881,12 @@ function introCamera(shot:IntroShot,u:number,frame:Frame,camera:THREE.Camera,loo
 function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,driverLens,driverLight}:{mode:CameraMode;selected:string;feed:MutableRefObject<RenderFeed>;audio?:SoulAudio;onCanvas:(canvas:HTMLCanvasElement)=>void;onRender:()=>void;shot?:IntroShot|PostShot|null;pilot?:string|null;mobile:MobileFrames|null;driverLens?:THREE.Frustum;driverLight?:FieldLight['cues']['uDriverView']}){
   const {camera,gl,size}=useThree(),controls=useRef<Controls>(null),target=useMemo(()=>new THREE.Vector3(),[]);const previousMode=useRef('');
   const renderSight=useSightRenderer(!!pilot);
+  const blur=useMemo(()=>firstPersonBlur(options.motionBlur),[gl]);
+  const reduced=useMemo(()=>window.matchMedia('(prefers-reduced-motion: reduce)'),[]);
+  useEffect(()=>{
+    if(!reduced.matches)blur.warm(gl);
+    return ()=>blur.dispose();
+  },[blur,gl,reduced]);
   const projection=useMemo(()=>new THREE.Matrix4(),[]);
   useEffect(()=>{
     if(!mobile)return;
@@ -838,7 +902,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
   useEffect(()=>()=>station?.dispose(),[station]);
   useFrame(({gl},dt)=>{
     mobile?.plan(gl.getContext(),dt,document.hidden);
-    if(pilot)advanceSight(dt);
+    if(pilot)advanceSight(dt,feed.current.frame?.robots.find(r=>r.id===pilot)?.model_slot===2711);
     beginSceneFrame(feed.current);groundLenses.delete(feed);
   },-100);
   const visionBlockers=useMemo(()=>visionObstacles(sightRigMap(feed),pilot??''),[feed,pilot]);
@@ -894,7 +958,7 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
     // Publish the detector before the video camera is leveled or scoped.
     if(pilot){
       visionSight.id='';
-      if(lens&&driving&&driver?.id===pilot&&driver.alive){
+      if(lens?.detectorReady&&driving&&driver?.id===pilot&&driver.alive){
         const dx=driving.court.width/2,dz=driving.court.height/2;
         const {eye,forward,up,muzzle}=visionSight;
         eye[0]=lens.vision.x+dx;eye[1]=lens.vision.z+dz;eye[2]=lens.vision.y;
@@ -1216,13 +1280,20 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
     // The frame is drawn either straight to the canvas or, with the lobbed-fire sight on the eye,
     // through the lens pass that magnifies the aperture and keeps the rest of the field plain.
     const hangar=station&&f.frame?.robots.find(r=>r.id===pilot);
-    if(station&&hangar&&f.frame)station.draw(gl,scene,f.frame,hangar,size.width,size.height,f.hangarGimbal);
+    let motionBlur=false;
+    if(station&&hangar&&f.frame){
+      blur.reset();
+      station.draw(gl,scene,f.frame,hangar,size.width,size.height,f.hangarGimbal);
+    }
     else {
       if(driverLens){
         camera.updateMatrixWorld();
         driverLens.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       }
       renderSight(scene as THREE.Scene,camera as THREE.PerspectiveCamera,FPV_FOV,mode==='fpv');
+      const moving=firstPerson.current&&!station&&!shot&&blend.current.t===1&&!reduced.matches&&
+        !lobScope.active&&lobScope.optic===0&&!document.hidden;
+      motionBlur=blur.draw(gl,camera as THREE.PerspectiveCamera,f,moving?selected:'',performance.now());
     }
     mobile?.submitted(gl.getContext());
     if(mobile&&!webBuild){
@@ -1243,7 +1314,8 @@ function Director({mode,selected,feed,audio,onCanvas,onRender,shot,pilot,mobile,
         scene.traverse(o=>{if((o as THREE.Mesh).isMesh){s.meshes++;if(o.castShadow)s.casters++;}});
       }
       const {meshes,casters}=s,high=mode==='fpv'&&perf.current.highRefresh;
-      (window as unknown as {soulRender?:unknown}).soulRender={calls:r.calls,triangles:r.triangles,frame:r.frame,dpr:perf.current.ratio,
+      (window as unknown as {soulRender?:unknown}).soulRender={calls:r.calls,triangles:r.triangles,frame:r.frame,dpr:perf.current.ratio,motionBlur,
+        fieldWorker,spriteWorker:spriteRenderStats.get(gl.domElement),
         feedScale:perf.current.link,effectiveDpr:perf.current.applied,ratioChanges:perf.current.changes,
         refreshHz:Math.round(perf.current.hz),targetHz:high?FPV_TARGET:displayRate(perf.current.hz),
         budgetMs:Math.round((high?1/FPV_TARGET:SLOW_FRAME_S)*100000)/100,slowFloor:1,probeWait:0,
@@ -1276,7 +1348,9 @@ function sceneSignature(frame:Frame){
 
 function DriveBatches({lens,signature}:{lens:THREE.Frustum;signature:string}){
   const scene=useThree(s=>s.scene);
-  useLayoutEffect(()=>batchMobileHardware(scene,lens,fieldDetailNodes,options.effects!=='low'),[scene,lens,signature]);
+  const maxVertexUniforms=useThree(s=>touch?0:s.gl.capabilities.maxVertexUniforms);
+  useLayoutEffect(()=>touch?undefined:bindDriveMatrices(scene),[scene,lens,signature]);
+  useLayoutEffect(()=>batchMobileHardware(scene,lens,fieldDetailNodes,options.effects!=='low',maxVertexUniforms),[scene,lens,signature,maxVertexUniforms]);
   return null;
 }
 // Shader programs are built on the first frame that draws a material. With a full court and a
@@ -1338,7 +1412,7 @@ function DartFlights({feed}:{feed:MutableRefObject<RenderFeed>}){
     if(warmed.current!==fleet){
       // Queue both opaque and fade programs before the first launch. Three
       // gathers the actual light and shadow counts from the target scene.
-      gl.compile(dartShaderVariants(fleet),camera,scene);
+      gl.compile(dartShaderVariants(fleet,gl),camera,scene);
       warmed.current=fleet;
     }
     updateDartFlights(fleet,frame,previous,liveAlpha(feed.current),feed.current.hangarGimbal?.dartCamera);
@@ -1358,17 +1432,18 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
   // Keep models mounted. CommandView masks bodies per lens without rebuilding assets.
   const bodies=frame.robots;
   // A single ground camera can cull independent links without changing LOD.
-  // Keep the commander's multiple lenses and desktop spectator picking intact.
+  // Ghost uses one lens and pointer lock, with no mesh picking. Keep the
+  // commander's multiple lenses and the clickable spectator modes separate.
   // Keep the last live batching layout through the victory shot and reel.
   // Director updates this frustum from the actual camera before each draw.
-  const liveLens=!commander&&(mobile||pilot)?frustum:undefined;
+  const liveLens=!commander&&(mobile||pilot||mode==='ghost')?frustum:undefined;
   const lastLens=useRef(liveLens);
   useLayoutEffect(()=>{if(!post)lastLens.current=liveLens;},[post,liveLens]);
   const driverLens=post?lastLens.current:liveLens;
   const bounce=useMemo(()=>fieldLighting(frame.robots.length),[frame.robots.length]);
   // RMUL uses its own venue lighting. Only the strip shader needs its driver cue.
   const stripView=useMemo(()=>league?{value:0}:bounce.cues.uDriverView,[league,bounce]);
-  function retry(){useGLTF.clear([STATION_ASSET,DART_ASSET]);for(const url of new Set([STEP_FIELD,STEP_OUTPOST,BASE_RECEIVER,runeAsset(frame)??STEP_RUNE,...Object.values(frame.court.structure_assets||{}),...frame.robots.map(r=>r.model_asset||`/assets/robot-${r.role}.glb`),...frame.robots.filter(r=>r.drones?.length&&r.model_asset).map(r=>r.model_asset!.replace('/robot-','/drone-'))]))useGLTF.clear(url);}
+  function retry(){useGLTF.clear([STATION_ASSET,DART_ASSET]);for(const url of new Set([STEP_FIELD,STEP_OUTPOST,BASE_RECEIVER,runeAsset(frame)??STEP_RUNE,...Object.values(frame.court.structure_assets||{}),...frame.robots.map(r=>r.model_asset||`/assets/robot-${r.role}.glb`),...frame.robots.filter(r=>r.drones?.length&&r.model_asset).map(r=>r.model_asset!.replace('/robot-','/drone-'))]))useGLTF.clear(robotAssetUrl(url));}
   // Select once per quality preset. A camera cut must keep the shadow
   // program compiled during warm-up, including when a new caster appears.
   const antialias=options.quality==='high'||(!touch&&options.quality==='balanced');
@@ -1407,7 +1482,7 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
     <CourtLighting season={frameSeason(frame)} feed={feed} cues={bounce.cues}
       segment={shot&&'segment' in shot?shot.segment:undefined} finishStart={post?.kind==='finish'?post.start:undefined}/>
     <ArmourHalos lighting={bounce} feed={feed} driver={stripView}/>
-    {league?<LeagueVenue feed={feed}/>:<Venue season={frameSeason(frame)} court={frame.court} cues={bounce.cues}/>}
+    {league?<LeagueVenue feed={feed} cues={bounce.cues}/>:<Venue season={frameSeason(frame)} court={frame.court} cues={bounce.cues} atlas={bounce.atlas}/>}
     {!shot&&jumpMarks&&isJumpView(frame,mode,selected,pilot)&&
       <JumpApproach court={frame.court} feed={feed} pilot={selected} enabled={jumpMarks}/>}
     <Suspense fallback={null}><Prewarm mobile={mobile} feed={feed} onReady={onReady}/>
@@ -1415,8 +1490,8 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
         <CourtMap frame={frame} feed={feed} bounce={bounce}/><BaseModel team="red" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/><BaseModel team="blue" feed={feed} url={frame.court.structure_assets?.base||'/assets/base.glb'}/>{frame.outposts&&<><OutpostModel team="red" feed={feed}/><OutpostModel team="blue" feed={feed}/></>}{frame.runes&&<><RuneModel team="red" feed={feed}/><RuneModel team="blue" feed={feed}/></>}{frame.court.structure_assets?.core&&frame.court.assembly_frames&&<><TechCore team="red" feed={feed} url={frame.court.structure_assets.core}/><TechCore team="blue" feed={feed} url={frame.court.structure_assets.core}/></>}
       </>}
       {bodies.map(r=>r.drones?.length&&frame.court.hangars?.[r.team]&&!isCustomAsset(r.model_asset||'')
-      ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} groundView={mode==='fpv'&&!commander&&!shot}/>
-      :<RobotModel lens={driverLens} mobile={mobile} lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel groundView={mode==='fpv'&&!commander&&!shot} key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}
+      ?<HangarDeck key={r.id} robot={r} feed={feed} onSelect={onSelect} scope={lobScope} groundView={mode==='fpv'&&!commander&&!shot}/>
+      :<RobotModel groundView={mode==='fpv'&&!commander&&!shot} lens={driverLens} mobile={mobile} lowCockpit={r.model_slot===2774} bounce={bounce} key={r.id} id={r.id} role={r.role} team={r.team} url={r.model_asset||`/assets/robot-${r.role}.glb`} feed={feed} selected={commander?'':selected} onSelect={onSelect} hidden={mode==='fpv'&&r.id===selected&&!commander}/>)}{bodies.filter(r=>r.drones?.length&&r.model_asset).flatMap(r=>r.drones!.map((d,k)=><DroneModel groundView={mode==='fpv'&&!commander&&!shot} key={d.id} robot={r.id} droneId={d.id} index={k} team={r.team} url={r.model_asset!.replace('/robot-','/drone-')} feed={feed} selected={commander&&mode==='fpv'?'':selected} onSelect={onSelect}/>))}
       {driverLens&&!bodies.some(r=>isCustomAsset(r.model_asset||''))&&
         <DriveBatches lens={driverLens} signature={sceneSignature(frame)}/>}
       {/* Both base lights must be mounted before the dart programs are compiled. */}
@@ -1436,7 +1511,7 @@ function CourtSceneView({frame,feed,mode,selected,audio,onSelect,onCanvas,onRend
         third-person view still sees the base-armour countdown on the enemy plateau, and the first
         person lens (or an intro shot) hides it. */}
     {!league&&(!mobile||mode!=='fpv')&&(['red','blue'] as const).map(team=><FortressWarning key={team} defender={team} feed={feed} hidden={mode==='fpv'||!!shot||!!commander}/>)}
-    <group name="command-effects"><Effects feed={feed}/></group>
+    <group name="command-effects"><Effects feed={feed} createRenderer={createSpriteRenderer}/></group>
     <Director mobile={mobile} driverLens={driverLens} mode={mode} selected={selected} feed={feed} audio={audio} onCanvas={onCanvas} onRender={onRender} shot={shot} pilot={pilot}
       driverLight={stripView}/>
   </Canvas></SceneBoundary>;

@@ -64,7 +64,7 @@ pub(super) fn guard(r: &Robot, d: &Value, progress: f64, hull: &Collider) -> Opt
         // of the four-bar stroke. Fixed axles retain the same profile.
         let travel = if planes[0] == planes[1] { 0. } else {
             let span = |p| {
-                let row = folding_infantry::pose(slot, p);
+                let row = folding_infantry::pose(folding_infantry::geometry_slot(r), p);
                 row[5] - row[4]
             };
             ((span(progress) - span(0.)) / (span(1.) - span(0.))).clamp(0., 1.)
@@ -102,6 +102,17 @@ pub(super) fn guard(r: &Robot, d: &Value, progress: f64, hull: &Collider) -> Opt
 }
 
 impl PhysicsWorld {
+    pub(crate) fn seat_spawn_wheels(&mut self, court: &Court, robots: &mut [Robot]) {
+        for (i,r) in robots.iter_mut().enumerate() {
+            if !balance_model(self.season, r.design_slot()) { continue; }
+            self.seat_training_wheels(court, i, r);
+            self.bodies[self.handles[i]].set_translation(vector![r.x,r.y,r.z], true);
+            self.last[i][2] = r.z;
+        }
+        self.bodies.propagate_modified_body_positions_to_colliders(&mut self.colliders);
+        self.queries.update(&self.colliders);
+    }
+
     // Training sets the chassis level before the first step. On a cross-slope
     // its uphill wheel can start *under* the mesh even at the leg stop.
     // Seat the tread from above before inserting the body. Never reposition
@@ -114,13 +125,19 @@ impl PhysicsWorld {
         let loaded = hip - radius;
         let yaw = UnitQuaternion::from_axis_angle(&Vector::z_axis(), r.heading);
         let nominal = n(d, "leg_nominal_m");
+        r.z += (nominal - loaded).min(0.);
         let stop = n(d, "leg_min_m") - 0.01;
         let contacts = [-0.5, 0.5].map(|side| {
             let anchor = point![r.x, r.y, r.z]
                 + yaw * vector![balance_axle_x(d), side * n(d, "track_m"), hip];
-            self.tread_contact(anchor, yaw, radius, balance_tread_half_width(d), nominal)
+            self.tread_contact(anchor, yaw, radius, balance_tread_half_width(d), nominal + radius)
         });
-        let mut lift = 0_f64;
+        // Lower only as far as needed for the downhill tyre to touch.
+        // Never lower the uphill leg through its mechanical stop.
+        let mut lift = match contacts {
+            [Some((a,_,_)), Some((b,_,_))] => (nominal-a.max(b)).min(0.).max(stop-a.min(b)),
+            _ => 0.,
+        };
         for (length, patch, _) in contacts.into_iter().flatten() {
             if length < stop
                 && (height_at(court, patch.x, patch.y) - patch.z).abs() <= self.parameters.prediction_distance()
@@ -137,6 +154,9 @@ impl PhysicsWorld {
         for (_, c) in self.colliders.iter_mut() {
             if c.parent().is_some() {
                 c.set_collision_groups(InteractionGroups::default());
+            } else {
+                let groups=c.collision_groups();
+                c.set_collision_groups(InteractionGroups::new(groups.memberships,groups.filter-Group::GROUP_4));
             }
         }
         for (i,r) in robots.iter().enumerate() {
@@ -168,6 +188,7 @@ impl PhysicsWorld {
     {
         let body = self.handles[i];
         let pose = self.bodies[body].position();
+        if !self.rigs[i].clear(self,i,r,progress){return Err(());}
         if (folding_infantry::sampled(r.design_slot()) || progress < r.transform_progress)
             && self.queries.intersection_with_shape(
                 &self.bodies, &self.colliders, pose, hull.shape(),

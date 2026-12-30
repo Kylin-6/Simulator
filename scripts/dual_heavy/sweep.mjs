@@ -6,7 +6,7 @@ import {spec} from './motion.mjs';
 import {readFileSync} from 'node:fs';
 const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(readFileSync(new URL('../../build/dual-heavy/frames.glb',import.meta.url))).buffer,'');
 const get=n=>scene.getObjectByName(n),rig=bindDualHeavy(scene);
-const targets=['LeftJ1','RightJ1','ChestModule','DualPitchSeat','DualPitchLink','LeftPad0','RightPad0','LeftPad1','RightPad1'];
+const targets=['LeftShoulder4340P','RightShoulder4340P','LeftJ1','RightJ1','ChestModule','DualPitchSeat','DualPitchLink','LeftPad0','RightPad0','LeftPad1','RightPad1'];
 const minima=Object.fromEntries(targets.map(key=>[key,.075])),results={};
 function parts(root){
  const list=[];

@@ -15,10 +15,8 @@ export class DroneWake {
   private head = 0;
   private previousTime = -Infinity;
   private generation = '';
-  private position = new THREE.BufferAttribute(new Float32Array(samples*6),3).setUsage(THREE.DynamicDrawUsage);
-  private tangent = new THREE.BufferAttribute(new Float32Array(samples*6),3).setUsage(THREE.DynamicDrawUsage);
+  private shape = new THREE.InterleavedBuffer(new Float32Array(samples*12),6).setUsage(THREE.DynamicDrawUsage);
   private age = new THREE.BufferAttribute(new Float32Array(samples*2),1).setUsage(THREE.DynamicDrawUsage);
-  private along = new THREE.Vector3();
   private ribbon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private sparks: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private burst = -Infinity;
@@ -31,8 +29,8 @@ export class DroneWake {
     const indices:number[] = [];
     for(let k=2;k<samples*2;k+=2) indices.push(k-2,k-1,k,k,k-1,k+1);
     geometry.setIndex(indices);
-    geometry.setAttribute('position',this.position);
-    geometry.setAttribute('tangentDir',this.tangent);
+    geometry.setAttribute('position',new THREE.InterleavedBufferAttribute(this.shape,3,0));
+    geometry.setAttribute('tangentDir',new THREE.InterleavedBufferAttribute(this.shape,3,3));
     geometry.setAttribute('age',this.age);
     const glow = {transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false};
     this.ribbon = new THREE.Mesh(geometry,new THREE.ShaderMaterial({
@@ -102,6 +100,7 @@ export class DroneWake {
   }
 
   update(d:Drone, point:THREE.Vector3, now:number, generation:string){
+    const oldHead=this.head,oldCount=this.count,oldTime=this.previousTime;
     const reset = generation!==this.generation || now<this.previousTime || now-this.previousTime>keep;
     const recovering=d.flight_phase==='recover', lost=d.state==='disabled', landed=lost&&!!d.grounded;
     if(reset){
@@ -118,8 +117,7 @@ export class DroneWake {
     this.previousTime=now;
     this.sparks.visible=now-this.burst<.34;
     this.sparks.material.uniforms.elapsed.value=now-this.burst;
-    const at=(j:number)=>(this.head+samples-j)%samples;
-    while(this.count && now-this.times[at(this.count-1)]>keep) this.count--;
+    while(this.count && now-this.times[(this.head+samples-this.count+1)%samples]>keep) this.count--;
     if(d.state==='docked') this.count=0;
     if(d.state==='flying' && Math.hypot(d.vx,d.vy,d.vz)>.12){
       if(!this.count || (now-this.times[this.head]>=1/72 && point.distanceToSquared(this.path[this.head])>.000025)){
@@ -131,17 +129,28 @@ export class DroneWake {
     }
     this.ribbon.visible=this.count>1;
     if(!this.ribbon.visible)return;
+    // Preserve the original 72 Hz sample rule. Between samples the shape
+    // stays fixed but every live vertex still fades with simulation time.
+    const changed=oldHead!==this.head||oldCount!==this.count;
+    if(!changed && now===oldTime)return;
+    const vertices=this.shape.array,ages=this.age.array;
     for(let j=0;j<this.count;j++){
-      const p=this.path[at(j)];
-      this.along.subVectors(this.path[at(Math.max(0,j-1))],this.path[at(Math.min(j+1,this.count-1))]);
-      for(let k=j*2;k<j*2+2;k++){
-        this.position.setXYZ(k,p.x,p.y,p.z);
-        this.tangent.setXYZ(k,this.along.x,this.along.y,this.along.z);
-        this.age.setX(k,(now-this.times[at(j)])/keep);
-      }
+      const index=(this.head+samples-j)%samples;
+      ages[j*2]=ages[j*2+1]=(now-this.times[index])/keep;
+      if(!changed)continue;
+      const p=this.path[index],k=j*12;
+      const newer=j===0?p:this.path[(index+1)%samples];
+      const older=j===this.count-1?p:this.path[(index+samples-1)%samples];
+      vertices[k]=vertices[k+6]=p.x;vertices[k+1]=vertices[k+7]=p.y;vertices[k+2]=vertices[k+8]=p.z;
+      vertices[k+3]=vertices[k+9]=newer.x-older.x;
+      vertices[k+4]=vertices[k+10]=newer.y-older.y;
+      vertices[k+5]=vertices[k+11]=newer.z-older.z;
     }
-    this.position.needsUpdate=this.tangent.needsUpdate=this.age.needsUpdate=true;
-    this.ribbon.geometry.setDrawRange(0,(this.count-1)*6);
+    if(changed){
+      this.shape.clearUpdateRanges();this.shape.addUpdateRange(0,this.count*12);this.shape.needsUpdate=true;
+      this.ribbon.geometry.setDrawRange(0,(this.count-1)*6);
+    }
+    this.age.clearUpdateRanges();this.age.addUpdateRange(0,this.count*2);this.age.needsUpdate=true;
     this.ribbon.material.uniforms.time.value=now;
   }
 

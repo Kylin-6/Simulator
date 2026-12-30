@@ -474,7 +474,8 @@ fn installed_launcher_counts_the_confirmation_shot_and_can_be_removed() {
     assert!(m.robots[i].invulnerable);
     let mut actions = vec![Action::default(); m.robots.len()];
     actions[i].rpc = json!({"install_launcher":true});
-    for t in 0..6 * SECOND {
+    for t in 0..9 * SECOND {
+        assert_ne!(m.robots[i].launcher, "fitted");
         m.tick = t;
         m.before_step_rmul(&mut actions);
     }
@@ -593,4 +594,245 @@ fn sentries_realign_after_being_pushed_against_the_highland_riser() {
         assert!(zone.occupants.contains(&format!("{team}-7")));
         assert!(m.robots[robot(&m, team, 7)].last_raw_zones.contains(&id));
     }
+}
+
+#[test]
+fn league_six_driver_opening() {
+    league_drivers(600);
+}
+
+#[test]
+#[ignore = "full five-minute physics simulation"]
+fn league_full_match() {
+    league_drivers(6000);
+}
+
+fn league_drivers(ticks: u64) {
+    let mut m = Engine::new_with_terrain(42, 300., RMUL_MAP, None, None, true).unwrap();
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    let mut tunnel = [false; 2];
+    let mut center = [false; 2];
+    let mut high = [false; 2];
+    let mut controlled = [0; 2];
+    let mut contested = 0;
+    for _ in 1..ticks {
+        let mut orders = json!({"red":{},"blue":{}});
+        for (i, team) in ["red", "blue"].iter().copied().enumerate() {
+            for slot in [1, 3, 7] {
+                orders[team][slot.to_string()] = m.league_action(team, slot);
+                let r = &m.robots[robot(&m, team, slot)];
+                tunnel[i] |= r.crossing_buffs.contains_key("tunnel");
+                center[i] |= r.last_raw_zones.iter().any(|z| z == "central");
+            }
+            if m.zones["central"].owner.as_deref() == Some(team) {
+                controlled[i] += 1;
+            }
+            high[i] |= m.zones[&format!("{team}_highland")].owner.as_deref() == Some(team);
+        }
+        m.advance(&orders);
+        if m.zones["central"].contested {
+            contested += 1;
+        }
+        if m.status == "finished" {
+            break;
+        }
+    }
+    assert_eq!(tunnel, [true; 2]);
+    assert_eq!(center, [true; 2]);
+    if ticks == 6000 {
+        assert_eq!(m.status, "finished");
+        assert_eq!(high, [true; 2]);
+        assert!(contested > 0 && controlled.iter().sum::<i32>() > 0);
+        eprintln!("central red/blue {controlled:?}, contested {contested} ticks");
+        for (side, t) in &m.teams {
+            eprintln!(
+                "{side} control {:?} held {} kills {} damage {}",
+                t.control, t.captured_seconds, t.kills, t.attack_damage
+            );
+            assert!(t.captured_seconds > 0. && t.attack_damage > 0.);
+        }
+    }
+}
+
+#[test]
+fn league_climber_switches_between_relief_center_and_flank() {
+    let mut m = game();
+    let i = robot(&m, "red", 3);
+    let j = robot(&m, "red", 7);
+    let k = robot(&m, "red", 1);
+    // Exercise the policy using the deployed 305's step capability.
+    m.robots[i].step_climb_m = config().robot_designs["305"]["step_climb_m"]
+        .as_f64()
+        .unwrap();
+    place(&mut m, i, "central");
+    m.robots[i].y = 3.2;
+    m.robots[i].ammo = 50;
+    m.robots[j].weak = true;
+    let relief = m.league_action("red", 3);
+    assert_eq!(relief["climb"], 1.);
+    assert!(relief["move"][0].as_f64().unwrap() < 0.);
+    m.robots[j].weak = false;
+    place(&mut m, j, "red_highland");
+    m.robots[j].last_raw_zones = vec!["red_highland".into()];
+    m.robots[i].y = 4.8;
+    m.zones.get_mut("red_highland").unwrap().owner = Some("red".into());
+    m.zones.get_mut("central").unwrap().owner = Some("red".into());
+    assert!(m.league_action("red", 3)["climb"].is_null());
+    place(&mut m, k, "central");
+    m.robots[k].last_raw_zones = vec!["central".into()];
+    let raid = m.league_action("red", 3);
+    assert_eq!(raid["climb"], 1.);
+    assert!(raid["move"][0].as_f64().unwrap() > 0.);
+    m.zones.get_mut("central").unwrap().contested = true;
+    assert!(m.league_action("red", 3)["climb"].is_null());
+    m.teams.get_mut("red").unwrap().control = Some(300);
+    assert_eq!(m.league_action("red", 3)["climb"], 1.);
+}
+
+#[test]
+fn league_low_hp_defends_at_buzzer_but_weak_must_recover() {
+    let mut m = game();
+    let i = robot(&m, "red", 3);
+    place(&mut m, i, "central");
+    m.robots[i].last_raw_zones = vec!["central".into()];
+    m.robots[i].hp = 40.;
+    m.robots[i].ammo = 40;
+    let lateral = |m: &Engine| m.league_action("red", 3)["move"][1].as_f64().unwrap();
+    assert!(lateral(&m) > 0.);
+    m.tick = 5980;
+    assert!(lateral(&m) < 0.);
+    m.robots[i].weak = true;
+    assert!(lateral(&m) > 0.);
+}
+
+#[test]
+fn dual_riser_and_highland_spin() {
+    let teams = ["red", "blue"].map(|side| (side.to_owned(), vec![
+        Deployment { slot: 1, model: 2712 },
+        Deployment { slot: 3, model: 2733 },
+        Deployment { slot: 7, model: 2771 },
+    ]));
+    let mut m = Engine::new_with_terrain(42, 300., RMUL_MAP, Some(teams.into()), None, true).unwrap();
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    // Force both heavies to take over the highlands after fitting.
+    for r in &mut m.robots {
+        if r.slot != 1 {
+            r.red_card = true;
+        }
+    }
+    let mut lifted = [false; 2];
+    let mut captured = [false; 2];
+    let mut spun = [false; 2];
+    for _ in 0..500 {
+        let mut orders = json!({"red":{},"blue":{}});
+        for (i, team) in ["red", "blue"].into_iter().enumerate() {
+            let r = &m.robots[robot(&m, team, 1)];
+            let a = m.league_action(team, 1);
+            if a["climb"] == 1. {
+                assert!(a["yaw_rate"].is_null());
+            }
+            let id = format!("{team}_highland");
+            lifted[i] |= r.rear_slide_m.unwrap() > 0.15;
+            if r.last_raw_zones.contains(&id) && r.z > 0.15 {
+                captured[i] |= m.zones[&id].owner.as_deref() == Some(team);
+                spun[i] |= a["yaw_rate"].is_number() && r.angular_velocity[2].abs() > 0.5
+                    && r.launcher == "installed";
+            }
+            orders[team]["1"] = a;
+        }
+        m.advance(&orders);
+    }
+    assert_eq!(lifted, [true; 2]);
+    assert_eq!(captured, [true; 2]);
+    assert_eq!(spun, [true; 2]);
+}
+
+#[test]
+fn heavy_rail_entry() {
+    for model in [2711, 2712] {
+        for raid in [false, true] {
+            let teams = ["red", "blue"].map(|side| (side.to_owned(), vec![
+                Deployment { slot: 1, model },
+                Deployment { slot: 3, model: 2733 },
+                Deployment { slot: 7, model: 2771 },
+            ]));
+            let mut m = Engine::new_with_terrain(42, 300., RMUL_MAP, Some(teams.into()), None, true).unwrap();
+            for team in ["red", "blue"] {
+                let i = robot(&m, team, 1);
+                let r = &mut m.robots[i];
+                let (x,y,yaw) = if (team == "red") != raid {
+                    (4.86, 3.2, std::f64::consts::PI)
+                } else {
+                    (7.14, 4.8, 0.)
+                };
+                (r.x,r.y,r.heading,r.aim) = (x,y,yaw,yaw);
+                r.z = height_at(&m.court,x,y);
+                r.quaternion = [0.,0.,(yaw/2.).sin(),(yaw/2.).cos()];
+                r.launcher = "installed".into();
+                r.ammo = 9;
+            }
+            m.physics = Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+            m.advance(&json!({"player_drive":true,"player_field":true}));
+            // Even a sustained forward command must not lift against the rail.
+            for _ in 0..20 {
+                let dx = if raid { 1. } else { -1. };
+                m.advance(&json!({"red":{"1":{"move":[dx,0.],"climb":1.}},
+                                  "blue":{"1":{"move":[-dx,0.],"climb":1.}}}));
+                assert!(!m.events.iter().any(|e| e["type"] == "step_climb"));
+            }
+            let mut reached = [false; 2];
+            for t in 0..220 {
+                let mut orders = json!({"red":{},"blue":{}});
+                for (j,team) in ["red","blue"].into_iter().enumerate() {
+                    let s = robot(&m,team,7);
+                    let b = robot(&m,team,3);
+                    m.robots[s].red_card = !raid;
+                    m.robots[b].red_card = !raid;
+                    if raid {
+                        m.robots[b].last_raw_zones = vec!["central".into()];
+                        m.zones.get_mut("central").unwrap().owner = Some(team.into());
+                        m.zones.get_mut("central").unwrap().contested = false;
+                        m.zones.get_mut(&format!("{team}_highland")).unwrap().contested = false;
+                        m.zones.get_mut(&format!("{team}_highland")).unwrap().owner = Some(team.into());
+                    }
+                    let a = m.league_action(team,1);
+                    let r = &m.robots[robot(&m,team,1)];
+                    let home = (team == "red") != raid;
+                    let id = if home { "red_highland" } else { "blue_highland" };
+                    if t == 0 { assert!(a["climb"].is_null()); }
+                    reached[j] |= r.z > 0.15 && r.last_raw_zones.iter().any(|z| z == id);
+                    orders[team]["1"] = a;
+                }
+                if reached == [true;2] { break; }
+                m.advance(&orders);
+            }
+            assert_eq!(reached,[true;2],"{model} raid={raid}");
+        }
+    }
+}
+
+#[test]
+fn dual_holds_spine_up_while_spinning_without_a_shot() {
+    let (mut m, i) = target_range(2712, 1);
+    for r in &mut m.robots {
+        if r.team == "red" { r.red_card = true; }
+    }
+    m.robots[i].launcher = "installed".into();
+    m.robots[i].ammo = 9;
+    m.advance(&json!({"player_drive":true,"player_field":true}));
+    let mut spinning = false;
+    for tick in 0..120 {
+        let a = m.league_action("blue", 1);
+        assert_eq!(a["fire"], false);
+        assert_eq!(a["track_launcher"], true);
+        m.advance(&json!({"blue":{"1":a}}));
+        let r = &m.robots[i];
+        spinning |= r.angular_velocity[2].abs() > 0.5;
+        if tick >= 30 {
+            assert_eq!(r.dual_launcher.unwrap().rise, 1., "tick {tick}");
+            assert!(r.upright > 0.98);
+        }
+        assert_eq!(r.ammo, 9);
+    }
+    assert!(spinning);
 }

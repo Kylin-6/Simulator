@@ -4,6 +4,7 @@ const T=require(path.join(path.dirname(require.resolve('three')),'three.module.j
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const {prepareRobotScene}=require('../frontend/src/customModels.ts');
 const {bindRobotLod,preloadRobotLod}=require('../frontend/src/robotLod.ts');
+const {beyondDriverRange}=require('../frontend/src/world.ts');
 const {batchMatchJoints}=require('../frontend/src/matchBatches.ts');
 const {cloneForTeam}=require('../frontend/src/teamMaterials.ts');
 const {models}=require('../player/catalog.json')['drive/models'];
@@ -45,6 +46,50 @@ function rollerGroups(g){
   }
   return new Map([...parent.keys()].map(i=>[i,root(i)]));
 }
+
+test('first-person reduction starts beyond 15 metres and preserves the driver and zoom',async()=>{
+  const previous=globalThis.fetch;
+  globalThis.fetch=async url=>new Response(await readFile(url));
+  try{await preloadRobotLod();}finally{globalThis.fetch=previous;}
+  const root=await load(OMNI_CAD),camera=new T.PerspectiveCamera(64,16/9,.05,160);
+  bindFoldingOmni(root);
+  const select=bindRobotLod(root,false,()=>'high',true);
+  await Promise.resolve();
+  const loom=root.getObjectByName('OmniLinkHarness'),pos=new T.Vector3(9,0,-12);
+  const draw=own=>select(camera,pos,1080,own,0,beyondDriverRange(camera,pos));
+  assert.equal(beyondDriverRange(camera,pos),false);
+  draw(false);assert.ok(loom.visible);
+  pos.z=-12.01;
+  assert.ok(beyondDriverRange(camera,pos));
+  draw(false);assert.equal(loom.visible,false);
+  draw(true);assert.ok(loom.visible);
+  draw(false);assert.equal(loom.visible,false);
+  camera.zoom=3;camera.updateProjectionMatrix();
+  draw(false);assert.ok(loom.visible);
+  camera.zoom=1;camera.updateProjectionMatrix();
+  draw(false);assert.equal(loom.visible,false);
+  pos.set(0,0,-15);
+  draw(false);assert.ok(loom.visible);
+});
+
+test('desktop match uses the distant index only at range and restores full driver and zoom detail',async()=>{
+  const previous=globalThis.fetch;
+  globalThis.fetch=async url=>new Response(await readFile(url));
+  try{await preloadRobotLod();}finally{globalThis.fetch=previous;}
+  const root=await load(OMNI_CAD),camera=new T.PerspectiveCamera(42,16/9,.05,90);
+  const select=bindRobotLod(root,false,()=>'high',true);
+  await Promise.resolve();
+  const full=count(root);
+  const pos=new T.Vector3(0,0,-20);
+  select(camera,pos,1147,false);
+  assert.ok(count(root)<full);
+  select(camera,pos,1147,true);
+  assert.equal(count(root),full);
+  select(camera,pos,1147,false);
+  camera.zoom=6;camera.updateProjectionMatrix();
+  select(camera,pos,1147,false);
+  assert.equal(count(root),full);
+});
 
 test('opening camera, pilot and zoom preserve all omni and mecanum rollers across batch rebuilds',async()=>{
   const previous=globalThis.fetch;

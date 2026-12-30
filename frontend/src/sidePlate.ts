@@ -24,6 +24,12 @@ shell.userData.numberPanel={
   start:raw.body.points.length/3,end:(raw.body.points.length+raw.panel.points.length)/3,
   first:raw.body.indices.length,count:raw.panel.indices.length,
 };
+// The film is flat. Shared rim vertices otherwise bend the reflection
+// across the two lamp recesses and the screw holes.
+const {position,normal}=shell.attributes;
+for(let i=shell.userData.numberPanel.start;i<shell.userData.numberPanel.end;i++){
+  if(position.getX(i)===0)normal.setXYZ(i,1,0,0);
+}
 const black=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.64,metalness:.13,name:'SideArmorHousing'});
 const glow=new THREE.MeshStandardMaterial({name:'TeamGlow',emissive:0xffffff});
 function insert(mount:THREE.Object3D,x:number){

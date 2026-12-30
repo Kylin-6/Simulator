@@ -111,7 +111,8 @@ function refinish(id,node,material,doc,p,n,c,indices,three,detail){
   let ix=links?[]:head||omni?removeProxies(p,indices,omni):indices;
   // Recover the hardware budget from tessellated cylinders and sub-mm
   // fasteners. Do this before adding the new cutouts and their hard edges.
-  const error=id===305?.00082:id===2711?.00076:.00048;
+  const roll=id===2711&&(node==='HCForearm'||node==='HCInputRoll');
+  const error=roll ? .00002 : id===305?.00082:id===2711?.00076:.00048;
   if(ix.length>300){
     const source=Uint32Array.from(ix),pos=Float32Array.from(p);
     const [reduced]=opt.simplify(source,pos,3,0,head?Math.min(error,.00035):error,['ErrorAbsolute','Prune']);

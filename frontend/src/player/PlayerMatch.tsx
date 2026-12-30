@@ -1,4 +1,4 @@
-import {tr} from './options';
+import {options,tr} from './options';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
@@ -147,7 +147,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
         if(seen.has(key))return false;
         seen.add(key);return true;
       });
-      if(!touch)journal.receive(events,next.frame);
+      if(!touch&&!config.spectate)journal.receive(events,next.frame);
       if(events.length&&allEvents.current.length<40000)allEvents.current.push(...events);
       stats.frame(next.frame);
       stats.events(events);
@@ -228,7 +228,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
 
   const frame=live?.frame,robot=frame?.robots.find(r=>r.team===config.team&&r.slot===config.slot);
   const portrait=robot?images[robot.id]??images[robot.model_asset+'|'+robot.team]:undefined;
-  const roster=frame?.robots.map(r=>r.model_asset+'|'+r.team+'|'+r.slot).join(',');
+  const roster=frame?.robots.map(r=>r.model_asset+'|'+r.team+'|'+r.slot+'|'+r.id+'|'+r.role).join(',');
   useEffect(()=>{
     // Avoid a second WebGL renderer and a separate GLB cache for ten portraits on phones.
     if(!frame||touch)return;
@@ -293,6 +293,22 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
   const air=fpv?.role==='aerial';
   useEffect(()=>{if(config.spectate)gimbal.current.team=fpv?.team;},[config.spectate,fpv?.team]);
   const selected=config.spectate?(fpv||camera==='follow'?target?.id??'':focus):watching&&focus?focus:robot?.id??'';
+  const watchSeat=useCallback((id:string)=>{
+    setFocus(id);
+    setCamera(config.spectate?'fpv':'follow');
+  },[config.spectate]);
+  // Keep the mounted dial and its option callbacks while only the poses
+  // change. The controls still react immediately to target and mode changes.
+  const wheel=useMemo(()=>{
+    if(!config.spectate||touch||!frame)return null;
+    return <WatchWheel canvas={canvas} mode={camera} actions={[
+      ...views.map(([id,label])=>({label,current:camera===id,run:()=>setCamera(id)})),
+      {label:'观战目标',options:frame.robots.map(({id,team,slot,role})=>({label:teamTitle(team)+' '+slot+' 号'+roleTitle({role}),current:id===target?.id,run:()=>watchSeat(id)}))},
+      ...(air&&fpv.model_slot!==2764?[{label:'机库云台',options:sideNames.map((label,i)=>({label,current:i===side,run:()=>{gimbal.current.side=i;setSide(i);}}))}]:[]),
+      {label:paused?'继续比赛':'暂停',run:()=>menu(!paused)},
+      {label:'结束观战',options:[{label:'确认结束观战',run:stop}]}
+    ]}/>;
+  },[config.spectate,roster,options.language,camera,target?.id,air,fpv?.model_slot,side,paused,menu,stop,watchSeat]);
   const dead=robot&&frame&&!robot.alive&&assemblyExitLeft(robot,frame.time)<=0;
   const result=live?.error?'对局中断':config.spectate?(frame?.winner==='red'||frame?.winner==='blue'?teamTitle(frame.winner)+'获胜':frame?.reason==='stopped'?'已结束观战':'平局'):frame?.reason==='stopped'?'已结束驾驶':!frame?.winner?'平局':frame.winner===config.team?'胜利':'落败';
   return <div data-hide-map={!map} data-hide-aim={!aim} id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
@@ -326,20 +342,14 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
           </div></div>:<SpectatorCockpit frame={frame} robot={fpv} thresholds={[]} portrait={images[fpv.id]}/>)}
         </>}
         <BroadcastHud fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
-          images={images} selected={selected} onSelect={id=>{setFocus(id);setCamera(config.spectate?'fpv':'follow');}} round={round}/>
-        {config.spectate&&!touch?<WatchWheel canvas={canvas} mode={camera} actions={[
-          ...views.map(([id,label])=>({label,current:camera===id,run:()=>setCamera(id)})),
-          {label:'观战目标',options:frame.robots.map(r=>({label:teamTitle(r.team)+' '+r.slot+' 号'+roleTitle(r),current:r.id===target?.id,run:()=>{setFocus(r.id);setCamera('fpv');}}))},
-          ...(air?[{label:'机库云台',options:sideNames.map((label,i)=>({label,current:i===side,run:()=>{gimbal.current.side=i;setSide(i);}}))}]:[]),
-          {label:paused?'继续比赛':'暂停',run:()=>menu(!paused)},
-          {label:'结束观战',options:[{label:'确认结束观战',run:stop}]}
-        ]}/>:<div className="drive-watch">
+          images={images} selected={selected} onSelect={watchSeat} round={round}/>
+        {wheel??<div className="drive-watch">
           <button onClick={()=>menu(!paused)}>{paused?tr('继续比赛','繼續比賽','Resume','試合再開'):tr('暂停','暫停','Pause','一時停止')}</button>
           {config.spectate?<>{views.map(([id,title])=><button key={id} aria-pressed={camera===id} onClick={()=>setCamera(id)}>{title}</button>)}
       <select aria-label="观战目标" value={target?.id} onChange={e=>{setFocus(e.target.value);setCamera('fpv');e.currentTarget.blur();}}>
         {frame?.robots.map(r=><option key={r.id} value={r.id}>{teamTitle(r.team)} {r.slot} 号{roleTitle(r)}</option>)}
       </select>
-      {air&&<select aria-label="机库云台" value={side} onChange={e=>{
+      {air&&fpv.model_slot!==2764&&<select aria-label="机库云台" value={side} onChange={e=>{
         const next=Number(e.target.value);gimbal.current.side=next;setSide(next);e.currentTarget.blur();
       }}>{sideNames.map((label,i)=><option key={label} value={i}>{label}</option>)}</select>}
 {!touch&&<small>Tab 战况</small>}</>:<>

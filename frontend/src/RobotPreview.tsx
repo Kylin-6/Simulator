@@ -74,8 +74,11 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
     // The dual rig's wheel centres are one tyre radius above local zero.
     // Unused ore meshes parked at the origin would lower the floor.
     if(dual)box.min.y=0;
+    // The exported 305 has extended legs. The preview poses them at nominal
+    // length and lifts the body by the change in extension each frame.
+    if(model.slot===305)box.min.y=model.hip_height_m!-model.leg_nominal_m!-model.wheel_radius_m;
     return {center:box.getCenter(new THREE.Vector3()),size:box.getSize(new THREE.Vector3()),floor:box.min.y};
-  },[asset,dual]);
+  },[asset,dual,model]);
   const sizing=useMemo(()=>{
     const {center,size,floor}=baseBounds;
     const legTravel=demo?(model.leg_max_m??0)-(model.leg_nominal_m??0):0;
@@ -170,7 +173,7 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
     if(rig.turret)rig.turret.rotation.y=yaw;
     const spin=dual&&!clock&&shotAge<.5?shotAge*Math.PI*16:
       (held?.['摩擦轮']??(action==='摩擦轮'||action==='发射'?p:0))*Math.PI*16;
-    rig.rollers(spin);
+    if(!dual||action==='摩擦轮'||action==='发射')rig.rollers(spin);
     if(rig.pitch)rig.pitch.rotation.z=clock?(aim?cycle*.36:angle):model.slot===2774?-19*Math.PI/180:demo&&!model.transform_allowed?Math.sin(t*.8)*.13:0;
     let folded=clock?held?.['过洞收展']??(action==='过洞收展'?cycle:0):model.transform_allowed&&demo?(1-Math.cos(t*.9))/2:0;
     if(model.slot===2733&&folded>0&&rig.turret&&rig.pitch){

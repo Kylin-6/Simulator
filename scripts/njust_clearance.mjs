@@ -45,8 +45,8 @@ function meshes(node,exclude){
 const moving=meshes(pitch),fixed=meshes(yaw,pitch),base=meshes(get('Chassis'),yaw)
 const drive=['DriveLeft','DriveRight','Launcher3508Motors','NjustHubLeft','NjustHubRight'].flatMap(n=>meshes(get(n)))
 const housing=meshes(get('WheelHousing')),charge=meshes(get('NjustCharge'))
-const links=['SightRear','SightFront'].flatMap(n=>meshes(get(n)))
-const sight=meshes(get('Sight')),tube=meshes(get('MuzzleSpeedModule')),vt=meshes(get('VT03'))
+const camera=meshes(get('OpticFrame'))
+const sight=meshes(get('Sight')),tube=meshes(get('MuzzleSpeedModule'))
 const inverse=new T.Matrix4(),rel=new T.Matrix4()
 function clear(left,right,pose){
  for(const a of left){
@@ -79,7 +79,7 @@ const armor=Array.from({length:4},(_,i)=>meshes(get('PlateMount'+i))).flat()
 const spec=JSON.parse(readFileSync('player/catalog.json'))['drive/models'].models[2734]
 for(let i=0;i<=150;i++){
  const t=i/150
- pitch.rotation.z=(i%2?24:-12)*Math.PI/180
+ pitch.rotation.z=spec.pitch_limits_rad[i%2]
  fold(t)
  spin(t*Math.PI*2)
  root.updateMatrixWorld(true)
@@ -104,14 +104,14 @@ for(let i=0;i<=150;i++){
  }
  clear(drive,housing,i)
  clear(drive,charge,i)
- clear([...links,...sight],tube,i)
- clear(links,vt,i)
+ clear([...camera,...sight],tube,i)
+ clear(camera,sight,i)
  clear(sight,housing,i)
- clear([...links,...sight],fixed,i)
+ clear([...camera,...sight],fixed,i)
 }
 for(let i=0;i<72;i++){
  yaw.rotation.y=i*Math.PI/36
- pitch.rotation.z=(-12+i%37)*Math.PI/180
+ pitch.rotation.z=T.MathUtils.lerp(...spec.pitch_limits_rad,i/71)
  fold(0)
  root.updateMatrixWorld(true)
  clear(moving,fixed,i)

@@ -70,6 +70,8 @@
 .bc-card-id>span{font-size:15px;font-weight:700;line-height:24px;flex:1;white-space:nowrap;overflow:hidden}
 .bc-card-hp{position:absolute;left:0;right:0;top:72px;height:8px;background:#1a1d22;border:1px solid rgba(255,255,255,.25);overflow:hidden}
 .bc-card-hp>i{position:absolute;inset:0 auto 0 0;background:linear-gradient(180deg,#ff6b63,var(--r));transition:width .2s}.blue .bc-card-hp>i{background:linear-gradient(180deg,#6dbaff,var(--b))}
+html:not(.handset) .bc-card-hp>i,html:not(.handset) .bc-basebar>.fill{width:100%;transform-origin:left;transition-property:transform}
+html:not(.handset) .red .bc-basebar>.fill{transform-origin:right}
 /* A pilot's enemy card keeps its health bar but never publishes the value: a flat grey track. */
 .bc-card-hp.muted{background:#2a2f35;border-color:rgba(255,255,255,.16)}
 .bc-card-hp.muted>i{background:linear-gradient(180deg,#6d7783,#3f4750);opacity:.7}

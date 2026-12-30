@@ -5,12 +5,37 @@ import {lodKey} from './robotLod';
 
 // The equal-length arms form a parallelogram. The crank stays parallel
 // to the fixed arm while its centre travels with the 4310 housing.
+// One repeat per tooth, with a narrow exposed cord along each edge.
+// Each robot needs its own UV phase when teammates turn independently.
+function yawBelt(root:THREE.Object3D){
+  const belt=root.getObjectByName('BalanceYawBelt');
+  if(!(belt instanceof THREE.Mesh)||!(belt.material instanceof THREE.MeshStandardMaterial))return;
+  const data=new Uint8Array(32*16*4);
+  for(let j=0;j<16;j++)for(let i=0;i<32;i++){
+    const edge=j===1||j===14;
+    const grey=edge?244:i<3?86:i===3?236:178;
+    data.set([grey,grey,edge?218:grey,255],4*(j*32+i));
+  }
+  const map=new THREE.DataTexture(data,32,16);
+  map.wrapS=THREE.RepeatWrapping;
+  map.magFilter=THREE.LinearFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps=true;
+  map.needsUpdate=true;
+  belt.material=belt.material.clone();
+  belt.material.map=map;
+  return map;
+}
 export function bindBalanceDrive(root:THREE.Object3D){
+  const belt=yawBelt(root);
   const input=root.getObjectByName('BalanceYawInput'),yaw=root.getObjectByName('Turret');
   const crank=root.getObjectByName('BalanceCrank'),bar=root.getObjectByName('BalanceCoupler');
   return (angle:number)=>{
-    // Equal pitch diameters and an open belt on the 305.
-    if(input&&yaw)input.rotation.y=yaw.rotation.y;
+    // Equal pitch diameters, open belt on both chassis.
+    if(input&&yaw){
+      input.rotation.y=yaw.rotation.y;
+      if(belt)belt.offset.x=(yaw.rotation.y*34/(2*Math.PI))%1;
+    }
     if(crank&&bar){crank.rotation.z=-angle;bar.rotation.z=angle;}
   };
 }
@@ -73,13 +98,14 @@ export function splitHeadRollers(root:THREE.Object3D){
   if(!(head instanceof THREE.Mesh)||!head.parent)return;
   const source:THREE.BufferGeometry=head.geometry;
   const key=lodKey(source);
-  const taurus=key===4162119168||key===3050626138||key===3740907232;
+  const slottedTaurus=key===3740907232||key===502203856;
+  const taurus=key===4162119168||key===3050626138||slottedTaurus;
   // ground_parts.mjs adds three concentric cylinders per 3508. The
   // alternate head instead uses the three tyre solids in dogleg_three.json.
   const triple=key===1361374921;
   // Taurus3 and Taurus7 with the slotted camera cantilever. The extra
   // fixed bracket triangles precede the second 52 mm roller.
-  const ranges=key===3740907232?[[0,1584],[3732,5316]]
+  const ranges=slottedTaurus?[[0,1584],[3732,5316]]
     :taurus?[[0,1584],[2028,3612]]
     :key===3323413206?[[38805,40119],[37479,38805]]
     :(key===2468491742||key===2123154215)?[[39543,40857],[38217,39543]]
@@ -139,6 +165,7 @@ const motorIndices=new Map<number,number[][]>([
 ]);
 
 export function install3508(root:THREE.Object3D){
+  if(root.getObjectByName('Launcher3508Motors'))return;
   const kind=root.getObjectByName('Chassis')?.userData.rm27;
   if(!['balance','dogleg','omni','NJUST','ORIGIN','Taurus3','Taurus7','TCR4','TCR4Leg','A234','DreamChaser7'].includes(kind))return;
   const names=kind==='NJUST'?['DriveLeft','DriveRight']:kind==='ORIGIN'?

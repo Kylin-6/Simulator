@@ -143,13 +143,22 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
     assert.deepEqual(get('Chassis').userData.foldTracks.map(([name])=>name),['Chassis','FrontFrame','LiftTable','WheelbaseLink','LowerGrille'])
   }else assert.ok(vt.position.z>bore.position.z&&bore.position.z>aim.position.z)
   if(slot===2775||slot===2736){
-    const bay=get('AftBay'),lamp=get('LI01')
-    assert.equal(bay.parent,turret)
-    assert.equal(lamp.parent,bay)
+    const lamp=get('LI01')
+    if(slot===2775){
+      const bay=get('AftBay')
+      assert.equal(bay.parent,turret)
+      assert.equal(lamp.parent,bay)
+    }else assert.equal(lamp.parent,get('Chassis'))
     const face=new T.Vector3(1,0,0).transformDirection(lamp.matrixWorld)
     if(slot===2775){
       assert.ok(lamp.position.z<-.18&&face.z<-.9,'lamp on the left of the sentry')
-    }else assert.ok(lamp.position.x<-.18&&face.x<-.9,'lamp at the rear of the infantry')
+    }else {
+      close(face,[Math.SQRT1_2,Math.SQRT1_2,0],'chassis LI01 faces forward and up')
+      const before=point(lamp)
+      pose(0,1)
+      close(point(lamp),before.toArray(),'LI01 does not follow yaw')
+      pose(0)
+    }
   }
   if(minor){
     assert.equal(minor.parent,turret)
@@ -178,10 +187,10 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
       const c=point(get('PlateFace'+k),new T.Vector3(0,0,.009))
       const [x,z,y]=row.slice(7+i*3,10+i*3);close(c,[x,y,z],'plate '+i)
     }
-    for(const key of ['FeedBase','FeedSpine','FeedUpper'])assert.ok(get(key).children.length,key)
+    for(const key of slot===2736?['FeedBase','FeedSpine','GunPitch']:['FeedBase','FeedSpine','FeedUpper'])assert.ok(get(key).children.length,key)
     if(slot===2737||slot===2738){
       const rim=bounds(get('RecessedBase'))
-      near(rim.max.y-point(get('Chassis')).y,.064,'recessed base height',.0002)
+      near(rim.max.y-point(get('Chassis')).y,slot===2738?.07618:.064,'recessed base height',.0002)
     }
     if(slot===2738){
       for(let i=0;i<4;i++){
@@ -259,9 +268,10 @@ for(const [index,slot] of slots.entries())test('RM26 '+slot+' geometry, motion, 
       }
     }else if(slot===2775||slot===2736){
       const hinge=point(get('ElevationLink')),upper=point(head)
-      near(hinge.distanceTo(upper),.123,'rigid link')
+      const length=slot===2736?.120:.123
+      near(hinge.distanceTo(upper),length,'rigid link')
       close(point(get('FeedBase')),hinge.toArray(),'lower connection')
-      close(point(get('FeedSpine'),new T.Vector3(0,.123,0)),upper.toArray(),'upper connection')
+      close(point(get('FeedSpine'),new T.Vector3(0,length,0)),upper.toArray(),'upper connection')
     }
     if(j===0||j===60){
       const light=get('LightBarMain')
@@ -334,16 +344,22 @@ test('Taurus folding and aiming keep the two drives and loom attached in the exp
     const samePin=(a,b,label)=>near(a.distanceTo(b),0,slot+' '+label)
     const foldLength=Math.hypot(.045,.015)-.0165
     const [lo,hi]=designs[slot].pitch_limits_rad
-    for(const name of ['TaurusSleeves','TaurusUpperPlug','TaurusLowerPlug','TaurusPitchMotor','TaurusLiftMotor']){
+    for(const name of slot===2736?['TaurusPitchMotor','TaurusLiftMotor','UwbTray','TaurusComputer']:['TaurusSleeves','TaurusUpperPlug','TaurusLowerPlug','TaurusPitchMotor','TaurusLiftMotor']){
       assert.ok(get(name).children.some(n=>n.isMesh),name+' hardware')
     }
     const check=()=>{
+      if(slot===2736){
+        samePin(at('TaurusLiftCrank',.04),at('TaurusLiftRod'),'4310 crank')
+        samePin(at('TaurusLiftRod',.03986785656),at('ElevationLink',0,.0648207432),'fold arm')
+        samePin(at('TaurusPitchMotor'),at('GunPitch'),'direct pitch')
+        return
+      }
       samePin(at('TaurusLiftCrank',.0165),at('TaurusLiftRod'),'lower crank')
       samePin(at('TaurusLiftRod',foldLength),at('ElevationLink',-.012,.013),'fold arm')
       samePin(at('TaurusPitchCrank',0,.012),at('TaurusPitchRod',-.033),'upper crank')
       samePin(at('TaurusPitchRod'),at('GunPitch',0,.012),'upper output')
       samePin(at('TaurusSleeves'),at('TaurusLowerPlug'),'lower loom attachment')
-      samePin(at('TaurusSleeves',0,.123),at('TaurusUpperPlug'),'upper loom attachment')
+      samePin(at('TaurusSleeves',0,slot===2736?.120:.123),at('TaurusUpperPlug'),'upper loom attachment')
       assert.ok(get('TaurusSleeves').parent.position.z>0&&bounds(get('FeedSpine')).getCenter(new T.Vector3()).z<0,'opposite sides')
     }
     for(let i=0;i<=60;i++){pose(i/60);check()}
@@ -351,25 +367,67 @@ test('Taurus folding and aiming keep the two drives and loom attached in the exp
   }
 })
 
-test('The two TCR vehicles share the upper assembly and fold path',async()=>{
-  const omni=await robot(2737),legs=await robot(2738)
-  for(const name of ['Bore','VT03Inverted','AimCamera','OpticalCenter','UwbTray','UwbCoupler']){
-    const a=omni.get(name),b=legs.get(name)
-    close(a.position,b.position.toArray(),name+' local offset')
-  }
-  for(const car of [omni,legs])assert.equal(car.get('TcrComputerBay').parent,car.get('GunPitch'))
-  for(const name of ['GunPitch','TcrComputerBay','FeedUpper','UwbTray','FeedSpine']){
-    const geometry=car=>car.get(name).children.find(o=>o.isMesh).geometry
-    const digest=car=>{
-      const g=geometry(car),hash=createHash('sha256')
-      hash.update(g.attributes.position.array);hash.update(g.index.array)
-      return hash.digest('hex')
-    }
-    assert.equal(digest(omni),digest(legs),name+' mesh')
-  }
+test('TCR assemblies retain their own upper axes, computer, optical datums and fold curves',async()=>{
+ for(const [slot,offset,rise,drop,eye,uwb] of [
+   [2737,-.015173744,.098842084,.045,.00955,[-.029051583,.007504585,-.1756]],
+   [2738,-Math.sqrt(.1**2-.0995**2),.0995,.0345,.00772856,[-.027536,.00670448,-.19345]]
+ ]){
+  const {get,pose}=await robot(slot)
+  const leg=slot===2738
+  const head=get('GunPitch'),pivot=get('ElevationLink')
+  assert.equal(get(leg?'TcrComputer':'TcrComputerBay').parent,head)
+  assert.equal(get('Pitch4310').parent,pivot)
+  assert.equal(get(leg?'Fold4340P':'Fold4310').parent,get('Turret'))
+  const lens=get('VT03Inverted')
+  close(lens.position,[.183314,eye,leg?.094872274:.094872],'VT03 mount')
+  close(point(get('UW01')).sub(point(get('UwbTray'))),uwb,'UWB bracket')
+  for(const k of ['FeedUpper','FeedSpine','UwbTray','UwbCoupler'])assert.ok(get(k).children.length)
+  const radius=Math.hypot(rise,offset)
   for(let i=0;i<=60;i++){
-    omni.pose(i/60);legs.pose(i/60)
-    const a=omni.get('ElevationLink'),b=legs.get('ElevationLink')
-    near(a.quaternion.angleTo(b.quaternion),0,'common folding trajectory',.001)
+    pose(i/60)
+    const d=point(head).sub(point(pivot))
+    near(d.length(),radius,'upper link length')
+    const start=Math.atan2(rise,offset),end=Math.PI-Math.asin(drop/radius)
+    const angle=start+(end-start)*Math.max(0,(i/60-.12)/.88)
+    near(d.x,Math.cos(angle)*radius,'link x')
+    near(d.y,Math.sin(angle)*radius,'link height')
+    for(let j=0;j<4;j++){
+      const datum=point(get('PlateFace'+j),new T.Vector3(0,0,.009))
+      near(datum.y-point(get('Chassis')).y,.009*Math.sin(Math.PI/12)-(leg?.012:0),'armour face centre')
+    }
   }
+ }
 })
+
+test('TCR CAD chassis keep their own drive centres, cut plates and swing axes',async()=>{
+ for(const slot of [2737,2738]){
+  const {get,pose}=await robot(slot)
+  for(const name of ['TcrFrame','TcrInterior','TcrLids'])assert.ok(get(name).children.length)
+  const pulley=point(get('YawMotorPulley')),pivot=point(get('Turret'))
+  near(Math.hypot(pulley.x-pivot.x,pulley.z-pivot.z),slot===2737?.140:.071,'yaw belt centres')
+  if(slot===2737)continue
+  const points=new Set()
+  const key=(x,y,z)=>[x,y,z].map(v=>Math.round(v*1e6)).join(',')
+  get('TcrLids').traverse(o=>{
+   if(!o.isMesh)return
+   const p=o.geometry.attributes.position
+   for(let i=0;i<p.count;i++)points.add(key(p.getX(i),p.getY(i),p.getZ(i)))
+  })
+  assert.ok(points.size>0)
+  for(const v of points){
+   const [x,y,z]=v.split(',').map(Number)
+   assert.ok(points.has([x,y,-z].join(',')),'unpaired cover vertex '+v)
+  }
+  for(const f of [0,.25,.5,.75,1]){
+   pose(f)
+   for(let i=0;i<4;i++){
+    const wheel=get('Wheel_'+i),hub=point(wheel)
+    near(hub.y,.077,'D154 wheel centre')
+    near(hub.distanceTo(point(get('Swing'+i))),.171615053,'CAD swing radius')
+    near(hub.distanceTo(point(get('Ankle'+i))),0,'hub on pivot')
+    near(bounds(wheel).min.y,0,'tyre tangent',.00001)
+   }
+   near(point(get('Wheel_0')).z-point(get('Wheel_1')).z,.47834,'track')
+  }
+ }
+},{timeout:90000})

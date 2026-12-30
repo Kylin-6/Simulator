@@ -55,6 +55,18 @@ test('graphics menu exposes the two persisted choices and their effect on gamepl
   assert.match(en,/aria-label="Combat effects"/);
   assert.match(en,/aria-pressed="true">[^]*?<\/svg>Medium<\/button>/);
 });
+test('detailed mechanisms require explicit opt-in, persist, and warn before starting',()=>{
+  for(const value of [undefined,null,false,'true',1])assert.equal(decodeOptions({detailedMechanisms:value}).detailedMechanisms,false);
+  const saved=new Map(),ui=session(false,saved);
+  assert.match(ui.render(),/开启物理模拟/);
+  assert.match(ui.render(),/role="switch"[^>]+aria-checked="false"/);
+  assert.match(ui.render(),/物理模拟非常不稳定/);
+  ui.saveOptions({...ui.options,detailedMechanisms:true});
+  const after=session(false,saved);
+  assert.match(after.render(),/role="switch"[^>]+aria-checked="true"/);
+  after.saveOptions({...after.options,detailedMechanisms:false});
+  assert.equal(session(false,saved).options.detailedMechanisms,false);
+});
 test('invalid preferences and duplicate keys fall back independently',()=>{
   const prefs=decodeOptions({language:'ja',quality:'invalid',keys:{...defaults,KeyW:'KeyA'}});
   assert.equal(prefs.language,'ja');

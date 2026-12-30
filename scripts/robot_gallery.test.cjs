@@ -4,10 +4,12 @@ const {robotNotes}=require('../frontend/src/player/robotNotes.ts');
 const {clipsFor,createPose,samplePose,shortcuts,travel,legMotion}=require('../frontend/src/player/showMotion.ts');
 const catalog=require('../player/catalog.json')['drive/models'];
 const ids=catalog.seasons['2027'].legal_models;
-test('hangar illumination follows the coupling and stops when there is no motion',()=>{
+test('hangar lights keep turning between cues and respect reduced motion',()=>{
   const cue=require('../frontend/src/player/hangarLightCue.ts').lightCue();
   for(let i=0;i<90;i++)cue.advance(.02,0,0,false);
-  assert.ok(!cue.running&&cue.energy===0);
+  const turn=cue.turn;
+  for(let i=0;i<1500;i++)cue.advance(.02,0,0,false);
+  assert.ok(cue.running&&cue.energy===0&&cue.turn>turn);
   cue.advance(.02,1,0,false);
   assert.ok(cue.running&&cue.energy>0);
   cue.advance(.02,1,.5,false);
@@ -150,7 +152,16 @@ for(const id of [305,2733,2734,2735,2736,2737,2738,2771,2773,2774,2775,2776])tes
       :id===2735?[get('OriginLeftRoller'),get('OriginRightRoller')]
       :[get('LeftRoller'),get('RightRoller')];
     const point=wheel=>wheel.localToWorld(new Vector3());
-    if(id!==2774){
+    if((id===2736||id===2775)&&root.getObjectByName('TaurusCameraPlate')){
+      const parts=require('./rm26/taurusCad.json');
+      const indices=(...ids)=>ids.reduce((n,id)=>n+Buffer.from(parts['head_'+id][2],'base64').length/2,0);
+      for(const [i,wheel] of wheels.entries()){
+        assert.ok(wheel.position.distanceTo(new Vector3(.066,0,i?.036:-.036))<1e-8);
+        assert.equal(wheel.parent,get('GunPitch'));
+        assert.equal(count(wheel),i?indices(42,43):indices(44,45));
+      }
+      assert.equal(count(get('Launcher3508Motors')),indices(41,110,92,93));
+    }else if(id!==2774){
       const donor=require('../frontend/src/launcher3508.json');
       const verify=(mesh,ref)=>{
         for(const key of ['position','normal','color','index']){

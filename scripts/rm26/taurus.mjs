@@ -185,8 +185,14 @@ export function taurusPitch(az,hinge,level,head,hx,mount,poses){
 }
 
 export function taurusYaw(p,m,sentry){
+  if(m.regional){
+    // STEP 5, end caps 282 / 289 in the chassis frame. The face points
+    // equally forward and up. Convert from the two diagonals of the end caps.
+    const rise=6.118,depth=223.957
+    return lightBar(p,blue,(depth-rise)/Math.SQRT2,(rise+depth)/Math.SQRT2-110.5,0,PI/2,-PI/4)
+  }
   foundation(p,m,sentry)
-  computer(p,sentry)
+  computer(m.national?group(p,'TaurusComputer'):p,sentry||m.national)
   electronics(p,sentry)
   rightWing(p,sentry)
   return lampBrackets(p,sentry)
@@ -229,17 +235,17 @@ function foundation(p,m,sentry){
     for(const [x,z] of [[149,91],[141,98]])box(p,edge,x,4,z*s,4,6,9,1).rotation.y=.5*s
   }
 }
-function lampBrackets(p,sentry){
+function lampBrackets(p,sentry,span=103){
   // Positive Z points to the robot's right. The infantry looks rearward.
   const bracket=group(p,'',sentry?0:-203,31,sentry?-207:0)
   bracket.rotation.y=sentry?PI:-PI/2
   for(const s of sides){
-    const bracketSide=group(bracket,'',s*103,0,0)
+    const bracketSide=group(bracket,'',s*span,0,0)
     bracketSide.rotation.y=PI/2
     profile(bracketSide,edge,0,0,0,[[9,-7],[14,-21],[24,-37],[49,-37],[49,-32],
       [34,-28],[20,-7],[20,11],[11,13]],5,[[[19,-21],[30,-30],[24,-30]]],2)
-    box(bracket,black,s*103,1,-15,15,20,8,2)
-    disc(bracket,steel,s*103,-34,-39,3,6,'y',8)
+    box(bracket,black,s*span,1,-15,15,20,8,2)
+    disc(bracket,steel,s*span,-34,-39,3,6,'y',8)
   }
   return lightBar(p,blue,bracket.position.x,31,bracket.position.z,bracket.rotation.y,-.19)
 }
@@ -338,24 +344,51 @@ function rightWing(p,sentry){
   // fittings below, two standoffs. The antenna is distinct from the scanner.
   const tail=[[-186,81],[-82,86],[-81,114],[-113,123],[-115,171],[-93,192],
     [-105,211],[-150,201],[-186,160]]
-  skin(p,carbon,37,4,tail)
-  for(const [x,z] of [[-159,133],[-131,173],[-122,105]]){
-    disc(p,black,x,16,z,5.5,42,'y',8)
-    screw(p,x,39,z)
+  // Lower the original tray for the 33.5 mm UW01 on both aft bays.
+  const drop=9
+  skin(p,carbon,37-drop,4,tail)
+  for(const [x,z] of [[-177,133],[-131,173],[-122,105]]){
+    disc(p,black,x,16-drop/2,z,5.5,42-drop,'y',8)
+    screw(p,x,39-drop,z)
   }
-  const outlet=group(p,'',-140,20,184)
+  const outlet=group(p,'',-140,20-drop/2,184)
   outlet.rotation.y=.22
-  panel(outlet,black,0,0,0,66,30,23,3)
-  for(let k=0;k<7;k++)box(outlet,edge,-25+k*8,0,12,3,21,3)
-  const antenna=group(p,'',-147,40,146)
-  antenna.rotation.y=.36
-  flat(antenna,black,0,0,0,45,44,4,5)
-  box(antenna,rubber,0,8,0,36,16,36,3)
-  disc(antenna,edge,0,17,0,18,6,'y',6)
-  disc(antenna,black,0,20,0,12,2,'y',6)
+  panel(outlet,black,0,0,0,66,30-drop,23,3)
+  for(let k=0;k<7;k++)box(outlet,edge,-25+k*8,0,12,3,21-drop,3)
+  p.userData.uw01Seat=[-147,39-drop,146,PI/2]
   wire(p,rubber,[[-169,21,120],[-155,10,103],[-97,10,92],[-61,6,92]],4)
   for(const s of sides){
     wire(p,s<0?rubber:edge,[[-75,7,98+s*3],[-61,15,92+s*3],[-61,12,70+s*3],[-35,4,51+s*3]],2.5)
   }
 }
 
+
+// National report pp. 28, 35–36. Eight screws release the yaw cartridge.
+// The harness and guard stay with the chassis when the turntable rotates.
+export function nationalHub(deck,yaw,mount){
+  const joint=group(yaw,'NationalYawCartridge',0,mount-18,0)
+  ring(joint,black,0,0,0,63,42,16,'y',48)
+  ring(joint,steel,0,8,0,63,6,3,'y',48)
+  ring(joint,edge,0,8,0,43,21,5,'y',48)
+  disc(joint,black,0,0,0,19,22,'y',32)
+  for(let i=0;i<8;i++){
+    const a=turn*i/8
+    screw(joint,52*Math.cos(a),8,52*Math.sin(a),3)
+  }
+  const bay=group(deck,'NationalSlipRingBay')
+  for(const s of sides){
+    flat(bay,steel,s*74,47,0,9,159,4,2)
+    for(const z of [-69,69])screw(bay,s*74,49,z)
+    flat(bay,edge,s*121,46,0,69,151,2)
+    const holes=Array.from({length:6},(_,j)=>slot(s*121,j*19-47.5,22,4,2))
+    skin(bay,carbon,49,4,slot(s*121,0,35,76,6),holes,1)
+    for(const x of [95,147])for(const z of [-65,65])screw(bay,x*s,51,z)
+    for(const j of [-1,0,1]){
+      const z=s*(87+j*10)
+      box(bay,yellow,49*s,49,z,14,8,8,1)
+      wire(bay,rubber,[[0,44,s*(12+j*4)],[9*s,49,s*40],[20*s,49,z],[42*s,49,z]],2.2)
+    }
+  }
+  flat(bay,carbon,0,53,86,57,33,3,3)
+  for(const x of [-22,22])screw(bay,x,54.5,86)
+}

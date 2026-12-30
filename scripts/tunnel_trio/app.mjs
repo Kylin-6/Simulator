@@ -15,7 +15,7 @@ const hints={
 const notes=[
  '观察 04.17 秒的常态、06.50 秒的撑腿和 35.80 至 37.30 秒的复位。串联腿长度取自项目 305，轮径按侧装甲在画面中的比例估算。',
  '观察 29.50 秒的云台支架和 32.63 至 33.07 秒的横滚。视频说明降姿后低于 250 毫米，横滚轴位置及行程按外观拟合。',
- '对比 06.50 秒和 07.55 秒的轮距，再看 31.60 至 32.03 秒的瞄具侧收。四个轮组分别驱动，250 毫米用于统一试驾。'
+ '对比 06.50 秒和 07.55 秒的轮距，国赛版图传固定在枪管一侧。四个轮组分别驱动，250 毫米用于统一试驾。'
 ]
 function sourceList(){return matching?MATCHES[t.i]:frames[info.key]}
 function compare(on){
@@ -27,7 +27,7 @@ function compare(on){
 function frame(){
  const arr=sourceList(),v=arr[idx]
  if(matching){
-  Object.assign(t,{cycling:false,special:0,phase:0,yaw:0,pitch:0,target:v.fold,fold:v.fold,sight:v.sight,sightGoal:v.sight})
+  Object.assign(t,{cycling:false,special:0,phase:0,yaw:0,pitch:0,target:v.fold,fold:v.fold})
   Object.assign(view,{az:v.az,el:v.el,dist:[1.38,1.52,1.65][t.i]})
   t.apply();draw()
  }
@@ -51,7 +51,7 @@ function reset(i,drive=false,auto=false){
  if(pair&&location.hash!=='#'+info.key)history.replaceState(null,'','#'+info.key)
  txt('school',info.school+(pair&&i===0?' ORIGIN':'')+'　 /　'+info.type);txt('name',info.name);txt('detail',info.detail)
  txt('feature',info.feature);txt('axis',info.axis);txt('drive',drive?'返回展台':'进入试驾 →')
- $('sight').hidden=i!==2;$('progress').hidden=!drive
+ $('progress').hidden=!drive
  $('keys').innerHTML=drive?(pair?'<kbd>1 / 2</kbd> 切车　 ':'')+'<kbd>W S</kbd> 前后　 <kbd>A D</kbd> '+(i?'横移　 <kbd>Q R</kbd> 转向':'转向')+'　 <kbd>E</kbd> 降姿 / 复位　 <kbd>Shift</kbd> 加速　 <kbd>空格</kbd> 暂停　 <kbd>Tab</kbd> 重置':
   (pair?'<kbd>1 / 2</kbd>':'<kbd>1 2 3</kbd>')+' 切换　 拖动旋转 · 滚轮缩放　 <kbd>← → ↑ ↓</kbd> 云台　 <kbd>F</kbd> 专项动作　 <kbd>空格</kbd> 演示　 <kbd>W</kbd> 试驾'
  if(!$('drawer').hidden)frame()
@@ -63,10 +63,8 @@ function draw(){
  txt('height',h.toFixed(1));txt('margin',ok?'净空余量 '+m.toFixed(1)+' mm':'超出限高 '+(-m).toFixed(1)+' mm');$('margin').classList.toggle('ok',ok)
  txt('percent',Math.round(t.fold*100)+'%');$('slider').value=Math.round(t.fold*1000)
  $('slider').disabled=drive||!!t.special
- for(const id of ['fold','feature','sight'])$(id).disabled=t.auto||t.complete||!!t.special
- $('sight').disabled||=t.fold>0||t.target>0||t.cycling
+ for(const id of ['fold','feature'])$(id).disabled=t.auto||t.complete||!!t.special
  txt('fold',t.target>.5?'起身 E':'降姿 E')
- txt('sight',t.sightGoal?'降下瞄具':'升起瞄具')
  txt('play',drive?(t.auto?(paused?'继续通过':'停止自动'):'自动通过'):(t.cycling?'Ⅱ 暂停演示':'▶ 动作演示'))
  let msg=t.blocked?hints[t.blocked]:t.special?info.feature:drive?(t.auto?'自动试驾':t.inside&&ok?'隧道内 · 保持低姿':t.x>course.end?'已出隧 · 按 E 复位并驶过终点':'按 W 前进 · 在入口前按 E 降姿'):t.cycling?'降姿　 /　 低姿行驶　 /　 复位':t.fold===1?'低姿 · 隧道净高 250 mm':t.fold===0?'常态 · 隧道净高 250 mm':info.axis
  if(drive){
@@ -85,7 +83,6 @@ $('drive').onclick=()=>reset(t.i,!t.drive)
 $('reset').onclick=()=>reset(t.i,t.drive)
 $('feature').onclick=()=>{paused=false;t.action()}
 $('fold').onclick=()=>{paused=false;t.toggle()}
-$('sight').onclick=()=>{t.cycling=false;t.sightGoal=1-t.sightGoal}
 $('play').onclick=()=>{
  if(t.drive){
   if(t.auto){if(paused)paused=false;else t.auto=false}
@@ -161,7 +158,7 @@ window.trio={
   if(!roster.some(item=>item.index===i))return
   manual=true
   if(t.i!==i||t.drive!==drive)reset(i,drive)
-  Object.assign(t,{x:0,z:0,heading:0,fold:0,target:0,special:0,yaw:0,pitch:0,spin:[0,0,0,0],sight:1,suspension:undefined},pose);t.apply()
+  Object.assign(t,{x:0,z:0,heading:0,fold:0,target:0,special:0,yaw:0,pitch:0,spin:[0,0,0,0],suspension:undefined},pose);t.apply()
   Object.assign(view,config);draw()
   return canvas.toDataURL('image/jpeg',.94).split(',')[1]
  },

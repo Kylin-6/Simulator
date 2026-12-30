@@ -54,6 +54,14 @@ impl ArmState {
     }
 }
 
+// Park the idle tool behind its mast while the opposite hand crosses
+// the storage bay. A loaded hand must retain its commanded pose.
+pub(super) fn park(arm:&Value,from:ArmState,target:&mut Joints,r:&Robot,hand:u32){
+    if !from.loaded && r.unit_pickup.as_ref().is_some_and(|s|s.arm!=hand) && *target==arm_stowed(arm){
+        let (lo,hi)=arm_limit(arm,0);
+        target[0]=if hand==0 {hi}else{lo};
+    }
+}
 impl PhysicsWorld {
     /// Resolve the first blocked fraction. A chassis can already be pressed
     /// against a neighbour. Allow a link to slide out of that contact, but
@@ -109,7 +117,17 @@ impl PhysicsWorld {
                 let mid = (low + high) * 0.5;
                 if blocked(sample(mid)) { high = mid; } else { low = mid; }
             }
-            return sample(low).joints;
+            let mut safe=sample(low);
+            // Dual-arm robots may still slide along an external obstacle
+            // within a servo substep. The other hand belongs to this body.
+            if self.designs[i]["arm2"].is_object() && steps==1 {
+                for k in [0,2,1,3,4,5,6]{
+                    let mut slide=safe;
+                    slide.joints[k]=to[k];
+                    if !blocked(slide){safe=slide;}
+                }
+            }
+            return safe.joints;
         }
         to
     }

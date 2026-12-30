@@ -20,7 +20,7 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   const [variants,setVariants]=useState(squad.skins);
   const variantsForModel=catalog.builtin_skins?.filter(s=>s.base_model===id)??[];
   const skin=variantsForModel.find(s=>s.id===variants[id]);
-  const model=useMemo(()=>skin?{...base,asset:skin.asset}:base,[base,skin]);
+  const model=useMemo(()=>skin?{...base,asset:skin.asset,focus:skin.id==='taurus-national'?'单大 Yaw 带动云台和后置电脑仓转动':base.focus}:base,[base,skin]);
   const [title,history,guide,source]=robotNotes[id];
   const positions=rules.slots.filter(s=>rules.roles[s]===model.role);
   function displaySlot(n:number){
@@ -74,7 +74,7 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
         <a href={source[1]} target="_blank" rel="noopener noreferrer">{source[0]} <ArrowUpRight size={14}/></a>
         <h3>模型看点</h3><p>{guide}</p>
         <h3>游戏参数{model.drone?' · 单架':''}</h3>
-        <dl>{[['质量',specs.mass_kg,'kg'],['电量',specs.battery_wh,'Wh'],['参考速度',specs.speed_reference_mps,'m/s']].map(([name,n,unit])=>
+        <dl>{[['质量',specs.mass_kg.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false}),'kg'],['电量',specs.battery_wh,'Wh'],['参考速度',specs.speed_reference_mps,'m/s']].map(([name,n,unit])=>
           <div key={name}><dt>{name}</dt><dd>{n} <small>{unit}</small></dd></div>)}</dl>
         <small>动作仅作机构示意，实际表现以对局为准。</small>
       </div>

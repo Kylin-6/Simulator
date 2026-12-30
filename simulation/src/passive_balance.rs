@@ -90,6 +90,14 @@ pub(super) fn support(body: &mut RigidBody, court: &Court, r: &mut Robot, d: &Va
     let link = Linkage::new(r, d);
     let angle = link.swing + r.hip_angle.unwrap_or_default();
     let ratio = n(d, "leg_passive_ratio");
+    if r.grounded && r.design_slot()==2735 {
+        // Opposed caster pairs dissipate rocking through the passive
+        // dampers. Project the two vertical velocities about the deck centre.
+        let spin=body.rotation().inverse()*body.angvel();
+        let damping=4.*n(d,"leg_damping_nspm")*ratio;
+        let loss=vector![0.103_f64.powi(2)*spin.x,0.235_f64.powi(2)*spin.y,0.];
+        body.add_torque(body.rotation()*loss*(-damping),true);
+    }
     let axis = body.rotation() * vector![angle.sin(), 0., angle.cos()];
     r.wheel_loads_n = [0.; 4];
     for k in 0..2 {
@@ -146,9 +154,12 @@ pub(super) fn settle(body: &RigidBody, court: &Court, r: &mut Robot, d: &Value) 
             // If an impact exhausts compression, the floor back-drives the
             // hinge faster than the free swing rate at the mechanical stop.
             let clearance = clear[0].min(clear[1]);
-            swing = approach(old, target, limit);
-            if clearance < stop + link.extra {
-                swing = swing.max(contact(clearance, stop));
+            // Near a side fall the projected vertical can reverse. A stop
+            // behind the hip must not command another full turn each tick.
+            let nearest = |a:f64| old + (a-old).sin().atan2((a-old).cos());
+            swing = approach(old, nearest(target), limit);
+            if clearance < stop + link.extra && r.upright > 0.8 {
+                swing = swing.max(nearest(contact(clearance, stop)));
             }
             let down = (swing - vertical).cos();
             for k in 0..2 {

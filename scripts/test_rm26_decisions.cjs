@@ -86,7 +86,7 @@ async function verify(){
 
   async function scrimmage(){
     const lineup=(i,j,s)=>[{slot:1,model:2711},{slot:3,model:i},{slot:4,model:j},
-      {slot:6,model:2762},{slot:7,model:s}]
+      {slot:6,model:2761},{slot:7,model:s}]
     const lineups={red:lineup(2736,2737,2775),blue:lineup(2738,305,2776)}
     let frame=await call('init',{...match,lineups})
     const orders={red:{},blue:{}},seats=[],seen=new Map()

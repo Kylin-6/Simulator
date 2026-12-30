@@ -85,7 +85,10 @@ fn field_vehicle_folded_clearance_and_exit() {
         let mut released = false;
         let mut crossed = false;
         let mut release_ticks = 0;
-        for tick in 0..900 {
+        // ORIGIN has 53 mm wheels. Allow the extra travel time at the
+        // lower geared reference, with unchanged entry, hold and exit points.
+        let ticks=if model==2735 {1200} else {900};
+        for tick in 0..ticks {
             let x = m.robots[0].x;
             if x >= 3.46 && !released {
                 released = true;
@@ -183,16 +186,16 @@ fn origin_tread_meets_lip_and_side_before_hub() {
     world.colliders.insert(ColliderBuilder::cuboid(0.2,0.2,0.02)
         .translation(vector![3.2,4.2,0.02]).build());
     world.queries.update(&world.colliders);
-    let radius = 0.053;
+    let radius = n(&config().robot_designs["2735"], "wheel_radius_m");
     let probe = |x,y| world.tread_contact(point![x,y,0.2],UnitQuaternion::identity(),
         radius,folding_infantry::ORIGIN_HALF_TREAD,0.2).unwrap();
-    // The wheel axis is 30 mm behind the lip and still over the low floor.
-    let (l, p, normal) = probe(2.97,4.1);
-    let expected = 0.2 - 0.04 - (radius*radius-0.03_f64.powi(2)).sqrt();
+    // The wheel axis is 15 mm behind the lip and still over the low floor.
+    let (l, p, normal) = probe(2.985,4.1);
+    let expected = 0.2 - 0.04 - (radius*radius-0.015_f64.powi(2)).sqrt();
     assert!((l-expected).abs()<0.0002 && (p.x-3.).abs()<0.0002 && normal.z>0.7, "{l} {p:?} {normal:?}");
     // Only the outer 3.65 mm of rubber are above the step.
-    assert!((probe(3.1,3.99).0-0.107).abs()<0.0002);
-    assert!((probe(3.1,3.98).0-0.147).abs()<0.0002);
+    assert!((probe(3.1,3.99).0-(0.16-radius)).abs()<0.0002);
+    assert!((probe(3.1,3.98).0-(0.2-radius)).abs()<0.0002);
 }
 
 #[test]
@@ -274,4 +277,153 @@ fn revive_305_on_central_rim_can_drive_away() {
     for t in 180..300 { drive(&mut m,t,[-1.,0.],yaw,false); }
     let r = &m.robots[0];
     assert!(r.x < start-0.3,"start {start} end {} {}",r.x,r.z);
+}
+
+#[test]
+fn balance_rights_at_highland_tunnel_corner() {
+    let yaw = -0.509668997468948;
+    let mut m = approach_field("rmuc2027", 305, 12.368135162565899, 2.2185619480412075, yaw)
+        .with_player_mechanisms(false);
+    let r = &mut m.robots[0];
+    r.friction_wheels = Some(3);
+    r.z = 0.2883195038464281;
+    r.quaternion = [-0.7578840178181638, 0.19147328671390915,
+        0.16419337413296398, -0.6016563237443804];
+    r.upright = -0.22210040797845965;
+    r.tipped = true;
+    r.legs = [0.12; 2];
+    for t in 0..480 {
+        drive(&mut m, t, [0., 0.], yaw, false);
+    }
+    let r = &m.robots[0];
+    assert!(r.upright > 0.95 && r.grounded && !r.self_righting, "{}", r.upright);
+}
+
+#[test]
+fn balance_side_fall_and_revive_at_tunnel() {
+    // Red 4, first frame after loss of power in the highland corner.
+    let yaw = -1.068685438129814;
+    let (x,y) = (12.487990676070313, 2.160278591566692);
+    let mut m = approach_field("rmuc2027", 305, x, y, yaw).with_player_mechanisms(false);
+    let r = &mut m.robots[0];
+    r.alive = false;
+    r.friction_wheels = Some(3);
+    r.z = 0.2118332258232393;
+    r.quaternion = [-0.10572510231617434, -0.002899431675429121, 0.5107769387623667, -0.8531826972370804];
+    r.legs = [0.2425, 0.1648836180054175];
+    r.hip_angle = Some(0.06666666666666667);
+    r.aim = 2.346727524389846;
+    r.pitch = -0.02040151568240007;
+    let w = m.physics.as_mut().unwrap();
+    w.last[0] = [x, y, r.z];
+    let body = &mut w.bodies[w.handles[0]];
+    body.set_position(Isometry::from_parts(Translation::new(x, y, r.z), q(r)), true);
+    body.set_linvel(vector![-0.09357279643635134, -0.08746348937984938, 0.0968203147890338], true);
+    body.set_angvel(vector![0.8680932099058851, -0.8505232918741402, 0.20312108951774488], true);
+    for t in 0..240 {
+        let r = drive(&mut m, t, [0., 0.], yaw, false);
+        assert!(r.hip_angle.unwrap().abs() < std::f64::consts::TAU, "{t} {:?}", r.hip_angle);
+    }
+    m.respawn_2027(0, true);
+    for t in 240..960 {
+        drive(&mut m, t, [0., 0.], yaw, false);
+    }
+    let r = &m.robots[0];
+    assert!(r.upright > 0.9 && !r.self_righting, "{} {} {}", r.x,r.y,r.upright);
+}
+
+#[test]
+fn revive_305_beside_assembly_plinth() {
+    // First destroyed frame, 11.65 s. The body still spins into the plinth
+    // while the unpowered legs swing out. Starting at rest misses this contact.
+    let yaw = -2.9012602702872745;
+    let (x, y) = (15.502825598398264, 6.221143519445787);
+    let mut m = approach_field("rmuc2027", 305, x, y, yaw);
+    let r = &mut m.robots[0];
+    r.friction_wheels = Some(3);
+    r.z = 0.4031785803103439;
+    r.quaternion = [0.010739015956301851, -0.0026426025783263373,
+        0.9927328606343733, -0.11982970251401524];
+    r.legs = [0.1364126564785639, 0.14427203006484007];
+    r.hip_angle = Some(0.06970898654850577);
+    r.aim = 2.876574607034832;
+    r.pitch = 0.0025372234937256996;
+    r.alive = false;
+    let w = m.physics.as_mut().unwrap();
+    w.last[0] = [x, y, r.z];
+    let body = &mut w.bodies[w.handles[0]];
+    body.set_position(Isometry::from_parts(Translation::new(x, y, r.z), q(r)), true);
+    body.set_linvel(vector![0.039570923785237036, -0.01339061946092672, -0.06719746143000226], true);
+    body.set_angvel(vector![-0.4751549381274393, 0.09361808446395897, 2.368473570328654], true);
+    for t in 0..90 {
+        drive(&mut m, t, [0., 0.], yaw, false);
+    }
+    let r = &m.robots[0];
+    assert!(r.grounded && !r.powered && (r.z + 0.137 - height_at(&m.court, r.x, r.y)).abs() < 0.004);
+    m.respawn_2027(0, false);
+    for t in 90..150 {
+        let r = drive(&mut m, t, [0., 0.], yaw, false);
+        assert!((r.x - x).hypot(r.y - y) < 0.05);
+    }
+    assert_eq!(m.robots[0].hip_angle, Some(0.));
+    for t in 150..300 {
+        drive(&mut m, t, [1., 0.], yaw, false);
+    }
+    let r = &m.robots[0];
+    assert!(r.powered && r.grounded && r.x > x + 1.);
+}
+
+
+#[test]
+fn balance_curb_blocks_ordinary_drive_and_allows_reverse() {
+    for model in [305,2735] {
+        let mut m = approach_field("rmuc2027", model, 2., 4., 0.);
+        m.court.floor_slope_deg = 0.;
+        m.court.terrain.clear();
+        m.court.obstacles.clear();
+        m.robots[0].z = 0.;
+        m.robots[0].power_limit = 80.;
+        let mut world = PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs);
+        world.enable_player_drive(&mut m.robots);
+        // A straight 50 mm riser at x=3, one metre of run-up.
+        world.colliders.insert(ColliderBuilder::cuboid(0.6,0.6,0.025)
+            .translation(vector![3.6,4.,0.025]).build());
+        world.queries.update(&world.colliders);
+        m.physics = Some(world);
+        let mut peak = 2_f64;
+        for tick in 0..360 {
+            let direction = if tick < 260 {1.} else {-1.};
+            let r = drive(&mut m,tick,[direction,0.],0.,false);
+            peak = peak.max(r.x);
+            assert!(r.x < 3. && r.upright > 0.95, "{model} tick {tick} x={} z={} up={}", r.x,r.z,r.upright);
+        }
+        let end = m.robots[0].x;
+        eprintln!("{model} peak {peak} end {end}");
+        assert!(peak > 2.85 && end < 2.6, "{model} peak {peak} end {end}");
+    }
+}
+
+#[test]
+fn balance_spawn_and_training_start_on_wheels() {
+    for model in [305,2735] {
+        let squad = vec![Deployment { slot: 3, model }];
+        let teams = [("red".into(), squad.clone()), ("blue".into(), squad)].into();
+        let mut game = Engine::new_with_terrain(42,30.,"rmuc2027",Some(teams),None,true).unwrap();
+        for training in [false,true] {
+            if training {
+                game.apply_training_scenario(&json!({"robots":{"red-3":{"x":8.316,"y":9.5,"heading":0.}}})).unwrap();
+            }
+            let world = game.physics.as_ref().unwrap();
+            for (i,r) in game.robots.iter().enumerate() {
+                let d = &world.designs[i];
+                let pose = world.bodies[world.handles[i]].position();
+                for (k,side) in [-0.5,0.5].into_iter().enumerate() {
+                    let hub = pose * point![balance_axle_x(d),side*n(d,"track_m"),n(d,"hip_height_m")-r.legs[k]];
+                    let gap = ray(world,hub,-Vector::z()) - n(d,"wheel_radius_m");
+                    eprintln!("{model} {} training={training} wheel {k} gap={gap}",r.id);
+                    assert!(gap.abs()<0.001,"{model} {} {k}: {gap}",r.id);
+                }
+            }
+        }
+    }
 }

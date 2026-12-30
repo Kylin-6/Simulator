@@ -1,6 +1,6 @@
 import {RMUL_MAP,type Frame} from '../types';
 import type {Formation} from '../player/transport';
-import type {Mission} from './missions';
+import type {Mission,TeamOrder} from './missions';
 import type {Point} from './routes';
 import {trainingBot} from './training';
 
@@ -8,6 +8,7 @@ import {trainingBot} from './training';
 // thread, using the previous tick locally instead of posting it back to Rust.
 const memory=new Map<string,Mission>(),bots=new Map<string,ReturnType<typeof trainingBot>>();
 let frame:Frame,modes:Formation['modes'];
+let orders:Record<string,TeamOrder>={};
 let runeGoals:Record<string,Point>={};
 type ModuleAPI={
   memory:WebAssembly.Memory;
@@ -27,9 +28,9 @@ function execute(wasm:ModuleAPI,data:MessageEvent['data']){
   }else if(data.op==='step'&&frame.court.name!==RMUL_MAP){
     for(const r of frame.robots){
       if(r.role==='aerial'||modes[r.team][r.slot]!=='ai')continue;
-      if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory,runeGoals[r.id]));
+      if(frame.tick%2===0)bots.set(r.id,trainingBot(frame,r,memory,runeGoals[r.id],orders[r.id]));
       const job=memory.get(r.id)?.job;
-      if(job==='patrol'||job==='recover'||job==='base')(data.rune_busy??={})[r.id]=true;
+      if(job==='patrol'||job==='recover'||job==='base'||job==='open')(data.rune_busy??={})[r.id]=true;
       data.commands[r.team][r.slot]=bots.get(r.id);
     }
   }
@@ -40,6 +41,8 @@ function execute(wasm:ModuleAPI,data:MessageEvent['data']){
   // Rust may grow linear memory while serializing the answer.
   const address=wasm.prepare(size);
   const reply=JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer,address,size)));
+  if(reply.uc_orders)orders=reply.uc_orders;
+  delete reply.uc_orders;
   runeGoals=reply.rune_goals??{};
   delete reply.rune_goals;
   // Only init includes the court and hardware. Keep sending dynamic fields alone.

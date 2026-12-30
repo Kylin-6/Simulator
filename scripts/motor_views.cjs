@@ -9,7 +9,7 @@ const temp=fs.mkdtempSync(path.join(build,'motor-views-'));
 async function main(){
   const source=fs.readFileSync('frontend/src/HangarDeck.tsx','utf8');
   const deck=source.split('\n').filter(line=>line.startsWith('import')&&
-    ["'three","'./rigidMeshes'","'./commandView'"].some(key=>line.includes(key))).join('\n')
+    ["'three","'./rigidMeshes'","'./commandView'","'./lightStrips'"].some(key=>line.includes(key))).join('\n')
     .replaceAll("from './","from '../../frontend/src/")+'\n'+
     source.slice(source.indexOf('const mm='),source.indexOf('export function HangarDeck'));
   const input=path.join(temp,'views.ts'),output=path.join(temp,'views.js');

@@ -12,10 +12,16 @@ impl Engine {
         if self.is_rmul() || arm>=5 {return false;}
         let Some(i)=self.robots.iter().position(|r|r.id==observer) else {return false;};
         let r=&self.robots[i];
-        if !r.alive || r.red_card {return false;}
+        let rune=&self.runes[&r.team];
+        if !r.alive || r.red_card || r.weak || rune.status!="activating"
+            || rune.relight_at.is_some() || !rune.lit.contains(&arm) {return false;}
         let Some((eye,axis))=physics::assist_lens(r) else {return false;};
         let point=self.rune_target_points(&r.team)[arm];
-        inside_detector(axis.inverse()*(Vector3::from(point)-eye))
+        let delta=Vector3::from(point)-eye;
+        let yaw=self.court.rune["axis_yaw"].as_f64().unwrap();
+        let sign=if r.team=="red" {1.} else {-1.};
+        sign*(delta.x*yaw.cos()+delta.y*yaw.sin())>0.
+            && inside_detector(axis.inverse()*delta)
             && self.physics.as_ref().is_some_and(|w|w.visible_point(i,eye.into(),point))
     }
 

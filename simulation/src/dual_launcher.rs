@@ -7,7 +7,7 @@ use std::f64::consts::{PI, TAU};
 // Geometry in dualKinematics.ts and the exit lip in scripts/heavy_body.mjs.
 pub(super) const DEPLOY_SECONDS: f64 = 1.96 - 0.66;
 const PIVOT: [f64; 3] = [0.117, 0.0, 0.373];
-const SPINE: f64 = 0.286;
+pub(super) const SPINE: f64 = 0.250;
 const DOCK: f64 = 0.087;
 const EXIT: f64 = 0.304;
 // Use the heavy controller's existing acquisition window for fine yaw.
@@ -37,7 +37,8 @@ impl DualLauncher {
             && !r.dual_cargo.as_ref().is_some_and(|c| c.extension > 0.)
     }
 
-    pub(super) fn muzzle(&self, r: &Robot) -> ([f64; 3], [f64; 3]) {
+    pub(super) fn launcher_pose(&self, r: &Robot) -> (Vector3<f64>, rapier3d::na::UnitQuaternion<f64>) {
+        use rapier3d::na::UnitQuaternion;
         let (sy, cy) = self.yaw.sin_cos();
         let u = self.rise;
         let fold = 80_f64.to_radians() * (1.0 - u * u * (3.0 - 2.0 * u));
@@ -46,15 +47,22 @@ impl DualLauncher {
         // 80-degree fold. Only the upright mount accepts firing commands.
         let pitch = self.pitch - fold * 9. / 8.;
         let dock = DOCK + 0.090 * (-pitch.sin()).max(0.);
-        let (sp, cp) = (fold + pitch).sin_cos();
+
         let forward = Vector3::new(cy, sy, 0.);
         let up = Vector3::z();
         let body = Engine::camera_rotation(r);
         let seat = Vector3::from(PIVOT)
             + forward * (dock * cf - SPINE * sf)
             + up * (SPINE * cf + dock * sf);
-        let axis = body * (forward * cp + up * sp);
-        let exit = Vector3::new(r.x, r.y, r.z) + body * seat + axis * EXIT;
+        let rotation = body * UnitQuaternion::from_axis_angle(&Vector3::z_axis(), self.yaw)
+            * UnitQuaternion::from_axis_angle(&Vector3::y_axis(), -(fold + pitch));
+        (Vector3::new(r.x, r.y, r.z) + body * seat, rotation)
+    }
+
+    pub(super) fn muzzle(&self, r: &Robot) -> ([f64; 3], [f64; 3]) {
+        let (seat, rotation) = self.launcher_pose(r);
+        let axis = rotation * Vector3::x();
+        let exit = seat + axis * EXIT;
         (exit.into(), axis.into())
     }
 

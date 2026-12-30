@@ -1,3 +1,4 @@
+import {gm6020} from '../gm6020.mjs'
 import {smallArmor} from '../small_armor.mjs';
 import {energyUnitPost} from '../energy_unit_seat.mjs';
 import {populateVT03} from '../tunnel_trio/vt03.mjs';
@@ -12,7 +13,7 @@ import {coreFrame,modelName} from './motion.mjs';
 import {jawPivotX,jawPivotZ,jawLink,jawSlotZ,jawAngle} from './motion.mjs';
 import {yawCentres,yawPitch,yawTeeth,yawLinks,yawPin,deckFeed,dualFeedPath,feedPointAt,feedCapacity} from './motion.mjs';
 import {readFileSync} from 'node:fs';
-import {PI,sin,cos,V,pivot,hub,spine,half,upper,fore,tool,dock,handle,span,seat,bay,bayFace,spec,sides,axis,name,steering,gripFrame} from './motion.mjs';
+import {PI,sin,cos,V,pivot,hub,spine,shoulderOffset,shoulderRatio,half,upper,fore,tool,dock,handle,span,seat,bay,bayFace,spec,sides,axis,name,steering,gripFrame} from './motion.mjs';
 
 const metal=(name,color,metalness,roughness,emissive=0)=>new T.MeshStandardMaterial({name,color,metalness,roughness,emissive});
 const carbon=metal('Carbon',0x242933,.42,.38),black=metal('Anodized',0x10141c,.48,.33),
@@ -121,13 +122,21 @@ function swerve(g,i,x,z){
   disc(g,alu,x,.210,z,.0535,.016,'y');
   disc(g,glow,x,.213,z,.054,.003,'y');
   // Steering race, standoffs and the inboard reduction stage.
-  const sx=Math.sign(x),mx=x-sx*(sx<0?.075:.087),mz=z+(sx<0?side*.04:0);
+  // Clear the 54 mm race and the 5 mm radius cap at (44,43) by the motor
+  // radius, rounding the inboard offset up to the next millimetre.
+  const sx=Math.sign(x),mz=z+(sx<0?side*.04:0);
+  const mx=x-sx*Math.ceil(33.35+(sx<0?44+5:54))*.001;
   for(let j=0;j<20;j++){
     const a=j*turn/20;
     box(g,black,x+.054*cos(a),.194,z+.054*sin(a),.004,.012,.006).rotation.y=-a;
   }
-  disc(g,black,mx,.214,mz,.026,.059,'y');
-  for(const y of [.191,.214,.239])disc(g,y===.214?copper:steel,mx,y,mz,.0265,.004,'y');
+  // Retain the belt plane and place the output face on the pulley.
+  const motor=group(g,'',mx,.220,mz);
+  motor.rotation.x=Math.PI;
+  gm6020(motor,motor,{black,edge,steel},.001);
+  const pulley=new T.LatheGeometry([[.0111,-.005],[.025,-.005],[.025,.005],[.0111,.005],[.0111,-.005]]
+    .map(v=>new T.Vector2(...v)),32);
+  mesh(g,steel,pulley,mx,.194,mz);
   for(const s of sides)bar(g,rubber,[x-sx*.021,.194,z+s*.052],[mx-sx*.010,.194,mz+s*.024],.003);
   hose(g,[[mx,.231,mz],[mx+sx*.026,.241,(z+mz)/2+side*.018],[x,.242,z+side*.034],[x,.235,z]],.004);
   // Wrap each corner independently, leaving the centre of every armour face clear.
@@ -372,9 +381,9 @@ function rearActuator(body,pods){
 
     // Two short frame lugs carry the end caps, with no bridge through the masts.
     box(fixed,carbon,-.224,.448,z,.016,.276,.021,.002);
-    bar(fixed,edge,[-.224,.383,z],[-.151,.31,s*.097],.007);
-    box(fixed,edge,-.194,.314,z,.075,.008,.026);
-    for(const a of [-.172,-.198])disc(fixed,alu,a,.320,z,.004,.004,'y',8);
+    bar(fixed,edge,[-.224,.383,z],[-.194,.31,s*.082],.007);
+    box(fixed,edge,-.210,.314,s*.094,.043,.008,.040);
+    for(const a of [-.194,-.216])disc(fixed,alu,a,.320,z,.004,.004,'y',8);
     panel(barrel,steel,shell,upper-lower,0,(upper+lower)/2,0,[[0,0,.0095]]).rotation.x=PI/2;
     const cap=oct(.013,.013,.003);
     for(const [y,lane] of [[lower-.004,.024],[upper+.004,.035]]){
@@ -474,9 +483,9 @@ function chassis(g,compare){
   for(const s of sides){
     for(const x of [-.21,-.106])disc(g,alu,x,.343,s*.054,.003,.004,'y',8);
     for(const d of [-.006,.006]){
-      hose(g,[[-.251,.346,s*.04+d],[-.213,.362,s*.082+d],[-.125,.323,s*.089+d],[-.067,.321,s*.077+d],[-.036,.319,s*.042+d],[.004,.321,s*.024+d]],.004);
+      hose(g,[[-.251,.346,s*.04+d],[-.213,.353+d,s*.077],[-.183,.342+d,s*.076],[-.125,.323+d,s*.075],[-.067,.321+d,s*.077],[-.036,.319,s*.042+d],[.004,.321,s*.024+d]],.004);
     }
-    box(g,edge,-.125,.323,s*.089,.012,.014,.026);
+    box(g,edge,-.125,.323,s*.075,.012,.022,.012);
     for(const x of [-.084,.058]){
       box(g,edge,x,.315,s*.147,.056,.009,.024);
       for(const k of sides)disc(g,alu,x+k*.021,.321,s*.147,.003,.004,'y',8);
@@ -511,9 +520,9 @@ function chassis(g,compare){
 // The 59.4 s span shows separate housings, cable loops and black centre bands.
 function link(g,L,s,wide){
   const h=wide?.033:.029,end=wide?L:L-.057;
-  const strap=wide?.118:.098;
+  const strap=wide?.145:.098;
   // Recessed motor cans leave the diagonals open, with machined end lands.
-  for(const [a,b,r] of [[.034,strap-.012,.024],[strap+.012,end-.022,.022]]){
+  for(const [a,b,r] of [[wide?.108:.034,strap-.012,.024],[strap+.012,end-.022,.022]]){
     disc(g,black,(a+b)/2,0,0,r,b-a,'x');
     for(const x of [a,b]){
       disc(g,steel,x,0,0,r+.001,.004,'x');
@@ -522,26 +531,32 @@ function link(g,L,s,wide){
   }
   disc(g,edge,strap,0,0,.021,.030,'x');
   for(const k of sides){
-    const outline=[[.012,-h*.75],[.040,-h],[end-.032,-h],[end+.004,-.018],
-      [end+.004,.018],[end-.032,h],[.040,h],[.012,h*.75]];
-    const holes=[],n=wide?4:3,step=(end-.057)/n;
+    const start=wide?.105:.012,land=wide?.122:.040;
+    const outline=[[start,-h*.75],[land,-h],[end-.032,-h],[end+.004,-.018],
+      [end+.004,.018],[end-.032,h],[land,h],[start,h*.75]];
+    const holes=[],n=wide?2:3,first=wide?.116:.032,step=(end-.025-first)/n;
     for(let j=0;j<n;j++){
-      const x=.032+j*step,t=k*.019;
+      const x=first+j*step,t=k*.019;
       holes.push([[x,t],[x+step-.004,t],[x+step*.5,-t*.77]]);
       if(j+1<n)holes.push([[x+step*.58,-t],[x+step-.002,t*.64],[x+step*1.42,-t]]);
     }
     panel(g,edge,outline,.0035,0,0,k*h,holes);
     for(const t of sides){
-      bar(g,steel,[.04,t*(h-.002),k*h],[end-.032,t*(h-.002),k*h],.002);
-      for(const u of [.043,end-.035])bolt(g,u,t*(h-.006),k*(h+.002),.0022);
+      bar(g,steel,[land,t*(h-.002),k*h],[end-.032,t*(h-.002),k*h],.002);
+      for(const u of [land+.003,end-.035])bolt(g,u,t*(h-.006),k*(h+.002),.0022);
     }
   }
   // Strap and loom clips. Keep each cable local to its own rotating link.
   box(g,rubber,strap,0,0,.025,h*2+.004,h*2+.007,.003);
   box(g,edge,strap,h+.002,0,.014,.003,.024);
-  for(const x of [.052,strap-.023]){
+  for(const x of [wide?.112:.052,strap-.023]){
     box(g,edge,x,.024,0,.011,.008,.016);
     box(g,alu,x,.029,0,.008,.002,.012);
+  }
+  if(wide){
+    hose(g,[[.108,.02,0],[.122,.048,.018*s],[.155,.055,.012*s],[end-.02,.02,0]],.0045);
+    hose(g,[[.106,-.012,-.02*s],[.132,-.038,-.041*s],[end-.012,-.01,-.02*s]],.003);
+    return;
   }
   hose(g,[[.006,.02,0],[.05,.04,.022*s],[.084,.065,.014*s],[.132,.054,-.017*s],[end-.02,.02,0]],.0045);
   hose(g,[[.035,-.012,-.02*s],[.064,-.038,-.041*s],[.115,-.024,-.042*s],[end-.012,-.01,-.02*s]],.003);
@@ -598,27 +613,164 @@ function wristDrive(carrier,pitch,s){
   disc(carrier,alu,-offset,0,-s*.037,.006,.003);
   return pinion;
 }
+// Paired yaw bearings share a rigid backplate on the level yoke.
+// Module 1.5, 20/40 teeth. The pinion moves independently of the yaw fork.
+function shoulderDrive(yoke,s){
+  const {x,y}=shoulderOffset;
+  const carrier=group(yoke,name(s)+'ShoulderCarrier',x,y,s*half);
+  // Clock both gears by a whole input tooth to clear the descending fork.
+  const dx=-.045*cos(PI/10),dz=-.045*sin(PI/10);
+  const web=[[-.049,-.061],[.020,-.061],[.020,.061],[-.049,.061]];
+  panel(carrier,carbon,web,.009,0,0,-s*.056,
+    [[-x,-y,.012],[-.015,.013,.021]]);
+  disc(carrier,edge,-x,-y,-s*.059,.023,.006);
+  disc(carrier,steel,-x,-y,-s*.053,.013,.004);
+  for(let i=0;i<6;i++){
+    const a=i*turn/6;
+    bolt(carrier,-x+.018*cos(a),-y+.018*sin(a),-s*.051,.002);
+  }
+  const feet=[[-.027,-.011],[-.011,-.023],[.009,-.024]];
+  for(const k of sides){
+    const h=k*.058;
+    // The lower cheek locates the pinion bearing below the yaw fork.
+    const outline=k<0?[[-.074,-.043],[-.062,-.055],[.021,-.055],[.020,-.030],[.013,.008],[0,.016],[-.026,.003],
+      [-.042,-.002],[-.049,-.006],[-.058,-.017],[-.069,-.019],[-.074,-.024]]:
+      [[-.048,-.055],[.020,-.055],[.020,-.030],[.013,.008],
+       [0,.016],[-.017,.009],[-.048,-.029]];
+    const holes=[[0,0,.012]];
+    if(k<0)holes.push([dx,dz,.010],...feet.map(([x,z])=>[dx+x,dz+z,.0022]));
+    const plate=panel(carrier,edge,outline,.010,0,h,0,holes);
+    plate.rotation.x=s*PI/2;
+    if(k<0){
+      const bush=new T.Shape();bush.absarc(0,0,.010,0,turn);
+      panel(carrier,steel,bush,.010,dx,h,s*dz,[[0,0,.0062]]).rotation.x=PI/2;
+      disc(carrier,black,dx,h+.0055,s*dz,.009,.001,'y',24);
+      disc(carrier,alu,dx,h+.0065,s*dz,.004,.001,'y',6);
+    }
+    for(const [mat,at,r,d] of [[steel,h,.012,.011],[black,k*.064,.014,.003]]){
+      const rim=new T.Shape();rim.absarc(0,0,r,0,turn);
+      panel(carrier,mat,rim,d,0,at,0,[[0,0,.0073]]).rotation.x=PI/2;
+    }
+    for(const x of [-.040,.011]){
+      box(carrier,edge,x,k*.043,-s*.048,.013,.022,.010,.002);
+      disc(carrier,alu,x,k*.064,-s*.047,.0035,.003,'y',8);
+    }
+  }
+  const input=group(carrier,name(s)+'ShoulderPinion',dx,0,s*dz);
+  input.userData.motionBoundary=true;
+  // dm_4340P-1 in the native yaw assembly: local Y spans -7.5..56.5 mm,
+  // output facing up. The rotating flange belongs to the pinion.
+  const mount=group(carrier,name(s)+'Shoulder4340P',dx,-.0785,s*dz);
+  mount.userData.model='DM4340P';
+  disc(mount,black,0,-.029125,0,.0285,.05475,'y',48);
+  for(const h of [.00575,.0086,.0453,.050,.0555])
+    disc(mount,h===.050?steel:edge,0,-h,0,.0285,.001,'y',40);
+  disc(mount,edge,0,-.056,0,.0284,.001,'y',40);
+  disc(mount,black,0,-.0563,0,.020,.0004,'y',32);
+  for(let j=0;j<8;j++){
+    const a=j*turn/8;
+    disc(mount,alu,.024*cos(a),-.056,.024*sin(a),.0016,.001,'y',8);
+  }
+  shoulderMount(mount,s,feet);
+  disc(input,steel,0,-.07475,0,.017483,.0075,'y',32);
+  disc(input,steel,0,-.064,0,.006,.0216,'y');
+  return {carrier,input};
+}
+// The fixed saddle spans the 12.75 mm gap below the bearing plate.
+function shoulderMount(mount,s,feet){
+  // Six tapped holes on the 50 mm pitch circle of dm_4340P-1.
+  const pattern=Array.from({length:6},(_,i)=>{
+    const a=(i+.5)*turn/6;
+    return [.025*cos(a),.025*sin(a)];
+  });
+  const outline=[[-.032,-.020],[-.020,-.031],[.013,-.031],[.026,-.017],
+    [.030,-.006],[.029,.009],[.025,.017],[.014,.026],[0,.029],
+    [-.014,.026],[-.026,.017],[-.032,.006]];
+  // Recess the heads so the flange can be bolted on before fitting the saddle.
+  const tapped=feet.map(([x,z])=>[x,z,.00165]);
+  for(const [depth,y,r] of [[.0025,-.0005,.0017],[.002,.00175,.0029]]){
+    panel(mount,steel,outline,depth,0,y,0,[[0,0,.0185],...tapped,
+      ...pattern.map(([x,z])=>[x,z,r])]).rotation.x=s*PI/2;
+  }
+  for(const [x,z] of pattern){
+    disc(mount,black,x,-.0005,s*z,.0015,.0025,'y',12);
+    disc(mount,edge,x,.00165,s*z,.0027,.0018,'y',16);
+    disc(mount,black,x,.0026,s*z,.00125,.0001,'y',6);
+  }
+  // Two intersecting webs carry the motor flange back to the fixed shoulder.
+  const wall=[[-.031,.001],[-.031,-.017],[-.019,-.029],[.014,-.029],
+    [.014,-.020],[-.011,-.020],[-.020,-.011],[-.020,.001]];
+  panel(mount,edge,wall,.01275,0,.009125,0,
+    feet.map(([x,z])=>[x,z,.0022])).rotation.x=s*PI/2;
+  for(const [x,z] of feet){
+    disc(mount,steel,x,.0125,s*z,.00165,.026,'y',12);
+    disc(mount,steel,x,.026,s*z,.004,.001,'y',16);
+    disc(mount,black,x,.028,s*z,.0034,.003,'y',16);
+    disc(mount,alu,x,.02955,s*z,.0017,.0002,'y',6);
+  }
+  // Outboard return and diagonal gusset stop short of the pinion teeth.
+  panel(mount,alu,[[-.031,.00275],[-.021,.00275],[-.026,.014],[-.031,.014]],
+    .004,0,0,s*.003);
+}
+function shoulderGear(node,count,phase){
+  const r=.00075*count,step=turn/count,profile=[];
+  const base=r*cos(PI/9),inv=t=>Math.tan(t)-t;
+  const flank=[Math.max(base,r-.0014),r,r+.0014].map(d=>
+    [d,step/4-.00008/r+inv(PI/9)-inv(Math.acos(base/d))]);
+  for(let i=0;i<count;i++){
+    for(const [d,t] of [[r-.0019,-step*.4],...flank.map(([d,t])=>[d,-t]),
+      ...flank.slice().reverse(),[r-.0019,step*.4]]){
+      const a=(i+phase)*step+t;
+      profile.push([d*cos(a),d*sin(a)]);
+    }
+  }
+  const holes=[[0,0,.006]];
+  if(count>20)for(let j=0;j<6;j++)holes.push([.020*cos(j*turn/6),.020*sin(j*turn/6),.005]);
+  panel(node,count>20?steel:alu,profile,.005,0,-.06825,0,holes).rotation.x=PI/2;
+  disc(node,edge,0,-.067,0,.010,.002,'y');
+  if(count>20)disc(node,alu,0,-.072,0,.004,.002,'y',6);
+}
 function arm(chest,s){
   const side=name(s),joints=[];
-  let parent=chest;
+  const {carrier,input}=shoulderDrive(chest,s);
+  let parent=carrier;
   for(let j=0;j<7;j++){
-    parent=group(parent,side+'J'+(j+1),j===3?upper:j===4?fore:0,0,j===0?s*half:0);
+    parent=group(parent,side+'J'+(j+1),j===3?upper:j===4?fore:0,0,0);
     parent.userData={motionBoundary:true,axis:axis[j].toArray()};
     joints.push(parent);
   }
   const [a,b,c,d,e,f,w]=joints;
-  motor(a,0,0,0,.049,.07);
-  outputFlange(b,.029,s*.043);
+  motor(a,0,0,0,.042,.054);
+  shoulderGear(input,20,.5);
+  shoulderGear(a,20*shoulderRatio,0);
+  for(const k of sides){
+    disc(a,edge,0,k*.044,0,.017,.008,'y');
+    disc(a,steel,0,k*.050,0,.011,.004,'y');
+  }
+  disc(a,steel,0,-.0025,0,.007,.137,'y');
+  const race=new T.Shape();race.absarc(0,0,.0365,0,turn);
+  panel(a,edge,race,.003,0,0,s*.030,[[0,0,.029]]);
+  for(let j=0;j<12;j++){
+    const t=j*turn/12;
+    disc(a,steel,.033*cos(t),.033*sin(t),s*.0325,.0017,.002,'z',8);
+  }
+  outputFlange(b,.026,s*.036);
+  const flange=new T.Shape();flange.absarc(0,0,.028,0,turn);
+  panel(b,steel,flange,.003,0,0,s*.036,[[0,0,.025]]);
+  box(b,alu,-.021,0,s*.039,.010,.003,.002);
   // The pitch fork carries the first roll housing; its output is on J3.
   for(const k of sides){
-    panel(b,black,[[0,-.016],[.027,-.019],[.062,-.014],[.062,.014],[.027,.019],[0,.016]],
-      .003,0,0,k*.039,[[[.017,-.011],[.048,-.008],[.035,.010]]]);
-    for(const x of [.014,.052])bolt(b,x,0,k*.041,.0025);
+    panel(b,edge,[[0,-.016],[.027,-.019],[.102,-.016],[.102,.016],[.027,.019],[0,.016]],
+      .005,0,0,k*.039,[[[.020,-.011],[.070,-.009],[.045,.011]],
+        [[.050,.011],[.072,-.006],[.082,.011]]]);
+    for(const x of [.014,.092])bolt(b,x,0,k*.042,.0025);
+    disc(b,steel,.093,0,k*.034,.011,.008);
+    bar(b,black,[.020,.016,k*.039],[.092,.014,k*.039],.003);
   }
-  const roll=group(c,'',.065,0,0);roll.rotation.y=PI/2;
+  const roll=group(c,'',.106,0,0);roll.rotation.y=PI/2;
   outputFlange(roll,.029,0);
-  disc(b,black,.044,0,0,.036,.044,'x');
-  disc(b,alu,.054,0,0,.037,.006,'x');
+  disc(b,black,.093,0,0,.032,.022,'x');
+  disc(b,alu,.101,0,0,.033,.005,'x');
   link(c,upper,s,true);
   motor(c,upper,0,0,.032,.069);
   outputFlange(d,.024,s*.043);
@@ -684,7 +836,7 @@ function arm(chest,s){
     for(const y of [-.009,0,.009])box(jaw,rubber,.001,y,k*.016,.011,.004,.0015);
     return jaw;
   });
-  return {joints,jaws,links,tcp,pinion};
+  return {joints,jaws,links,tcp,pinion,input};
 }
 // The output sprocket is open through the centre for the vertical feed.
 function transmission(body,waist,chest){
@@ -818,11 +970,11 @@ function spineBridge(waist,lift){
   const bridge=group(lift,'SpineBridge'),support=group(waist,'SpineBearing');
   const z=.05;
   const outline=[[-.046,.013],[-.046,-.009],[-.037,-.029],[-.019,-.043],
-    [.019,-.043],[.037,-.029],[.046,-.009],[.046,.19],[.041,.213],
-    [.027,.247],[-.035,.247],[-.046,.209]];
+    [.019,-.043],[.037,-.029],[.046,-.009],[.046,.19],[.041,.201],
+    [.027,spine-.039],[-.035,spine-.039],[-.046,.199]];
   const port=[[-.033,.113],[-.023,.103],[.023,.103],[.033,.113],
     [.033,.181],[.023,.193],[-.023,.193],[-.033,.181]];
-  panel(bridge,carbon,outline,.007,0,0,z,[[0,0,.038],[0,.069,.02],port,[-.004,.219,.014]]);
+  panel(bridge,carbon,outline,.007,0,0,z,[[0,0,.038],[0,.069,.02],port]);
   for(const [node,r,bore,h,depth,m] of [
     [support,.046,.038,.041,.009,black],[support,.043,.037,.035,.003,steel],
     [bridge,.045,.038,.055,.003,edge],[bridge,.04,.037,.057,.002,alu]
@@ -834,7 +986,7 @@ function spineBridge(waist,lift){
     box(support,edge,s*.035,-.032,.038,.012,.028,.014);
     bar(support,black,[s*.035,-.044,.038],[s*.031,-.044,.016],.005);
   }
-  for(const [x,y] of [[-.031,.067],[-.038,.117],[-.038,.177],[-.037,.21],[.038,.115],[.038,.178]]){
+  for(const [x,y] of [[-.031,.067],[-.038,.117],[-.038,.177],[.038,.115],[.038,.178]]){
     disc(bridge,steel,x,y,.008,.004,.084);
     for(const h of [-.038,.054])bolt(bridge,x,y,h,.0036);
   }
@@ -842,15 +994,15 @@ function spineBridge(waist,lift){
     box(bridge,edge,sign*.04,.136,.054,.005,.124,.002);
     for(const y of [.079,.146,.195])bolt(bridge,sign*.04,y,.056,.0025);
   }
-  for(const x of [-.025,.018])bolt(bridge,x,.241,.066,.004);
+  for(const x of [-.025,.018])bolt(bridge,x,spine-.045,.055,.004);
 }
 function torso(g){
   const belt=group(g,'Waist',...pivot.toArray());
   const lift=group(belt,'SpinePitch');
   spineBridge(belt,lift);
   panel(lift,black,[[-.045,.015],[.045,.015],[.045,.19],[.026,spine-.04],[-.045,spine-.04]],.006,0,0,-.034,
-    [.078,.127,.176,.225].map(y=>[0,y,.019]));
-  for(let j=0;j<5;j++)bolt(lift,.024,.047+.045*j,-.038,.003);
+    [.078,.127,.176].map(y=>[0,y,.019]));
+  for(let j=0;j<4;j++)bolt(lift,.024,.047+.045*j,-.038,.003);
   box(lift,edge,0,.048,-.039,.07,.036,.016,.004);
   const balls=feed(belt,lift);
   const chest=group(lift,'Chest',0,spine,0);
@@ -858,11 +1010,11 @@ function torso(g){
   box(chest,black,-.049,0,0,.031,.133,.134,.008);
   box(chest,carbon,.005,.05,0,.078,.036,.131,.006);
   for(const s of sides){
-    disc(chest,edge,0,0,s*.079,.048,.073);
-    box(chest,black,.005,0,s*.051,.079,.131,.023,.008);
-    disc(chest,steel,0,0,.079*s,.053,.008);
-    disc(chest,black,0,0,.092*s,.05,.019);
-    hose(chest,[[0,.003,.06*s],[.011,.067,.088*s],[.039,.067,.134*s],[.033,.008,.154*s]],.005);
+    disc(chest,edge,0,0,s*.054,.048,.020);
+    box(chest,black,.005,0,s*.050,.079,.131,.020,.008);
+    disc(chest,steel,0,0,.065*s,.047,.004);
+    disc(chest,black,0,0,.0675*s,.027,.001);
+    hose(chest,[[0,.003,.046*s],[.011,.067,.048*s],[.039,.067,.044*s],[.033,.008,.044*s]],.005);
   }
   // Perforated front plate with a flush, concentric chest coupling.
   const face=group(mechanism.seat,'ChestSeat');face.rotation.y=PI/2;
@@ -993,14 +1145,14 @@ function exchangeStation(parent,s,tracks){
     slide.position.y=state?.slide??-.208;unit.position.x=state?.depth??.169;
   };
 }
-export async function rig(compare=false){
+export async function rig(compare=false,combine=true){
   const scene=new T.Group();scene.name=modelName;scene.userData.displayName=modelName;
   const body=group(scene,'Chassis'),wheels=chassis(body,compare);
   const {belt,lift,chest,yoke,balls,arms,mechanism}=torso(body);
   const station=group(scene,'Station'),module=group(chest,'ChestModule');
   bench(station);await launcher(module);
   const units=sides.map(s=>group(scene,name(s)+'Unit'));
-  batch(scene);
+  if(combine)batch(scene);
   // StowUnits uses the same open-ended unit as the live gripper.
   const mineral=coreGeometry().unit;
   units.forEach((u,i)=>{
@@ -1023,8 +1175,8 @@ export async function rig(compare=false){
   for(const {wheel,steer} of wheels)tracks.push([wheel,'quaternion'],[steer,'quaternion']);
   for(const ball of balls)tracks.push([ball,'position']);
   for(const node of Object.values(mechanism))tracks.push([node,'quaternion']);
-  for(const {joints,jaws,links,pinion} of arms){
-    tracks.push([pinion,'quaternion']);
+  for(const {joints,jaws,links,pinion,input} of arms){
+    tracks.push([pinion,'quaternion'],[input,'quaternion']);
     for(const joint of joints)tracks.push([joint,'quaternion']);
     for(const jaw of jaws)tracks.push([jaw,'position']);
     for(const link of links)tracks.push([link,'quaternion']);
@@ -1047,6 +1199,7 @@ export async function rig(compare=false){
       moveCores[i](state.arms[i].core);
       arms[i].joints.forEach((j,k)=>j.quaternion.setFromAxisAngle(axis[k],q[k]));
       arms[i].pinion.rotation.z=-q[5];
+      arms[i].input.rotation.y=-shoulderRatio*q[0];
       arms[i].jaws.forEach((jaw,j)=>jaw.position.z=sides[j]*gap);
       arms[i].links.forEach((link,j)=>link.rotation.y=-sides[j]*jawAngle(gap));
       u.scale.setScalar(point?1:0);

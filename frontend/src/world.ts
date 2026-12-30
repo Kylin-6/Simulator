@@ -207,8 +207,14 @@ export function robotWorld(feed:RenderFeed,r:Robot,alpha:number,out:THREE.Vector
 
 const eye=new THREE.Vector3();
 // Scale for a camera-facing overlay so `unit` world metres track perspective, softly floored and capped as a share of the viewport's shorter side.
-export function screenFit(position:THREE.Vector3,camera:THREE.Camera,viewport:{width:number;height:number},unit:number,min:number,max:number){
-  const fov=(camera as THREE.PerspectiveCamera).fov||42,distance=Math.max(.5,camera.getWorldPosition(eye).distanceTo(position));
+export function screenFit(position:THREE.Vector3,camera:THREE.Camera,viewport:{width:number;height:number},unit:number,min:number,max:number,cameraPosition=camera.getWorldPosition(eye)){
+  const fov=(camera as THREE.PerspectiveCamera).fov||42,distance=Math.max(.5,cameraPosition.distanceTo(position));
   const raw=unit*viewport.height/(2*Math.tan(fov*Math.PI/360)*distance),side=Math.min(viewport.width,viewport.height);
   return Math.min(max*side,Math.hypot(min*side,raw))/raw;
+}
+
+// The extra first-person simplification uses actual range, including lens edges.
+export function beyondDriverRange(camera:THREE.Camera,position:THREE.Vector3){
+  const lens=camera as THREE.PerspectiveCamera;
+  return lens.isPerspectiveCamera&&lens.zoom<=1&&camera.position.distanceToSquared(position)>15*15;
 }

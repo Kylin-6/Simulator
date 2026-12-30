@@ -28,8 +28,8 @@ const cad=new Map<string,Installation>([
     remove:[[0,108],[144,180]],face:[3.5,80,0],
   }],
   ['/assets/rm27/robot-2771-spec2027.glb',{
-    mount:'Chassis',emitter:'LightBarMain',body:'Chassis_CAD_1',key:2493781729,
-    remove:[[12624,12768]],rear45:true,
+    mount:'Chassis',emitter:'LightBarMain',body:'Chassis_CAD_1',key:3425805404,
+    remove:[[12348,12492]],rear45:true,
   }],
 ]);
 const oldNames=new Map([
@@ -92,7 +92,7 @@ function attach(parent:T.Object3D,position:T.Vector3,rear45:boolean,light:T.Mesh
 const prepared=new WeakMap<T.Object3D,T.Object3D>();
 export function prepareLightBar(source:T.Object3D,url:string,finish:(rig:T.Object3D)=>T.Object3D){
   const installation=cad.get(url),dual=url==='/assets/robot-heavy-dual.glb';
-  const integrated=Object.prototype.hasOwnProperty.call(rm26Assets,url)||url==='/assets/rm27/TDT.glb'||url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb';
+  const integrated=url==='/assets/rm27/Taurus3National.glb'||Object.prototype.hasOwnProperty.call(rm26Assets,url)||url==='/assets/rm27/TDT.glb'||['/assets/rm27/NJUST.glb','/assets/rm27/NJUSTRegional.glb','/assets/rm27/NJUSTProvincial.glb'].includes(url)||url==='/assets/rm27/ORIGIN.glb';
   if(!installation&&!dual&&!integrated)return finish(source);
   const cached=prepared.get(source);
   if(cached)return cached;

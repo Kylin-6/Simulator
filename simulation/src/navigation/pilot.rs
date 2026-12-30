@@ -69,7 +69,7 @@ impl Pilot {
             }
             if a["fire"] == true
                 && !(r["posture"] == "attack" && yes(&r["posture_enhanced"]))
-                && r["launcher"] != "fitted"
+                && (r["launcher"] != "fitted" || !engine.is_rmul())
                 && n(&r["heat"]) + if r["role"] == "heavy" { 100. } else { 10. }
                     > n(&r["max_heat"]) + 1e-8
             {
@@ -82,6 +82,11 @@ impl Pilot {
                 if !visible {
                     a.as_object_mut().unwrap().remove("rune_target");
                     a["fire"] = json!(false);
+                    // A later re-entry needs a fresh observation and click.
+                    if let Some((held, _)) = &mut self.held {
+                        held.as_object_mut().unwrap().remove("rune_target");
+                        held["fire"] = json!(false);
+                    }
                 }
             }
             if let Some((id, face)) = &self.assist {

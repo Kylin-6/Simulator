@@ -77,7 +77,7 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
         <p>{unit.design_focus}</p>
         <dl>
           {unit.role!=='aerial'&&<div><dt>生命上限</dt><dd>{unit.max_hp}</dd></div>}
-          {unit.mass_kg!==undefined&&<div><dt>{tr('整机质量','整機質量','Mass','機体質量')}</dt><dd>{unit.mass_kg} kg</dd></div>}
+          {unit.mass_kg!==undefined&&<div><dt>{tr('整机质量','整機質量','Mass','機体質量')}</dt><dd>{unit.mass_kg.toFixed(2)} kg</dd></div>}
           {unit.speed_reference_mps!==undefined&&<div><dt>{tr('参考速度','參考速度','Speed','参考速度')}</dt><dd>{unit.speed_reference_mps} m/s</dd></div>}
         </dl>
         <small>{segment.index+1}　/　{segment.count}</small>

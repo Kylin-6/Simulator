@@ -30,7 +30,7 @@ if(!existsSync(matched)||process.argv.includes('--frames')){
  const groups=[
   [[125,.76,.065,0,1,'侧灯条'],[531,2.38,.26,0,1,'银色立柱'],[711,1.3,.165,0,1,'枪管两侧']],
   [979,981,983,985,987,989,991].map((j,k)=>[j,.50,.125,k/6,1,'横滚 '+(k+1)+' / 7']),
-  [[195,1.57,.105,0,1,'正面轮廓'],[945,2.45,.25,0,1,'瞄具抬起'],[961,2.45,.25,0,0,'向侧面收起'],[1244,.23,1.32,.5,1,'俯视上装']]
+  [[195,1.57,.105,0,1,'正面轮廓'],[945,2.45,.25,0,1,'旧版图传抬起'],[961,2.45,.25,0,0,'旧版图传收起'],[1244,.23,1.32,.5,1,'俯视上装']]
  ]
  writeFileSync(matched,JSON.stringify(groups.map((list,i)=>list.map(([num,az,el,fold,sight,label])=>{
   const id=data[i].key+'-'+num
@@ -50,7 +50,6 @@ if(!process.argv.includes('--html'))for(const info of data){
  const joints=[]
  root.traverse(o=>{if(o.isGroup&&o!==root)joints.push(o)})
  const clips={Cycle:6.25,Lower:duration,Traverse:2,Rise:duration,[['Jump','FourAxis','Suspension'][i]]:specials[i]}
- if(i===2)clips.Sight=2
  const animations=Object.entries(clips).map(([name,secs])=>{
   pose()
   const times=[],tracks=joints.flatMap(node=>['position','quaternion'].map(prop=>({node,prop,v:[],rest:node[prop].toArray()})))

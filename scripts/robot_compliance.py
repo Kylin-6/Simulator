@@ -22,7 +22,7 @@ ROLE_LABELS = {'hero': ('英雄', 'hero'), 'engineer': ('工程', 'engineer'), '
 
 
 def construction_2027(source):
-    """Table 2-1, 2-5..2-10 and chapter 3 of the 2027 construction manual (V1.0.0)."""
+    """2027 V1.1.0 technical specifications, retaining the V1.0.0 armor inspection."""
     ground_armor = dict(count=4, normal_to_up_deg=75, axis_alignment_tolerance_deg=5, xy_center_offset_max_m=.05,
                         lower_edge_height_max_m=.4, lower_edge_height_difference_max_m=.1, rigid_mount_test_force_n=60,
                         rigid_mount_deflection_max_deg=2.5, bumper_required=True, module='small',
@@ -30,36 +30,56 @@ def construction_2027(source):
     return dict(source=source,
         envelope=dict(
             heavy=dict(mass_including_battery_and_referee_kg=36, mass_with_launcher_module_kg=41, battery_wh=300, voltage_v=30,
-                       stowed_m=[.6, .6, .6], stowed_excludes_launcher_module=True, extended_m=[1.2, 1.2, 1.1],
+                       stowed_m=[.6, .6, .6], stowed_excludes_launcher_module=True, extended_states=['unfitted', 'fitted'], extended_m=[1.2, 1.2, 1.1],
                        extended_alternative=dict(front_min_m=[-.9, -.9, 0], front_max_m=[0, .9, 1.25],
-                                                 rear_min_m=[0, -.9, 0], rear_max_m=[.9, .9, 1.25], pages=[27, 28]),
+                                                 rear_min_m=[0, -.9, 0], rear_max_m=[.9, .9, 1.25], x_axis="one horizontal direction of travel, unchanged for reverse test", pages=[29, 30]),
                        launcher='modular_42mm', must_grip_energy_units=True,
-                       launcher_module=dict(mass_kg=6, stowed_m=[.4, .4, .4], voltage_v=140, no_battery=True, capacitance_max_mf=80, pages=[29]),
+                       launcher_module=dict(mass_kg=6, stowed_m=[.4, .4, .4], voltage_v=140, no_battery=True, capacitance_max_mf=80,
+                                            isolation_checks=['before_docking', 'after_docking'],
+                                            contacts=['referee', 'custom'], sealed_connector_exemption='S149', pages=[31, 80, 81]),
                        referee=['small_armor_x4', 'video_transmitter', 'field_interaction', 'positioning', 'main_controller', 'power_management', 'light_bar'],
-                       pages=[26, 27, 28, 29]),
+                       pages=[28, 29, 30, 31]),
             infantry=dict(mass_including_battery_and_referee_kg=28, referee_kg=3.25, battery_wh=300, voltage_v=30,
                           stowed_m=[.6, .6, .6], extended_m=[.8, .8, .8], launcher='one_17mm',
                           referee=['small_armor_x4', 'speed_17mm', 'video_transmitter', 'field_interaction', 'positioning',
-                                   'main_controller', 'power_management', 'light_bar', 'uv_charger', 'supercap_manager'], pages=[29, 30]),
+                                   'main_controller', 'power_management', 'light_bar', 'uv_charger', 'supercap_manager'], pages=[31, 32]),
             sentry=dict(mass_including_battery_and_referee_kg=28, referee_kg=3.25, battery_wh=300, voltage_v=30,
                         stowed_m=[.6, .6, .6], extended_m=[.8, .8, .8], launcher='one_17mm', remote_controllers=1,
                         referee=['small_armor_x4', 'speed_17mm', 'field_interaction', 'positioning', 'main_controller',
-                                 'power_management', 'light_bar', 'uv_charger', 'supercap_manager', 'video_transmitter'], pages=[30, 31]),
+                                 'power_management', 'light_bar', 'uv_charger', 'supercap_manager', 'video_transmitter'], pages=[32, 33]),
             aerial=dict(drone_count_max=4, drone_mass_max_kg=.249, drone_size_formula_m='y=(0.3225-x)/0.001225 mm for x in [0.15,0.249]; 141 mm below 0.15 kg',
                         drone_battery_wh=4, drone_voltage_v=30, drone_launcher='none', guard_hole_max_m=.017, hover_min_s=10,
                         nav_light_leds=7, nav_light_circle_max_m=.024, emergency_stop_rc=True,
+                        nav_light=dict(led='XL-3528SURUBC', drive='continuous_dc', upward_tilt_max_deg=10,
+                                       mount='center of highest body surface in normal hover, excluding motors, mounts and propellers'),
                         hangar=dict(battery_wh=300, voltage_v=30, stowed_m=[.3, .3, .2], extended_m=[.6, .3, .4], capacity=4,
-                                    referee=['main_controller', 'power_management', 'video_transmitter']), pages=[31, 32, 33, 34, 35])),
+                                    launch_angle_max_deg=15, empty_inspection=True, connector_counted_once=True,
+                                    controller_ir_target_m=[.15, .15], controller_orientation='S113',
+                                    referee=['main_controller', 'power_management', 'video_transmitter']), pages=[34, 35, 36, 37, 38]),
+            dart=dict(extended_m=[.25, .25, .15], axes='figure 2-5', trigger_on_dart_only=True,
+                      rack_extended_m=[1., .6, 1.], rack_all_states=True, pages=[39, 40, 41]),
+            radar=dict(mains_max_w=750, rated_power_limit_w=None, pages=[44])),
+        communications=dict(near_field=dict(allowed=['drone_in_own_hangar', 'dart_on_own_rack', 'launcher_on_heavy'],
+                                            range_exclusive_m=.1, pairing_required=True, power_before_pairing=False),
+                            visible_light=dict(allowed=['drone', 'hangar'], illuminance_max_lx=300, distance_m=.04,
+                                               drone_indicator_team_color=True),
+                            no_interference_ghz=[[.432,.434],[2.3,2.55],[3.75,4.75],[5,7.5],[57.24,63.72]], pages=[15,16,37]),
+        modules=dict(speed=dict(magnetic_error_max_deg=6, magnetic_exclusion_diameter_m=.05, tilt_max_deg=5),
+                     positioning=dict(level_during_transform=True, transmitter_spacing_m=.15, measure='closest edges', clear_cone_deg=145),
+                     temporary_tunnel_exemptions=['S143','S147','S156','S157'],
+                     temporary_tunnel_occlusion=['main_controller','video_transmitter','light_bar'], pages=[48,79,80,88,89]),
         energy=dict(electric_ground_drive=True, supercap_allowed=['heavy', 'infantry', 'sentry'], supercap_groups_max=1,
                     supercap_nominal_max_j=2000, supercap_measured_max_j=2200, other_chassis_capacitance_max_f=.01,
-                    batteries=dict(ground='DJI or regular dry cells only', aerial='DJI, dry cells or regular lithium'), pages=[10, 11]),
+                    batteries=dict(ground='DJI or regular dry cells only', aerial='DJI, dry cells or regular lithium',
+                              hangar='DJI, dry cells or regular lithium'),
+                    voltage_measurement='actual supply across supply and return, energy storage or drive', pages=[11, 28]),
         armor=ground_armor,
         weapon=dict(friction_or_compressed_air=True, gas_acceleration_max_m=.2, min_17mm_hardware_rate_hz=10, min_17mm_test_speed_mps=20,
                     stable_burst=dict(shots_17mm=10, shots_42mm=5), speed_module_required=True, one_launcher_per_robot=True, pages=[17, 19]),
         appearance=dict(gloss_max_gs=30, edge_radius_min_m_below_400mm=.01, protected_wiring=True, no_sharp_edges=True,
                         armor_unmodified=True, team_color_areas_max=4, pages=[15, 16]),
         safety=dict(rotor_full_enclosure=True, guard_hole_max_m=.017, drop_test_m=.5, auto_stop_on_signal_loss=True, pages=[33]),
-        not_checked=['gloss', 'edge radii', 'EMI', 'drop tests', 'rigid-mount force tests', 'referee wiring'])
+        not_checked=['gloss', 'edge radii', 'EMI', 'drop tests', 'rigid-mount force tests', 'referee wiring', 'electrical isolation', 'irradiance', 'radio power'])
 
 
 def _fits(size, limit):
@@ -125,7 +145,7 @@ def add_builtin_construction_inspections(designs):
 
 
 def extended_envelope_2027(design, limit, size=None):
-    """Accept S68 requirement 1, or both fixed-origin inspections in requirement 2.
+    """Accept S71 requirement 1, or both fixed-origin inspections in requirement 2.
 
     Requirement 2 uses two directional inspections: negative-X/lateral extension
     against the front edge, and positive-X/lateral extension against the rear edge.
@@ -314,7 +334,7 @@ def check_2026(design, limits):
 def check_2027(design, limits):
     role = design['role']
     env = limits['envelope']
-    if role not in env:
+    if role not in ('heavy', 'infantry', 'sentry', 'aerial') or role not in env:
         why = {'hero': ('2027赛季英雄与工程合并为重装机器人，英雄型号不能出场', '2027 merges hero and engineer into the heavy robot; hero models cannot enter'),
                'engineer': ('2027赛季英雄与工程合并为重装机器人，工程型号缺少模块化42mm发射机构接口', '2027 merges hero and engineer; engineer models lack the modular 42 mm launcher')}.get(role, ('2027赛季没有此机器人兵种', 'Unknown robot role for 2027'))
         return [_issue('role', *why)]
@@ -338,6 +358,11 @@ def check_2027(design, limits):
         if drone.get('guard_hole_m', 1) >= a['guard_hole_max_m']:
             issues.append(_issue('guard', '桨保孔径须小于17mm', 'Rotor guard openings must be under 17 mm'))
         h = a['hangar']
+        for data, field, maximum, label in [
+                (design, 'launch_angle_deg', h['launch_angle_max_deg'], '机库初始动力方向'),
+                (drone, 'nav_light_tilt_deg', a['nav_light']['upward_tilt_max_deg'], '悬停姿态航行灯朝向')]:
+            if field in data and (not _number(data[field]) or not 0 <= data[field] <= maximum):
+                issues.append(_issue(field, f'{label}与竖直向上夹角须在{maximum}°以内', f'{field} must be within {maximum} degrees from vertical'))
         if not _fits(design['stowed_m'], h['stowed_m']) or not _fits(design['extended_m'], h['extended_m']) or design['battery_wh'] > h['battery_wh']:
             issues.append(_issue('hangar', '机库尺寸或电池超出限制', 'Hangar size or battery exceeds the limit'))
         if not _number(design.get('voltage_v')) or not 0 < design['voltage_v'] <= h['voltage_v']:
@@ -359,6 +384,14 @@ def check_2027(design, limits):
         issues.append(_issue('supercap', '超级电容超过2000J', 'Supercapacitor exceeds 2000 J'))
     launcher = launcher_of(design)
     if role == 'heavy':
+        # Legacy designs declare one maximum over all reachable states. New
+        # inspections may supply separate bounds for each module configuration.
+        if 'extended_states' in design:
+            states = design['extended_states']
+            if not isinstance(states, dict) or not all(
+                    _vector(states.get(state), 3) and all(v > 0 for v in states[state])
+                    and extended_envelope_2027(design, limit, states[state]) for state in limit['extended_states']):
+                issues.append(_issue('envelope', '重装须分别通过未装和已装发射机构的伸展检录', 'Check both fitted and unfitted heavy envelopes'))
         module = limit['launcher_module']
         if launcher != 'modular_42mm':
             issues.append(_issue('launcher', '重装机器人须使用可在工作台安装的模块化42mm发射机构', 'The heavy robot needs a modular 42 mm launcher fitted at the workbench'))

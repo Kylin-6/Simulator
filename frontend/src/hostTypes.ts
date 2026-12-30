@@ -2,7 +2,7 @@ import type {Drone,Role,TeamId} from './types';
 
 export type Seat={team:TeamId;slot:number;role:Role;model:string;name:string|null;left:boolean;ready:boolean;loaded:boolean;disconnected:boolean};
 export type LeagueModules={main_offline:boolean;armor_offline:number;supercap_offline:boolean;speed_offline:boolean;launcher_loss_percent:number};
-export type Unit={rmul?:{modules:LeagueModules};id:string;team:TeamId;slot:number;role:Role;hp:number;max_hp:number;level:number;experience:number;
+export type Unit={offline_at?:number;speed_offline?:boolean;launcher_loss_percent?:number;emergency_until?:number;rmul?:{modules:LeagueModules};id:string;team:TeamId;slot:number;role:Role;hp:number;max_hp:number;level:number;experience:number;
   ammo:number;heat:number;max_heat:number;cooling_rate:number;buffer_energy_j:number;alive:boolean;weak:boolean;
   red_card:boolean;yellow_cards:number;powered:boolean;fpv_blocked_until:number;power_cutoff_until:number;
   invulnerable_until:number;kills:number;damage:number;drones?:Drone['state'][]};

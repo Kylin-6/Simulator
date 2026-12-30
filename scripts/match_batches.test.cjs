@@ -15,6 +15,48 @@ const {inHandsetView,batchMobileHardware,batchCoreMetal,batchStationUnits,batchD
 deps['./collisionFlashes']=load('collisionFlashes.ts');
 deps['./runeLights']=load('runeLights.ts');
 const {batchRuneLamps}=load('runeDisplay.ts');
+test('UW01 cables follow independent mounts in one draw and retain their vertex colours',()=>{
+  const scene=new T.Scene(),lens=new T.Frustum().setFromProjectionMatrix(new T.PerspectiveCamera(80,1,.1,30).projectionMatrix);
+  const parts=Array.from({length:3},(_,i)=>{
+    const g=new T.PlaneGeometry(.2,.2);
+    g.setAttribute('color',new T.BufferAttribute(new Float32Array(g.attributes.position.count*3).fill(.25*(i+1)),3));
+    const cable=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,metalness:.24,roughness:.56}));
+    cable.name='UW01Cable';
+    const joint=new T.Group();
+    joint.add(cable);joint.position.set(i,0,-5);scene.add(joint);
+    return cable;
+  });
+  const restore=batchMobileHardware(scene,lens,new Set());
+  scene.updateMatrixWorld();
+  const batch=scene.getObjectByName('MobileHardware');
+  assert.equal(batch.geometry.drawRange.count,18);
+  assert.deepEqual(parts.map((_,i)=>batch.geometry.attributes.color.getX(4*i)),[.25,.5,.75]);
+  parts[0].parent.position.x=30;scene.updateMatrixWorld();
+  assert.equal(batch.geometry.drawRange.count,12);
+  restore();
+  assert.ok(parts.every(m=>m.layers.mask===1));
+});
+test('UW01 mount keeps single-material cylinder caps and follows its pivot without merging multi-material parts',()=>{
+  const scene=new T.Scene(),arm=new T.Group(),lens=new T.Frustum();
+  arm.position.z=-4;scene.add(arm);
+  lens.setFromProjectionMatrix(new T.PerspectiveCamera(80,1,.1,30).projectionMatrix);
+  const pins=Array.from({length:4},(_,i)=>{
+    const material=new T.MeshStandardMaterial({color:0x706680});
+    const pin=new T.Mesh(new T.CylinderGeometry(.03,.03,.08,20),i===3?[material,material,material]:material);
+    assert.ok(pin.geometry.groups.length>1);
+    pin.userData.uw01Mount=true;
+    pin.position.x=i*.1;arm.add(pin);return pin;
+  });
+  const restore=batchMobileHardware(scene,lens,new Set(),true);
+  scene.updateMatrixWorld();
+  const batch=scene.getObjectByName('MobileHardware');
+  assert.equal(batch.geometry.drawRange.count,pins[0].geometry.index.count*3);
+  assert.equal(pins[3].layers.mask,1);
+  arm.rotation.z=.4;arm.position.x=.5;scene.updateMatrixWorld();
+  for(let i=0;i<3;i++)assert.deepEqual([...batch.poses.slice(i*16,i*16+16)],pins[i].matrixWorld.elements.map(Math.fround));
+  restore();
+  assert.ok(pins.every(pin=>pin.layers.mask===1));
+});
 test('phone hardware shares a draw but tracks each mount, light, visibility and restoration',()=>{
   const scene=new T.Scene(),rig=new T.Group(),camera=new T.PerspectiveCamera(80,1,.1,30);
   scene.add(rig);
@@ -301,7 +343,7 @@ test('floor batch preserves the measured UV atlas and all triangles',async()=>{
 });
 
 test('each aircraft keeps four separately rotating blades with one draw',async()=>{
-  for(const file of ['drone-2761-spec2027.glb','drone-2762-spec2027.glb','drone-2763-spec2027.glb']){
+  for(const file of ['drone-2761-spec2027.glb','drone-2764-spec2027.glb']){
     const root=await model(file,s=>deps['./robotFinish'].finishRobot(s,'/assets/'+file,batchFlyingBody));
     const rotors=[0,1,2,3].map(i=>root.getObjectByName('Rotor_'+i));
     const restore=batchDroneRotors(root,rotors),batch=root.getObjectByName('RotorBatch');
@@ -349,6 +391,45 @@ test('plate instances follow their own mounts and keep live LED materials and vi
   assert.equal(batch.count,4);
   restore();
   assert.ok(!batch.parent&&lamps.every(lamp=>lamp.layers.mask===root.layers.mask));
+});
+
+test('stationary plate slots skip matrix work and follow visibility swaps and motion',()=>{
+  const root=new T.Group(),shape=new T.BoxGeometry(.01,.04,.12),light=new T.MeshStandardMaterial();
+  const lamps=[1,2,3].map(x=>{
+    const lamp=new T.Mesh(shape,light);
+    lamp.name='SideArmorLamps';lamp.position.x=x;root.add(lamp);
+    return lamp;
+  });
+  const restore=batchSidePlates(root),batch=root.getObjectByName('PlateBatch');
+  const update=()=>{
+    root.updateMatrixWorld(true);
+    const visible=lamps.filter(l=>l.visible);
+    assert.equal(batch.count,visible.length);
+    const inverse=batch.matrixWorld.clone().invert();
+    visible.forEach((lamp,i)=>{
+      const expected=new T.Matrix4().multiplyMatrices(inverse,lamp.matrixWorld);
+      assert.deepEqual([...batch.instanceMatrix.array.slice(i*16,i*16+16)],expected.elements.map(Math.fround));
+    });
+  };
+  lamps[0].visible=false;
+  update();
+  let inversions=0,products=0;
+  batch.inverse.invert=function(){inversions++;return T.Matrix4.prototype.invert.call(this);};
+  batch.relative.multiplyMatrices=function(a,b){products++;return T.Matrix4.prototype.multiplyMatrices.call(this,a,b);};
+  update();
+  assert.equal(products,0);
+  lamps[2].position.x+=.00001;update();
+  assert.equal(products,1);
+  lamps[0].visible=true;lamps[1].visible=false;update();
+  assert.equal(products,2);
+  assert.equal(inversions,0);
+  root.rotation.y=.32;update();
+  assert.equal(inversions,1);
+  lamps[1].visible=true;update();
+  products=0;update();
+  assert.equal(products,0);
+  assert.equal(inversions,1);
+  restore();
 });
 
 test('a mobile plate batch follows the driving lens without hiding referee lamps from lighting',()=>{
@@ -424,6 +505,7 @@ test('shared plate streams keep separate instance bindings across detail changes
 });
 
 test('balance contacts use the posed CAD vertices before and after batching',async()=>{
+  deps['./allianceSuspension']=load('allianceSuspension.ts');
   deps['./robotRig']=load('robotRig.ts');
   const {terrainHeight}=deps['./terrain']=load('terrain.ts');
   const {bindSupports,contactAngle}=load('balanceFall.ts','\nexport {bindSupports,contactAngle};');
@@ -721,6 +803,59 @@ test('a slow frame shows the muzzle flash once and uploads only active particle 
   assert.equal(sparks.geometry.instanceCount,2);
   sparks.commit();
   assert.equal(sparks.geometry.instanceCount,0);
+});
+
+test('worker vertices match the original pool under load, delayed jobs, pauses and a replay seek',()=>{
+  for(const id of ['./types','./terrain','./ricochets','./world'])deps[id]={};
+  deps['./player/options']={options:{effects:'high'}};
+  const {SpritePool}=load('effects.tsx','\nexport {SpritePool};');
+  const {advanceSprites,transfers}=deps['./spriteVertices']=load('spriteVertices.ts');
+  const {SpriteRenderer}=load('spriteRenderer.ts');
+  let job,terminated=false;
+  const worker={
+    postMessage(data,transfer){
+      assert.equal(job,undefined,'no second job while a frame is in flight');
+      job=structuredClone(data,{transfer});
+    },
+    terminate(){terminated=true;},
+    reply(){
+      if(!job)return;
+      advanceSprites(job);
+      worker.onmessage({data:structuredClone(job,{transfer:transfers(job)})});
+      job=undefined;
+    }
+  };
+  const renderer=new SpriteRenderer(worker,24,32);
+  const make=()=>[new SpritePool(24,1),new SpritePool(32,0)];
+  let original=make(),actual=make();
+  for(let i=0;i<90;i++){
+    if(i===30){
+      renderer.clear();
+      original=make();actual=make();
+    }
+    if(i===65)worker.onerror({preventDefault(){}});
+    if(i%7!==1)worker.reply();
+    const dt=[.006,.012,.05,0,.008][i%5];
+    for(const pair of [original,actual]){
+      pair[0].write(new T.Vector3(i,2,3),.1,[1,0,0],[1,0,0],0,.5);
+      if(i===30)continue;
+      for(const pool of pair)for(let k=0;k<(i%4?3:22);k++){
+        pool.add({p:new T.Vector3(i,.32,-k),v:new T.Vector3(.4,k*.24,.1),life:.01+k*.013,
+          drag:k*.03,g:-.9,seed:.7,s0:.2,s1:.7,fadeIn:k%2?.12:0,c0:[1,.6,.2],c1:[.1,.2,.3]});
+      }
+    }
+    const page=renderer.draw(dt,actual[0].items,actual[1].items);
+    actual[0].append(page.glow);actual[1].append(page.smoke);
+    for(let j=0;j<2;j++){
+      original[j].step(dt);
+      const data=pool=>{
+        pool.commit();
+        return [...pool.geometry.attributes.position.data.array.slice(0,pool.geometry.drawRange.count*9)];
+      };
+      assert.deepEqual(data(actual[j]),data(original[j]),'frame '+i+', pool '+j);
+    }
+  }
+  assert.ok(terminated&&renderer.stats.used>0&&renderer.stats.late>0);
 });
 
 test('lit handset hardware keeps receivers separate and retains offscreen shadow casters',()=>{

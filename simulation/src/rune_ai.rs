@@ -15,6 +15,7 @@ struct Plan {
     preparing: Option<f64>,
     requested: Option<f64>,
     blocked: Option<(usize, f64)>,
+    blocked_station: Option<([f64; 2], f64)>,
 }
 
 const HOLD_S: f64 = 2.;
@@ -99,6 +100,9 @@ impl Plan {
         if let Some(i) = self.operator {
             if starting && now - self.dispatched > 20. {
                 self.blocked = Some((i, now + 12.));
+                // A replacement often picked the exact same obstructed lane.
+                // Prefer another reachable station for one dispatch window.
+                self.blocked_station = Some((self.goal, now + 20.));
                 self.operator = None;
             }
         }
@@ -125,9 +129,12 @@ impl Plan {
                 && (self.operator == Some(i) || r.grounded && r.transform_progress <= 1e-8)
         };
         if !self.operator.is_some_and(ready) {
+            let blocked = self.blocked_station
+                .filter(|(_, until)| now < *until)
+                .map(|(point, _)| point);
             let choice = (0..e.robots.len())
                 .filter(|&i| ready(i))
-                .filter_map(|i| choose_station(e, &e.robots[i]).map(|(cost, goal)| (cost, i, goal)))
+                .filter_map(|i| choose_station(e, &e.robots[i], blocked).map(|(cost, goal)| (cost, i, goal)))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             self.operator = choice.map(|(_, i, goal)| {
                 self.goal = goal;
@@ -191,15 +198,11 @@ impl Plan {
             }
         } else {
             let points = e.rune_target_points(team);
-            let eye = Engine::eye(r);
             let arm = state
                 .lit
                 .iter()
                 .copied()
-                .filter(|&k| {
-                    e.point_in_camera(r, points[k])
-                        && e.physics.as_ref().unwrap().visible_point(i, eye, points[k])
-                })
+                .filter(|&k| e.pilot_rune_visible(&r.id, k))
                 .min_by(|&a, &b| points[a][2].total_cmp(&points[b][2]));
             if let Some(arm) = arm {
                 let deadline = if state.pair_deadline > 0. {
@@ -234,7 +237,7 @@ fn muzzle_speed(e: &Engine, r: &Robot) -> f64 {
         .unwrap_or(e.specs[&r.role].projectile_speed)
 }
 
-fn choose_station(e: &Engine, r: &Robot) -> Option<(f64, [f64; 2])> {
+fn choose_station(e: &Engine, r: &Robot, blocked: Option<[f64; 2]>) -> Option<(f64, [f64; 2])> {
     let on_highland = e.court.terrain.iter().any(|t| {
         matches!(t.id.as_str(), "central_highland" | "central_highland_south") && contains(r.x, r.y, t)
     });
@@ -258,7 +261,8 @@ fn choose_station(e: &Engine, r: &Robot) -> Option<(f64, [f64; 2])> {
                 return None;
             }
             let travel = dist(r.x, r.y, x, y);
-            let cost = travel + if r.role == "sentry" { 0. } else { 4. };
+            let retry = if blocked == Some([x, y]) { 12. } else { 0. };
+            let cost = travel + retry + if r.role == "sentry" { 0. } else { 4. };
             Some((cost, [x, y]))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -332,6 +336,16 @@ mod tests {
         .unwrap();
         e.advance(&json!({"player_drive":true,"player_field":true}));
         e
+    }
+
+    #[test]
+    fn a_stalled_rune_approach_prefers_another_station() {
+        let e = game();
+        let r = e.robots.iter().find(|r| r.id == "red-7").unwrap();
+        let (_, first) = choose_station(&e, r, None).unwrap();
+        assert_eq!(first, station(&e, "red", TRAPEZOID));
+        let (_, retry) = choose_station(&e, r, Some(first)).unwrap();
+        assert_ne!(retry, first);
     }
 
     #[test]
@@ -414,7 +428,7 @@ mod tests {
                 probe.x = x;
                 probe.y = y;
                 let (_, [x, y]) =
-                    choose_station(&e, &probe).unwrap_or_else(|| panic!("no reachable station for {model}"));
+                    choose_station(&e, &probe, None).unwrap_or_else(|| panic!("no reachable station for {model}"));
                 poses[&r.id] = json!({"x":x,"y":y,"ammo":50});
             }
             println!("{model} {poses}");

@@ -8,6 +8,9 @@ export function sideAngles(side:number,g?:HangarGimbal){
   const pose=side===(g?.side??0)?g:g?.views?.[side];
   return {pan:(side===1?0:-.55)+(pose?.yaw??0),pitch:pose?.pitch??-.17};
 }
+export function mastAngles(g?:HangarGimbal){
+  return {pan:g?.yaw??0,pitch:g?.pitch??-.17};
+}
 export function cycleSide(g:HangarGimbal,step:number){
   const old=g.side??0;
   g.views??=[];
@@ -98,6 +101,7 @@ export class CommandView{
   private bearings=new Map<string,number>();
   private last=0;
   private objects=new Map<string,THREE.Object3D>();
+  private flashLevels=new Map<THREE.PointLight,number>();
   private object(scene:THREE.Scene,name:string){
     const current=this.objects.get(name);
     if(current?.parent)return current;
@@ -108,11 +112,24 @@ export class CommandView{
   private top=new THREE.OrthographicCamera(-1,1,1,-1,.1,160);
 
   draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,w:number,h:number,gimbal?:HangarGimbal){
+    const now=performance.now();
+    // All exposures see one physics instant. Only prepare the scene when
+    // a feed really captures, before any contact body or map mask is hidden.
+    const auto=scene.matrixWorldAutoUpdate;
+    try{
+      gimbal?.dartCamera?.draw(gl,scene,frame,hangar,now,()=>{
+        if(!scene.matrixWorldAutoUpdate)return;
+        scene.updateMatrixWorld();
+        scene.matrixWorldAutoUpdate=false;
+      });
+      this.drawStation(gl,scene,frame,hangar,w,h,now,gimbal);
+    }finally{
+      scene.matrixWorldAutoUpdate=auto;
+    }
+  }
+  private drawStation(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,w:number,h:number,now:number,gimbal?:HangarGimbal){
     const mode=gimbal?.mode??'hangar';
     const map=mode==='map',wall=mode==='wall'&&!fleetDown(hangar);
-    // Sample before the map masks enemy bodies and before the main view clears the buffer.
-    const now=performance.now();
-    gimbal?.dartCamera?.draw(gl,scene,frame,hangar,now);
     const darts=frame.darts?.[hangar.team];
     const station=mode==='launcher'&&darts&&darts.phase!=='disabled'&&!hangar.red_card
       ?this.object(scene,'DartStation_'+hangar.team):undefined;
@@ -142,7 +159,7 @@ export class CommandView{
     }
     const video=map||(mode==='deck'&&frame.court.hangars?.[hangar.team])?null:(this.video??=createVideo(gl));
     if(video){
-      const source=hangar.team+':'+(wall?'wall':gimbal?.side??0);
+      const source=hangar.team+':'+(wall?'wall':hangar.model_slot===2764?'mast':gimbal?.side??0);
       const period=1000/(wall?DRONE.fps:GIMBAL.fps);
       // Keep the sampling clock in phase across uneven display refreshes. A
       // camera cut always gets a new exposure, even inside the current period.
@@ -158,13 +175,26 @@ export class CommandView{
       if(obj?.visible){obj.visible=false;hidden.push(obj);}
     };
     if(map){
-      hide('command-effects');
+      // Removing the flash lights changes NUM_POINT_LIGHTS and recompiles
+      // every lit material on the first map cut. Keep the light slots, but
+      // reveal neither the particle positions nor the light from a hit.
+      const effects=this.object(scene,'command-effects');
+      if(effects)for(const child of effects.children){
+        if(!child.visible)continue;
+        if(child instanceof THREE.PointLight){
+          this.flashLevels.set(child,child.intensity);
+          child.intensity=0;
+        }else{
+          child.visible=false;
+          hidden.push(child);
+        }
+      }
       for(const r of frame.robots)if(r.team!==hangar.team){
         hide('robot:'+r.id);
         r.drones?.forEach(d=>hide(d.id));
       }
     }
-    if(!map&&!wall&&mode!=='deck')hide('Gimbal-'+hangar.team+'-'+(gimbal?.side??0));
+    if(!map&&!wall&&mode!=='deck'&&hangar.model_slot!==2764)hide('Gimbal-'+hangar.team+'-'+(gimbal?.side??0));
     const previous=video?gl.getRenderTarget():null;
     try{
       if(video){
@@ -183,6 +213,10 @@ export class CommandView{
     }finally{
       if(video)gl.setRenderTarget(previous);
       for(const obj of hidden)obj.visible=true;
+      if(map){
+        for(const [flash,level] of this.flashLevels)flash.intensity=level;
+        this.flashLevels.clear();
+      }
     }
     video?.show(w,h,wall);
   }
@@ -211,7 +245,9 @@ export class CommandView{
         (d.state==='docked'&&d.flight_phase==='dispatch'&&(d.phase_until??0)-frame.time<1)||
         d.flight_phase==='align'||(d.flight_phase==='descend'&&d.z>d.dock[2]+.05));
       this.deckWide=THREE.MathUtils.damp(this.deckWide,wide?1:0,wide?4:2.5,dt);
-      const scale=Math.max(1,1.3*h/w)*(1+.56*this.deckWide);
+      const scale=hangar.model_slot===2764
+        ?Math.max(1,1.5*h/w)*(1.45+2.1*this.deckWide)
+        :Math.max(1,1.3*h/w)*(1+.56*this.deckWide);
       const azimuth=bay.yaw+.32;
       cam.position.set(x+.36*scale*Math.cos(azimuth),bay.z+.18+.42*scale,z+.36*scale*Math.sin(azimuth));
       cam.lookAt(x,bay.z+.166+.175*this.deckWide,z);
@@ -222,12 +258,15 @@ export class CommandView{
     }
     if(!wall){
       const eye=this.lens,side=gimbal?.side??0;
-      // The lens is on the fixed outer edge of each side. Pan and tilt rotate
-      // the optical axis without ever orbiting the camera through the housing.
-      const mount=bay?bay.yaw+(side-1)*Math.PI/2:(hangar.team==='red'?0:Math.PI);
-      const {pan,pitch}=bay?sideAngles(side,gimbal):{pan:gimbal?.yaw??0,pitch:gimbal?.pitch??-.24};
+      const mast=hangar.model_slot===2764;
+      const mount=bay?bay.yaw+(mast?0:(side-1)*Math.PI/2):(hangar.team==='red'?0:Math.PI);
+      const {pan,pitch}=mast?mastAngles(gimbal):bay?sideAngles(side,gimbal):{pan:gimbal?.yaw??0,pitch:gimbal?.pitch??-.24};
       if(bay){
-        eye.position.set(bay.x-frame.court.width/2+.208*Math.cos(mount),bay.z+.156,
+        // Keep the deployed optical centre while the folding mast is parked.
+        if(mast){
+          eye.position.set(bay.x-frame.court.width/2-.0095*Math.cos(bay.yaw),bay.z+.287,
+            bay.y-frame.court.height/2-.0095*Math.sin(bay.yaw));
+        }else eye.position.set(bay.x-frame.court.width/2+.208*Math.cos(mount),bay.z+.156,
           bay.y-frame.court.height/2+.208*Math.sin(mount));
       }else{
         eye.position.set(hangar.x-frame.court.width/2,Math.max(...hangar.drones!.map(d=>d.dock[2]))+hangar.radius,

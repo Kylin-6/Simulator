@@ -100,7 +100,7 @@ export default function HostWatch({match,onExit,thresholds}:{match:string;onExit
       <select aria-label="观战目标" value={selected} onChange={e=>setFocus(e.target.value)}>
         {frame?.robots.map(r=><option key={r.id} value={r.id}>{teamTitle(r.team)} {r.slot} 号{roleTitle(r)}</option>)}
       </select>
-      {air&&<select aria-label="机库云台" value={side} onChange={e=>{
+      {air&&fpv.model_slot!==2764&&<select aria-label="机库云台" value={side} onChange={e=>{
         const next=Number(e.target.value);gimbal.current.side=next;setSide(next);
       }}>{sideNames.map((label,i)=><option key={label} value={i}>{label}</option>)}</select>}
       <small role="status">{ended||(!online?'正在连接战场':ready?'实况画面':'正在加载场地')}</small>

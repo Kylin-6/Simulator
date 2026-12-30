@@ -34,6 +34,26 @@ function triangleBounds(t,box){
 }
 const tree=g=>g.boundsTree??=new MeshBVH(g,{maxLeafTris:5})
 const boxA=new T.Box3(),boxB=new T.Box3()
+// At a horizontal face a triangle can touch its plane at just one vertex.
+// An intersection of the extended planes can lie well outside both triangles.
+// Only override a zero if a separating axis proves the projections disjoint.
+function verifiedDistance(a,b){
+  const d=a.distanceToTriangle(b)
+  if(d!==0)return d
+  const axis=new T.Vector3(),line=new T.Line3()
+  for(const t of [a,b])for(const [i,j] of [['a','b'],['b','c'],['c','a']]){
+    axis.set(t[i].z-t[j].z,0,t[j].x-t[i].x).normalize()
+    const p=[a.a,a.b,a.c].map(v=>v.dot(axis)),q=[b.a,b.b,b.c].map(v=>v.dot(axis))
+    if(Math.max(...p)+1e-6>=Math.min(...q)&&Math.max(...q)+1e-6>=Math.min(...p))continue
+    let min=Infinity
+    for(const [face,edges] of [[a,b],[b,a]])for(const [start,end] of [['a','b'],['b','c'],['c','a']]){
+      line.set(edges[start],edges[end])
+      min=Math.min(min,face.closestPointToSegment(line))
+    }
+    return min
+  }
+  return 0
+}
 // Work in a common frame so scaled rollers also have world-space distances.
 // Reject a subtree when its box is already farther than the best mesh pair.
 function distance(a,b,best){
@@ -51,7 +71,7 @@ function distance(a,b,best){
           triangleBounds(tb,boxB)
           const lower=separationSq(boxA,boxB)
           if(lower>=best*best)return false
-          const d=ta.distanceToTriangle(tb)
+          const d=verifiedDistance(ta,tb)
           assert(d*d+1e-6>=lower,'Triangle distance below box lower bound')
           best=Math.min(best,d)
           return best===0
@@ -82,7 +102,8 @@ function disjoint(left,right,label){
     if(!a.box.intersectsBox(b.box))continue
     const transform=a.matrixWorld.clone().invert().multiply(b.matrixWorld)
     tree(b.geometry)
-    assert(!tree(a.geometry).intersectsGeometry(b.geometry,transform),label)
+    if(tree(a.geometry).intersectsGeometry(b.geometry,transform))
+      assert(distance(a,b,.001)>0,label)
   }
 }
 
@@ -107,7 +128,14 @@ for(const m of vehicles.filter(m=>m.slot===2737||m.slot===2738)){
   for(let j=60;j>=0;j--){
     pose(j/60);all.forEach(update)
     const top=Math.max(...armour.map(o=>o.box.max.y))
-    assert(Math.abs(cover[0].box.max.y-top)<4,m.key+' turntable to armour height')
+    if(swing.length){
+      // Part 120 has its upper face 13 mm above the lower shaft. All four
+      // armour mounts now clear the computer case at both ends of its travel.
+      const pivot=arm.getWorldPosition(new T.Vector3()).y
+      assert(Math.abs(cover[0].box.max.y-pivot-13)<.001,'mecanum plate to lower pivot')
+      assert(Math.abs(cover[0].box.max.y-top-6.27607)<.001,'mecanum plate to side armour')
+      assert(Math.abs(head.getWorldPosition(new T.Vector3()).y-pivot-(j===60?34.5:99.5))<.001||j>0&&j<60)
+    }else assert(Math.abs(cover[0].box.max.y-top)<4,m.key+' turntable to armour height')
     minimum(record,'head/base',j,gun,fixed)
     minimum(record,'head/cover',j,gun,cover)
     minimum(record,'head/body',j,gun,body)

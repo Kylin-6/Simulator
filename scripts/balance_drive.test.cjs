@@ -133,3 +133,79 @@ test('305 TB48 stays behind both rear guards and the 4310 flange follows yaw on 
   }
  }
 })
+
+for(const file of ['balance','balance-three','robot-2771-spec2027','robot-2771-three']){
+  test(file+' has a closed 4310 belt, aligned flanges and independent yaw',async()=>{
+    const {bindBalanceDrive}=require('../frontend/src/balancePitch.ts')
+    const {MeshBVH}=require('three-mesh-bvh')
+    const bytes=readFileSync('frontend/public/assets/rm27/'+file+'.glb')
+    const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
+    const get=n=>scene.getObjectByName(n),yaw=get('Turret'),belt=get('BalanceYawBelt')
+    const input=get('BalanceYawInput'),output=get('BalanceYawOutput'),drive=bindBalanceDrive(scene)
+    assert.equal(input.parent,get('Chassis'))
+    assert.equal(belt.parent,input.parent)
+    assert.equal(output.parent,yaw)
+    assert.equal(input.position.x,-.065)
+    assert.equal(input.position.y,yaw.position.y)
+    assert.equal(belt.position.y,yaw.position.y)
+    const {position,uv}=belt.geometry.attributes
+    assert.equal(uv.getX(0),0)
+    assert.equal(uv.getX(uv.count-1),60)
+    for(let i=0;i<position.count;i++){
+      const x=position.getX(i),r=Math.hypot(x-Math.min(0,Math.max(-.065,x)),position.getZ(i))
+      assert.ok(r>=.02655&&r<.0285)
+      assert.ok(Math.abs(position.getY(i)-.3535)<.003)
+    }
+    const mount=get('DoglegYawMount')
+    if(file.startsWith('robot-2771')){
+      assert.equal(mount.parent,input.parent)
+      assert.equal(mount.position.y,yaw.position.y)
+      const g=mount.geometry
+      const {color,position:p}=g.attributes
+      let carbon=0,motor=0
+      for(let i=0;i<p.count;i++){
+        if(color.array[4*i+3]===102*256+79){
+          carbon++
+          assert.ok(p.getY(i)>.33249&&p.getY(i)<.33851)
+        }
+        if(p.getY(i)<.32&&Math.abs(p.getX(i)+.065)<.029)motor++
+      }
+      assert.ok(carbon>300&&motor>100)
+    }
+    const fixed=new MeshBVH(belt.geometry.clone())
+    const links=[input,output,get('BalanceNeck'),mount].filter(Boolean).map(m=>[m,new MeshBVH(m.geometry.clone())])
+    for(let i=0;i<=36;i++){
+      yaw.rotation.y=i*Math.PI/18
+      drive(.2)
+      scene.updateMatrixWorld(true)
+      assert.equal(input.rotation.y,yaw.rotation.y)
+      assert.ok(Math.abs(belt.material.map.offset.x-(yaw.rotation.y*34/(2*Math.PI))%1)<1e-7)
+      for(const [m,bvh] of links){
+        if(i&&m===mount)continue
+        const transform=belt.matrixWorld.clone().invert().multiply(m.matrixWorld)
+        assert.equal(fixed.bvhcast(bvh,transform,{intersectsTriangles:(a,b)=>a.intersectsTriangle(b)}),false,m.name)
+      }
+    }
+  },30000)
+}
+
+test('2771 reuses the 305 shaft and neck meshes without moving its pitch pivot',async()=>{
+ const {read}=await import('./glb_io.mjs')
+ const load=name=>read(readFileSync('frontend/public/assets/rm27/'+name+'.glb'))
+ const streams=({node,doc,data},name)=>{
+  const [part]=doc.meshes[node(name).mesh].primitives
+  return [part.indices,...Object.values(part.attributes)].map(i=>data[doc.accessors[i].bufferView])
+ }
+ for(const [balance,dog] of [['balance','robot-2771-spec2027'],['balance-three','robot-2771-three']]){
+  const original=load(balance),mounted=load(dog)
+  for(const part of ['BalanceYawInput','BalanceYawOutput','BalanceNeck','BalanceYawBelt']){
+   const src=streams(original,part),dst=streams(mounted,part)
+   assert.equal(src.length,dst.length)
+   src.forEach((b,i)=>assert.ok(b.equals(dst[i]),part))
+  }
+  assert.ok(Math.abs(mounted.node('Turret').translation[1]+.0447128527775)<1e-10)
+  for(const [i,coordinate] of original.node('GunPitch').translation.entries()){
+   assert.ok(Math.abs(mounted.node('GunPitch').translation[i]-coordinate)<1e-10)
+  }
+ }
+})

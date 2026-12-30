@@ -2,7 +2,7 @@ import * as T from 'three';
 import rack from './uw01Rack.json';
 import cad from './uw01Cad.json';
 
-// The old NJUST cap and the dual-arm mast mock-up are embedded in mixed
+// The dual-arm mast mock-up is embedded in mixed
 // material batches. Keep the rails, wiring, screws and the machined mast foot.
 function removeMock(parent:T.Object3D,name:string,vertices:number,start:number,end:number){
   const mesh=parent.getObjectByName(name);
@@ -47,47 +47,37 @@ function housing(data=cad,paint=[0x414655,0x292d38,0x171820]){
 function bar(parent:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,paint=0x555969){
   const part=new T.Mesh(new T.BoxGeometry(w*.001,h*.001,d*.001),
     new T.MeshStandardMaterial({color:paint,roughness:.48,metalness:.42}));
+  part.userData.uw01Mount=true;
   part.position.set(x*.001,y*.001,z*.001);
   parent.add(part);
 }
 
 function originMount(link:T.Object3D,node:T.Mesh){
-  // The user-marked side plate is next to VT03. Carry the receiver aft.
-  // Twin 2.5 mm carbon webs. Alternating windows leave a continuous truss.
-  const web=new T.Shape();
-  web.moveTo(-.185,.025);web.lineTo(-.175,.021);web.lineTo(-.039,.012);
-  web.lineTo(-.028,.019);web.lineTo(-.028,.045);web.lineTo(-.042,.050);
-  web.lineTo(-.178,.041);web.lineTo(-.185,.037);web.closePath();
-  for(let i=0;i<6;i++){
-    const x=-.043-i*.021,h=.013-i*.0014,s=i%2?1:-1;
-    const window=new T.Path();
-    window.moveTo(x-.010,.031-s*h);window.lineTo(x+.010,.031-s*h);
-    window.lineTo(x,.031+s*h);window.closePath();web.holes.push(window);
-  }
+  // ORIGIN rear bulkhead, centred between the two banks of vents.
   const carbon=new T.MeshStandardMaterial({name:'Carbon',color:0x292b32,roughness:.61});
+  const web=new T.Shape();
+  web.moveTo(-.174,.017);web.lineTo(-.211,.026);web.lineTo(-.218,.031);
+  web.lineTo(-.218,.038);web.lineTo(-.174,.046);web.closePath();
+  const slot=new T.Path();
+  slot.moveTo(-.182,.024);slot.lineTo(-.206,.032);slot.lineTo(-.182,.039);
+  slot.closePath();web.holes.push(slot);
   const panel=new T.ExtrudeGeometry(web,{depth:.0025,bevelEnabled:false});
-  for(const z of [-.121,-.0995]){
+  bar(link,-175,31,0,4,32,31,0x282b34);
+  for(const z of [-.012,.0095]){
     const side=new T.Mesh(panel,carbon);
     side.name='UW01CarbonWeb';
     side.position.z=z;
     link.add(side);
   }
-  bar(link,-40,31,-65,27,36,4,0x282b34);
-  for(const [x,y,front] of [[-39,21,true],[-39,41,true],[-104,32,false],[-181,33,false]] as const){
-    const spacer=new T.Mesh(new T.CylinderGeometry(.0035,.0035,front ? .059 : .026,12),
-      new T.MeshStandardMaterial({color:0x645489,roughness:.4,metalness:.5}));
-    spacer.position.set(x*.001,y*.001,front?-.093:-.109);
+  for(const x of [-181,-211]){
+    const spacer=new T.Mesh(new T.CylinderGeometry(.0035,.0035,.027,12),
+      new T.MeshStandardMaterial({color:0x9296a3,roughness:.4,metalness:.5}));
+    spacer.position.set(x*.001,.033,0);
     spacer.rotation.x=Math.PI/2;link.add(spacer);
-    for(const z of [-123,-95]){
-      const head=new T.Mesh(new T.CylinderGeometry(.003,.003,.003,6),
-        new T.MeshStandardMaterial({color:0x9296a3,metalness:.65}));
-      head.rotation.x=Math.PI/2;head.position.set(x*.001,y*.001,z*.001);
-      link.add(head);
-    }
   }
   const pivot=new T.Group();
   pivot.name='UW01Level';
-  pivot.position.set(-.181,.033,-.109);
+  pivot.position.set(-.211,.033,0);
   link.add(pivot);
   bar(pivot,0,5,0,10,8,10);
   bar(pivot,0,9,0,49,3,48,0x303240);
@@ -97,8 +87,6 @@ function originMount(link:T.Object3D,node:T.Mesh){
 
 type Seat={link:string,at:[number,number,number],angle:number,via:[number,number,number][]};
 const sideSeats:Record<string,Seat>={
-  '/assets/rm27/Taurus3.glb':{link:'AftBay',at:[-160,30,240],angle:-90,via:[[-143,34,186],[-143,24,216]]},
-  '/assets/rm27/Taurus7.glb':{link:'AftBay',at:[-235,30,144],angle:180,via:[[-166,34,131],[-199,24,131]]},
   '/assets/rm27/A234.glb':{link:'Turret',at:[-182,114.8,-231],angle:90,via:[[-146,110,-183],[-182,110,-190]]},
   '/assets/rm27/TDT.glb':{link:'RearBay',at:[-189,76,275],angle:-90,via:[[-170,89,202],[-170,70,237]]}
 };
@@ -135,12 +123,14 @@ function plate(link:T.Object3D,outline:number[][],holes:number[][][],z:number,de
   for(const hole of holes)shape.holes.push(new T.Path(loop(hole)));
   const g=new T.ExtrudeGeometry(shape,{depth:depth*.001,bevelEnabled:true,bevelThickness:.00035,bevelSize:.0004,bevelSegments:1});
   const part=new T.Mesh(g,material);
+  part.userData.uw01Mount=true;
   part.position.z=z*.001;link.add(part);
 }
 
 function journal(link:T.Object3D,x:number,y:number,z:number,depth:number,r:number,paint:number){
   const pin=new T.Mesh(new T.CylinderGeometry(r*.001,r*.001,depth*.001,20),
     new T.MeshStandardMaterial({color:paint,metalness:.52,roughness:.38}));
+  pin.userData.uw01Mount=true;
   pin.position.set(x*.001,y*.001,z*.001);pin.rotation.x=Math.PI/2;link.add(pin);
 }
 
@@ -201,6 +191,18 @@ function legMount(link:T.Object3D,node:T.Mesh){
 }
 
 export function installUW01(root:T.Object3D,url:string){
+  const carrier=root.getObjectByName('NjustUwb')??root.getObjectByName('UwbTray')??root.getObjectByName('AftBay');
+  if(carrier?.userData.uw01Seat){
+    if(!carrier.getObjectByName('UW01')){
+      const [x,y,z,a]=carrier.userData.uw01Seat;
+      const module=housing();
+      module.name='UW01';
+      module.position.set(x*.001,y*.001,z*.001);
+      module.rotation.y=a;
+      carrier.add(module);
+    }
+    return root;
+  }
   const seat=sideSeats[url];
   const njust=url==='/assets/rm27/NJUST.glb';
   const origin=url==='/assets/rm27/ORIGIN.glb',dream=url==='/assets/rm27/DreamChaser7.glb';
@@ -218,15 +220,6 @@ export function installUW01(root:T.Object3D,url:string){
   if(origin){originMount(link,node);return root;}
   if(dream){dreamMount(link,node);return root;}
   if(njust){
-    removeMock(link,'mesh_169',126,24,68);
-    removeMock(link,'mesh_171',270,228,284);
-    // Move the original pair from 44 mm to 38 mm centres under the 4 mm tray.
-    const screws=link.getObjectByName('mesh_172');
-    if(!(screws instanceof T.Mesh)||screws.geometry.attributes.position.count!==68)
-      throw Error('UW01 fasteners changed');
-    const g=screws.geometry.clone(),p=g.attributes.position;
-    for(let i=0;i<p.count;i++)p.setXY(i,p.getX(i)+(p.getX(i)<-.216 ? .003 : -.003),p.getY(i)-.006);
-    g.computeBoundingBox();g.computeBoundingSphere();screws.geometry=g;
     // The taller production case must clear the folded roof envelope.
     link.position.set(-.011,-.010,0);
     node.position.set(-.216,.067,-.119);

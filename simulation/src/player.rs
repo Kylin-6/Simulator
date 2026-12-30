@@ -387,6 +387,7 @@ impl Room {
         }
         let duration = if self.league { RMUL_SECONDS } else { 420 };
         let series = q.get("rmul_series").filter(|_| self.league && !self.lan);
+        let detailed_mechanisms = q["detailed_mechanisms"] == true;
         let mut e = Engine::new_for_round(
             42,
             duration as f64,
@@ -395,7 +396,7 @@ impl Room {
             None,
             true,
             series,
-        )?;
+        )?.with_player_mechanisms(detailed_mechanisms);
         let mut sentry = json!({});
         for p in &self.players {
             if rules()["roles"][p.slot()] == "aerial" {
@@ -423,6 +424,7 @@ impl Room {
         let init = e.dynamic_snapshot();
         let meta = json!({"season":"2027","map":self.map(),"match_id":self.id,"dt":0.05,"seed":42,"duration":duration,"api_version":3,"engine":"rust","rules":e.rules_profile(),"teams":teams,"player_terrain":true,"lineups":deployments,"skins":skins,"driver":driver,"engine_hash":init["engine_hash"],"rules_hash":init["rules_hash"],"sentry_modes":sentry});
         let mut meta = meta;
+        meta["detailed_mechanisms"] = json!(detailed_mechanisms);
         if let Some(s) = series { meta["rmul_series"] = s.clone(); }
         let credentials = json!({"ok":true,"match_id":self.id,"player_id":user.token});
         self.log.clear();
@@ -775,6 +777,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                         log = None
                     }
                 }
+                scheduler.set_marked(destinations.keys());
                 if let Err(err) = scheduler.wait(&e, workers) {
                     error = Some(err)
                 }
@@ -1045,7 +1048,7 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
             if room.players.iter().any(|p| !p.ready) {
                 return Err("请等待所有玩家准备".into());
             }
-            room.begin(app, &V::Null)?;
+            room.begin(app, &json!({"detailed_mechanisms":q["detailed_mechanisms"] == true}))?;
         }
         _ => return Err("仅房主可以开始比赛".into()),
     }

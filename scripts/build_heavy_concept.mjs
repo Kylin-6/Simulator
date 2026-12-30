@@ -1,3 +1,4 @@
+import {rollPlate} from './roll_plate.mjs';
 import {displayMesh} from './display_mesh.mjs';
 import {withReader} from './bake_fi02.mjs';
 import {fitWheels} from './drive_wheels.mjs'
@@ -126,7 +127,8 @@ function emit(parent,material,parts){
   const source=mergeVertices(mergeGeometries(parts),1e-6);
   const indices=Uint32Array.from(source.index.array);
   // Preserve the circular outlines seen end-on and during wheel rotation.
-  const tolerance=(parent===detector||p.rotors.includes(parent)) ? .0001 : .0007;
+  const tolerance=(parent===p.roll||parent===p.forearm) ? .00002 :
+    (parent===detector||p.rotors.includes(parent)) ? .0001 : .0007;
   const [simple]=MeshoptSimplifier.simplify(indices,source.attributes.position.array,3,
     Math.max(3,Math.floor(indices.length/30)*3),tolerance,['ErrorAbsolute']);
   if(!simple.length)return;
@@ -146,6 +148,7 @@ function emit(parent,material,parts){
 globalThis.FileReader=class{
   async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend();}
 };
+nodes.get(p.roll).add(rollPlate());
 const glb=await new GLTFExporter().parseAsync(nodes.get(robot.group),{binary:true,trs:true});
 console.log({joints:nodes.size,triangles,bytes:glb.byteLength});
 const asset='/assets/robot-heavy-concept.glb';

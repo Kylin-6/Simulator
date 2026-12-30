@@ -135,7 +135,7 @@ pub(crate) struct Darts {
     target: Target,
     switchable: bool,
     blocked: [f64; 2],
-    pub(super) zone_off: [f64; 2],
+    base_disabled_until: f64,
     blind_until: f64,
     pause_until: f64,
     paused_rune: f64,
@@ -190,7 +190,7 @@ impl Darts {
             (self.start + OPEN + WINDOW - now).max(0.)
         }
     }
-    fn detector(&self, now: f64) -> (f64, bool) {
+    pub(crate) fn detector(&self, now: f64) -> (f64, bool) {
         if self.used == 0
             || now >= self.start + OPEN + WINDOW
             || matches!(self.target, Target::Fixed | Target::Outpost)
@@ -487,7 +487,7 @@ impl Engine {
                 "remaining":4-d.fired,"hits":d.hits,"target":d.target,"can_switch":d.switchable && phase=="open",
                 "window":d.window(now),"blocked_until":d.blocked[(d.target==Target::Outpost) as usize],
                 "offset":offset,"settled":settled,"flights":flights,"spent":spent,"blind_until":d.blind_until,
-                "pause_until":d.pause_until,"base_disabled_until":d.zone_off[0],"outpost_disabled_until":d.zone_off[1]});
+                "pause_until":d.pause_until,"base_disabled_until":d.base_disabled_until,"outpost_disabled_until":0.0});
         }
         result
     }
@@ -670,7 +670,7 @@ impl Engine {
             d.reposition(now, random);
         }
         let victim = self.darts.get_mut(enemy).unwrap();
-        victim.zone_off[out as usize] = now + 30.;
+        if !out { victim.base_disabled_until = now + 30.; }
         victim.blind_until = victim.blind_until.max(now) + blind;
         if target == Target::RandomFixed {
             victim.pause_until = victim.blind_until;
@@ -752,14 +752,9 @@ impl Engine {
         }
         (taken, blind)
     }
-    pub(super) fn dart_zone_enabled(&self, z: &Zone) -> bool {
-        if !matches!(z.kind.as_str(), "base" | "outpost") {
-            return true;
-        }
-        z.owner
-            .as_ref()
-            .and_then(|o| self.darts.get(o))
-            .is_none_or(|d| d.zone_off[(z.kind == "outpost") as usize] <= self.time())
+    // §5.7.3 suspends only the original owner's base benefits, not RFID activation.
+    pub(super) fn base_buffs_enabled(&self, team: &str) -> bool {
+        self.darts.get(team).is_none_or(|d| d.base_disabled_until <= self.time())
     }
     pub(super) fn rune_enabled(&self, team: &str) -> bool {
         let r = &self.runes[team];
@@ -1133,13 +1128,8 @@ mod tests {
         m.advance_darts();
         assert_eq!(m.outposts["blue"].hp, hp - 1000.);
         assert_eq!(m.darts["red"].hits, 1);
-        assert!(!m.dart_zone_enabled(
-            m.court
-                .zones
-                .iter()
-                .find(|z| z.kind == "outpost" && z.owner.as_deref() == Some("blue"))
-                .unwrap()
-        ));
+        assert!(m.base_buffs_enabled("blue"));
+        assert_eq!(m.darts["blue"].base_disabled_until, 0.);
         launch(&mut m, 40.);
         launch(&mut m, 43.);
         assert!(m.dart_order("red", "dart_fire", &json!(true)).is_err());
@@ -1176,6 +1166,7 @@ mod tests {
         rune.active_until = 70.;
         m.dart_hit("red", Target::RandomFixed);
         assert_eq!(m.bases["blue"].hp, hp - 300.);
+        assert!(!m.base_buffs_enabled("blue") && m.base_buffs_enabled("red"));
         assert!(!m.rune_enabled("blue") && !m.crossing_enabled(&m.robots[i], false));
         at(&mut m, 48.);
         assert!(m.rune_enabled("blue") && m.crossing_enabled(&m.robots[i], false));
@@ -1189,6 +1180,12 @@ mod tests {
         assert!(!m.robots[i].alive && m.robots[i].respawn_required > 0.);
         assert_eq!(m.darts["blue"].blind_until, 68.);
         assert_eq!(m.bases["blue"].hp, hp - 2350.);
+        assert!(m.teams["red"].attack_damage > 2350.);
+        assert_eq!(m.teams["blue"].attack_damage, 0.);
+        at(&mut m,77.95);
+        assert!(!m.base_buffs_enabled("blue"));
+        at(&mut m,78.);
+        assert!(m.base_buffs_enabled("blue"));
     }
     #[test]
     fn dart_commander_is_idempotent_and_referee_preempts_fire() {

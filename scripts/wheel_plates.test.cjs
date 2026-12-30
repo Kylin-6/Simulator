@@ -36,7 +36,8 @@ function bothPlates(g,marked,vertices){
   }
 }
 
-for(const [url,id] of assets)test('both carbon cheeks and original wheel hardware '+url,async()=>{
+const provincial='/assets/rm27/NJUSTProvincial.glb';
+for(const [url,id] of assets)test((url===provincial?'four original CAD steering tyres ':'both carbon cheeks and original wheel hardware ')+url,async()=>{
   const scene=await load(url);
   const raw=Array.from({length:4},(_,i)=>wheel(scene,url,i).map(m=>m.geometry));
   const template=prepareRobotScene(scene,url,false),robot=cloneForTeam(template,'red');
@@ -44,6 +45,22 @@ for(const [url,id] of assets)test('both carbon cheeks and original wheel hardwar
   for(let i=0;i<4;i++){
     const meshes=wheel(robot,url,i);
     assert.equal(meshes.length,raw[i].length);
+    // provincialCorner loads the original unpainted steering CAD assembly.
+    if(url===provincial){
+      const cad=require('./rm26/allianceSteering.json').wheel_13[0];
+      assert.equal(robot.getObjectByName('Wheel_'+i).userData.cad,cad);
+      assert.equal(meshes.length,1);
+      const g=meshes[0].geometry;
+      assert.equal(g.attributes.position,raw[i][0].attributes.position);
+      assert.equal(g.attributes.normal,raw[i][0].attributes.normal);
+      assert.equal(g.index,raw[i][0].index);
+      assert.equal(g.attributes.color,undefined);
+      g.computeBoundingBox();
+      const {min,max}=g.boundingBox;
+      assert.ok(Math.abs(max.x-min.x-.1097)<.0001 && Math.abs(max.y-min.y-.1097)<.0001);
+      assert.ok(Math.abs(max.z-min.z-.020)<.0001);
+      continue;
+    }
     let changed=0;
     for(const [k,mesh] of meshes.entries()){
       const src=raw[i][k],g=mesh.geometry,old=src.attributes.color.array,c=g.attributes.color.array;

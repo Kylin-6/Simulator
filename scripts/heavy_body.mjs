@@ -1,3 +1,4 @@
+import {gm6020} from './gm6020.mjs'
 import {station} from './m3508_station.mjs';
 import {fixedShoulder} from './heavy_cad.mjs';
 import {feedLengths,feedPoint,H01_BASE,H01_UPPER} from '../frontend/src/heavyFeed.ts';
@@ -423,15 +424,27 @@ function redrawArm(p,joints){
     box(g,finish(0xe4ab38),-.001,0,.0049,.003,.010,.0008);
   }
   flange(p.forearm);
-  disk(p.forearm,edge,.048,0,0,.043,.064,'x');
-  for(const s of [-1,1])box(p.forearm,carbon,.046,.000,s*.054,.06,.048,.012);
+  // The interactive source has two concentric proxy discs at X=-25 mm.
+  const [hub,band]=p.roll.children;
+  if(hub.geometry.attributes.position.count!==6144||band.geometry.attributes.position.count!==539)
+    throw Error('HeavyConcept roll hub changed');
+  p.roll.remove(hub,band);
+  collar(p.forearm,edge,.0272,.043,.0278,.0224,'x');
+  for(const s of [-1,1])box(p.forearm,carbon,.0272,0,s*.054,.0224,.048,.012);
   // Relieve only the top of the rear disc to clear the optical axis.
   // Retain the full width over both side plates and the lower arc.
   const rear=new T.Shape(),cut=Math.asin(.043/.067);
   rear.absarc(0,0,.067,PI-cut,2*PI+cut,false);rear.closePath();
+  const pilot=new T.Path();
+  pilot.absarc(0,0,.0111,0,2*PI,true);
+  rear.holes.push(pilot);
   mesh(p.forearm,new T.ExtrudeGeometry(rear,{depth:.011,curveSegments:12,bevelEnabled:false})
-    .rotateY(PI/2),carbon,.0655,0,0);
-  disk(p.forearm,blue,.084,0,0,.045,.015,'x');
+    .rotateY(PI/2),carbon,.0384,0,0);
+  // Output face X=91.4 mm, flush against HCRollPlate. The pilot
+  // projects through its central relief while the cap follows roll.
+  const fixed=group(p.forearm,.0704,0,0),rotating=group(p.roll,-.0196,0,0);
+  fixed.rotation.z=rotating.rotation.z=-PI/2;
+  gm6020(fixed,rotating,{black,edge,steel},.001);
 }
 
 function jaws(p){

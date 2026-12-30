@@ -12,7 +12,6 @@ export function clipPose(index,name,time){
   const t=time,d=data[index].duration
   return {fold:ease((t-.8)/d)-ease((t-4.2)/d),spin:roll(index,clamp(t-2.1,0,2)*.7,0,0,1)}
  }
- if(name==='Sight')return {sight:1-smooth(time/.7)+smooth((time-1.2)/.7)}
  return {special:time}
 }
 // Signed travel in the rolling plane. Omni axles point radially towards each corner.
@@ -76,7 +75,7 @@ export class Trial{
  constructor(rig,drive=false){
   this.rig=rig;this.i=rig.info.index;this.drive=drive
   Object.assign(this,{x:0,z:0,heading:0,v:0,side:0,omega:0,clock:0,started:false,complete:false,auto:false,blocked:'',flash:0,
-   fold:0,target:0,yaw:0,pitch:0,sight:1,sightGoal:1,special:0,spin:[0,0,0,0],cycling:false,phase:0})
+   fold:0,target:0,yaw:0,pitch:0,special:0,spin:[0,0,0,0],cycling:false,phase:0})
   this.apply()
  }
  apply(){
@@ -109,16 +108,16 @@ export class Trial{
   const c=course
   if(this.auto)this.target=this.x>.24&&this.x<3.13?1:0
   if(this.drive&&(this.started||keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||this.auto)){this.clock+=dt;this.started=true}
-  const old=[this.fold,this.yaw,this.pitch,this.sight,this.heading,this.special]
+  const old=[this.fold,this.yaw,this.pitch,this.heading,this.special]
   const dir=(a,b)=>Number(!!keys[a])-Number(!!keys[b])
   if(this.special>0&&(this.special+=dt)>=specials[this.i])this.special=0
   this.fold=approach(this.fold,this.target,dt/data[this.i].duration)
-  this.sight=approach(this.sight,this.sightGoal,dt/.72)
   if(this.target||this.special){
    this.yaw=approach(this.yaw,0,dt*3.7);this.pitch=approach(this.pitch,0,dt*2)
   }else{
    this.yaw=clamp(this.yaw+dir('ArrowLeft','ArrowRight')*dt*1.8,-PI,PI)
-   this.pitch=clamp(this.pitch+dir('ArrowUp','ArrowDown')*dt*.72,-12*deg,24*deg)
+   const limits=this.rig.info.pitchLimits??[-12*deg,24*deg]
+   this.pitch=clamp(this.pitch+dir('ArrowUp','ArrowDown')*dt*.72,...limits)
   }
   if(!this.drive){this.apply();return}
   const turn=this.auto?0:(this.i?dir('KeyQ','KeyR'):dir('KeyA','KeyD')+dir('KeyQ','KeyR'))
@@ -131,7 +130,7 @@ export class Trial{
   this.apply()
   const result=contact(this.x,this.z,this.box)
   if(result){
-   ;[this.fold,this.yaw,this.pitch,this.sight,this.heading,this.special]=old
+   ;[this.fold,this.yaw,this.pitch,this.heading,this.special]=old
    this.omega=0;da=0;this.apply();this.warn(result==='height'?'retreat':result)
   }
   const ca=cos(this.heading),sa=sin(this.heading)
@@ -141,7 +140,7 @@ export class Trial{
   if(this.entryBrake&&dx>0&&this.x<c.start&&this.box.top>c.ceiling&&this.x+dx+this.box.front>c.start){
    dx=0;this.v=0;this.warn(result==='height'?'retreat':this.target?'lower':'height')
   }
-  // When lowering at the lintel, hold longitudinal drive until the sight has swept clear.
+  // When lowering at the lintel, hold longitudinal drive until the head has cleared the lintel.
   if(this.inside&&this.target===1&&this.box.top>c.ceiling&&dx*(c.start+c.end-2*this.x)>0){
    dx=0;this.v=0;this.warn(result==='height'?'retreat':'lower')
   }

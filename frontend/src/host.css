@@ -37,6 +37,9 @@ body{background:radial-gradient(ellipse at 12% 0%,#352062,transparent 55%),#0f09
 .host .url button{min-height:30px;padding:3px 10px}
 .host .phase strong,.host .result strong{font-size:20px;color:white}
 .host .phase b{color:var(--soft)}
+.host-mechanisms{display:grid;gap:4px}
+.host-mechanisms label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.host-mechanisms small{color:#ffbd79}
 .host .sides{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .host .red{--team:#ff737e}
 .host .blue{--team:#70baff}

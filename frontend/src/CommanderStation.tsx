@@ -9,14 +9,20 @@ import {ControlScore} from './ControlScore';
 import {DartMonitor} from './DartMonitor';
 import {dartLoad} from './dartScene';
 import {VideoInterruption,PITCH_SENSITIVITY,YAW_SENSITIVITY} from './pilot';
-import {commandChannels,cycleSide,sideNames,sideAngles,fleetDown,type HangarGimbal,type StationCamera} from './commandView';
+import {commandChannels,cycleSide,sideNames,sideAngles,mastAngles,fleetDown,type HangarGimbal,type StationCamera} from './commandView';
 import {mapRobots} from './MiniMap';
-import {mapPoint,orderReceipt,postOrder} from './sentryOrders';
+import {type Tactic,type FleetOrder,mapPoint,orderReceipt,postOrder} from './sentryOrders';
 import type {Drone,FlightTask,Frame,MatchEvent,Robot} from './types';
 import './commanderStation.css';
 
 const icons={attack:Swords,scout:Eye,intercept:ShieldCheck};
 type Panel='orders'|'sentry'|'dart';
+const tactics=[
+  ['auto','自动','根据敌情分配守点、换防和包夹'],
+  ['guard','固守','增派一车协防己方前哨站'],
+  ['push','抢点','集中步兵争夺敌方前哨站'],
+  ['pincer','包夹','提前分路，夹击同一目标'],
+] as const;
 const modes=[['attack','进攻','分散接近建筑，识别装甲后俯冲撞击'],['scout','侦察','分散巡视敌方半场'],['intercept','反导','提前布防，撞上飞镖有 50% 概率报废']] as const;
 type Props={
   feedback?:Pick<import('./media').SoulAudio,'ui'>;
@@ -27,12 +33,17 @@ type Props={
 const taskLabel=(d:Drone)=>d.state==='disabled'?'停用':modes.find(([mode])=>mode===d.assignment)?.[1]??'待命';
 const states={flying:'飞行中',docked:'在库',down:'坠地',disabled:'损毁'};
 const phases:Record<string,string>={dispatch:'下发',launch:'起飞',position:'定位',wait:'等待',recognize:'识别',recover:'恢复',return:'返航',align:'对准',descend:'下降',charge:'充电'};
-function droneStatus(drone:Drone,now:number){
+function droneStatus(drone:Drone,now:number,model?:number){
   if(drone.state==='disabled')return drone.grounded===false?'失控坠落':'已报废';
   if(drone.state==='docked'&&drone.lift_drop_m!=null){
     if(drone.flight_phase==='queued')return '排队中';
-    if(drone.flight_phase==='dispatch')return drone.lift_drop_m>.0001?'升台中':'待起飞';
-    if(drone.lift_drop_m<.1079)return '收机中';
+    if(model!==2764){
+      if(drone.flight_phase==='dispatch')return drone.lift_drop_m>.0001?'升台中':'待起飞';
+      if(drone.lift_drop_m<.1079)return '收机中';
+    }else{
+    if(drone.flight_phase==='dispatch')return (drone.deck_time??0)<1.8?'展开中':(drone.deck_time??0)<2?'锁止中':drone.lift_drop_m<.09399?'撒放中':'待起飞';
+    if(drone.lift_drop_m<.09399)return (drone.grip??1)<1?'夹紧中':'回拉中';
+    }
   }
   const phase=drone.flight_phase&&phases[drone.flight_phase];
   const left=Math.ceil((drone.phase_until??0)-now);
@@ -105,6 +116,7 @@ function useGimbalPointer(active:boolean){
 
 export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen,feedback}:Props){
   const {team}=hangar;
+  const mast=hangar.model_slot===2764;
   const [panel,setPanel]=useState<Panel|null>(null);
   const [destination,setDestination]=useState<[number,number]>();
   const sentries=frame.robots.filter(r=>r.team===team&&r.role==='sentry');
@@ -143,6 +155,14 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
     gimbal.indicator=heading.current;
     return ()=>{gimbal.indicator=null;};
   },[base,deck,launcher,gimbal,hangar.red_card]);
+  const [tactic,setTactic]=useState<Tactic>(()=>{
+    for(let i=events.length-1;i>=0;i--){
+      const e=events[i];
+      if(e.team===team&&e.type==='commander_applied'&&e.kind==='tactic')
+        return tactics.find(([mode])=>mode===e.mode)?.[0]??'auto';
+    }
+    return 'auto';
+  });
   const [pending,setPending]=useState<{id:string;start:number}>();
   const [error,setError]=useState('');
   const [intercepted,setIntercepted]=useState({until:-1,text:""});
@@ -151,6 +171,10 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
     const receipt=orderReceipt(events,pending.start,pending.id);
     if(receipt){
       setPending(undefined);
+      if(receipt.type==='commander_applied'&&receipt.kind==='tactic'){
+        const applied=tactics.find(([mode])=>mode===receipt.mode);
+        if(applied)setTactic(applied[0]);
+      }
       if(receipt.type==='commander_refused')setError(receipt.reason||'切换失败');
     }
   },[events,frame.tick,pending]);
@@ -169,6 +193,10 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
   async function changeMode(drone_mode:FlightTask){
     if(!canAssign)return;
     const action=unit?{drone_order:{index:unit,mode:drone_mode}}:{drone_mode};
+    return submitOrder(action);
+  }
+  async function submitOrder(action:FleetOrder['action']){
+    if(pending||paused||hangar.red_card)return;
     const id=crypto.getRandomValues(new Uint32Array(4)).join('-');
     setPending({id,start:events.length});setError('');
     try{
@@ -178,10 +206,30 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
       }
     }catch{setPending(undefined);setError('未收到回执，请核对当前行为');}
   }
+  const servoGoal=useRef<{yaw:number;pitch:number;side:number} | null>(null);
+  useLayoutEffect(()=>{
+    servoGoal.current=null;
+    if(paused || camera!=='hangar')return;
+    let last=performance.now(),frameId=0;
+    const step=(now:number)=>{
+      // SG90 Digital at 4.8 V, 60 degrees in 0.1 s on each axis.
+      const travel=Math.PI/3*Math.min(.1,Math.max(0,(now-last)/1000))/.1;
+      last=now;
+      const goal=servoGoal.current;
+      if(goal && goal.side===(gimbal.side??0)){
+        for(const axis of ['yaw','pitch'] as const)
+          gimbal[axis]+=Math.max(-travel,Math.min(travel,goal[axis]-gimbal[axis]));
+      }
+      frameId=requestAnimationFrame(step);
+    };
+    frameId=requestAnimationFrame(step);
+    return ()=>cancelAnimationFrame(frameId);
+  },[gimbal,side,paused,camera]);
   const turn=(x:number,y:number)=>{
-    const home=sideAngles(side).pan;
-    gimbal.yaw= Math.max(-1.38-home,Math.min(1.38-home,gimbal.yaw+x));
-    gimbal.pitch=Math.max(-1.18,Math.min(1.18,gimbal.pitch+y));
+    const home=mast?0:sideAngles(side).pan;
+    const pose=servoGoal.current??gimbal;
+    servoGoal.current={side,yaw:mast?pose.yaw+x:Math.max(-1.38-home,Math.min(1.38-home,pose.yaw+x)),
+      pitch:Math.max(-1.18,Math.min(1.18,pose.pitch+y))};
   };
   const blind=(hangar.fpv_blocked_until??0)-frame.time;
   // Q/E is a continuous camera cycle. Never exit and request pointer lock
@@ -289,13 +337,13 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
       }
       switch(e.code){
         case 'KeyV':if(e.isComposing)return;play(panel?'back':'open');menu();break;
-        case 'KeyQ':play('select');cycleView(-1);break;
-        case 'KeyE':play('select');cycleView(1);break;
+        case 'KeyQ':if(mast)return;play('select');cycleView(-1);break;
+        case 'KeyE':if(mast)return;play('select');cycleView(1);break;
         case 'KeyM':play('select');switchView('map');break;
         case 'KeyH':play('select');switchView('deck');break;
         case 'KeyK':if(!canWatch||e.isComposing)return;play('select');switchView('launcher');break;
-        case 'BracketLeft':if(canLook){play('select');nextSide(-1);}break;
-        case 'BracketRight':if(canLook){play('select');nextSide(1);}break;
+        case 'BracketLeft':if(canLook&&!mast){play('select');nextSide(-1);}break;
+        case 'BracketRight':if(canLook&&!mast){play('select');nextSide(1);}break;
         case 'KeyN':if(!lost)play('select');switchView('wall');break;
         case 'KeyJ':if(sentries.length){play(panel==='sentry'?'back':'open');toggle('sentry');}break;
         case 'KeyI':if(d){play(panel==='dart'?'back':'open');toggle('dart');}break;
@@ -325,11 +373,11 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
     else if(e.button===0&&quick&&document.pointerLockElement===e.currentTarget)activate(e.isTrusted);
   }} onWheel={e=>{
     if(quick&&pointer.locked&&e.deltaY)moveFocus(Math.sign(e.deltaY));
-    else if(canLook&&e.deltaY)nextSide(Math.sign(e.deltaY));
+    else if(canLook&&!mast&&e.deltaY)nextSide(Math.sign(e.deltaY));
   }} className={`command-station ${team} ${base&&!hangar.red_card?'is-hangar':''} ${panel?'has-panel':''}`}>
     {!base&&<div className="command-view-title">
       <strong>{clock(frame.remaining)}</strong>
-      {map?(sentries.length?'战术地图　点击指派哨兵':'战术地图'):touch?'无人机图传':'无人机图传　·　Q / E 切换'}
+      {map?(sentries.length?'战术地图　点击指派哨兵':'战术地图'):touch?'无人机图传':mast?'无人机图传　·　N 返回云台':'无人机图传　·　Q / E 切换'}
       {!hangar.red_card&&<ControlScore frame={frame}/>}
     </div>}
     {!hangar.red_card&&(error||enemy?.flights.length||enemy?.phase==='opening'||intercepted.until>frame.time)?
@@ -362,8 +410,8 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
           {pointer.denied?'点击重试锁定':'左键接管云台　·　右键指挥'}
         </div>}
         {!panel&&<div className="command-channel">
-          <div><b>{deck?'H':'0'+(side+1)}</b>{deck?'机库甲板':sideNames[side]}</div>
-          <small>{deck?'H 返回云台':'Q / E 切换　·　滚轮换侧'}</small>
+          <div><b>{deck?'H':mast?'360°':'0'+(side+1)}</b>{deck?'机库甲板':mast?'云隼云台':sideNames[side]}</div>
+          <small>{deck?'H 返回云台':mast?(touch?'滑动转动云台':'鼠标 / 方向键转动云台'):'Q / E 切换　·　滚轮换侧'}</small>
         </div>}
         {!panel&&!deck&&<aside className="command-shortcuts" aria-label="指挥快捷键">
           <span><kbd>Tab</kbd>按住查看战况</span>
@@ -378,7 +426,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
           const drone=hangar.drones?.find(item=>item.index===index);
           const offline=!drone||drone.state!=='flying'||drone.battery_wh<=0;
           return <div className={offline?'offline':''} key={index}>
-            <b><em>0{index}</em> {drone?droneStatus(drone,frame.time):'未部署'}</b>
+            <b><em>0{index}</em> {drone?droneStatus(drone,frame.time,hangar.model_slot):'未部署'}</b>
             {offline?<span>{drone?.state==='docked'?taskLabel(drone)+' · 在库':'无图传'}</span>:<small>高度 {drone.z.toFixed(1)} m　{Math.hypot(drone.vx,drone.vy,drone.vz).toFixed(1)} m/s　HP {drone.integrity} / {capacity.current}　{drone.battery_wh.toFixed(2)} Wh</small>}
           </div>;
         })}
@@ -386,7 +434,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
     {d&&d.phase!=='disabled'&&!hangar.red_card&&blind<=0&&
       <DartMonitor key={matchId} gimbal={gimbal} team={team} darts={d} events={events} time={frame.time}/>}
     {panel&&<div className="command-dismiss" onClick={close}/>}
-    {touch&&!panel&&<div className="touch-top"><Hold label="战况" code="Tab"/><Hold label="换侧" code="KeyE"/><Hold label="暂停" code="KeyP"/></div>}
+    {touch&&!panel&&<div className="touch-top"><Hold label="战况" code="Tab"/>{mast?(!lost&&<Hold label={wall?"云台":"四分屏"} code="KeyN"/>):<Hold label="换侧" code="KeyE"/>}<Hold label="暂停" code="KeyP"/></div>}
     {!panel&&<button className="command-toggle" onClick={menu} aria-label="指挥菜单" aria-haspopup="dialog">
       <Menu size={16}/><span>指挥</span><kbd>V</kbd>
     </button>}
@@ -399,7 +447,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
         {aircraft.map(d=><button key={d.index} data-command aria-label={d.index+' 号机'} disabled={!available.includes(d)}
           aria-pressed={unit===d.index} onClick={()=>setUnit(d.index)}>0{d.index}<small>{taskLabel(d)}</small></button>)}
       </div>
-      <h3>{unit?unit+' 号机':'全队'}任务<span>{pending?'下发中':selected.some(d=>d.state==='docked')?'按序升台起飞':'空中切换'}</span></h3>
+      <h3>{unit?unit+' 号机':'全队'}任务<span>{pending?'下发中':selected.some(d=>d.state==='docked')?unit?'单机出动':hangar.model_slot===2764?'就绪机同步起飞':'按序升台起飞':'空中切换'}</span></h3>
       <div className="command-fleet" role="group" aria-label="无人机行为">
         {modes.map(([mode,name,description],index)=>{
           const Icon=icons[mode];
@@ -410,6 +458,12 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
       </div>
       <button className="command-recall" data-command disabled={!canAssign||!selected.some(d=>d.assignment&&d.assignment!=='dock')}
         onClick={()=>chooseMode(3)}>召回 / 取消出击<kbd>4</kbd></button>
+      <h3>地面战术<span>{pending?'等待回执':'仅调度 AI 队友'}</span></h3>
+      <div className="command-tactics" role="group" aria-label="地面战术">
+        {tactics.map(([mode,label,title])=><button key={mode} data-command title={title}
+          aria-pressed={tactic===mode} disabled={!!pending||paused||hangar.red_card}
+          onClick={()=>void submitOrder({tactic:mode})}>{label}</button>)}
+      </div>
       <h3>调度与视角</h3>
       <div className="command-list">
         {d&&<button data-command onClick={()=>toggle('dart')}><Rocket/>飞镖控制<span>余 {d.remaining} 枚</span><kbd>I</kbd><ChevronRight/></button>}
@@ -444,7 +498,7 @@ export function GimbalInstruments({frame,hangar,gimbal,side,deck=false,heading,f
             <path d="M20 40V29H31 M65 29H76V40 M20 56V67H31 M65 67H76V56" stroke="white" strokeWidth="1.4"/>
             <path d="M35 48H43 M53 48H61 M48 39V43 M48 53V57" stroke="#ecfff9" strokeWidth="1.5"/>
             <circle cx="48" cy="48" r="1.8" fill="var(--signal)"/>
-            <g ref={heading} transform={'rotate('+(-sideAngles(side,gimbal).pan*180/Math.PI)+' 48 48)'}><path d="M43 12L48 6 53 12Z" fill="var(--signal)"/></g>
+            <g ref={heading} transform={'rotate('+(-(hangar.model_slot===2764?mastAngles(gimbal):sideAngles(side,gimbal)).pan*180/Math.PI)+' 48 48)'}><path d="M43 12L48 6 53 12Z" fill="var(--signal)"/></g>
           </svg>
         </div>}
         <aside className="command-health" aria-label="无人机血量">
@@ -455,7 +509,7 @@ export function GimbalInstruments({frame,hangar,gimbal,side,deck=false,heading,f
             const hp=drone.state!=='disabled'?Math.max(0,drone.integrity):0;
             const fraction=hp/Math.max(.01,maxHP);
             return <div key={index} className={fraction<.3?'low':''}>
-              <b>0{index}</b><small>{taskLabel(drone)}</small><span>{droneStatus(drone,frame.time)}</span>
+              <b>0{index}</b><small>{taskLabel(drone)}</small><span>{droneStatus(drone,frame.time,hangar.model_slot)}</span>
               <i><em style={{width:fraction*100+'%'}}/></i><strong>{hp} / {maxHP}</strong><small>{drone.battery_wh.toFixed(1)} Wh</small>
             </div>;
           })}

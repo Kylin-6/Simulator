@@ -9,9 +9,38 @@ mod rmul2027;
 mod rmul_ai;
 mod rune_aim;
 mod rune_ai;
+pub mod uc_command;
 pub use rune_ai::RunePlanner;
 mod adaptive_armor;
 mod physics;
+pub const DESKTOP_WORKERS: bool = cfg!(all(not(target_arch = "wasm32"),feature = "desktop-mechanisms"));
+#[cfg(all(not(target_arch = "wasm32"),feature = "desktop-mechanisms"))]
+pub fn desktop_pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    POOL.get_or_init(|| {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        let count = if cpus < 4 { 1 } else { (cpus / 2).min(4) };
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(count)
+            .thread_name(|i| format!("match-{i}"))
+            .build()
+            .ok()
+    }).as_ref()
+}
+
+// Each seat reads the same immutable tick. Indexed collection preserves seat
+// order for traffic, commands, combat events and replay verification.
+pub fn match_samples<T: Sync, U: Send>(items: &[T], sample: impl Fn(&T) -> U + Sync + Send) -> Vec<U> {
+    #[cfg(all(not(target_arch = "wasm32"),feature = "desktop-mechanisms"))]
+    if items.len() >= 4 && rayon::current_thread_index().is_none() {
+        use rayon::prelude::*;
+        if let Some(pool) = desktop_pool() {
+            return pool.install(|| items.par_iter().map(sample).collect());
+        }
+    }
+    items.iter().map(sample).collect()
+}
+pub use physics::{h01_muzzle_offset, H01_PIVOT};
 mod swept_bounds;
 mod pickup;
 mod dual_launcher;
@@ -325,6 +354,11 @@ pub struct Robot {
     pub design_name: String,
     pub design_focus: String,
     pub model_asset: String,
+    #[serde(default)] pub chassis_mass_kg:f64,
+    #[serde(default)] pub gimbal_mass_kg:f64,
+    #[serde(default)] pub mechanical_joints:usize,
+    #[serde(default)] pub self_contacts:usize,
+    #[serde(default)] pub peak_flex_m:f64,
     pub mass_kg: f64,
     pub bare_mass_kg: f64,
     pub chassis_size_m: [f64; 3],
@@ -335,6 +369,18 @@ pub struct Robot {
     pub rear_slide_m: Option<f64>,
     pub wheel_loads_n: [f64; 4],
     pub wheel_angular_velocity: [f64; 4],
+    #[serde(default)]
+    pub wheel_work_w: [f64; 4],
+    #[serde(default)]
+    pub wheel_current_a: [f64; 4],
+    #[serde(default="physics::drive_heat::cold")]
+    pub winding_c: [f64;4],
+    #[serde(default)]
+    pub leg_current_a: [f64;4],
+    #[serde(default)]
+    pub gimbal_current_a: [f64; 2],
+    #[serde(skip)]
+    gimbal_velocity: [f64; 2],
     pub grounded: bool,
     pub motor_power_w: f64,
     pub battery_remaining_wh: f64,
@@ -421,11 +467,24 @@ pub struct Robot {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub self_righting: bool,
     /// 2027 heavy robot's modular 42 mm launcher: locked, unlocked, installing, fitted
-    /// (on the robot, waiting for its first detected shot) or installed.
+    /// (mechanically attached, awaiting clearance or a live sensor) or installed.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub launcher: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub launcher_progress: f64,
+    // RMUC table 5-8. Only the referee can report missing hardware or lost packets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub speed_offline: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub launcher_loss_percent: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub masked_42: bool,
+    #[serde(skip)]
+    dead_shots: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emergency_until: Option<f64>,
     /// RMUC 2027 §5.7.2. Mode and confirmation policy are fixed before self-check.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sentry_mode: String,
@@ -662,6 +721,7 @@ pub struct Engine {
     step_base_armor: bool,
     player_pickup_lift: bool,
     collected: BTreeMap<String, Vec<u32>>,
+    uc_tactics: BTreeMap<String, String>,
     commander_requests: std::collections::HashSet<String>,
     referee_recent_events: Vec<Value>,
     specs: BTreeMap<String, Spec>,
@@ -684,6 +744,7 @@ pub struct Engine {
     countdown_ticks: usize,
     micro_time: f64,
     micro_dt: f64,
+    aerial_impacts: Vec<season2027::AerialImpact>,
     /// Rules season: 2026 or 2027.
     pub season: u32,
     /// 2027 control positions (outpost and base position of each team).
@@ -1347,6 +1408,7 @@ impl Engine {
                     design_name: d["name"].as_str().unwrap().into(),
                     design_focus: d["focus"].as_str().unwrap().into(),
                     model_asset: d["asset"].as_str().unwrap().into(),
+                    chassis_mass_kg:0.,gimbal_mass_kg:0.,mechanical_joints:0,self_contacts:0,peak_flex_m:0.,
                     mass_kg: d["mass_kg"].as_f64().unwrap(),
                     bare_mass_kg: d["bare_mass_kg"].as_f64().unwrap(),
                     chassis_size_m: size,
@@ -1360,6 +1422,12 @@ impl Engine {
                     rear_slide_m: None,
                     wheel_loads_n: [0.0; 4],
                     wheel_angular_velocity: [0.0; 4],
+                    wheel_work_w: [0.0; 4],
+                    wheel_current_a: [0.0; 4],
+                    winding_c: physics::drive_heat::cold(),
+                    leg_current_a: [0.;4],
+                    gimbal_current_a: [0.; 2],
+                    gimbal_velocity: [0.; 2],
                     grounded: role != "aerial",
                     motor_power_w: 0.0,
                     battery_remaining_wh: d["battery_wh"].as_f64().unwrap(),
@@ -1400,7 +1468,7 @@ impl Engine {
                     // Apply the simulator's infantry speed ceiling to the configured reference.
                     speed_reference_mps: {
                         let configured = if physics::balance_model(season, deployment.model) {
-                            physics::BALANCE_SPEED
+                            physics::balance_reference(d)
                         } else { d["speed_reference_mps"].as_f64().unwrap() };
                         match rules["speed_limits"]["infantry_mps"].as_f64() {
                             Some(cap) if role == "infantry" => configured.min(cap),
@@ -1443,6 +1511,12 @@ impl Engine {
                     self_righting: false,
                     launcher: if season == 2027 && role == "heavy" { "locked".into() } else { String::new() },
                     launcher_progress: 0.0,
+                    speed_offline: false,
+                    launcher_loss_percent: 0.0,
+                    offline_at: None,
+                    masked_42: false,
+                    dead_shots: 0,
+                    emergency_until: None,
                     sentry_mode: if season == 2027 && role == "sentry" { "automatic".into() } else { String::new() },
                     sentry_manual_confirmation: false,
                     commander_marker: None,
@@ -1588,6 +1662,7 @@ impl Engine {
             step_base_armor: false,
             player_pickup_lift: false,
             collected: BTreeMap::new(),
+            uc_tactics: Default::default(),
             commander_requests: Default::default(),
             referee_recent_events: Vec::new(),
             robot_models,
@@ -1616,6 +1691,7 @@ impl Engine {
             countdown_ticks: 0,
             micro_time: 0.0,
             micro_dt: DT,
+            aerial_impacts: Vec::new(),
             season,
             positions: BTreeMap::new(),
             rune_large_count: BTreeMap::new(),
@@ -1647,13 +1723,28 @@ impl Engine {
         } else {
             engine.update_rulebook_buffs();
         }
+        if season==2027{
+            for r in &mut engine.robots{
+                (r.chassis_mass_kg,r.gimbal_mass_kg)=physics::assembly_mass(r,&conf.robot_designs[&r.design_slot().to_string()]);
+                r.mass_kg=physics::vehicle_kg(r.chassis_mass_kg+r.gimbal_mass_kg);
+            }
+        }
         engine.physics = Some(physics::PhysicsWorld::new(
             &engine.court,
             &engine.robots,
             &conf.robot_designs,
         ));
+        if season == 2027 {
+            engine.physics.as_mut().unwrap().seat_spawn_wheels(&engine.court, &mut engine.robots);
+        }
         if season == 2027 && !league { engine.install_dart_plates(); }
         Ok(engine)
+    }
+    /// Choose once at player match creation, before countdown or drive input.
+    /// The field world, external rig colliders and projectile queries always run.
+    pub fn with_player_mechanisms(mut self, enabled: bool) -> Self {
+        self.physics.as_mut().expect("physics initialized").detailed_mechanisms = enabled;
+        self
     }
     pub fn time(&self) -> f64 {
         (((self.tick as f64 * DT) + self.micro_time) * 1e9).round() / 1e9
@@ -1674,7 +1765,7 @@ impl Engine {
         if self.court.name == RMUL_MAP {
             "rmul-2027-v1.0.0-soul-v1"
         } else if self.season == 2027 {
-            "rmuc-2027-v1.0.0-soul-v1"
+            "rmuc-2027-v1.1.0-soul-v1"
         } else {
             "rmuc-2026-v1.0.0-soul-v3"
         }
@@ -1711,12 +1802,14 @@ impl Engine {
             RULES_HASH.get_or_init(|| format!("{:x}",Sha256::digest(include_bytes!("../../config/rules.json"))))
         };
         let roster = self.roster();
+        let robots = match_samples(&self.robots, |r| json!(r));
         let mut frame = json!({"api_version":3,"engine":"rust","rules":self.rules_profile(),"tick":self.tick,
         "rules_hash":rules_hash,
         "engine_hash":self.engine_hash(),
         "time":self.time(),"dt":DT,"remaining":(self.duration-self.time()).max(0.0),"duration":self.duration,"seed":self.seed,
-        "status":self.status,"winner":self.winner,"reason":self.reason,"robots":self.robots,
+        "status":self.status,"winner":self.winner,"reason":self.reason,"robots":null,
         "bases":self.base_snapshots(),"outposts":self.outpost_snapshots(),"runes":self.rune_snapshots(),"assemblies":self.assembly_snapshots(),"roster":roster,"teams":self.teams,"zones":self.zones,"projectiles":self.projectiles,"events":self.events});
+        frame["robots"] = Value::Array(robots);
         if self.season == 2027 {
             frame["season"] = json!("2027");
             frame["positions"] = self.position_snapshots();
@@ -1925,6 +2018,10 @@ impl Engine {
             self.sim["overheat_vision_range_multiplier"].as_f64().unwrap_or(0.35)
         } else {1.0}
     }
+    fn camera_available(&self, r: &Robot) -> bool {
+        r.alive && !r.main_offline() && !r.deployed && self.time() >= r.fpv_blocked_until
+            && !(self.season == 2027 && r.role == "aerial")
+    }
     fn visible(&self, a: &Robot, b: &Robot) -> bool {
         if dist(a.x, a.y, b.x, b.y) > self.effective_vision(a) {
             return false;
@@ -1959,13 +2056,8 @@ impl Engine {
             .iter()
             .copied()
             .filter(|r| {
-                r.alive
-                    && !r.rmul_offline()
-                    && !r.deployed
-                    && self.time() >= r.fpv_blocked_until
+                self.camera_available(r)
                     && slots.map(|s| s.contains(&r.slot)).unwrap_or(true)
-                    // A 2027 hangar has no camera, and its automatic aerial robots report nothing.
-                    && !(self.season == 2027 && r.role == "aerial")
             })
             .collect();
         // Every robot (either team, alive or wrecked) that an own camera can see, with
@@ -2380,6 +2472,7 @@ impl Engine {
             } else if self.season == 2027 {
                 self.fire_2027(&actions);
                 self.intercept_darts();
+                self.check_air_zones();
                 self.drone_strikes();
                 self.keep_drones_clear_2027();
             } else {

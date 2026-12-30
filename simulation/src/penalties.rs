@@ -17,7 +17,7 @@ impl Engine {
                 let r = &mut self.robots[i];
                 r.overspeed_locked =
                     r.overspeed_permanent_lock || r.overspeed_lock_until > now + 1e-8;
-                r.launcher_fault = r.rmul.as_ref().is_some_and(|s| s.modules.speed_offline || s.modules.main_offline);
+                r.launcher_fault = r.speed_offline || r.main_offline() || r.rmul.as_ref().is_some_and(|s| s.modules.speed_offline || s.modules.main_offline);
                 continue;
             }
             let heavy = r.role == "hero";
@@ -131,7 +131,7 @@ impl Engine {
             json!({"robot":robot,"team":team,"damage":taken,"hp":hp}),
         );
     }
-    fn red_card(&mut self, i: usize, reason: &str) {
+    pub(super) fn red_card(&mut self, i: usize, reason: &str) {
         if self.robots[i].red_card {
             return;
         }
@@ -140,6 +140,8 @@ impl Engine {
         let now = self.time();
         let r = &mut self.robots[i];
         r.red_card = true;
+        r.emergency_until = None;
+        for drone in &mut r.drones { drone.stop_rotors(); }
         r.alive = false;
         r.hp = 0.0;
         r.powered = false;
@@ -222,8 +224,44 @@ impl Engine {
         }
         self.event("yellow_card", json!({"robot":self.robots[i].id,"team":team,
             "reason":reason,"card_count":count,"hp_ratio":ratio,"fpv_blocked_until":self.robots[i].fpv_blocked_until}));
-        if count >= limit {
+        if count >= limit && (rule["yellow_limit_ground_only"] != true || self.robots[i].role != "aerial") {
             self.red_card(i, "yellow_card_limit");
+        }
+    }
+    fn air_ruling(&mut self, i: usize, kind: &str) {
+        let now = self.time();
+        let deadline = self.robots[i].emergency_until;
+        let team = self.robots[i].team.clone();
+        let id = self.robots[i].id.clone();
+        match kind {
+            "air_emergency" => {
+                self.robots[i].emergency_until.get_or_insert(now + n(&self.rules["aerial"], "emergency_stop_s"));
+            }
+            "air_stop" if deadline.is_some_and(|t| now <= t) => {
+                self.robots[i].emergency_until = None;
+                for d in &mut self.robots[i].drones { d.stop_rotors(); }
+            }
+            "air_stop" if deadline.is_none() => self.red_card(i, "R31"),
+            "air_intervention" => self.red_card(i, "R33"),
+            "safety_red" | "air_stop" => self.red_card(i, "R32"),
+            _ => unreachable!(),
+        }
+        self.event(kind, json!({"robot":id,"team":team}));
+    }
+    pub(super) fn settle_equipment_2027(&mut self) {
+        let now = self.time();
+        for i in 0..self.robots.len() {
+            let r = &self.robots[i];
+            if r.red_card { continue; }
+            if r.emergency_until.is_some_and(|t| now > t + 1e-9) {
+                self.air_ruling(i, "safety_red");
+            } else if r.alive && r.offline_at.is_some_and(|t| now > t && (now-t-(now-t).round()).abs()<1e-8) {
+                self.penalty_hp(i, 0.05, 0.);
+                if self.robots[i].hp <= 0. {
+                    self.ground_death_2027(i);
+                    if self.robots[i].role == "heavy" { self.heavy_down(i); }
+                }
+            }
         }
     }
     /// Trusted host commands are separate from every contestant action dictionary.
@@ -337,6 +375,20 @@ impl Engine {
             }
             _ if self.is_rmul() => return Err(invalid),
             _ if self.season != 2027 => return Err(invalid),
+            "core_rotation" if only(&["team"]) => {
+                d.team = team()?;
+                if !self.assembly_active_for(d.team) { return Err("当前没有装配任务"); }
+            }
+            "air_emergency" | "air_stop" | "safety_red" | "air_intervention" if only(&["robot"]) => {
+                let i = target()?;
+                if self.robots[i].role != "aerial" || self.robots[i].red_card { return Err(invalid); }
+                d.robot = Some(i);
+            }
+            "detected_42" if only(&["robot"]) => {
+                let i = target()?;
+                if self.robots[i].role != "heavy" || self.robots[i].launcher != "installed" { return Err(invalid); }
+                d.robot = Some(i);
+            }
             "locator_offline" | "locator_online" | "robot_state" => {
                 let i = target()?;
                 if self.robots[i].role == "aerial" {
@@ -357,6 +409,9 @@ impl Engine {
                         && self.robots[i].role != "infantry"
                     {
                         return Err("只有步兵可以调整等级和经验");
+                    }
+                    if edit.launcher_loss_percent.is_some_and(|v| self.robots[i].role != "heavy" || !(0.0..=100.0).contains(&v)) {
+                        return Err(invalid);
                     }
                     if edit.max_hp == Some(0)
                         || edit.buffer_energy_j.is_some_and(|v| {
@@ -464,6 +519,23 @@ impl Engine {
                     self.event("yellow_both", json!({"reason":reason}));
                 }
                 _ if preview => {}
+                "core_rotation" => {
+                    self.fail_assembly_2027(team, "core_rotation");
+                    self.salvage_core_units(team);
+                }
+                "air_emergency" | "air_stop" | "safety_red" | "air_intervention" => {
+                    self.air_ruling(robot.unwrap(), kind);
+                }
+                "detected_42" => {
+                    let now = self.time();
+                    let r = &mut self.robots[robot.unwrap()];
+                    r.last_shot_time = now;
+                    if !r.alive { r.dead_shots += 1; }
+                    r.masked_42 |= r.ammo == 0 || r.dead_shots >= n(&self.rules["damage"], "heavy_dead_shot_mask_count") as u32;
+                    r.ammo = r.ammo.saturating_sub(1);
+                    let event = json!({"robot":r.id,"masked_42":r.masked_42,"reason":reason});
+                    self.event(kind, event);
+                }
                 "rmul_modules" => {
                     let modules = serde_json::from_value(d.fields.clone()).expect("validated RMUL hardware report");
                     self.set_modules_rmul(robot.unwrap(), modules);
@@ -495,6 +567,25 @@ impl Engine {
                     if self.is_rmul() {
                         self.teams.get_mut(team).unwrap().control = Some(0);
                         if self.tick == 0 { self.tick = (self.duration / DT).round() as u64; }
+                        self.event("forfeit", json!({"team":team,"reason":reason}));
+                        self.finish(Some(other.into()), "forfeit");
+                        continue;
+                    }
+                    if self.season == 2027 {
+                        // §7.1.2 distinguishes pre-match adjudication from an ongoing game.
+                        if self.tick == 0 {
+                            for b in self.bases.values_mut() { b.hp = b.max_hp; }
+                            for r in &mut self.robots {
+                                r.hp = r.max_hp;
+                                r.alive = !r.red_card;
+                            }
+                            for (side, t) in &mut self.teams {
+                                t.control = Some(if side == team { 0 } else { self.rules["penalties"]["pre_match_forfeit_control"].as_u64().unwrap() });
+                                t.attack_damage = 0.;
+                                t.score = 0.;
+                            }
+                            self.tick = (n(&self.rules["match"], "duration_s") / DT).round() as u64;
+                        }
                         self.event("forfeit", json!({"team":team,"reason":reason}));
                         self.finish(Some(other.into()), "forfeit");
                         continue;
@@ -683,6 +774,17 @@ impl Engine {
         }
         let now = self.time();
         let r = &mut self.robots[i];
+        if let Some(value) = v.main_offline {
+            if value {
+                r.offline_at.get_or_insert(now);
+                r.powered = false;
+                r.zone_contacts.clear();
+                r.last_raw_zones.clear();
+            } else { r.offline_at = None; }
+        }
+        if let Some(value) = v.speed_offline { r.speed_offline = value; }
+        if let Some(value) = v.launcher_loss_percent { r.launcher_loss_percent = value; }
+        r.launcher_fault = r.speed_offline || r.main_offline();
         if let Some(ammo) = v.ammo {
             r.ammo = ammo.into();
         }
@@ -702,7 +804,7 @@ impl Engine {
             } else {
                 "permanent_extra_17"
             };
-            r.heat_permanent_lock |= r.heat >= r.max_heat + n(&self.rules["heat"], extra);
+            r.heat_permanent_lock |= r.heat > r.max_heat + n(&self.rules["heat"], extra);
             r.overheated =
                 r.heat_permanent_lock || r.heat > r.max_heat || (r.overheated && r.heat > 0.0);
         }
@@ -752,6 +854,7 @@ impl Engine {
                 json!({"hp":r.hp,"max_hp":r.max_hp,"alive":r.alive,"ammo":r.ammo,
                     "level":r.level,"experience":r.experience,"power_limit":r.power_limit,
                     "heat":r.heat,"max_heat":r.max_heat,"cooling_rate":r.cooling_rate,
+                    "main_offline":r.main_offline(),"speed_offline":r.speed_offline,"launcher_loss_percent":r.launcher_loss_percent,
                     "overheated":r.overheated,"heat_permanent_lock":r.heat_permanent_lock,
                     "buffer_energy_j":r.buffer_energy_j,"weak":r.weak,
                     "fpv_blocked_s":remaining(r.fpv_blocked_until),
@@ -791,6 +894,9 @@ struct TeamEdit {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RobotEdit {
+    main_offline: Option<bool>,
+    speed_offline: Option<bool>,
+    launcher_loss_percent: Option<f64>,
     hp: Option<u16>,
     max_hp: Option<u16>,
     level: Option<u16>,

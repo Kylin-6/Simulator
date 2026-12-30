@@ -34,10 +34,10 @@ const upper=[
 ];
 
 function printMaterial(map:THREE.Texture){
-  if(map.colorSpace!==THREE.SRGBColorSpace||map.anisotropy!==4){
-    map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;map.needsUpdate=true;
+  if(map.colorSpace!==THREE.SRGBColorSpace||map.anisotropy!==8){
+    map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;map.needsUpdate=true;
   }
-  return new THREE.MeshStandardMaterial({map,roughness:.83,metalness:0,
+  return new THREE.MeshStandardMaterial({map,roughness:.29,metalness:0,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
 }
 

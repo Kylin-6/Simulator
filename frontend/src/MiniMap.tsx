@@ -29,12 +29,16 @@ export function mapRobots(frame:Frame,team?:TeamId,ghosts?:GhostBot[]):GhostBot[
   // Keep the old replay and 2026 ghost feed. The 2027 referee supplies the
   // last report or a precise position once the corresponding threshold is met.
   const radar=team&&ghosts?frame.radar?.[team]:undefined;
-  return radar?frame.robots.flatMap<GhostBot>(r=>{
-    if(r.team===team)return [r];
-    if(r.role==='aerial'||!radar.online||radar.sent_off)return [];
+  if(!team)return frame.robots;
+  const bots:GhostBot[]=[];
+  for(const r of frame.robots){
+    if(r.team===team){bots.push(r);continue;}
+    if(!radar||r.role==='aerial'||!radar.online||radar.sent_off)continue;
     const point=radar.tracks[r.id]?.point;
-    return point?[{id:r.id,slot:r.slot,team:r.team,role:r.role,alive:true,x:point[0],y:point[1]}]:[];
-  }):team?[...frame.robots.filter(r=>r.team===team),...(frame.season==='2027'||frame.radar?[]:ghosts||[])]:frame.robots;
+    if(point)bots.push({id:r.id,slot:r.slot,team:r.team,role:r.role,alive:true,x:point[0],y:point[1]});
+  }
+  if(!frame.radar&&frame.season!=='2027'&&ghosts)bots.push(...ghosts);
+  return bots;
 }
 
 const H=225;
@@ -49,11 +53,35 @@ const MapSurface=memo(function MapSurface({court:a}:{court:Frame['court']}){
   </>;
 });
 
+// Snapshot objects change every tick. Only redraw geometry when its projected
+// coordinates, ownership or display state change.
+const Structures=memo(function Structures({team,bx,by,ox,oy,owner,down}:{
+  team:TeamId;bx:number;by:number;ox?:number;oy?:number;owner:TeamId;down:boolean;
+}){
+  const points=[0,1,2,3,4,5].map(k=>`${bx+11*Math.cos(k*Math.PI/3)},${by+11*Math.sin(k*Math.PI/3)}`).join(' ');
+  return <g><polygon points={points} className={`mm-base ${team}`}/>
+    {ox!==undefined&&oy!==undefined&&<rect x={ox-4} y={oy-4} width="8" height="8" className={`mm-outpost ${owner} ${down?'down':''}`}/>}
+  </g>;
+});
+
+const ZonePolygon=memo(function ZonePolygon({court,polygon,tint}:{court:Frame['court'];polygon:number[][];tint:string}){
+  const W=mapWidth(court);
+  return <polygon points={polygon.map(([px,py])=>`${px/court.width*W},${py/court.height*H}`).join(' ')}
+    fill={tint} fillOpacity=".25" stroke={tint} strokeWidth="1.6"/>;
+});
+
+const BotGlyph=memo(function BotGlyph({selected,stroke,slot}:{selected:boolean;stroke?:string;slot:number}){
+  return <><circle r={selected?9:7.5}/>
+    {stroke&&<path d="M-11 -5V-11H-5 M5 -11H11V-5 M11 5V11H5 M-5 11H-11V5" stroke={stroke} strokeWidth="2" fill="none"/>}
+    <text y="3.6" textAnchor="middle">{slot}</text></>;
+});
+
 export function MiniMap({frame,selected,team,ghosts,pin,layered=false}:{frame:Frame;selected:string;team?:TeamId;ghosts?:GhostBot[];pin?:string|null;layered?:boolean}){
   const a=frame.court,W=mapWidth(a),x=(v:number)=>v/a.width*W,y=(v:number)=>v/a.height*H;
   const radar=team&&ghosts?frame.radar?.[team]:undefined;
   const bots=mapRobots(frame,team,ghosts);
-  const status=!isLeague(frame)&&team&&ghosts&&frame.status==='running'&&(radar||frame.season==='2027')?readRadar(frame,team):null;
+  const league=isLeague(frame);
+  const status=!league&&team&&ghosts&&frame.status==='running'&&(radar||frame.season==='2027')?readRadar(frame,team):null;
   const focus=pin&&team?frame.robots.find(r=>r.team!==team&&r.id===pin):undefined;
   const point=focus&&status?.contact(focus.id,focus.slot)?.point;
   // The driver receives moving contacts every snapshot. Keep the measured
@@ -62,13 +90,22 @@ export function MiniMap({frame,selected,team,ghosts,pin,layered=false}:{frame:Fr
   return <>{layered&&<svg className="bc-minimap" viewBox={viewBox} aria-hidden="true"><MapSurface court={a}/></svg>}
     <svg className={layered?'bc-minimap mm-contacts':'bc-minimap'} viewBox={viewBox} aria-label="战术小地图">
     {!layered&&<MapSurface court={a}/>}
-    {isLeague(frame)?a.zones.map(z=>{
+    {league?a.zones.map(z=>{
       if(!z.polygon)return null;
       const tint=leagueZoneTint(z.id,frame.zones[z.id]);
-      return <polygon key={z.id} points={z.polygon.map(([px,py])=>`${x(px)},${y(py)}`).join(' ')}
-        fill={tint} fillOpacity=".25" stroke={tint} strokeWidth="1.6"/>;
-    }):TEAMS.map(t=>{const b=frame.bases[t],o=frame.outposts?.[t];return <g key={t}><polygon points={[0,1,2,3,4,5].map(k=>`${x(b.x)+11*Math.cos(k*Math.PI/3)},${y(b.y)+11*Math.sin(k*Math.PI/3)}`).join(' ')} className={`mm-base ${t}`}/>{o&&<rect x={x(o.x)-4} y={y(o.y)-4} width="8" height="8" className={`mm-outpost ${outpostHolder(frame,t)} ${o.hp<=0?'down':''}`}/>}</g>;})}
-    {bots.filter(r=>r.alive||r.role==='aerial').map(r=><g key={r.id} transform={`translate(${x(r.x)},${y(r.y)})`} className={`mm-bot ${r.team} ${r.id===selected?'sel':''}`}><circle r={r.id===selected?9:7.5}/>{radar?.online&&radar.tracks[r.id]?.marked&&<path d="M-11 -5V-11H-5 M5 -11H11V-5 M11 5V11H5 M-5 11H-11V5" stroke={radar.tracks[r.id].vulnerability?'#ffca57':'#90f6eb'} strokeWidth="2" fill="none"/>}<text y="3.6" textAnchor="middle">{r.slot}</text></g>)}
+      return <ZonePolygon key={z.id} court={a} polygon={z.polygon} tint={tint}/>;
+    }):TEAMS.map(t=>{
+      const b=frame.bases[t],o=frame.outposts?.[t];
+      return <Structures key={t} team={t} bx={x(b.x)} by={y(b.y)} ox={o&&x(o.x)} oy={o&&y(o.y)}
+        owner={outpostHolder(frame,t)} down={!!o&&o.hp<=0}/>;
+    })}
+    {bots.map(r=>{
+      if(!r.alive&&r.role!=='aerial')return null;
+      const track=radar?.online?radar.tracks[r.id]:undefined;
+      return <g key={r.id} transform={`translate(${x(r.x)},${y(r.y)})`} className={`mm-bot ${r.team} ${r.id===selected?'sel':''}`}>
+        <BotGlyph selected={r.id===selected} slot={r.slot} stroke={track?.marked?(track.vulnerability?'#ffca57':'#90f6eb'):undefined}/>
+      </g>;
+    })}
     {point&&<circle className="mm-pin" cx={x(point[0])} cy={y(point[1])} r="14" stroke="#ffda82" strokeWidth="2.5" fill="none" strokeDasharray="16 6"/>}
   </svg>
     {status&&<span className="radar-effect" data-ready={!!status.wave&&!status.blocked&&!status.boost}>{point&&focus?'关注 '+focus.slot+' 号':touch?'战况':'Tab 战况'}　·　{status.effect}</span>}

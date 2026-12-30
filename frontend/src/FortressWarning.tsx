@@ -5,54 +5,149 @@ import * as THREE from 'three';
 import {fortressCapture} from './fortressAlert';
 import {terrainHeight} from './terrain';
 import {LED_COLORS} from './teamMaterials';
-import type {RenderFeed,TeamId} from './types';
+import type {Court,RenderFeed,TeamId} from './types';
 
-const HEIGHT=4.1;
-const vertex=`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
-const fragment=`uniform vec3 uColor;uniform float uOpacity;uniform float uTime;varying vec2 vUv;
-void main(){float lift=pow(.5+.5*cos((vUv.y*4.-uTime*1.2)*6.283185),10.);float rim=.65+.35*cos(vUv.x*6.283185*2.);
-float fade=.28+.72*pow(1.-vUv.y,.65);float alpha=uOpacity*(.2+lift*.18)*fade*rim;
-gl_FragColor=vec4(uColor*(1.15+lift*.25),alpha);
-#include <colorspace_fragment>
+// One continuous strip from the slope to the vertical curtain. Both share the
+// exact outer row, including the short returns at the ends of the white paint.
+function captureMesh(court:Court,zone:Court['zones'][number]){
+ const outline=zone.polygon?.length?zone.polygon:Array.from({length:64},(_,i)=>{
+  const a=i*Math.PI/32;
+  return [zone.x+zone.radius*Math.cos(a),zone.y+zone.radius*Math.sin(a)];
+ });
+ const lengths=outline.map(([x,y],i)=>{
+  const next=outline[(i+1)%outline.length];
+  return Math.hypot(x-next[0],y-next[1]);
+ });
+ const perimeter=lengths.reduce((a,b)=>a+b,0);
+ const positions:number[]=[],uv:number[]=[],indices:number[]=[];
+ // Negative v follows the ground inward. Positive v rises from the boundary.
+ const rows=14, stride=rows+2;
+ let distance=0;
+ for(let i=0;i<=outline.length;i++){
+  const [x,y]=outline[i%outline.length],next=outline[(i+1)%outline.length];
+  const steps=Math.ceil(lengths[i%outline.length]/.045);
+  for(let j=0;j<(i===outline.length?1:steps);j++){
+   const dx=x+(next[0]-x)*j/steps-zone.x,dy=y+(next[1]-y)*j/steps-zone.y;
+   const start=positions.length/3;
+   for(let k=0;k<stride;k++){
+    const v=k>rows?1:(k-rows)*.025;
+    const px=dx*(1+Math.min(v,0)),py=dy*(1+Math.min(v,0));
+    const floor=terrainHeight(court,zone.x+px,zone.y+py);
+    positions.push(px,floor+.004+Math.max(v,0)*1.35,py);
+    uv.push((distance+(lengths[i]||0)*j/steps)/perimeter,v);
+    if(start&&k){
+     const n=start+k;
+     indices.push(n-stride-1,n-1,n,n-stride-1,n,n-stride);
+    }
+   }
+  }
+  distance+=lengths[i]||0;
+ }
+ const mesh=new THREE.BufferGeometry();
+ mesh.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+ mesh.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ mesh.setIndex(indices);
+ return mesh;
+}
+
+const vertex=`varying vec2 vUv;
+void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+const fragment=`uniform vec3 uColor;
+uniform float uOpacity,uTime,uProgress,uMotion;
+varying vec2 vUv;
+// Travel in perimeter coordinates so each spark rounds the actual corners.
+// Wrap the cell index too, keeping its age continuous across the UV seam.
+vec2 sparks(float count,float speed,float period,float seed){
+ float lane=(vUv.x-uTime*speed)*count+seed;
+ float id=mod(floor(lane),count);
+ float phase=fract(sin(id*43.51+seed)*372.83);
+ float age=fract(uTime/period+phase);
+ float dx=(fract(lane)-.5)/count;
+ float dy=vUv.y-age*(.36+.42*phase)-dx*1.7;
+ float life=smoothstep(0.,.12,age)*(1.-smoothstep(.58,1.,age));
+ float r=length(vec2(dx*5.9,dy))/(.009+.009*phase);
+ float core=1.-smoothstep(.45,1.25,r);
+ float trail=exp(-abs(dx)*115.-abs(dy)*128.)*(1.-smoothstep(0.,.003,dx));
+ return vec2(core+.65*trail+.42*exp(-r*.6),core)*life;
+}
+void main(){
+ float u=vUv.x, v=vUv.y;
+ float filled=1.-smoothstep(uProgress-.003,uProgress+.003,u);
+ float head=exp(-abs(u-uProgress)*190.);
+ float h=max(v,0.);
+ float edge=exp(-abs(v)*36.);
+ float light=edge*(.72+.26*filled);
+ float white=edge*(.24+.44*filled);
+ if(v<0.){
+   float tick=1.-smoothstep(.09,.14,abs(fract(u*60.+.5)-.5));
+   light+=exp(v*11.)*(.36+.19*filled)+tick*(.16+.64*filled)*smoothstep(-.11,-.07,v);
+   light*=smoothstep(-.35,-.21,v);
+ }else{
+   float rise=fract(uTime*.66);
+   float wave=exp(-abs(h-rise)*48.)*uMotion;
+   float streak=pow(.5+.5*cos(u*188.49556),20.);
+   light+=(.34+.18*filled+streak*.26)*exp(-h*5.)+wave*.31;
+   light*=pow(1.-h,2.);
+   if(uMotion>.5){
+     vec2 particles=sparks(17.,.085,2.7,.31)+sparks(11.,.124,1.9,.82);
+     light+=particles.x;
+     white+=particles.y*.85;
+   }
+   light*=1.-smoothstep(uOpacity*.96,uOpacity+.04,h);
+ }
+ gl_FragColor=vec4(mix(uColor,vec3(1.),min(1.,white+head*edge)),uOpacity*min(1.,light+head*edge));
+ #include <colorspace_fragment>
 }`;
 
-// The enemy capture of `defender`'s fortress, drawn on the fortress plateau itself: a beam in the
-// attacker's colour, a turning hexagon (the plateau outline) and the live `hold / holdSeconds`
-// readout. It runs from the first tick of the hold, not only the last seconds, so a viewer can see
-// the whole countdown; a pilot in first person has none of it.
 export function FortressWarning({defender,feed,hidden=false}:{defender:TeamId;feed:MutableRefObject<RenderFeed>;hidden?:boolean}){
  const attacker=defender==='red'?'blue':'red';
  const group=useRef<THREE.Group>(null),label=useRef<HTMLDivElement>(null),number=useRef<HTMLElement>(null),total=useRef<HTMLElement>(null),bar=useRef<HTMLElement>(null);
- const ring=useRef<THREE.MeshBasicMaterial>(null),core=useRef<THREE.MeshBasicMaterial>(null),hexRing=useRef<THREE.MeshBasicMaterial>(null),hex=useRef<THREE.Mesh>(null);
- const opacity=useRef(0),generation=useRef('');
- const material=useMemo(()=>new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(LED_COLORS[attacker])},uOpacity:{value:0},uTime:{value:0}},vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false}),[attacker]);
- useEffect(()=>()=>material.dispose(),[material]);
+ const opacity=useRef(0),generation=useRef(''),mesh=useRef<THREE.Mesh>(null);
+ const motion=useMemo(()=>window.matchMedia('(prefers-reduced-motion: reduce)'),[]);
+ const material=useMemo(()=>new THREE.ShaderMaterial({
+  uniforms:{uColor:{value:new THREE.Color(LED_COLORS[attacker])},uOpacity:{value:0},uTime:{value:0},uProgress:{value:0},uMotion:{value:1}},
+  vertexShader:vertex,fragmentShader:fragment,transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false,forceSinglePass:true
+ }),[attacker]);
+ useEffect(()=>{
+  const surface=mesh.current;
+  return ()=>{surface?.geometry.dispose();material.dispose();};
+ },[material]);
  useFrame((_,dt)=>{
-  const f=feed.current.frame,g=group.current,node=label.current;if(!f||!g||!node)return;
-  if(generation.current!==feed.current.generation){generation.current=feed.current.generation;opacity.current=0;material.uniforms.uTime.value=0;}
-  const capture=hidden?null:fortressCapture(f,defender);
+  const f=feed.current.frame,g=group.current,node=label.current,surface=mesh.current;
+  if(!g||!node||!surface)return;
+  const reset=generation.current!==feed.current.generation;
+  if(reset||hidden||!f){opacity.current=0;g.visible=false;node.style.display='none';}
+  if(hidden||!f)return;
+  const capture=fortressCapture(f,defender);
+  if(!capture&&!g.visible)return;
   if(capture){
-   g.position.set(capture.x-f.court.width/2,terrainHeight(f.court,capture.x,capture.y)+.025,capture.y-f.court.height/2);
+   if(reset||!surface.geometry.hasAttribute('position')){
+    const zone=f.court.zones.find(z=>z.id===defender+'_fortress')!;
+    surface.geometry.dispose();
+    surface.geometry=captureMesh(f.court,zone);
+    g.position.set(zone.x-f.court.width/2,0,zone.y-f.court.height/2);
+    generation.current=feed.current.generation;
+   }
    if(number.current)number.current.textContent=capture.hold.toFixed(1);
-   if(total.current)total.current.textContent=`s / ${capture.holdSeconds} s`;
-   if(bar.current)bar.current.style.width=`${(capture.progress*100).toFixed(1)}%`;
-   // The hexagon spins faster as the countdown closes, so the last seconds read as urgent.
-   if(hex.current)hex.current.rotation.z=-f.time*(.45+1.7*capture.progress);
+   if(total.current)total.current.textContent=`/ ${capture.holdSeconds} s`;
+   if(bar.current)bar.current.style.width=`${capture.progress*100}%`;
    node.dataset.hold=capture.hold.toFixed(2);node.dataset.remaining=capture.remaining.toFixed(2);node.dataset.robot=capture.robot;
-   material.uniforms.uTime.value+=Math.min(dt,.1)*(1+1.5*capture.progress);
+   material.uniforms.uTime.value=capture.hold;
+   material.uniforms.uProgress.value=capture.progress;
+   material.uniforms.uMotion.value=motion.matches?0:1;
   }
-  opacity.current=THREE.MathUtils.damp(opacity.current,capture?1:0,hidden?30:capture?15:11,Math.min(dt,.1));
+  opacity.current=THREE.MathUtils.damp(opacity.current,capture?1:0,capture?12:15,Math.min(dt,.1));
   const visible=opacity.current>.005;g.visible=visible;node.style.display=visible?'flex':'none';node.style.opacity=String(opacity.current);
   material.uniforms.uOpacity.value=opacity.current;
-  if(ring.current)ring.current.opacity=opacity.current*.58;
-  if(hexRing.current)hexRing.current.opacity=opacity.current*.42;
-  if(core.current)core.current.opacity=opacity.current*.12;
  });
  return <group ref={group} visible={false}>
-  <mesh position={[0,HEIGHT/2,0]} material={material} renderOrder={10}><cylinderGeometry args={[.88,.88,HEIGHT,64,1,true]}/></mesh>
-  <mesh rotation={[-Math.PI/2,0,0]} renderOrder={11}><ringGeometry args={[.62,.75,80]}/><meshBasicMaterial ref={ring} color={LED_COLORS[attacker]} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} side={THREE.DoubleSide}/></mesh>
-  <mesh ref={hex} rotation={[-Math.PI/2,0,0]} position={[0,.009,0]} renderOrder={11}><ringGeometry args={[.84,.92,6,1]}/><meshBasicMaterial ref={hexRing} color={LED_COLORS[attacker]} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} side={THREE.DoubleSide}/></mesh>
-  <mesh rotation={[-Math.PI/2,0,0]} position={[0,.006,0]} renderOrder={10}><circleGeometry args={[.69,6]}/><meshBasicMaterial ref={core} color={LED_COLORS[attacker]} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}/></mesh>
-  <Html center position={[0,HEIGHT+.32,0]} zIndexRange={[4,1]} style={{pointerEvents:'none'}}><div ref={label} className={`fortress-countdown ${attacker}`} data-fortress-warning={defender} data-attacker={attacker} role="timer" aria-label={`${defender==='red'?'红':'蓝'}方堡垒正在被占领`} style={{display:'none'}}><span>堡垒正在被占领</span><div><b ref={number}>0.0</b><small ref={total}>s / 10 s</small></div><i className="fortress-bar"><em ref={bar}/></i></div></Html>
+  <mesh ref={mesh} material={material} renderOrder={10}/>
+  <Html center position={[0,1.85,0]} zIndexRange={[4,1]} style={{pointerEvents:'none'}}>
+   <div ref={label} className={`fortress-countdown ${attacker}`} data-fortress-warning={defender} data-attacker={attacker} role="timer" aria-label={`${defender==='red'?'红':'蓝'}方堡垒正在被占领`} style={{display:'none'}}>
+    <span>堡垒占领中</span>
+    <div><b ref={number}>0.0</b><small ref={total}/></div>
+    <i className="fortress-bar"><em ref={bar}/></i>
+   </div>
+  </Html>
  </group>;
 }

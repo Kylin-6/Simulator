@@ -23,11 +23,6 @@ try{
   const moving=await step(27);assert(moving.pose>0)
   if(!i)assert(moving.h>.55)
   await page.click('#reset')
-  if(i===2){
-   await page.click('#sight')
-   assert((await step(62)).h<.35)
-   await page.click('#reset')
-  }
   await page.click('#fold')
   const low=await step(92);assert(low.h<=.25)
   await snap('low-'+i)

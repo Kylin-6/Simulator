@@ -40,6 +40,10 @@ test('six independently seekable clips and fourteen revolute joints in the GLB',
         }
         const input=get(prefix+'WristPinion'),output=get(prefix+'J6');
         near(input.quaternion.angleTo(output.quaternion.clone().invert()),0,.001);
+        const yaw=get(prefix+'J1').quaternion;
+        const drive=get(prefix+'ShoulderPinion');
+        near(drive.quaternion.angleTo(yaw.clone().multiply(yaw).invert()),0,.001);
+        near(drive.getWorldPosition(V()).distanceTo(j(1)),.045);
         near(j(1).distanceTo(j(4)),upper);near(j(4).distanceTo(j(5)),fore);
         near(j(5).distanceTo(pos(prefix+'TCP')),tool);
         for(let k=1;k<=7;k++){
@@ -67,7 +71,9 @@ test('folding, opening order, and symmetric horizontal span',()=>{
   sweep(1,t=>{
     if(t<1.2)return;
     const r=pos('RightTCP'),l=pos('LeftTCP'),c=pos('Chest');
-    near(r.y,c.y);near(l.y,c.y);near(r.x,c.x);near(l.x,c.x);near(r.z,-l.z);
+    near(c.y,.623);near(r.y,.659);near(l.y,.659);
+    near(r.x,c.x+.018);near(l.x,c.x+.018);near(r.z,-l.z);
+    near(r.z-l.z,1.324);
   });
 });
 test('carry one module at two handles, seat it before release and keep it on the chest',()=>{

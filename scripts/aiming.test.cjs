@@ -161,12 +161,26 @@ test('rune assist holds a lit arm through a pair and drops expired, hidden and b
     status:'activating',hit_deadline:183,pair_deadline:0,
     targets:[{arm:0,x:11,y:7.5,z:2,lit:true},{arm:1,x:11,y:8.2,z:2,lit:true}]
   }}});
-  const pick=(keep=null,robot=shooter)=>aiming.lockRune(robot,field,lensAt(0,.15),keep);
+  const view={hit_deadline:183,pair_deadline:0,points:new Map()};
+  const pick=(keep=null,robot=shooter)=>aiming.lockRune(robot,field,lensAt(0,.15),keep,view);
+  assert.equal(pick(),null);
+  view.points.set(0,[11,14,2]);
+  assert.equal(pick(),null);
+  view.points.set(0,[11,7.5,2]);
+  const held=pick();
+  assert.equal(held.arm,0);
+  assert.equal(aiming.lockRune(shooter,field,{...lensAt(0,.15),blocked:()=>true},held,view),null);
+  view.points.clear();
+  assert.equal(pick(held),null);
+  view.points.set(0,[11,7.5,2]);
+  view.points.set(1,[11,8.2,2]);
   assert.equal(pick().arm,0);
-  assert.equal(aiming.lockRune(shooter,field,lensAt(-.6,.15),null),null);
+  assert.equal(aiming.lockRune(shooter,field,lensAt(-.6,.15),null,view),null);
   const lock={arm:1,hit_deadline:183,pair_deadline:0};
   assert.equal(pick(lock).arm,1);
   field.runes.red.pair_deadline=182;
+  assert.equal(pick(lock),null);
+  view.pair_deadline=182;
   field.runes.red.targets[1].lit=false;
   assert.equal(pick(lock).arm,0);
   const sentry={...shooter,role:'sentry'};

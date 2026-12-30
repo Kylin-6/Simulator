@@ -4,16 +4,21 @@
   width:min(calc(var(--display-size,45vh) * 1.21),var(--center));aspect-ratio:1;
   mask-image:linear-gradient(transparent 4%,#000 27% 73%,transparent 96%);
 }
+.bay-home .bay-orbit{left:68.5%;top:45.5%;width:min(87vh,59vw)}
+@media(max-width:810px) and (max-aspect-ratio:23/20){
+  .bay-home .bay-orbit{left:50%;top:28%;width:min(49vh,92vw)}
+}
 .atlas .bay-orbit{width:min(93%,69vh)}
 .bay-orbit i{
   position:absolute;inset:0;border-radius:50%;color:var(--signal);
-  filter:drop-shadow(0 0 5px #afff0099);animation:bay-orbit-in 1.18s cubic-bezier(.18,.66,.12,1) both;
+  filter:drop-shadow(0 0 5px #afff0099);
+  animation:bay-orbit-in 1.18s cubic-bezier(.18,.66,.12,1) both,bay-spin 18s linear infinite;
 }
 .bay-orbit i:before,.bay-orbit i:after{
   content:"";position:absolute;inset:0;border-radius:50%;
   mask:radial-gradient(closest-side,transparent 98.4%,#000 98.7% 99.35%,transparent 99.65%);
   background:repeating-conic-gradient(from 56deg,transparent 0 7deg,#afff0022 8deg,currentColor 22deg 28deg,
-    transparent 28deg 30deg,currentColor 30deg 32deg,transparent 32deg 33deg,currentColor 33deg 34deg,transparent 34deg 180deg);
+    transparent 28deg 30deg,currentColor 30deg 32deg,transparent 32deg 33deg,currentColor 33deg 34deg,transparent 34deg 90deg);
 }
 .bay-orbit i:after{
   inset:2.2%;mask:radial-gradient(closest-side,transparent 97%,#000 97.5% 99%,transparent 99.5%);
@@ -21,7 +26,8 @@
   opacity:.46;
 }
 .bay-orbit i+i{
-  inset:5%;color:#c6a1ff;animation-name:bay-orbit-out;filter:drop-shadow(0 0 7px #a66cff);
+  inset:5%;color:#c6a1ff;filter:drop-shadow(0 0 7px #a66cff);
+  animation:bay-orbit-out 1.18s cubic-bezier(.18,.66,.12,1) both,bay-spin 26s linear infinite reverse;
 }
 .bay-orbit i+i:before{
   mask:radial-gradient(closest-side,transparent 98.4%,#000 98.7% 99.4%,transparent 99.9%);
@@ -31,6 +37,7 @@
   inset:-3%;background:repeating-conic-gradient(from 65deg,transparent 0deg 20deg,#c999ff77 20deg 51deg,#f3dcff 51deg 58deg,transparent 58deg 180deg);
   mask:radial-gradient(closest-side,transparent 96%,#000 96.2% 99%,transparent 99.5%);
 }
+@keyframes bay-spin{to{transform:rotate(1turn)}}
 @keyframes bay-orbit-in{
   from{opacity:0;scale:.61;rotate:-190deg}
   32%{opacity:1;scale:1.06}

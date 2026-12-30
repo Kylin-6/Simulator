@@ -107,7 +107,7 @@ const internalParts=new Set(['OmniLinkHarness','OmniCrossHarness','OmniBaseHarne
   'A234DeckLoom','A234TrimLoom','A234ArmLoom','A234HeadLoom','TdtGimbalFeed',
   'HCChainPlates','HCChainRollers','HCFeedRounds','DualYawChain']);
 const hiddenByDetail=new WeakSet<THREE.Object3D>();
-export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>RobotDetail){
+export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>RobotDetail,desktopMatch=false){
   const parts:{mesh:THREE.Mesh;levels:THREE.BufferGeometry[]}[]=[];
   const internals:THREE.Object3D[]=[];
   if(detail)asset.traverse(o=>{if((o.visible||hiddenByDetail.has(o))&&internalParts.has(o.name))internals.push(o);});
@@ -133,8 +133,9 @@ export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>Robo
       parts.push({mesh:n,levels:[near,mid,coarse,distant]});
     });
   });
-  function select(camera:THREE.Camera,position:THREE.Vector3,height:number,own:boolean,radius=0){
-    const low=detail?.()==='low';
+  function select(camera:THREE.Camera,position:THREE.Vector3,height:number,own:boolean,radius=0,driverFar=false){
+    const distant=desktopMatch&&!own&&driverFar;
+    const low=detail?.()==='low'||distant;
     if(detail&&low!==simplified){
       for(const part of internals){
         part.visible=!low;
@@ -152,8 +153,11 @@ export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>Robo
     // still needs round pulleys and rollers, even on a smaller draw buffer.
     const compact=detail?low:handset;
     const scale=height*Math.abs(camera.projectionMatrix.elements[5])*(low?.32:compact?.25:.5);
-    const next=own?(low?1:0):compact&&depth>handsetError*scale*(tier===3?1:1.25)?3:
-      depth>farError*scale*(tier>=2?1:1.25)?2:
+    // Full-size desktop robots can use the third baked index in wide shots.
+    // Keep the near transition, driver and optical zoom on the original scale.
+    const wide=desktopMatch&&detail&&!handset&&!low&&camera.projectionMatrix.elements[15]===0;
+    const next=distant?3:own?(low?1:0):(compact||wide)&&depth>(wide?farError:handsetError)*scale*(tier===3?1:1.25)?3:
+      depth>(wide?.005:farError)*scale*(tier>=2?1:1.25)?2:
       depth>lodError*scale*(tier>=1?1:1.25)?1:0;
     if(next===tier)return;
     tier=next;

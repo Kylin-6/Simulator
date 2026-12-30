@@ -29,8 +29,9 @@ export function makeOrder(matchId:string,robot:Robot,action:SentryAction):Sentry
   return {match_id:matchId,team:robot.team,slot:robot.slot,request_id,action};
 }
 
+export type Tactic='auto'|'guard'|'push'|'pincer';
 export type FleetOrder=Omit<SentryOrder,'action'>&{action:
-  {drone_mode:NonNullable<Robot['drone_mode']>}|{drone_order:{index:number;mode:NonNullable<Robot['drone_mode']>}}};
+  {tactic:Tactic}|{drone_mode:NonNullable<Robot['drone_mode']>}|{drone_order:{index:number;mode:NonNullable<Robot['drone_mode']>}}};
 export type CommandEnvelope=import('./player/transport').DriverConnection['commandEnvelope'];
 export async function postOrder(order:SentryOrder|FleetOrder|{match_id:string;team:TeamId;slot:8;request_id:string;action:import('./dartScene').DartAction},envelope?:CommandEnvelope){
   if(envelope?.submit){envelope.submit(order);return {result:null};}

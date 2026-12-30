@@ -3,7 +3,8 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const T=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const modules={three:T,'./rm26Assets.json':{default:require('../frontend/src/rm26Assets.json')},'./speedModule.json':{default:require('../frontend/src/speedModule.json')}};
-for(const name of ['terrain','teamMaterials','rigidMeshes','lightStrips','techCoreGeometry','techCore','heavyFeed','feedLight','lobSight','heavyConcept','stockGripper','sm11','heavySpeedModule']){
+modules['./taurusNational.json']={default:require('../frontend/src/taurusNational.json')};
+for(const name of ['terrain','teamMaterials','rigidMeshes','matchBatches','lightStrips','techCoreGeometry','techCore','heavyFeed','feedLight','lobSight','heavyCamera','heavyConcept','stockGripper','sm11','heavySpeedModule']){
   const context={exports:{},require:id=>modules[id]??require(id)};
   const source=fs.readFileSync(path.join(__dirname,'../frontend/src',name+'.ts'),'utf8');
   vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,context);
@@ -34,6 +35,7 @@ async function load(url){
 }
 test('H01 roll plate seats on the motor and both cheeks throughout roll',async()=>{
   const asset=await load(HEAVY_CONCEPT);
+  assert.ok(asset.getObjectByName('HCRollPlate')?.isMesh);
   const {forearm}=bindHeavyConcept(asset,heavyUnit());
   const input=forearm.getObjectByName('HCInputRoll'),plate=input.getObjectByName('HCRollPlate');
   const meshes=node=>node.children.filter(o=>o.isMesh&&o!==plate);
@@ -42,7 +44,7 @@ test('H01 roll plate seats on the motor and both cheeks throughout roll',async()
     input.rotation.x=i*Math.PI/18;
     input.updateWorldMatrix(true,true);
     for(const side of [-1,1]){
-      for(const [sign,z,parts] of [[-1,.03,meshes(forearm)],[1,.043,meshes(input)]]){
+      for(const [sign,z,parts] of [[-1,.016,meshes(input)],[-1,.022,meshes(input)],[1,.043,meshes(input)]]){
         const direction=new T.Vector3(sign,0,0).transformDirection(input.matrixWorld);
         const ray=new T.Raycaster(input.localToWorld(new T.Vector3(.006,0,side*z)),direction);
         const seat=ray.intersectObjects(parts,false)[0];
@@ -63,6 +65,31 @@ test('cached ground model URLs identify the shipped rigs',()=>{
   }
 });
 const source=load(HEAVY_CONCEPT);
+test('H01 shares opaque optics hardware while the glass and moving members stay independent',async()=>{
+  const scene=new T.Scene(),lens=new T.Frustum().setFromProjectionMatrix(new T.OrthographicCamera(-2,2,2,-2,.1,8).projectionMatrix);
+  const asset=modules['./teamMaterials'].cloneForTeam(await source,'red');
+  bindHeavyConcept(asset,heavyUnit(),modules['./rigidMeshes'].batchStaticStructure);
+  const move=modules['./lobSight'].bindLobSight(asset,true);
+  asset.position.z=-4;scene.add(asset);
+  const restore=modules['./matchBatches'].batchMobileHardware(scene,lens,new Set(),true,1024);
+  const glass=asset.getObjectByName('SightFrontGlass'),frame=asset.getObjectByName('SightCellFrame');
+  assert.equal(glass.layers.mask,1);
+  const group=scene.children.find(x=>x.parts?.some(p=>p.mesh===frame));
+  assert.ok(group);
+  const i=group.parts.findIndex(p=>p.mesh===frame);
+  assert.ok(group.parts.some(p=>p.mesh.name==='PitchYokeFrame'));
+  const shader={...T.ShaderLib.standard,uniforms:{}};
+  group.material.onBeforeCompile(shader);
+  for(const progress of [0,.93,1,0]){
+    move(progress);scene.updateMatrixWorld(true);
+    assert.deepEqual([...shader.uniforms.uHardware.value.slice(i*16,i*16+16)],frame.matrixWorld.elements.map(Math.fround));
+  }
+  frame.parent.visible=false;scene.updateMatrixWorld(true);
+  assert.equal(group.parts[i].shown,false);
+  frame.parent.visible=true;scene.updateMatrixWorld(true);
+  assert.equal(group.parts[i].shown,true);
+  restore();assert.equal(frame.layers.mask,1);
+});
 async function makeRig(team='red'){
   const robot=await source;
   const asset=modules['./teamMaterials'].cloneForTeam(modules['./rigidMeshes'].batchRigidMeshes(robot),team);
@@ -366,7 +393,9 @@ test('fitted muzzle tracks the physics origin and the shot, wheels and rollers s
   for(const pitch of [-.2,0,.65,1.1])for(const aim of [-1.9,0,2.5]){
     pose(rig,{launcher:'fitted',aim,pitch});
     const dir=v(Math.cos(aim)*Math.cos(pitch),Math.sin(pitch),Math.sin(aim)*Math.cos(pitch));
-    close(rig.launcher.localToWorld(v(.304)),v(-.006925217205,.39647455+Math.sqrt(.09-(.122*Math.cos(pitch))**2)+.122*Math.sin(pitch)).addScaledVector(dir,.3));
+    const root=Math.min(155*Math.PI/180,120*Math.PI/180+pitch);
+    const arm=v(Math.cos(aim)*Math.cos(root),Math.sin(root),Math.sin(aim)*Math.cos(root));
+    close(rig.launcher.localToWorld(v(.304)),v(-.006925217205,.39647455).addScaledVector(arm,.3).addScaledVector(dir,.422));
   }
   const firing={launcher:'installed',last_shot_time:1,wheel_angular_velocity:[4,-2,0,0]};
   const rotor=rig.root.getObjectByName('HCSpin0'),round=rig.root.getObjectByName('HCRound');
@@ -660,7 +689,9 @@ test('H01 keeps both seats fixed and closes three radial jaws only at coaxial co
   const deck=qc.getObjectByName('HCCameraDeck'),front=qc.getObjectByName('HCCameraFollower');
   const servo=qc.getObjectByName('HCCameraServo');
   assert.equal(deck.parent,servo);
-  assert.equal(qc.children.filter(node=>node.name==='HCCameraServo').length,1);
+  assert.equal(servo.parent,qc.getObjectByName('CameraRoll'));
+  assert.equal(front.parent,servo.parent);
+  assert.equal(qc.getObjectsByProperty('name','HCCameraServo').length,1);
   const locks=[0,1,2].map(i=>rig.root.getObjectByName('HCLock'+i));
   assert.equal(rig.root.getObjectByName('HCLock3'),undefined);
   for(let k=0;k<=600;k++){
@@ -689,4 +720,28 @@ test('H01 keeps both seats fixed and closes three radial jaws only at coaxial co
     if(t>=.39&&t<=.62)assert.ok(end.x<.36);
   }
   core.dispose();
+});
+
+test('H01 seats the connector before lock travel, detector sweep and three-wheel run-up',async()=>{
+  const asset=modules['./teamMaterials'].cloneForTeam(await source,'red');
+  const rig=bindHeavyConcept(asset,heavyUnit());
+  const display=modules['./teamMaterials'].detectorLevel(asset);
+  const locks=[0,1,2].map(i=>asset.getObjectByName('HCLock'+i));
+  const wheels=[0,1,2].map(i=>asset.getObjectByName('HCSpin'+i));
+  const rest=wheels.map(w=>w.quaternion.clone());
+  const step=p=>pose(rig,{launcher:'installing',launcher_progress:p}, {},p*9);
+  for(const p of [.69,.725,.76]){
+    step(p);
+    close(rig.launcher.getWorldPosition(v()),asset.getObjectByName('HCConnector').getWorldPosition(v()));
+    for(const lock of locks)assert.ok(Math.abs(lock.position.length()-(p===.69?.056:p===.76?.046:.051))<1e-6);
+    assert.equal(display.value,0);
+  }
+  step(.82);
+  assert.equal(display.value,1);
+  wheels.forEach((w,i)=>assert.ok(w.quaternion.angleTo(rest[i])<1e-6));
+  for(let k=83;k<=96;k++)step(k/100);
+  assert.equal(display.value,0);
+  wheels.forEach((w,i)=>assert.ok(w.quaternion.angleTo(rest[i])>.01));
+  pose(rig,{launcher:'locked'}, {},9);
+  wheels.forEach((w,i)=>assert.ok(w.quaternion.angleTo(rest[i])<1e-6));
 });

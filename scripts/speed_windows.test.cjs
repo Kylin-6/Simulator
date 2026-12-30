@@ -1,6 +1,7 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path')
+const {Raycaster,Vector3}=require('three')
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js')
 const {prepareRobotScene}=require('../frontend/src/customModels.ts')
 const {cloneForTeam,chassisLighting}=require('../frontend/src/teamMaterials.ts')
@@ -32,6 +33,16 @@ for(const url of rigs)test('Both detector windows follow team and power '+url,as
     const lamps=[]
     detector.traverse(o=>{if(o.isMesh&&o.material.name==='TeamGlow')lamps.push(o)})
     assert.equal(lamps.length,1)
+    if(team==='blue'&&(url==='/assets/rm27/ORIGIN.glb'||url==='/assets/rm27/TDT.glb')){
+      // Probe the old side panels and indicator blocks from outside both cheeks.
+      root.updateMatrixWorld(true)
+      for(const side of [-1,1])for(const x of [-92,-72,-55,-35,-22]){
+        const start=detector.localToWorld(new Vector3(x/1000,-.002,.035*side))
+        const dir=new Vector3(0,0,-side).transformDirection(detector.matrixWorld)
+        const hit=new Raycaster(start,dir,0,.035).intersectObject(root)[0]
+        assert.ok(hit?.object===lamps[0],`${url} side ${side} at ${x} mm blocked by ${hit?.object.name}`)
+      }
+    }
     const {geometry,material}=lamps[0]
     geometry.computeBoundingBox()
     const {min,max}=geometry.boundingBox
@@ -55,13 +66,13 @@ for(const url of rigs)test('Both detector windows follow team and power '+url,as
     const nominal=signals.map(m=>m.emissiveIntensity)
     assert.ok(light.windows.includes(lamps[0]))
     for(const [time,gain] of [[0,.94],[.125,.89],[.25,.84],[.5,.94]]){
-      light.flash(time,0)
+      light.flash(time)
       signals.forEach((m,i)=>assert.ok(Math.abs(m.emissiveIntensity/nominal[i]-gain)<1e-6))
     }
-    light.flash(.25,1)
-    assert.ok(signals.every((m,i)=>m.emissiveIntensity>nominal[i]))
+    light.flash(.25,.24)
+    assert.ok(Math.abs(material.emissiveIntensity/nominal[signals.indexOf(material)]-.84)<1e-6)
     light.power(false)
-    light.flash(0,1)
+    light.flash(0)
     assert.ok(signals.every(m=>m.emissiveIntensity===0))
     light.power(true)
     const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'}

@@ -8,7 +8,11 @@ export const sides=[1,-1], axis=[Y,Z,X,Z,X,Z,X];
 export const name=(s:number)=>s>0?'Right':'Left';
 // Demo proportions from frames 0, 72, 1782. Dimensions in metres, +X forward, +Y up.
 // A single folding spine raises both shoulders. The yoke stays level.
-export const pivot=V(.117,.373,0),spine=.286,half=.128,upper=.212,fore=.201,tool=.121;
+export const pivot=V(.117,.373,0),spine=.250,half=.128,upper=.212,fore=.201,tool=.121;
+// The level yoke keeps the offset vertical even at full rear fold.
+// Preserve upright shoulder height and forward reach at 30 degrees of lean.
+export const shoulderRatio=2;
+export const shoulderOffset=V(.018,.036,0);
 // The palm pivot drives a pin in a longitudinal slot on each finger.
 // Keep the existing transverse pad travel and TCP in all clips.
 export const jawPivotX=-.050,jawPivotZ=.021,jawLink=.040,jawSlotZ=.014;
@@ -40,8 +44,9 @@ export const deckFeed=new T.CatmullRomCurve3([
 export const dualFeedPath=new T.CatmullRomCurve3([
   V(0,0,.067),V(0,0,.074),V(0,.012,.103),V(0,.041,.114),V(0,.095,.114),
   V(0,.121,.103),V(0,.143,.057),V(0,.162,.015),V(0,.192,0),
-  V(0,.22,0),V(.017,.264,0),V(.057,spine,0),V(dock,spine,0)
+  V(0,.200,0),V(.017,spine-.018,0),V(.057,spine,0),V(dock,spine,0)
 ]);
+dualFeedPath.arcLengthDivisions=1200;
 export const feedStep=.048,feedCapacity=Math.floor((dualFeedPath.getLength()+deckFeed.getLength())/feedStep);
 export const pitchTravel=(pitch:number)=>.090*Math.max(0,-sin(pitch));
 export function feedPointAt(index:number,shift:number,fold:number,out:T.Vector3,pitch=0){
@@ -104,7 +109,7 @@ export function forwardPitch(goals:GripGoal[],assembly=false){
   let lean=0;
   for(const {s,point,orientation} of goals){
     const w=point.clone().sub(V(tool,0,0).applyQuaternion(orientation)).sub(pivot);
-    w.z-=s*half;
+    w.sub(shoulderOffset);w.z-=s*half;
     const radius=hypot(w.x,w.y);
     if(radius<1e-9||w.x<=0)continue;
     const c=(w.lengthSq()+spine*spine-span*span)/(2*spine*radius);
@@ -117,7 +122,7 @@ export function forwardPitch(goals:GripGoal[],assembly=false){
 // The waist is locked during exchange. The nearest shoulder lies on
 // the sagittal arc at the fixed lateral offset of the active arm.
 export function reachPitch(goal:GripGoal,fold:number){
-  const v=goal.point.clone().sub(pivot);v.z-=goal.s*half;
+  const v=goal.point.clone().sub(pivot).sub(shoulderOffset);v.z-=goal.s*half;
   const radius=hypot(v.x,v.y);
   if(radius<1e-9)return fold;
   // Approach the reach limit on the shoulder arc instead of switching
@@ -136,7 +141,7 @@ export function tucked(s:number){
 // A cylindrical unit permits approach around its long axis. Change wrist
 // azimuth only as far as required, preserving the bore and the pad centre.
 export function gripOrientation({s,point,orientation}:GripGoal,fold:number,assembly=false,prior?:T.Quaternion,singlePin=false){
-  const d=point.clone().sub(hub(fold));d.z-=s*half;
+  const d=point.clone().sub(hub(fold)).sub(shoulderOffset);d.z-=s*half;
   const local=d.applyQuaternion(orientation.clone().invert());
   // Open the elbow farther on the low single pins, keeping the wrist
   // linkage off the cap even when the chassis pitches on the ramp.
@@ -177,7 +182,7 @@ export function gripOrientation({s,point,orientation}:GripGoal,fold:number,assem
 // hinge in Z and spherical wrist in X-Z-X. Jaw travel is separate from the seven axes.
 export function solve(s:number,point:T.Vector3,orientation:T.Quaternion,fold=0,limit=false,swivel=0){
   const wrist=point.clone().sub(V(tool,0,0).applyQuaternion(orientation));
-  const dir=wrist.sub(hub(fold)).sub(V(0,0,s*half));
+  const dir=wrist.sub(hub(fold)).sub(shoulderOffset).sub(V(0,0,s*half));
   // The game can request points outside this video-fitted linkage. Stop short of
   // the singularities without stretching a link or moving the physics target.
   if(dir.lengthSq()<1e-16)dir.x=1e-7;
@@ -209,7 +214,7 @@ const inward=(s:number)=>Q().setFromAxisAngle(Y,s*PI/2);
 export function relaxed(s:number){return pose(s,58,-63,-19,53,14,-22,-18);}
 export function mount(t:number,fold=0){
   const rise=ease(t,1.65,2.55),pull=ease(t,2.55,3.85);
-  const origin=hub().add(V(lerp(.236,dock,pull),-.094*(1-rise),0));
+  const origin=hub().add(V(lerp(.236,dock,pull),(.565-pivot.y-spine)*(1-rise),0));
   const grip=ease(t,1.15,1.6),release=ease(t,4.15,4.6);
   const clearance=.052*(1-ease(t,.72,1.15))+.082*ease(t,4.6,5.14);
   const arms=sides.map(s=>{

@@ -3,7 +3,7 @@ require('./work.cjs')
 const low=pid=>os.setPriority(pid,os.constants.priority.PRIORITY_BELOW_NORMAL)
 low(process.pid)
 const jobs={}
-for(let k=781;k<=788;k++)jobs['s'+k]=[k,[2711,2735,2736,2763,2775],[2712,2733,2734,2762,2771],48]
+for(let k=781;k<=788;k++)jobs['s'+k]=[k,[2711,2735,2736,2761,2775],[2712,2733,2734,2761,2771],48]
 const slots=[1,3,4,6,7],lineup=a=>a.map((model,i)=>({model,slot:slots[i]}))
 async function record(input){
  const [take,to]=input.split(':')

@@ -19,6 +19,24 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('frontend/src/pilotRune.ts
 imports['./pilotRune']=runeScope.exports;
 const scope={exports:{},performance,require:name=>name in imports?imports[name]:require(name)};vm.runInNewContext(code,scope);
 const {BroadcastDirector}=scope.exports;
+test('broadcast cards skip motion but refresh health, equipment, assignments, counters and visible effects',()=>{
+ const r={id:'red-1',team:'red',slot:1,role:'heavy',hp:500,max_hp:500,alive:true,ammo:8,level:1,x:0,y:0};
+ const a={r,assemblies:[1,0,0,0],metadata:{},selected:false,operator:false,buffs:[],onSelect:()=>{}};
+ const next={...a,r:{...r,x:8,y:5},assemblies:a.assemblies.slice(),buffs:[]};
+ assert.equal(scope.sameCard(a,next),true);
+ for(const change of [{hp:450},{max_hp:560},{level:2},{ammo:7},{alive:false},{launcher:'installed'},
+   {id:'blue-1'},{role:'hero'},{profile:'melee'},{respawn_progress:1},{posture:'attack'},{posture_enhanced:true}]){
+   assert.equal(scope.sameCard(a,{...next,r:{...next.r,...change}}),false);
+ }
+ for(const change of [{operator:true},{hidden:true},{assemblies:[1,0,1,0]},{metadata:{}},{selected:true},
+   {buffs:[{kind:'defense',text:'25%',title:'防御增益'}]},{image:'photo'},{onSelect:()=>{}}]){
+   assert.equal(scope.sameCard(a,{...next,...change}),false);
+ }
+ const fleet=(state,integrity,x)=>({...a,r:{...r,role:'aerial',drones:[{state,integrity,x}]}});
+ assert.equal(scope.sameCard(fleet('flying',3,2),fleet('flying',3,5)),true);
+ assert.equal(scope.sameCard(fleet('flying',3,2),fleet('flying',2,5)),false);
+ assert.equal(scope.sameCard(fleet('flying',3,2),fleet('disabled',3,5)),false);
+});
 test('compact HUD keeps only radio intel for opponents and live ally magazines, stars and buffs',()=>{
  const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
  const cardImports={...imports,'./agents':{robotAgent:()=>null},'./matchStats':{...imports['./matchStats'],robotName:r=>r.role},

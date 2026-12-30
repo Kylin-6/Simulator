@@ -6,9 +6,11 @@ import {sightSlope} from './lobSight';
 
 // Advance once before posing the selected robot. Hold the glass on axis
 // until the zoom has run down, including when R is tapped twice.
-export function advanceSight(dt:number){
+export function advanceSight(dt:number,roll=false){
   const extend=lobScope.active||lobScope.optic>.03;
-  lobScope.sight=THREE.MathUtils.clamp(lobScope.sight+(extend?dt/.26:-dt/.1),0,1);
+  // Give the half-turn the same travel time in both directions.
+  const duration=roll ? .52 : extend ? .26 : .1;
+  lobScope.sight=THREE.MathUtils.clamp(lobScope.sight+(extend?dt:-dt)/duration,0,1);
 }
 
 function apertureRadius(fovDeg:number){

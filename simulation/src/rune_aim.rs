@@ -22,6 +22,7 @@ impl Engine {
             || !rune.lit.contains(&arm)
             || lock["hit_deadline"].as_f64() != Some(rune.hit_deadline)
             || lock["pair_deadline"].as_f64() != Some(rune.pair_deadline)
+            || !self.pilot_rune_visible(&r.id, arm)
         {
             return;
         }
@@ -119,6 +120,35 @@ mod tests {
     }
 
     #[test]
+    fn unseen_lit_arm_cannot_steer_or_fire_even_with_a_current_lock() {
+        let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+        m.advance(&json!({"player_drive":true,"player_field":true}));
+        m.advance(&json!({}));
+        m.advance(&json!({"red":{"4":{"rune_start":true}}}));
+        let i = m.robots.iter().position(|r| r.id == "red-4").unwrap();
+        let state = &m.runes["red"];
+        let arm = state.lit[0];
+        let [x,y,z] = m.rune_target_points("red")[arm];
+        let r = &mut m.robots[i];
+        r.aim = (y-r.y).atan2(x-r.x);
+        r.pitch = (z-r.z-r.muzzle_height_m).atan2((x-r.x).hypot(y-r.y));
+        let request = Action {
+            rpc: json!({"rune_target":{"arm":arm,"hit_deadline":state.hit_deadline,
+                "pair_deadline":state.pair_deadline}}),
+            fire: true,
+            ..Action::default()
+        };
+        let mut seen = request.clone();
+        m.aim_rune(i, &mut seen);
+        assert!(seen.aim.is_some());
+        m.robots[i].aim += std::f64::consts::PI;
+        let mut lost = request;
+        m.aim_rune(i, &mut lost);
+        assert_eq!(lost.aim, None);
+        assert!(!lost.fire);
+    }
+
+    #[test]
     fn rune_late_click_fires_once_and_cannot_transfer_to_the_next_light() {
         let mut m = Engine::new_with_terrain(42, 420.0, "rmuc2027", None, None, true).unwrap();
         let i = m.robots.iter().position(|r| r.id == "red-4").unwrap();
@@ -163,7 +193,8 @@ mod tests {
             assert_eq!(m.robots[i].model_slot, Some(model));
             if model == 2735 {
                 let stops = &m.robot_models["2735"]["pitch_limits_rad"];
-                assert_eq!(stops[1].as_f64().unwrap(), 30_f64.to_radians());
+                assert_eq!(stops[0].as_f64().unwrap(), -9.5 * std::f64::consts::PI / 180.);
+                assert_eq!(stops[1].as_f64().unwrap(), 35. * std::f64::consts::PI / 180.);
             }
             m.robots[i].ammo = 50;
             m.advance(&json!({"player_drive":true,"player_field":true}));

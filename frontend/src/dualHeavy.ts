@@ -1,11 +1,12 @@
+import {heavyCamera} from './heavyCamera';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {Frame,Robot,TeamId} from './types';
 import {dualLights} from './dualLights';
 import {heavyRound} from './heavyFeed';
-import {blendArm,pitchTravel,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin,jawAngle} from './dualKinematics';
+import {blendArm,pitchTravel,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin,jawAngle,shoulderRatio} from './dualKinematics';
 import {terrainHeight} from './terrain';
-import {workbench,armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
+import {bindHeavyPower,workbench,armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
 import {axis,bay,bayCentre,bayFold,bayLift,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
 
 const {lerp,clamp,degToRad}=T.MathUtils;
@@ -138,6 +139,28 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     return -pod.position.y;
   }
   const waist=get('Waist'),spine=get('SpinePitch'),yoke=get('ShoulderLevel'),module=get('ChestModule');
+  heavyCamera(get('HCLauncher'));
+  const power=bindHeavyPower(root);
+  // Opposed dogs slide radially across the seated adapter flange.
+  // ChestSeat local Z points down the bore. The 42 mm flange steps down
+  // to a 34 mm neck at 6 mm. Only the lip reaches inside the flange radius.
+  const dog=mergeGeometries([
+    new T.BoxGeometry(.012,.012,.020).translate(0,0,.002),
+    new T.BoxGeometry(.008,.012,.0058).translate(-.010,0,.009),
+  ]);
+  const dogs=new T.InstancedMesh(dog,
+    new T.MeshStandardMaterial({color:0xa7afbd,metalness:.68,roughness:.34}),2);
+  dogs.name='ChestLocks';
+  dogs.frustumCulled=false;
+  get('ChestSeat').add(dogs);
+  const slide=new T.Matrix4();
+  function latch(t:number){
+    const lock=ease(t,3.88,4.12);
+    sides.forEach((s,i)=>dogs.setMatrixAt(i,slide.makeRotationZ(s<0?Math.PI:0)
+      .setPosition(s*(.0645-.015*lock),0,0)));
+    dogs.instanceMatrix.needsUpdate=true;
+  }
+  latch(0);
   const yawInput=get('DualYawInput'),chain=get('DualYawChain'),roller=get('YawRoller');
   const links:T.InstancedMesh[]=[];
   roller.traverse(o=>{
@@ -233,7 +256,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
   let sampleTime=0,continuousSample=false;
   const arms=sides.map(s=>{
     const n=name(s),joints=axis.map((_,i)=>get(n+'J'+(i+1))),pads=[get(n+'Pad0'),get(n+'Pad1')];
-    const tcp=get(n+'TCP'),unit=get(n+'Unit'),pinion=get(n+'WristPinion');
+    const tcp=get(n+'TCP'),unit=get(n+'Unit'),pinion=get(n+'WristPinion'),shoulderInput=get(n+'ShoulderPinion');
     const links=[get(n+'JawLink0'),get(n+'JawLink1')];
     // Keep the two chassis slots separate from the two moving grip frames.
     // The bore's +X axis points along +Y in the two jaw frames.
@@ -258,6 +281,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       q=follow(q,sampleTime,continuousSample,constrained);
       joints.forEach((j,k)=>j.quaternion.setFromAxisAngle(axis[k],q[k]));
       pinion.rotation.z=-q[5];
+      shoulderInput.rotation.y=-shoulderRatio*q[0];
       pads[0].position.z=gap;pads[1].position.z=-gap;
       const angle=jawAngle(gap);
       links[0].rotation.y=-angle;links[1].rotation.y=angle;
@@ -350,6 +374,8 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     for(const arm of arms)arm.unit.visible=arm.parked.visible=false;
     // Keep the same rig at both ends of the loop. No physics clock in the garage.
     const t=seconds%16;
+    latch(t<13.25?t-5.8:0);
+    power(t<13.25?clamp((t-5.8)/6,0,1):0,t,true,true);
     light(t,true,t<13.25?clamp((t-5.8)/6,0,1):0);
     module.visible=false;
     cradle.visible=studio&&!isolated&&t>=5.8&&t<=11.8;
@@ -439,7 +465,10 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const elapsedPickup=picking?lerp(samePickup?prior.elapsed:0,picking.elapsed,previous?t:1):0;
     const amount=picking?.instance?Math.max(deployed,ease(pickupProgress,0,.25),
       Number.isFinite(elapsedPickup)?ease(elapsedPickup,0,.8):0):deployed;
-    light(f.time,r.alive,install(r));
+    const progress=fitted?1:installing?seconds/6:0;
+    latch(progress*6);
+    power(progress,time,r.alive&&r.powered!==false);
+    light(f.time,r.alive,progress);
     module.visible=fitted;
     module.position.set(dock,0,0);module.quaternion.identity();
     let stock=r.carried_units;

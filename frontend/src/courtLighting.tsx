@@ -1,4 +1,5 @@
 import {options} from './player/options';
+import {touch} from './mobile/device';
 import {useLayoutEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
@@ -78,11 +79,21 @@ export function fieldLighting(capacity:number,simple=options.effects==='low'){
   // every tile touched by its bounding square, with a margin for float rounding.
   // Clamp both sides to the same edge cells for surfaces outside the grid.
   const rows=new Int32Array(16);
+  // A bit per active chassis on each axis. Their intersection is the exact
+  // set of squares of half-width 1.11 m covering a tile. Reserve the sign bit and keep
+  // the occupancy-only path for single robots, large rosters and handsets.
+  const axes=!touch&&!simple&&span>1&&span<=31?new Int32Array(32+16):null;
+  // Each field material reads the same nine vec4s per grounded chassis.
+  // Pack once per scene, instead of flattening five arrays per draw.
+  const packed=axes?new Float32Array(36*span):null;
+  const ranges=packed?Array.from({length:span+1},(_,n)=>packed.subarray(0,Math.max(1,n)*36)):null;
+  const groundData={value:ranges?.[0]};
   const column=(x:number)=>Math.max(0,Math.min(31,Math.floor(x+16)));
   const row=(z:number)=>Math.max(0,Math.min(15,Math.floor(z+8)));
   function update(feed:RenderFeed){
-    rows.fill(0);
+    (axes??rows).fill(0);
     active.value=0;
+    if(ranges)groundData.value=ranges[0];
     const f=feed.frame;
     if(!f)return;
     const alpha=liveAlpha(feed),a=f.court;
@@ -91,17 +102,29 @@ export function fieldLighting(capacity:number,simple=options.effects==='low'){
       robotWorld(feed,r,alpha,point);
       const h=terrainHeight(a,point.x+a.width/2,point.z+a.height/2);
       if(Math.abs(h-point.y)>.16)continue;
-      const mask=(-1<<column(point.x-1.11))&(-1>>>(31-column(point.x+1.11)));
-      const last=row(point.z+1.11);
-      for(let z=row(point.z-1.11);z<=last;z++)rows[z]|=mask;
+      const left=column(point.x-1.11),right=column(point.x+1.11);
+      const first=row(point.z-1.11),last=row(point.z+1.11);
+      if(axes){
+        const bit=1<<active.value;
+        for(let x=left;x<=right;x++)axes[x]|=bit;
+        for(let z=first;z<=last;z++)axes[32+z]|=bit;
+      }else{
+        const mask=(-1<<left)&(-1>>>(31-right));
+        for(let z=first;z<=last;z++)rows[z]|=mask;
+      }
       const lens=windows.get(r.id)?.reader;
       const readerLight=lens&&livePlate(lens)?readerPower(r,f.time):0;
+      const mounts=plates.get(r.id),off=strips.get(r.id)?.mask.value??0;
       if(simple){
         // One footprint per grounded chassis. Keep the actual FI02 pulse
         // and lit plate states, without uploading a matrix for each lamp.
         const i=active.value++;
-        const lit=r.alive&&plates.get(r.id)?.some(livePlate);
-        power[i]=.62*readerLight+(lit?.38:0);
+        let lit=0;
+        if(r.alive&&mounts?.length){
+          for(let k=0;k<mounts.length;k++)if(!(off&(1<<k))&&mounts[k]&&livePlate(mounts[k]))lit++;
+          lit/=mounts.length;
+        }
+        power[i]=.62*readerLight+.38*lit;
         centres[i].set(point.x,h,point.z,r.radius*(r.team==='red'?1:-1));
         continue;
       }
@@ -127,11 +150,10 @@ export function fieldLighting(capacity:number,simple=options.effects==='low'){
         fi.set(e[0],e[2],centre.y-h,readerLight);
       }
       // The side plates contribute a smaller, higher pool than FI02.
-      const mounts=plates.get(r.id);
       for(let k=0;k<4;k++){
         const lamp=sources[4*active.value+k],plate=mounts?.[k];
         lamp.set(0,0,0,0);
-        if(!r.alive||!plate)continue;
+        if(!r.alive||!plate||(off&(1<<k)))continue;
         const m=livePlate(plate);
         if(!m)continue;
         centre.setFromMatrixPosition(plate.matrixWorld);
@@ -140,26 +162,48 @@ export function fieldLighting(capacity:number,simple=options.effects==='low'){
       // Signed radius encodes the team. Zero keeps contact for unpowered robots.
       centres[active.value++].set(point.x,h,point.z,r.alive?r.radius*(r.team==='red'?1:-1):0);
     }
+    if(packed&&ranges){
+      for(let i=0;i<active.value;i++){
+        const start=36*i;
+        centres[i].toArray(packed,start);
+        readers[i].toArray(packed,start+4);
+        offsets[i].toArray(packed,start+8);
+        for(let j=0;j<2;j++)tyres[2*i+j].toArray(packed,start+12+4*j);
+        for(let k=0;k<4;k++)sources[4*i+k].toArray(packed,start+20+4*k);
+      }
+      groundData.value=ranges[active.value];
+    }
   }
-  function bind(m:THREE.MeshStandardMaterial,finish:{relief:FieldRelief;grain:THREE.Texture;stepFloor?:boolean},kind:FieldSurface){
+  function bind(m:THREE.MeshStandardMaterial,finish:{relief:FieldRelief;grain:THREE.Texture;normal?:THREE.Texture;stepFloor?:boolean},kind:FieldSurface){
     const measured=kind==='rubber'&&finish.stepFloor;
-    m.customProgramCacheKey=()=>'field-light-'+span+'-'+kind+(simple?'-contact':'')+(measured?'-step-print':'');
+    const reliefDetail=!simple&&finish.normal&&kind!=='solid';
+    m.customProgramCacheKey=()=>'field-light-'+span+'-'+kind+(simple?'-contact':'')+(measured?'-step-print':'')+(reliefDetail?'-normal':'');
     m.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,cues);
       shader.uniforms.uGrain={value:finish.grain};
       shader.uniforms.uRelief={value:finish.relief.map};
       shader.uniforms.uReliefScale={value:finish.relief.scale};
+      // The raised STEP caps and their returns carry their own linear COLOR_0.
+      // Read it once before applying wear, lighting and wheel shadows.
+      const pigment=measured?'#include <color_fragment>':'#include <map_fragment>';
       shader.fragmentShader=hallUniforms+(simple?fastRelief:fieldOcclusion)+'uniform sampler2D uGrain;\n'+shader.fragmentShader
-        .replace('#include <map_fragment>','#include <map_fragment>\n'+(kind==='rubber'?rubber(measured):kind==='aggregate'?kerb:''))
+        .replace(pigment,pigment+'\n'+(kind==='rubber'?rubber(measured):kind==='aggregate'?kerb:''))
         .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\n'+
           (kind==='powder'?powder:'const float sand=0.;\n'));
-      shader.uniforms.uGroundTiles={value:rows};
-      shader.uniforms.uGroundCount=active;
-      shader.uniforms.uGroundCentre={value:centres};
+      if(axes){
+        shader.uniforms.uGroundAxes={value:axes};
+        shader.uniforms.uGroundData=groundData;
+      }else{
+        shader.uniforms.uGroundTiles={value:rows};
+        shader.uniforms.uGroundCount=active;
+        shader.uniforms.uGroundCentre={value:centres};
+      }
       const varying='varying vec3 vFieldPoint;\n';
       shader.vertexShader=varying+shader.vertexShader.replace('#include <project_vertex>',
         '#include <project_vertex>\nvFieldPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
-      const common=varying+'uniform int uGroundTiles[16];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n';
+      const common=varying+(axes?
+        'uniform highp ivec4 uGroundAxes[12];\nuniform vec4 uGroundData['+(span*9)+'];\n':
+        'uniform int uGroundTiles[16];\nuniform int uGroundCount;\nuniform vec4 uGroundCentre['+span+'];\n');
       if(simple){
         // The matte playing surface needs no specular BRDF. Keep the atlas,
         // paint and grain, and use the same two world-space lights as the rigs.
@@ -173,28 +217,90 @@ export function fieldLighting(capacity:number,simple=options.effects==='low'){
           .replace('#include <opaque_fragment>',floorBanks+contact+'\n#include <opaque_fragment>');
         return;
       }
+      if(reliefDetail){
+        shader.uniforms.uFieldNormal={value:finish.normal};
+        shader.fragmentShader='uniform sampler2D uFieldNormal;\n'+shader.fragmentShader
+          .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+surfaceDetail(kind));
+      }
+      shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',
+        '#include <shadowmap_pars_fragment>\n'+penumbra);
+      if(axes)shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',fieldDirect);
       // The upper decks screen reflected light from the stands. Leave the
       // shadow-mapped key, paint and the local lamps at their own intensities.
       shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>',`
         ${kind==='powder'?'':'#include <aomap_fragment>'}
         reflectedLight.indirectDiffuse*=.58;
+        ${reliefDetail?'reflectedLight.indirectDiffuse*=poreVisibility; reflectedLight.indirectSpecular*=poreVisibility;':''}
         ${kind==='rubber'?`
           reflectedLight.directSpecular*=.28;
           reflectedLight.indirectSpecular*=.24;
         `:''}
       `);
-      shader.uniforms.uWheelPair={value:tyres};
-      shader.uniforms.uReaderOffset={value:offsets};
-      shader.uniforms.uReader={value:readers};
-      shader.uniforms.uPlate={value:sources};
-      shader.fragmentShader='uniform vec2 uReaderOffset['+span+'];\nuniform vec4 uReader['+span+'];\n'+shader.fragmentShader;
-      shader.fragmentShader=common+'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\n'+
-        shader.fragmentShader.replace('#include <opaque_fragment>',floorBanks+bounce+'\n#include <opaque_fragment>');
+      if(!axes){
+        shader.uniforms.uWheelPair={value:tyres};
+        shader.uniforms.uReaderOffset={value:offsets};
+        shader.uniforms.uReader={value:readers};
+        shader.uniforms.uPlate={value:sources};
+        shader.fragmentShader='uniform vec2 uReaderOffset['+span+'];\nuniform vec4 uReader['+span+'];\n'+
+          'uniform vec4 uPlate['+(4*span)+'];\nuniform vec4 uWheelPair['+(2*span)+'];\n'+shader.fragmentShader;
+      }
+      shader.fragmentShader=common+
+        shader.fragmentShader.replace('#include <opaque_fragment>',floorBanks+bounce(!!axes)+'\n#include <opaque_fragment>');
     };
   }
-  return {update,bind,axles,plates,windows,strips,capacity:span,cues};
+  return {update,bind,axles,plates,windows,strips,capacity:span,cues,atlas:{value:null as THREE.Texture|null}};
 }
 
+// The two base lights and both overhead fills have finite reach. Three
+// already computes the exact cutoff. A zero irradiance adds neither
+// Lambert diffuse nor GGX specular on these standard field surfaces.
+const fieldDirect=/* glsl */`
+  #include <lights_physical_pars_fragment>
+  void courtDirect(IncidentLight light, vec3 p, vec3 n, vec3 eye, vec3 coat,
+                   PhysicalMaterial surface, inout ReflectedLight energy) {
+    if(light.visible && dot(n,light.direction)>0.)
+      RE_Direct_Physical(light,p,n,eye,coat,surface,energy);
+  }
+  #undef RE_Direct
+  #define RE_Direct courtDirect
+`;
+
+// Compare each texel against the receiver plane at its centre. Reusing the
+// centre depth across a steep wall makes the wall stripe its own shadow.
+const keyNear=12,keyFar=39;
+const penumbra=/* glsl */`
+#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0 && (defined(SHADOWMAP_TYPE_PCF_SOFT) || defined(SHADOWMAP_TYPE_PCF))
+  float courtShadow(sampler2D depths,vec2 size,float intensity,float bias,float radius,vec4 coord){
+    vec3 p=coord.xyz/coord.w;
+    vec3 plane=cross(dFdx(p),dFdy(p));
+    if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;
+    // Back-facing receivers get no direct key light. Their projection
+    // reverses at grazing incidence, where the slope would be singular.
+    if(plane.z<=0.)return 1.-intensity;
+    vec2 slope=-plane.xy/(plane.z*size);
+    vec2 at=p.xy*size-.5;
+    ivec2 base=ivec2(floor(at));
+    float occlusion=0.,total=0.;
+    for(int y=-1;y<=2;y++)for(int x=-1;x<=2;x++){
+      ivec2 tap=base+ivec2(x,y);
+      vec2 delta=vec2(tap)-at;
+      float depth=unpackRGBAToDepth(texelFetch(depths,clamp(tap,ivec2(0),ivec2(size)-1),0));
+      // Only move the test towards the light. Extending the plane past
+      // the wall base otherwise makes the floor shadow the wall in teeth.
+      float gap=(p.z+bias+min(0.,dot(slope,delta))-depth)*${(keyFar-keyNear).toFixed(1)};
+      // Both kernels fade to zero at the footprint edge. Raised casters
+      // get the wider one without switching taps as the camera moves.
+      vec2 w=1.-smoothstep(vec2(0.),vec2(2.),abs(delta));
+      float wide=w.x*w.y;
+      float weight=mix(wide*wide,wide,smoothstep(.09,.52,gap));
+      occlusion+=weight*smoothstep(-.003,.003,gap);
+      total+=weight;
+    }
+    return 1.-intensity*occlusion/total;
+  }
+  #define getShadow courtShadow
+#endif
+`;
 const fastRelief=/* glsl */`
 uniform sampler2D uRelief;
 uniform vec3 uReliefScale;
@@ -205,7 +311,7 @@ const matteFloor=/* glsl */`
   float key=max(0.,dot(n,normalize(vec3(4.5,23.,-12.))));
   float fill=max(0.,dot(n,normalize(vec3(-3.,5.,9.))));
   vec2 uv=vFieldPoint.xz*uReliefScale.xz+.5;
-  float rise=textureLod(uRelief,uv+n.xz*mix(.095,.20,sand)*uReliefScale.xz,3.).r*uReliefScale.y-vFieldPoint.y;
+  float rise=textureLod(uRelief,uv+n.xz*mix(.095,.20,sand)*uReliefScale.xz,2.4).r*uReliefScale.y-vFieldPoint.y;
   float shade=1.-mix(.52,.28,sand)*smoothstep(.012,mix(.10,.18,sand),rise);
   // Reuse the same height for the short contact band on the wall.
   float joint=(1.-smoothstep(.25,.78,abs(n.y)))*(1.-smoothstep(0.,.115,abs(rise)));
@@ -244,46 +350,9 @@ const contact=/* glsl */`
 }
 `;
 
-// RMUC2027_V1.0.0.stp, occurrence #24852. Reflect both axes together:
-// the silk screens are related by a half turn, not by an X reflection.
-// Signed distances are in metres. Composite before lights and wheel shadows.
-const stepPrint=/* glsl */`
-  vec2 p=vec2(abs(vFieldPoint.x),-sign(vFieldPoint.x)*vFieldPoint.z);
-  float white=1.,teamInk=1.;
-  float floorY=.19639441*(1.-abs(p.y)/7.5);
-  if(abs(vFieldPoint.y-floorY)<.004){
-    // #17563, #21189, #17027, #20428. The 60 mm rails join the
-    // 30-degree edges at different heights on the two ends.
-    float z=abs(p.y-.021005);
-    float end=min(p.x-9.75470,13.22970-p.x);
-    float roof=(2.022375-z)*.8660254-.5*abs(p.x-11.79221);
-    float lip=p.x<11.79221?.400445:.746865;
-    float edge=min(end,roof);
-    white=max(lip-z,abs(edge-.03)-.03);
-    // Seven 40 mm bars at 161 mm pitch, three at 201 mm pitch.
-    float row=p.y-.020;
-    float outer=abs(row-.161*clamp(round(row/.161),-3.,3.))-.020;
-    float inner=abs(row-.201*clamp(round(row/.201),-1.,1.))-.020;
-    teamInk=min(max(12.34531-p.x,outer),max(abs(p.x-10.27470)-.460,inner));
-    // #22371, #22399, #23026, #23054. The cropped corners are 45 degrees.
-    float side=abs(row);
-    float corner=min(min(5.68414-p.x,1.436-side),(6.89714-p.x-side)*.70710678);
-    white=min(white,max(4.79414-p.x,abs(corner-.020)-.020));
-  }
-  // The legacy JPEG includes the same marks at texel precision. Replace
-  // only their footprints, keeping the mat and nearby symbols untouched.
-  float cleanMat=1.-smoothstep(.055,.095,min(white,teamInk));
-  albedo=mix(albedo,vec3(.037,.036,.031),cleanMat);
-`;
-const printColour=/* glsl */`
-  // Only the footprint across the edge contributes at grazing angles.
-  float aa=clamp(.6*fwidth(white),.00045,.045);
-  float teamAA=clamp(.6*fwidth(teamInk),.00045,.045);
-  vec3 ink=vFieldPoint.x<0.?vec3(.624,.053,.034):vec3(.034,.147,.617);
-  float paintGrain=1.0+dot(grain,vec3(.15,.18,.08))+.08*wear;
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.701,.708,.672)*paintGrain,1.-smoothstep(-aa,aa,white));
-  diffuseColor.rgb=mix(diffuseColor.rgb,ink*paintGrain,1.-smoothstep(-teamAA,teamAA,teamInk));
-`;
+// Tiles per metre, shared by pigment, surface normals and pore visibility.
+// Large-scale wear and the measured markings keep their own coordinates.
+const grainTiles={rubber:.66,aggregate:.84,powder:.86};
 
 // Rebalance the two neutral albedos without tinting paint or losing seams.
 const rubber=(measured=false)=>/* glsl */`
@@ -296,13 +365,12 @@ const rubber=(measured=false)=>/* glsl */`
     float closeUp=1.-smoothstep(.55,1.65,max(footprint.x,footprint.y));
     if(closeUp>0.)albedo=mix(albedo,textureLod(map,vMapUv,1.).rgb,closeUp*.85);
   #endif
-  ${measured?stepPrint:''}
   float chroma=max(max(albedo.r,albedo.b),albedo.g)-min(min(albedo.r,albedo.b),albedo.g);
   float grey=(1.0-smoothstep(.018,.046,chroma))*(1.0-smoothstep(.19,.28,albedo.g))*smoothstep(.0,.018,albedo.g);
   float band=smoothstep(.051,.103,albedo.g);
   vec3 neutral=mix(vec3(.031,.032,.041),vec3(.125,.122,.131),band);
   vec3 tint=mix(vec3(.81,.89,1.21),vec3(.99,.98,1.10),band);
-  vec3 grain=texture2D(uGrain,vFieldPoint.xz*.44).rgb-.5;
+  vec3 grain=texture2D(uGrain,vFieldPoint.xz*${grainTiles.rubber}).rgb-.5;
   float wear=texture2D(uGrain,vFieldPoint.zx*.153).b-.5;
   diffuseColor.rgb=mix(albedo,mix(albedo*tint,neutral,.53),grey);
   if(uDriverView>0.){
@@ -315,7 +383,12 @@ const rubber=(measured=false)=>/* glsl */`
   }
   // Keep the original rubber flecks and wear underneath the smoother ink.
   diffuseColor.rgb*=1.0+dot(grain,vec3(.86,.43,.12))+.13*wear;
-  ${measured?printColour:''}
+  ${measured?`
+    // White, red and blue have a peak linear channel above .6. Both
+    // unprinted rubbers are below .13. Ink keeps the finer grain.
+    float paintGrain=1.0+dot(grain,vec3(.15,.18,.08))+.08*wear;
+    if(max(albedo.r,albedo.b)>.5)diffuseColor.rgb=albedo*paintGrain;
+  `:''}
 }
 `;
 
@@ -327,10 +400,33 @@ const fieldPlane=/* glsl */`
   vec3 face=abs(cross(dFdx(vViewPosition),dFdy(vViewPosition))*mat3(viewMatrix));
   vec2 st=face.y>max(face.x,face.z)?vFieldPoint.xz:(face.x>face.z?vFieldPoint.zy:vFieldPoint.xy);
 `;
+// Use the same dominant world plane and tile scale as the pigment. Project
+// its slope onto the tangent plane so a ramp keeps its geometric normal.
+function surfaceDetail(kind:Exclude<FieldSurface,'solid'>){
+  const rubber=kind==='rubber',powder=kind==='powder';
+  return /* glsl */`
+  float poreVisibility;
+  {
+    vec3 n=inverseTransformDirection(normal,viewMatrix);
+    vec3 a=abs(n);
+    bool top=${rubber?'true':'a.y>max(a.x,a.z)'};
+    vec2 st=top?vFieldPoint.xz:(a.x>a.z?vFieldPoint.zy:vFieldPoint.xy);
+    vec2 uv=st*${grainTiles[kind]};
+    vec4 relief=texture2D(uFieldNormal,uv);
+    vec2 slope=(relief.xy*2.-1.)/max(.45,relief.z*2.-1.);
+    vec3 bump=top?vec3(slope.x,0.,slope.y):(a.x>a.z?vec3(0.,slope.y,slope.x):vec3(slope,0.));
+    float nearWeight=1.-smoothstep(.003,.016,length(fwidth(uv)));
+    float strength=nearWeight*${rubber?'mix(.34,.10,smoothstep(.20,.50,max(diffuseColor.r,diffuseColor.b)))':powder?'mix(.08,.44,sand)':'.24'};
+    n=normalize(n+strength*(bump-n*dot(n,bump)));
+    normal=mat3(viewMatrix)*n;
+    poreVisibility=1.-(1.-relief.a)*strength*2.;
+  }
+  `;
+}
 const kerb=/* glsl */`
 {
   ${fieldPlane}
-  vec3 grain=texture2D(uGrain,st*.42).rgb-.5;
+  vec3 grain=texture2D(uGrain,st*${grainTiles.aggregate}).rgb-.5;
   float aggregate=texture2D(uGrain,st.yx*.93).b-.5;
   diffuseColor.rgb*=1.0+dot(grain,vec3(.17,.28,.16))+.17*aggregate;
 }
@@ -343,7 +439,7 @@ const powder=/* glsl */`
   float sand=all(equal(floor(vColor.rgb*255.+.5),vec3(147.,147.,116.)))?1.:0.;
   {
     ${fieldPlane}
-    vec3 grain=texture2D(uGrain,st*.86).rgb-.5;
+    vec3 grain=texture2D(uGrain,st*${grainTiles.powder}).rgb-.5;
     float fleck=dot(grain,vec3(.24,.14,.018));
     diffuseColor.rgb*=mix(vec3(1.),vec3(1.10,1.025,.91)*(1.+fleck),sand);
     roughnessFactor=mix(roughnessFactor,.965+.045*grain.g,sand);
@@ -360,17 +456,23 @@ const powder=/* glsl */`
 #endif
 `;
 
-const bounce=/* glsl */`
+const bounce=(axes:boolean)=>/* glsl */`
 {
   float contact=0.0;
   vec3 spill=vec3(0.0);
   float tread=0.0;
-  vec3 surfaceNormal=inverseTransformDirection(normal,viewMatrix);
+  vec3 surfaceNormal=inverseTransformDirection(nonPerturbedNormal,viewMatrix);
   outgoingLight*=floorShade(vFieldPoint,surfaceNormal,sand);
   ivec2 tile=ivec2(clamp(floor(vFieldPoint.xz+vec2(16.,8.)),vec2(0.),vec2(31.,15.)));
+  ${axes?`
+  highp int nearby=uGroundAxes[tile.x>>2][tile.x&3] & uGroundAxes[8+(tile.y>>2)][tile.y&3];
+  for(int i=0;nearby!=0;++i,nearby>>=1){
+    if((nearby & 1)==0)continue;
+  `:`
   int count=(uGroundTiles[tile.y] & (1 << tile.x))!=0 ? uGroundCount : 0;
   for(int i=0;i<count;i++){
-    vec4 lamp=uGroundCentre[i];
+  `}
+    vec4 lamp=${axes?'uGroundData[9*i]':'uGroundCentre[i]'};
     vec3 d=vFieldPoint-lamp.xyz;
     float rr=dot(d.xz,d.xz);
     if(rr>1.21 || abs(d.y)>.8)continue;
@@ -379,18 +481,19 @@ const bounce=/* glsl */`
     contact=max(contact,(1.0-smoothstep(.16,1.4,r2))*(1.0-smoothstep(.04,.17,abs(d.y))));
     if(r2<1.9 && abs(d.y)<.12){
       for(int j=0;j<2;j++){
-        vec4 offset=d.xzxz-uWheelPair[2*i+j];
+        vec4 offset=d.xzxz-${axes?'uGroundData[9*i+3+j]':'uWheelPair[2*i+j]'};
         float gap=min(dot(offset.xy,offset.xy),dot(offset.zw,offset.zw));
         tread=max(tread,exp2(-440.0*gap));
       }
     }
     if(lamp.w==0.0)continue;
     float energy=0.0;
-    vec4 fi=uReader[i];
+    vec4 fi=${axes?'uGroundData[9*i+1]':'uReader[i]'};
     // Fold the receiver into FI02's local quadrant. Two finite line
     // segments are the nearest pair of the four recessed side diffusers.
     if(fi.w>0.0 && rr<.36 && fi.z>.0 && fi.z<.18){
-      vec2 local=d.xz-uReaderOffset[i];
+      vec2 readerOffset=${axes?'uGroundData[9*i+2].xy':'uReaderOffset[i]'};
+      vec2 local=d.xz-readerOffset;
       vec2 q=abs(vec2(dot(local,fi.xy),dot(local,vec2(-fi.y,fi.x))));
       vec2 gap=q-vec2(${reader.x},${reader.z});
       vec2 off=max(q.yx-.022,vec2(0.));
@@ -401,12 +504,13 @@ const bounce=/* glsl */`
       float height=fi.z-.062;
       float falloff=exp2(-82.*height*height)*smoothstep(.0,.034,ray.y);
       float power=dot(beam,exp2(-dist2*39.))*fi.w*falloff*(.32+incidence);
-      if(power>.002)energy=power*2.25*lightPath(lamp.xyz+vec3(uReaderOffset[i].x,fi.z,uReaderOffset[i].y),vFieldPoint);
+      if(power>.002)energy=power*2.25*lightPath(lamp.xyz+vec3(readerOffset.x,fi.z,readerOffset.y),vFieldPoint);
     }
     float plateEnergy=0.;
     {
       for(int k=0;k<4;k++){
-        vec4 source=uPlate[4*i+k];
+        vec4 source=${axes?'uGroundData[9*i+5+k]':'uPlate[4*i+k]'};
+        if(source.w==0.)continue;
         vec3 ray=source.xyz-d;
         float incidence=max(0.0,dot(surfaceNormal,ray));
         float dist2=dot(ray,ray);
@@ -428,6 +532,8 @@ const bounce=/* glsl */`
 
 
 const redGel=new THREE.Color('#ff2049'),blueGel=new THREE.Color('#2250ff');
+const overheadTint=new THREE.Color('#e8edff'),matTint=new THREE.Color('#af9e97');
+const cameraWhite=new THREE.Color('#f8faff'),greyMat=new THREE.Color('#afb0b8');
 function bankLight(lamp:THREE.PointLight|null,show:number,side:number,accent:number,gel:THREE.Color,level:number){
   if(!lamp)return;
   const left=lamp.position.x<0;
@@ -441,6 +547,7 @@ export function CourtLighting({season,feed,cues,segment,finishStart}:{season:Sea
   const {gl,scene}=useThree();
   const simple=options.effects==='low';
   const key=useRef<THREE.DirectionalLight>(null),fill=useRef<THREE.DirectionalLight>(null);
+  const ambient=useRef<THREE.HemisphereLight>(null);
   const red=useRef<THREE.PointLight>(null),blue=useRef<THREE.PointLight>(null);
   const gel=useMemo(()=>new THREE.Color(),[]);
   const motion=useMemo(()=>window.matchMedia('(prefers-reduced-motion: reduce)'),[]);
@@ -452,6 +559,14 @@ export function CourtLighting({season,feed,cues,segment,finishStart}:{season:Sea
     const {y:show,z:side,w:accent}=cues.uHallCue.value;
     const wash=cues.uFinalWash.value,driver=cues.uDriverView.value;
     gel.setRGB(wash.x,wash.y,wash.z);
+    if(ambient.current){
+      // The mat and stands return a little of the show light into the
+      // unlit sides of the machines. Keep referee emissions independent.
+      ambient.current.color.copy(driver?cameraWhite:overheadTint).lerp(gel,.32*wash.w);
+      ambient.current.groundColor.copy(driver?greyMat:matTint).lerp(gel,.54*wash.w);
+      ambient.current.intensity=(simple?1.35:.35)*(1-.24*show+.08*accent);
+      if(!simple)scene.environmentIntensity=.52*(1.-.18*show+.08*accent);
+    }
     if(key.current){
       key.current.intensity=(driver?4.05:3.55)*(1-.29*show+.045*accent);
       if(driver)key.current.color.setRGB(.99,1,1);
@@ -485,11 +600,12 @@ export function CourtLighting({season,feed,cues,segment,finishStart}:{season:Sea
   // A rear key throws the gantry shadow towards the broadcast camera.
   // The slight diagonal needs extra vertical coverage at the far corners.
   // Keep the same shadow texture on camera changes.
-  const width=options.quality==='performance'?1024:season==='2027'&&options.quality==='high'?2048:1536;
+  const high=season==='2027'&&options.quality==='high';
+  const width=options.quality==='performance'?1024:touch?(high?2048:1536):(high?3072:2048);
   return <>
-    <hemisphereLight args={['#e8edff','#af9e97',simple?1.35:.35]}/>
+    <hemisphereLight ref={ambient} args={['#e8edff','#af9e97',simple?1.35:.35]}/>
     <directionalLight ref={key} key={width} color="#e8edff" position={[4.5,23,-12]} intensity={3.55}
-      castShadow={!simple} shadow-mapSize={[width,width*5/8]} shadow-camera-near={12} shadow-camera-far={39}
+      castShadow={!simple} shadow-mapSize={[width,width*5/8]} shadow-camera-near={keyNear} shadow-camera-far={keyFar}
       shadow-camera-left={-16} shadow-camera-right={16} shadow-camera-top={11} shadow-camera-bottom={-11}
       shadow-bias={-.00034} shadow-normalBias={.016} shadow-radius={1.8}/>
     <directionalLight ref={fill} position={[-3,5,9]} color="#d9e4ff" intensity={simple?1.1:.43}/>

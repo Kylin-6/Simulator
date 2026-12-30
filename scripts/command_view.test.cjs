@@ -67,10 +67,11 @@ test('all three side lenses clear the chassis and posts on either team throughou
   const view=commandView(()=>now),scene=new THREE.Scene();
   const posts=court.obstacles.filter(o=>o.id==='rune_post');
   assert.equal(posts.length,2);
-  for(const team of ['red','blue'])for(const slot of ['2761','2762','2763']){
+  for(const team of ['red','blue']){
+    const slot='2761';
     const bay=court.hangars[team],model=rules.robot_designs[slot];
     const [w,d,h]=model.chassis_size_m,roof=bay.z+h+.01+model.drone.radius_m;
-    const hangar={...bay,id:team+'-6',team,radius:Math.hypot(w,d)/2,
+    const hangar={...bay,id:team+'-6',team,model_slot:Number(slot),radius:Math.hypot(w,d)/2,
       drones:[{state:'docked',dock:[bay.x,bay.y,roof]}]};
     const mesh=new THREE.Group();
     mesh.name='robot:'+hangar.id;
@@ -97,6 +98,32 @@ test('all three side lenses clear the chassis and posts on either team throughou
     }
     }
     scene.remove(mesh);
+  }
+});
+
+test('2764 uses one central lens for multiple turns before, during and after deployment',()=>{
+  const court=require('../config/rules.json').maps.rmuc2027;
+  let now=0;
+  const view=commandView(()=>now),scene=new THREE.Scene();
+  for(const team of ['red','blue']){
+    const bay=court.hangars[team],drone={state:'docked',deck_time:0};
+    const hangar={...bay,id:team+'-6',team,model_slot:2764,drones:[drone]};
+    const centre=new THREE.Vector3(bay.x-court.width/2-.0095*Math.cos(bay.yaw),
+      bay.z+.287,bay.y-court.height/2-.0095*Math.sin(bay.yaw));
+    let exposures=0;
+    for(const t of [0,2.44,2.85])for(let i=-24;i<=24;i++){
+      const yaw=i*Math.PI/6,pitch=.32*Math.cos(yaw);
+      const gl=renderer(scene,eye=>{
+        exposures++;
+        assert.ok(eye.position.distanceTo(centre)<1e-9);
+        assert.ok(Math.abs(eye.rotation.y+Math.PI/2+bay.yaw+yaw)<1e-9);
+        assert.equal(eye.rotation.x,pitch);
+      });
+      now+=34;
+      drone.deck_time=t;
+      view.draw(gl,scene,{court,robots:[hangar]},hangar,1440,900,{mode:'hangar',side:Math.abs(i)%3,yaw,pitch});
+    }
+    assert.equal(exposures,147);
   }
 });
 
@@ -174,6 +201,25 @@ test('30 Hz colour gimbal and four synchronized 15 Hz monochrome feeds keep fixe
     }
     view.dispose();
     assert.equal(disposed.length,3);
+  }
+});
+
+test('map keeps the same light count without exposing impacts and restores effects after the cut',()=>{
+  const view=commandView(()=>0),scene=new THREE.Scene(),group=new THREE.Group();
+  group.name='command-effects';
+  const plume=new THREE.Object3D(),empty=new THREE.Object3D(),flash=new THREE.PointLight(0xffffff,2.75);
+  empty.visible=false;group.add(plume,empty,flash);scene.add(group);
+  const frame={court:{width:28,height:15},robots:[]},hangar={id:'red-6',team:'red'};
+  for(const fail of [false,true]){
+    const gl=renderer(scene,()=>{
+      const lights=[];scene.traverseVisible(o=>{if(o.isLight)lights.push(o);});
+      assert.deepEqual(lights,[flash]);assert.equal(flash.intensity,0);
+      assert.equal(plume.visible,false);assert.equal(empty.visible,false);
+      if(fail)throw Error('map render interrupted');
+    });
+    const draw=()=>view.draw(gl,scene,frame,hangar,1440,900,{mode:'map'});
+    if(fail)assert.throws(draw,/map render interrupted/);else draw();
+    assert.equal(flash.intensity,2.75);assert.equal(plume.visible,true);assert.equal(empty.visible,false);
   }
 });
 

@@ -2,6 +2,7 @@ import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowRight,Check,Crown,History,LogOut,Network,Volume2,VolumeX} from 'lucide-react';
 import {PLAYER_TEAM_NAMES,RMUL_MAP,type TeamId} from '../types';
 import {playerWindow,touch} from '../mobile/device';
+import {options as playerOptions} from './options';
 import {robotImage} from '../thumbnails';
 import {RefereeControls,RulingLog} from '../RefereeControls';
 import type {Live} from '../hostTypes';
@@ -275,7 +276,7 @@ export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,set
       {me&&<>
         <button data-sound="back" disabled={disabled} onClick={()=>void sync('leave')}><LogOut size={16}/>离开机位</button>
         <button data-sound={me.ready?'back':'confirm'} disabled={disabled} className={!me.ready?'primary':''} onClick={()=>void sync('ready',{ready:!me.ready})}><Check size={17}/>{me.ready?'取消准备':'准备'}</button>
-        {me.host&&<button disabled={disabled||!canStart} className="primary" onClick={()=>void sync('start')}>开始比赛<ArrowRight size={17}/></button>}
+        {me.host&&<button disabled={disabled||!canStart} className="primary" onClick={()=>void sync('start',{detailed_mechanisms:playerOptions.detailedMechanisms})}>开始比赛<ArrowRight size={17}/></button>}
       </>}
     </footer>
   </main></div>;

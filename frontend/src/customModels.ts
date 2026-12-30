@@ -1,3 +1,4 @@
+import {fillDoglegMagazine,fillFrontMagazine} from './doglegMagazine';
 import rm26Assets from './rm26Assets.json';
 import {wireUW01} from './uw01Cable';
 import {installUW01} from './uw01';
@@ -56,11 +57,13 @@ export function prepareRobotScene(scene:THREE.Object3D,url:string,animated:boole
   return wireUW01(installUW01(robot,url),url);
 }
 function finishScene(scene:THREE.Object3D,url:string,animated:boolean){
-  if(url==='/assets/rm27/NJUST.glb'||url==='/assets/rm27/ORIGIN.glb'||Object.prototype.hasOwnProperty.call(rm26Assets,url)){
+  if(url==='/assets/rm27/Taurus3National.glb'||scene.getObjectByName('Chassis')?.userData.rm27==='NJUST'||url==='/assets/rm27/ORIGIN.glb'||Object.prototype.hasOwnProperty.call(rm26Assets,url)){
+    if(Object.prototype.hasOwnProperty.call(rm26Assets,url))fillFrontMagazine(scene);
     splitHeadRollers(scene);install3508(scene);
     scene.userData.whiteArmorDigits=true;
     return finishCadRobot(scene);
   }
+  if(url==='/assets/rm27/robot-2771-spec2027.glb')fillDoglegMagazine(scene);
   if(url===BALANCE_CAD)bindBalancePitch(scene);
   if(url===BALANCE_CAD||url===OMNI_CAD||['dogleg','A234'].includes(scene.getObjectByName('Chassis')?.userData.rm27)){splitHeadRollers(scene);install3508(scene);}
   if(url===OMNI_CAD||url===BALANCE_CAD||scene.getObjectByName('Chassis')?.userData.rm27==='dogleg'||scene.getObjectByName('Chassis')?.userData.rm27==='A234'||scene.getObjectByName('Chassis')?.userData.rm27==='TDT')return finishCadRobot(scene);

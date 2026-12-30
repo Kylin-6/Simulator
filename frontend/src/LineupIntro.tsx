@@ -47,7 +47,7 @@ function RobotShot({frame,metadata,r,index,count,length,ranges,models}:{frame:Fr
     {label:'热量上限',value:r.max_heat||0,max:ranges.heat,text:r.max_heat?undefined:'无发射'},
     {label:'单发伤害',value:stats?.damage||0,max:ranges.damage,text:stats?.damage?`${stats.damage} · ${stats.damage>=100?'42mm':'17mm'}`:'—'},
     {label:'机动速度',value:hw?.speed_reference_mps||0,max:ranges.speed,unit:' m/s',digits:1},
-    {label:'整机质量',value:r.mass_kg||hw?.mass_kg||0,max:ranges.mass,unit:' kg',digits:1},
+    {label:'整机质量',value:r.mass_kg||hw?.mass_kg||0,max:ranges.mass,unit:' kg',digits:2},
   ];
   return <div className={`li-shot ${r.team}`} style={{'--len':`${length}s`} as CSSProperties}>
     <div className="li-flash"/><div className="li-sweep"/>

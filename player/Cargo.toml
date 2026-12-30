@@ -1,14 +1,19 @@
 [package]
 name = "artinx-player"
-version = "0.8.12"
+version = "0.9.0"
 edition = "2021"
 
 [[bin]]
 name = "artinx-player"
 path = "../simulation/src/player.rs"
 
+[target.'cfg(windows)'.dependencies]
+rmuc-sim = { path = "../simulation", features = ["desktop-mechanisms"] }
+
+[target.'cfg(not(windows))'.dependencies]
+rmuc-sim = { path = "../simulation", features = ["serial-mechanisms"] }
+
 [dependencies]
-rmuc-sim = { path = "../simulation" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision","float_roundtrip"] }
 tokio = { version = "1", features = ["full"] }

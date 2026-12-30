@@ -16,6 +16,19 @@ function Rollers({three}:{three:boolean}){
 export function GimbalPicker({catalog,id,skin,choose}:{
   catalog:Catalog;id:number;skin?:string;choose:(id:string)=>void;
 }){
+  if(id===2734||id===2736){
+    const stages=catalog.builtin_skins?.filter(s=>s.base_model===id)??[];
+    const taurus=id===2736
+    if(stages.length!==(taurus?1:2))return null;
+    const standard={id:'',name:taurus?'分区赛 · 单大 Yaw':'国赛 · 直驱无悬挂'};
+    const choices=taurus?[standard,...stages]:[...stages,standard];
+    const active=choices.find(s=>s.id===skin)??standard;
+    return <div className="gimbal-picker alliance-picker" role="group" aria-label={taurus?'华农比赛版本':'南理工比赛版本'}>
+      <div>{choices.map(item=><button key={item.id} title={item.name} aria-pressed={active.id===item.id}
+        onClick={()=>choose(item.id)}>{item.name.split(' · ')[0]}</button>)}</div>
+      <small>{active.name}</small>
+    </div>;
+  }
   const heads=gimbals[id];
   if(!heads||!catalog.builtin_skins?.some(s=>s.base_model===id&&s.id===heads.three))return null;
   const three=skin===heads.three;

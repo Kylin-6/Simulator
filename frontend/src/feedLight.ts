@@ -52,7 +52,7 @@ export function installFeedLight(root:THREE.Object3D){
     inlet=(local(left).x+local(right).x)/2;
   }else if(pitch.getObjectByName('NjustCharge')){
     // Project the centre of the two UV strips onto the feed axis.
-    inlet=-.050;
+    inlet=pitch.getObjectByName('LauncherInlet')?.position.x??-.050;
   }else if(kind==='TDT'){
     // Last centreline sample of TdtLauncherInlet in tunnel_trio/models.mjs.
     inlet=.006;

@@ -209,7 +209,9 @@ export function legSuspension(deck,wheel,m,i,sx,sz){
   swingPlates(carrier,sx)
   wheelFork(joint,sx)
   const {cap,rod}=coilover(deck,i)
-  const end=group(deck,'',198*sx,58,109*sz)
+  // The rear brackets sit directly on the 45 mm deck cover. Their bottom
+  // face is 0.2 mm below the local datum. Keep the CAD computer tray clear.
+  const end=group(deck,'',198*sx,sx<0?45.2:58,109*sz)
   panel(end,graphite,0,.8,0,48,52,2,5).rotation.x=PI/2
   for(const s of sides)disc(end,steel,10*s,2,18*s,2.4,2,'y',6)
 
@@ -294,12 +296,9 @@ export function dressChassis({root,deck,m,legs,bit,t,c}){
   for(let i=0;i<4;i++){
     const sx=i<2?-1:1,sz=i%2?-1:1
     const wheel=root.getObjectByName('Wheel_'+i)
-    if(legs){
-      treads(wheel,mecanumTyre)
-      continue
-    }
+    if(legs)continue
     const frame=wheel.parent
-    if(t||bit){
+    if((t&&!m.regional)||bit){
       treads(wheel,t?taurusTyre:bitTyre)
       rim(wheel,m.r,t)
       if(t)taurusCorner(frame)

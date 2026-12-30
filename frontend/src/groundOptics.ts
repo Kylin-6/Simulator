@@ -1,3 +1,4 @@
+import {heavyCamera} from './heavyCamera';
 import * as T from 'three';
 import type {Robot} from './types';
 import type {VisionPose} from './scope';
@@ -26,8 +27,9 @@ export function bindGroundOptics(asset:T.Object3D){
   const major=kind==='TDT'?get('Turret'):undefined;
   const bore=get('Bore'),connector=get('HCLauncher')??get('ChestModule');
   // Lens datums from scripts/hik_camera.test.cjs and omni_drive.mjs.
-  // NJUST mounts the camera on HeadFrame. TDT mounts it after roll and trim.
-  const visionMount=get('AimCamera')??get('OriginAimLens')??
+  // NJUST mounts the camera on the barrel shroud. TDT mounts it after roll and trim.
+  const detector=connector?.name==='HCLauncher'?heavyCamera(connector):undefined;
+  const visionMount=detector??get('AimCamera')??get('OriginAimLens')??
     (kind==='NJUST'?get('OpticFrame'):kind==='TDT'?pitch:kind==='omni'?cad:undefined);
   const visionOffset=new T.Vector3();
   if(kind==='NJUST')visionOffset.set(.031,-.001,0);
@@ -63,11 +65,12 @@ export function bindGroundOptics(asset:T.Object3D){
       mount=pitch;pitch.worldToLocal(glass.getWorldPosition(offset));
     }else mount=pitch;
   }
+  let cameraRoll:T.Object3D|undefined;
   const position=new T.Vector3(),rotation=new T.Quaternion(),forward=new T.Vector3();
   const muzzle=new T.Vector3(),direction=new T.Vector3(),reference=new T.Vector3();
   const base=new T.Vector3();
   const vision=new T.Vector3(),visionForward=new T.Vector3(),visionUp=new T.Vector3();
-  const pose={base,position,rotation,forward,muzzle,direction,reference,vision,visionForward,visionUp};
+  const pose={detectorReady:true,base,position,rotation,forward,muzzle,direction,reference,vision,visionForward,visionUp};
   // VT03 is level relative to the large yaw stage. Only GunPitch elevates.
   function steer(yaw:number,elevation:number){
     if(kind!=='TDT'&&pan&&tilt){
@@ -98,15 +101,15 @@ export function bindGroundOptics(asset:T.Object3D){
     if(kind!=='TDT'&&!optical&&!mount&&!arm){
       rotation.multiply(local.setFromAxisAngle(Y,yaw)).multiply(delta.setFromAxisAngle(Z,elevation));
     }
+    // The inverted transmitter remains physically attached to its cradle.
+    // Derotate its video about the optical axis without moving the pupil.
+    if(quick){
+      cameraRoll??=quick.getObjectByName('CameraRoll');
+      if(cameraRoll)rotation.multiply(local.setFromAxisAngle(X,-cameraRoll.rotation.x));
+    }
     forward.copy(X).applyQuaternion(rotation);
-    if(quick&&r.model_slot===2711&&!working){
-      // Keep the H01 detector at the host datum (physics.rs), independent
-      // of the pilot raising the VT03 to look over the launcher.
-      quick.updateWorldMatrix(true,false);
-      vision.set(.140,.110,0).applyMatrix4(quick.matrixWorld);
-      visionForward.copy(X).transformDirection(quick.matrixWorld);
-      visionUp.copy(Y).transformDirection(quick.matrixWorld);
-    }else if(visionMount){
+    pose.detectorReady=!detector||!working;
+    if(visionMount&&!(detector&&working)){
       visionMount.updateWorldMatrix(true,false);
       vision.copy(visionOffset).applyMatrix4(visionMount.matrixWorld);
       visionForward.copy(X).transformDirection(visionMount.matrixWorld);

@@ -25,6 +25,8 @@ pub(crate) struct Scheduler {
     fields: HashMap<(String, u64, u64, bool, bool), Field>,
     routes: HashMap<(String, bool), Nav>,
     traffic: Traffic,
+    pub(super) commander: rmuc_sim::uc_command::Commander,
+    marked: std::collections::BTreeSet<String>,
     rune: rmuc_sim::RunePlanner,
     deadline: Option<Instant>,
     interval: u64,
@@ -190,6 +192,8 @@ impl Scheduler {
             };
             let views = if workers < 2 || self.seats.len() < 4 {
                 observe(&self.seats)
+            } else if rmuc_sim::DESKTOP_WORKERS {
+                rmuc_sim::match_samples(&self.seats, |s| e.observation_without_court(&s.team, Some(&[s.slot])))
             } else {
                 std::thread::scope(|scope| {
                     let mut groups = self.seats.chunks(self.seats.len().div_ceil(workers));
@@ -209,6 +213,12 @@ impl Scheduler {
                     views
                 })
             };
+            self.commander.plan(e,
+                |r| self.seats.iter().any(|s|s.team==r.team && s.slot==r.slot),
+                |r| self.marked.contains(&r.id) || self.rune.goal(e,&r.team,r.slot).is_some()
+                    || self.seats.iter().any(|s|s.team==r.team && s.slot==r.slot &&
+                        matches!(&s.controller, Controller::Ground(g) if g.recovering())));
+
             for (seat, o) in self.seats.iter_mut().zip(views) {
                 let team = seat.team.as_str();
                 let slot = seat.slot.to_string();
@@ -239,6 +249,7 @@ impl Scheduler {
                         &self.rules,
                         design["muzzle_speed_mps"].as_f64().unwrap_or(25.),
                         self.rune.goal(e, team, seat.slot),
+                        &self.commander.orders[r["id"].as_str().unwrap()],
                     ),
                     Controller::Heavy(h) => h.decide(
                         r,
@@ -248,6 +259,7 @@ impl Scheduler {
                         &self.rules,
                         field,
                         self.approaches.get_mut(team).unwrap(),
+                        &self.commander.orders[r["id"].as_str().unwrap()],
                     ),
                 };
             }
@@ -321,6 +333,12 @@ impl Scheduler {
         let frame = e.dynamic_snapshot();
         self.traffic.resources(&frame);
         Ok((frame, commands))
+    }
+
+    // The desktop host owns accepted manual sentry patrols.
+    #[allow(dead_code)]
+    pub fn set_marked<'a>(&mut self, ids: impl Iterator<Item = &'a String>) {
+        self.marked = ids.cloned().collect();
     }
 
     // Publish first. Use the remaining frame time for the next camera
@@ -418,6 +436,13 @@ fn rune_ai_full_match() {
         }
         e.command_ai_hangars(&modes, &mut q["commands"]);
         let (_, actions) = scheduler.step(&mut e, 1, &q).unwrap();
+        if e.tick%200==0 && e.time()>=180. {
+            for r in e.robots.iter().filter(|r|matches!(r.role.as_str(),"infantry"|"sentry")) {
+                if let Some(p)=scheduler.rune.goal(&e,&r.team,r.slot){
+                    println!("station {} {} {:.1},{:.1} to {:.1},{:.1} ammo={} hp={} job={}",e.time(),r.id,r.x,r.y,p[0],p[1],r.ammo,r.hp,scheduler.commander.orders[&r.id].job);
+                }
+            }
+        }
         for (index, team) in ["red","blue"].iter().enumerate() {
             let shooters = actions[*team].as_object().unwrap().iter().filter(|(_,a)|
                 a["rune_start"] == true || a.get("rune_target").is_some()).collect::<Vec<_>>();
@@ -503,4 +528,94 @@ fn ammo_economy_full_match() {
             }
         }
     }
+}
+
+// CPU wall time of the actual scheduler and simulation, excluding pacing and rendering.
+#[cfg(test)]
+fn measured_field(tick_limit: u64) {
+    let mut e = Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    let seats:Vec<_>=e.robots.iter().filter(|r|r.role!="aerial").map(|r|
+        json!({"team":r.team,"slot":r.slot,"kind":if r.role=="heavy"{"heavy"}else{"ground"}})).collect();
+    let mut scheduler = Scheduler::default();
+    scheduler
+        .setup(&e, &json!({"interval":2,"seats":seats,"orders":{}}))
+        .unwrap();
+    let modes = json!({"red":{"6":"ai"},"blue":{"6":"ai"}});
+    let workers = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 3));
+    let roster: Vec<_> = e.robots.iter().map(|r| (&r.id, r.design_slot())).collect();
+    println!("FIELD seed=42 workers={workers} roster={roster:?}");
+    let mut times = Vec::new();
+    let mut peaks = vec![0.; e.robots.len()];
+    let mut joints = vec![0; e.robots.len()];
+    let started = Instant::now();
+    while e.status != "finished" && e.tick < tick_limit {
+        let t = Instant::now();
+        let mut q = json!({"commands":{"red":{},"blue":{}},"manual":{},"patrols":[]});
+        if e.tick == 0 {
+            q["commands"] = json!({"red":{},"blue":{},"player_drive":true,"player_field":true,
+            "player_pickup_lift":true,"step_base_armor":true,"player_armor":"red"});
+        }
+        e.command_ai_hangars(&modes, &mut q["commands"]);
+        let before = e.tick;
+        let result = scheduler.step(&mut e, workers, &q).unwrap();
+        std::hint::black_box(&result);
+        drop(result);
+        times.push(t.elapsed().as_secs_f64() * 1000.);
+        assert_eq!(e.tick, before + 1);
+        for (i, r) in e.robots.iter().enumerate() {
+            assert!(
+                [r.x, r.y, r.z, r.vx, r.vy, r.vz, r.mass_kg, r.peak_flex_m]
+                    .iter()
+                    .chain(r.quaternion.iter())
+                    .chain(r.angular_velocity.iter())
+                    .all(|v| v.is_finite()),
+                "{} tick {}",
+                r.id,
+                e.tick
+            );
+            assert_eq!(r.self_contacts, 0);
+            assert!(r.mechanical_joints > 0, "{}", r.id);
+            for d in &r.drones {
+                assert!([d.x, d.y, d.z, d.vx, d.vy, d.vz]
+                    .iter()
+                    .chain(d.quaternion.iter())
+                    .all(|v| v.is_finite()));
+            }
+            peaks[i] = f64::max(peaks[i], r.peak_flex_m);
+            joints[i] = joints[i].max(r.mechanical_joints);
+        }
+        if e.tick == 1 || e.tick % 400 == 0 {
+            println!(
+                "PROGRESS tick={} seconds={:.2} wall={:.3}",
+                e.tick,
+                e.time(),
+                started.elapsed().as_secs_f64()
+            );
+        }
+    }
+    let elapsed = started.elapsed().as_secs_f64();
+    times.sort_by(f64::total_cmp);
+    let quantile = |p: usize| times[((times.len() * p).div_ceil(100)) - 1];
+    println!("RESULT tick={} status={} winner={:?} seconds={:.3} wall={:.3} factor={:.4} mean_ms={:.4} p50={:.4} p95={:.4} p99={:.4} max={:.4} over_budget={}",e.tick,e.status,e.winner,e.time(),elapsed,e.time()/elapsed,elapsed*1000./times.len() as f64,quantile(50),quantile(95),quantile(99),quantile(100),times.iter().filter(|&&t|t>DT*1000.).count());
+    println!("JOINTS {joints:?} FLEX {peaks:?}");
+    for team in ["red", "blue"] {
+        let s = &e.teams[team];
+        println!(
+            "TEAM {team} kills={} damage={:.2} score={:.2}",
+            s.kills, s.attack_damage, s.score
+        );
+    }
+    if tick_limit == u64::MAX {
+        assert_eq!(e.status, "finished");
+    }
+}
+#[test]
+#[ignore = "unpaced full roster timing"]
+fn mechanical_field_opening() {
+    measured_field(200)
+}
+#[test]
+#[ignore = "full RMUC 2027 match with both AI rosters"]
+fn mechanical_field_match() {
+    measured_field(u64::MAX)
 }

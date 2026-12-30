@@ -9,7 +9,7 @@ import {MeshBVH} from 'three-mesh-bvh';
 import {stair} from './stair.mjs';
 import {dualFeedPath,deckFeed,feedPointAt,feedCapacity,spec} from './motion.mjs';
 import {V,name,sides,upper,fore,coreFrame,exchange,timing,datum,demoPose} from './motion.mjs';
-import {axis,blendArm,deploy,half,hub,solve,tool} from './motion.mjs';
+import {axis,blendArm,deploy,half,hub,shoulderOffset,solve,tool} from './motion.mjs';
 
 const bundle=await build({stdin:{resolveDir:fileURLToPath(new URL('../../frontend/src/',import.meta.url)),contents:[
   "export {bindGroundOptics,rideLens} from './groundOptics'",
@@ -35,7 +35,7 @@ const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-6,x+' != '+y);
 
 test('both elbows stay continuous through the former pole and equivalent shoulder angles',()=>{
   for(const s of sides){
-    const at=hub().add(V(0,0,s*half));
+    const at=hub().add(shoulderOffset).add(V(0,0,s*half));
     const elbow=q=>{
       const p=V(upper,0,0);
       for(let i=2;i>=0;i--)p.applyAxisAngle(axis[i],q[i]);
@@ -297,7 +297,7 @@ test('live chassis retains its joints, two handle frames, four team lamps and po
     near(rig.module.rotation.z,-Math.PI/2);
     assert.ok(robot.getObjectByName('DualFeedRollers').count>4);
     assert.ok(robot.getObjectByName('DualFeedSlide').count>4);
-    near(rig.module.localToWorld(V(.304)).y,.373+.286*Math.cos(80*Math.PI/180)+.177*Math.sin(80*Math.PI/180)-.304*Math.sin(Math.PI/18));
+    near(rig.module.localToWorld(V(.304)).y,.373+.250*Math.cos(80*Math.PI/180)+.177*Math.sin(80*Math.PI/180)-.304*Math.sin(Math.PI/18));
     near(rig.waist.rotation.y,0);
     const armed={...r,launcher:'installed',dual_launcher:{rise:1,yaw:-.3,pitch:.14,trigger:true,ready:true}};
     tick(armed,6.1,-1.5,-.23);
@@ -307,7 +307,7 @@ test('live chassis retains its joints, two handle frames, four team lamps and po
     near(robot.getObjectByName('SpinePitch').rotation.z,0);
     const muzzle=rig.module.localToWorld(V(.304,0,0));
     const reach=.087+.304*Math.cos(.14);
-    near(muzzle.distanceTo(V(.117+reach*Math.cos(.3),.373+.286+.304*Math.sin(.14),-reach*Math.sin(.3))),0);
+    near(muzzle.distanceTo(V(.117+reach*Math.cos(.3),.373+.250+.304*Math.sin(.14),-reach*Math.sin(.3))),0);
     for(const s of sides){
       const tip=pos(name(s)+'TCP');
       assert.ok(tip.distanceTo(pos(name(s)+'J1'))<upper+fore);
@@ -345,6 +345,9 @@ test('four distinct slots travel folded, including playback, yaw and fitted or i
         near(centre(a.parked).distanceTo(V(.198,.431,a.s*.108)),0);
         centres.push(centre(a.unit),centre(a.parked));
         const side=name(a.s);
+        const yaw=bot.getObjectByName(side+'J1').quaternion;
+        const drive=bot.getObjectByName(side+'ShoulderPinion');
+        near(drive.quaternion.angleTo(yaw.clone().multiply(yaw).invert()),0);
         near(pos(side+'J1').distanceTo(pos(side+'J4')),upper);
         near(pos(side+'J4').distanceTo(pos(side+'J5')),fore);
       }
@@ -709,4 +712,39 @@ test('both team benches support the same launcher through FPV pickup, seek and c
     frame(3);
     near(frame(0,'locked').distanceTo(parked),0);
   }
+});
+
+test('chest locks before release, SM11 checks before spin-up, and cancellation resets both',()=>{
+  const root=cloneForTeam(model,'blue'),rig=bindDualHeavy(root);
+  const lighting=chassisLighting(root),matrix=new Matrix4();
+  const lock=root.getObjectByName('ChestLocks'),wheel=root.getObjectByName('HCSpin0');
+  const rest=wheel.quaternion.clone();
+  const frame=(progress,launcher='installing')=>{
+    const time=progress*spec.launcher_install_s;
+    const r={team:'blue',alive:true,carried_units:0,launcher,launcher_progress:progress,ammo:2,heat:3,max_heat:10};
+    lighting.heat(r);
+    rig.live({time,court:{width:28,height:15}},null,r,r,1,0,0,false);
+    lock.getMatrixAt(0,matrix);
+    return matrix.elements[12];
+  };
+  const open=frame(3.85/6),half=frame(4/6),closed=frame(4.15/6);
+  assert.ok(open>half&&half>closed);
+  near(open-closed,.015);
+  near(lighting.display.value,0);
+  frame(.82);
+  near(lighting.display.value,1);
+  near(rest.angleTo(wheel.quaternion),0);
+  let start=0,end=0;
+  for(let i=831;i<=1000;i++){
+    const before=wheel.quaternion.clone();
+    frame(i/1000,i===1000?'fitted':'installing');
+    if(i===860)start=before.angleTo(wheel.quaternion);
+    if(i===1000)end=before.angleTo(wheel.quaternion);
+  }
+  assert.ok(start>0&&start<end);
+  near(end,spec.launcher_install_s/1000*482*Math.PI/30);
+  near(lighting.display.value,.3);
+  near(frame(0,'locked'),open);
+  near(lighting.display.value,0);
+  near(rest.angleTo(wheel.quaternion),0);
 });

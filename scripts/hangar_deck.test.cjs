@@ -12,7 +12,7 @@ const context={
   arc(x,y){circles.push([x,y]);},
 };
 const document={createElement:()=>({getContext:()=>context})};
-const deps={three:T,'./customModels':{},'./mobile/device':{touch:true},'./player/options':{options:{robotDetail:'low'}}};
+const deps={three:T,'./as4Rig.mjs':require('../frontend/src/as4Rig.mjs'),'./customModels':{},'./mobile/device':{touch:true},'./player/options':{options:{robotDetail:'low'}}};
 function load(name,extra=''){
   const scope={exports:{},require:id=>deps[id]??require(id),document};
   const src=fs.readFileSync(path.join(__dirname,'../frontend/src',name),'utf8');
@@ -24,9 +24,57 @@ function load(name,extra=''){
 for(const name of ['lightStrips','world','commandView','teamMaterials','rigidMeshes'])deps['./'+name]=load(name+'.ts');
 const {buildDeck,belowDeck,droneSeatHeight,droneSeatOffset}=load('HangarDeck.tsx','\nexport {buildDeck};');
 
-test('driving batches follow the two lifts and LEDs without merging top markings or losing shadows',()=>{
+const {gameDeck,assistHeight,assemble}=deps['./as4Rig.mjs'];
+test('both independent four-seat hangars are selectable; vertical lift remains default',()=>{
+ const catalog=require('../player/catalog.json');
+ const slots=o=>Object.values(o).filter(m=>m.role==='aerial').map(m=>m.slot);
+ assert.deepEqual(slots(rules.robot_designs),[2761,2764]);
+ assert.deepEqual(slots(catalog['drive/models'].models),[2761,2764]);
+ assert.equal(rules.seasons[2027].default_lineup[6],2761);
+ assert.deepEqual(catalog.health.seasons[2027].legal_models.filter(id=>id>=2761&&id<=2764),[2761,2764]);
+});
+test('AS-4 moves all four channels, preserves lift datums and collects the actual aircraft',async()=>{
+ const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public/assets/drone-2764-spec2027.glb'));
+ const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+ const seat=droneSeatHeight(scene);
+ for(const team of ['red','blue']){
+  const deck=gameDeck(team);
+  assert.equal(deck.pads.length,4);
+  const bay=rules.maps.rmuc2027.hangars[team];
+  for(const [t,drop] of [[0,.094],[2.85,.094],[2.85,0],[2.85,-.0325],[2.85,0],[0,.094]]){
+   deck.pose(t,deck.pads.map(()=>[drop,drop===.094?1:0,0,0]));
+   deck.root.updateMatrixWorld(true);
+   const size=new T.Box3().setFromObject(deck.root).getSize(new T.Vector3());
+   assert.ok(size.x<=(t?.60001:.30001)&&size.y<=(t?.40001:.20001)&&size.z<=.30001,size.toArray().join(','));
+   for(const [i,{platform}] of deck.pads.entries()){
+    const x=.075+(t?(i<2?.13735:.07735):0)+(.094-drop)*Math.tan(Math.PI/24);
+    assert.ok(Math.abs(platform.position.x-(i%2?x:-x))<1e-8);
+    assert.equal(platform.position.z,i<2?-.075:.075);
+    const d={state:'docked',dock:[0,0,bay.z+.2282]};
+    assert.ok(Math.abs(d.dock[2]-drop+droneSeatOffset(d,bay.z,seat)-seat-bay.z-platform.position.y)<1e-8);
+   }
+  }
+  deck.dispose();
+ }
+});
+test('four springs contract during release and two servos operate the four jaws',()=>{
+ const sc=new T.Group(),b=assemble(sc);
+ const coils=[],servos=[];
+ sc.traverse(o=>{
+  if(o.geometry?.parameters?.tubularSegments===648)coils.push(o);
+  if(o.name==='GripperServo')servos.push(o);
+ });
+ assert.equal(coils.length,4);assert.equal(servos.length,2);
+ b.setLift(106);const initial=coils.map(o=>o.scale.y);
+ b.setLift(200);
+ assert.ok(coils.every((o,i)=>o.scale.y<initial[i]));
+ assert.ok(Math.abs((assistHeight(0)-assistHeight(-1e-6))*1000-1.3)<1e-4);
+ assert.equal(assistHeight(.05),232.5);
+});
+
+test('driving batches follow the four vertical lifts and LEDs without merging top markings or losing shadows',()=>{
   const {batchMobileHardware}=load('matchBatches.ts');
-  const scene=new T.Scene(),deck=buildDeck('red',2);
+  const scene=new T.Scene(),deck=buildDeck('red',4);
   scene.add(deck.root);
   const lens=new T.Frustum().setFromProjectionMatrix(new T.OrthographicCamera(-1,1,1,-1,.1,6).projectionMatrix);
   deck.root.position.z=-2;
@@ -35,6 +83,24 @@ test('driving batches follow the two lifts and LEDs without merging top markings
   const restore=batchMobileHardware(scene,lens,new Set(),true);
   const batches=scene.children.filter(o=>o.name==='MobileHardware');
   assert.ok(batches.length>=2);
+  const finishes=all.filter(o=>o.material.customProgramCacheKey()==='colour-batch-surface');
+  assert.equal(finishes.length,4);
+  for(const mesh of finishes){
+    const batch=batches.find(b=>b.parts.some(p=>p.mesh===mesh));
+    assert.ok(batch);
+    const {offset}=batch.parts.find(p=>p.mesh===mesh);
+    for(const key of ['color','aSurface']){
+      const attr=mesh.geometry.attributes[key],dst=batch.geometry.attributes[key];
+      const at=offset*attr.itemSize;
+      assert.deepEqual([...dst.array.subarray(at,at+attr.array.length)],[...attr.array]);
+    }
+    const shader={...T.ShaderLib.standard,uniforms:{}};
+    batch.material.onBeforeCompile(shader);
+    assert.ok(shader.vertexShader.includes('vPaint.w=aSurface.x;vLight.w=aSurface.y;'));
+    for(const part of batch.parts)if(!part.geometry.attributes.aSurface){
+      assert.equal(batch.geometry.attributes.aSurface.getX(part.offset),-1);
+    }
+  }
   assert.ok(all.filter(o=>!o.layers.mask).length>=20);
   for(const decal of deck.upward)assert.equal(decal.layers.mask,1);
   const pose=deck.pads[0].platform.position.y;
@@ -71,7 +137,7 @@ test('a driving eye clips only aircraft entirely behind a closed well wall',()=>
 });
 
 test('distant under-deck mode keeps side strips and restores the configured pad count',()=>{
-  const deck=buildDeck('red',2);
+  const deck=buildDeck('red',4);
   const shown=deck.root.children.map(o=>o.visible);
   deck.setShellOnly(true);
   let lit=0,draws=0;
@@ -88,7 +154,7 @@ test('distant under-deck mode keeps side strips and restores the configured pad 
 });
 
 test('stock drones seat on the painted lift and clear the shaft throughout travel',async()=>{
-  for(const slot of [2761,2762,2763]){
+  for(const slot of [2761]){
     const design=rules.robot_designs[slot],count=design.drone_count;
     const file=design.asset.replace('/robot-','/drone-');
     const bytes=fs.readFileSync(path.join(__dirname,'../frontend/public',file));
@@ -108,7 +174,8 @@ test('stock drones seat on the painted lift and clear the shaft throughout trave
       circles.length=0;
       const bay=rules.maps.rmuc2027.hangars[team],deck=buildDeck(team,count);
       assert.deepEqual(circles,Array.from({length:count},()=>[256,256]));
-      const top=design.chassis_size_m[2],half=design.drone.radius_m*.4;
+      // Same seating datum as the Rapier guard including corner pads.
+      const top=design.chassis_size_m[2],half=.042+.0022;
       const dock=[bay.x,bay.y,bay.z+top+half];
       const offset=droneSeatOffset({dock,state:'docked'},bay.z,seat);
       const parked=deck.pads.slice(0,count).map(()=>body.clone(true));

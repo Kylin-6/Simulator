@@ -1,4 +1,4 @@
-import {DEMO_STAGES,HEAVY_CONCEPT,HEAVY_DUAL,HEAVY_FIRE_DURATION} from '../heavyConcept';
+import {HEAVY_INSTALL_SECONDS,DEMO_STAGES,HEAVY_CONCEPT,HEAVY_DUAL,HEAVY_FIRE_DURATION} from '../heavyConcept';
 import type {RobotHardware} from '../types';
 
 export const dualAxes=['肩部偏航','肩部抬升','上臂旋转','肘部屈伸','前臂旋转','腕部俯仰','腕部旋转','夹爪开合'];
@@ -138,7 +138,8 @@ export function createPose(){
         if(position===1)set(active,1,false);
         return playing;
       }
-      elapsed=(elapsed+Math.min(dt,.08)/active.duration)%(reverse?2:1);
+      const seconds=active.label==='快换'||active.label==='安装模块'?HEAVY_INSTALL_SECONDS:active.duration;
+      elapsed=(elapsed+Math.min(dt,.08)/seconds)%(reverse?2:1);
       const phase=elapsed>1?2-elapsed:elapsed;
       position=range.position(phase);
       samplePose(clock,active,phase);
@@ -162,7 +163,8 @@ export function createPose(){
 
 // Display choreography only. Leg lengths use the active chassis limits.
 export function legMotion(m:RobotHardware,c:ShowClock){
-  const nominal=m.leg_nominal_m!,low=m.leg_min_m!,high=m.leg_max_m!;
+  // ORIGIN's spring command includes preload. Start demonstrations at the loaded axle.
+  const nominal=m.slot===2735?m.hip_height_m!-m.wheel_radius_m:m.leg_nominal_m!,low=m.leg_min_m!,high=m.leg_max_m!;
   let length=nominal,hip=0,lift=0,tilt=0;
   const p=c.phase;
   const ease=(a:number,b:number)=>{

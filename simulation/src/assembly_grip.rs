@@ -47,12 +47,12 @@ pub(crate) fn feed(
 /// along a sagittal arc at a fixed lateral offset from the chassis.
 pub(crate) fn dual_reach_error(r: &Robot, point: [f64; 3], secondary: bool) -> f64 {
     let local = q(r).inverse() * (Vector3::from(point) - Vector3::new(r.x, r.y, r.z));
-    let forward = local.x - 0.117;
-    let height = local.z - 0.373;
+    let forward = local.x - 0.117 - 0.018;
+    let height = local.z - 0.373 - 0.036;
     let side = local.y - if secondary { 0.128 } else { -0.128 };
     let pitch = forward.atan2(height).clamp(0., std::f64::consts::FRAC_PI_6);
     let (s, c) = pitch.sin_cos();
-    let distance = (forward - 0.286 * s).hypot(height - 0.286 * c).hypot(side);
+    let distance = (forward - super::dual_launcher::SPINE * s).hypot(height - super::dual_launcher::SPINE * c).hypot(side);
     (distance - (0.212 + 0.201 + 0.121 - 0.0001)).max(0.)
 }
 

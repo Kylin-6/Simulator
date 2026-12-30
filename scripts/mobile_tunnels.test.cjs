@@ -50,6 +50,7 @@ test('balance infantry use the small jump on steps and the big jump for direct e
     const point=p=>local(measured,team,p);
     for(const [kind,start,goal,run,strength] of [
       ['steps',[8.13,7.72],[10.76,7.72],1.05,.25],
+      ['stepsDown',[10.76,7.72],[8.13,7.72],.63,.25],
       ['road',[8.25,11.82],[8.25,13.65],1.09,.25],
       ['highland',[8.4,5.3],[12.1,4.65],1.40,.5],
       ['farRoof',[11.5,14.43],[16.35,14.43],2.05,.5],
@@ -69,7 +70,7 @@ test('balance infantry use the small jump on steps and the big jump for direct e
       nav.crossing={a,b,kind};
       Object.assign(r,{powered:true,grounded:true,wheel_loads_n:[100,100,0,0]});
       assert.equal(drive(.9).climb,undefined);
-      const lead=kind==='highland' ? .70 : kind==='farRoof' ? .60 : .45;
+      const lead=kind==='highland' ? .70 : kind==='farRoof' ? .60 : kind==='stepsDown' ? .35 : .45;
       r.wheel_loads_n[1]=0;
       assert.equal(drive(lead).jump,undefined);
       r.wheel_loads_n[1]=100;
@@ -83,7 +84,11 @@ test('balance infantry use the small jump on steps and the big jump for direct e
       r.grounded=true;
       assert.equal(drive(-.1).climb,undefined);
       assert.equal(drive(-.35).climb,kind==='steps'?1:undefined);
-      if(kind!=='road'){
+      if(kind==='stepsDown'){
+        nav.crossing={a,b,kind};
+        const lower=drive(-.75);
+        assert.ok(!lower.jump&&!lower.climb&&Math.hypot(...lower.move)>0);
+      }else if(kind!=='road'){
         nav.crossing={a,b,kind};
         const late=drive(.39);
         assert.ok(nav.crossing.reverse&&!late.jump&&!late.climb);
@@ -94,7 +99,7 @@ test('balance infantry use the small jump on steps and the big jump for direct e
 
 test('mobile mixed infantry select the quicker fold, then clearance and seat',()=>{
   for(const team of ['red','blue'])for(const [first,second,lead] of [
-    [2736,2738,4],[2736,2737,4],[2737,2736,3],[2737,2737,3],[305,2736,4],[2733,2734,3]
+    [2736,2738,4],[2736,2737,3],[2737,2736,4],[2737,2737,3],[305,2736,4],[2733,2734,3]
   ]){
     const a=robot(first,team,3),b=robot(second,team,4),f=frame(b,a);
     for(const r of f.robots){
@@ -102,6 +107,21 @@ test('mobile mixed infantry select the quicker fold, then clearance and seat',()
       m.decide(f,r);
       assert.equal(m.job==='capture',r.slot===lead,team+' '+first+' '+second);
     }
+  }
+});
+
+test('home defense retakes the base card on both sides and stays for five seconds',()=>{
+  for(const team of ['red','blue']){
+    const r=robot(2776,team),f=frame(r),m=new Mission(),base=f.positions[team+'_base'];
+    base.controller=team==='red'?'blue':'red';base.control='temporary';
+    m.decide(f,r);
+    assert.equal(m.job,'base');
+    assert.deepEqual(m.goal,court.spawn_points[team][1]);
+    [r.x,r.y]=m.goal;
+    m.decide(f,r);
+    f.time+=4.95;
+    m.decide(f,r);
+    assert.deepEqual(m.goal,court.spawn_points[team][1]);
   }
 });
 
@@ -208,6 +228,9 @@ test('mobile crossing locks fire, waits for alignment, yields and unfolds past t
     place(target,d+1);
     f.robots.push(target);
     assert.equal(trainingBot(f,r,memory).fire,true);
+    const command={job:'pin_low',points:[[12.25,4.85],[13.85,4.8]],focus:target.id,watch:[target.x,target.y],visible:[]};
+    assert.equal(trainingBot(f,r,new Map(),undefined,command).fire,false,'a report alone cannot authorize fire');
+    assert.equal(trainingBot(f,r,new Map(),undefined,{...command,visible:[target.id]}).fire,true);
     if(r.role==='infantry'){
       Object.assign(f,{remaining:300,teams:{[team]:{purchased_17:800}}});
       r.last_shot_time=f.time-.1;
@@ -396,4 +419,40 @@ test('sentry must actually sweep into the target before locking it',()=>{
   const lock=trainingBot(f,r,memory);
   assert.equal(lock.scan_trim_yaw,undefined);
   assert.ok(lock.yaw_rate>0);
+});
+test('loaded heavy waits at home for level three and reuses the outbound travel time',()=>{
+  for(const team of ['red','blue']){
+    const r=robot(2711,team,1),f=frame(r),mission=new Mission();
+    const rack=court.field_geometry.fixtures.find(s=>s.kind==='resource'&&s.team===team);
+    const [x,y]=rack.pick_point.map((v,i)=>v-.6*rack.pick_dir[i]);
+    Object.assign(r,{arm_count:1,carried_units:2,launcher:'locked',x,y});
+    const core={stage:'idle',repeat_cooldown_s:0};
+    f.assemblies={[team]:core};
+    f.teams={[team]:{completed_difficulties:[],energy_units_left:3}};
+    f.rulebook_rules.assembly=rulebook_2027.assembly;
+    const step=time=>{f.time=time;return mission.decide(f,r)};
+    step(15);
+    [r.x,r.y]=mission.goal;
+    assert.equal(step(25).assembly,1);
+    f.teams[team].completed_difficulties=[1];
+    core.stage='complete';
+    for(const hand of [false,true]){
+      Object.assign(r,{carried_units:hand?0:1,unit_pickup:hand?{stage:'carrying',from_bay:false}:null});
+      assert.deepEqual(step(35).move,[0,0]);
+      assert.deepEqual(mission.goal,[r.x,r.y]);
+    }
+    assert.equal(step(rulebook_2027.assembly.unlock_times_s[1]).assembly,2);
+    Object.assign(r,{x,y,carried_units:1,unit_pickup:null});
+    f.teams[team].completed_difficulties=[1,2];
+    core.stage='complete';
+    const unlock=rulebook_2027.assembly.unlock_times_s[2];
+    assert.deepEqual(step(unlock-11).move,[0,0]);
+    assert.deepEqual(mission.goal,[x,y]);
+    step(unlock-10);
+    assert.equal(mission.job,'assembly');
+    assert.ok(dist(mission.goal,[x,y])>1);
+    [r.x,r.y]=mission.goal;
+    assert.equal(step(unlock-1).assembly,undefined);
+    assert.equal(step(unlock).assembly,3);
+  }
 });

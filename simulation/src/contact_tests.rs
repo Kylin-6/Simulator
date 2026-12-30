@@ -128,6 +128,40 @@ fn lightly_loaded_wheels_cannot_apply_full_spin_torque() {
 }
 
 #[test]
+fn shaft_channels_keep_physical_indices_and_exclude_passive_drag() {
+    let patches=[(point![0.,0.2,0.],Vector::z(),100.)];
+    let d=json!({"chassis_type":"wheel_legged"});
+    let sample = |speed:f64,force:f64| {
+        let drag=Vector::x()*-2.;
+        let w=wheel_forces::resolve(&patches,Vector::x()*force+drag,0.,1.,None);
+        wheel_forces::shaft_work(&patches,[1,0,0,0],&w,drag,Vector::x()*speed,
+            0.,&Point::origin(),Vector::x(),false,true,&d,[0.;4],0.053)
+    };
+    let s=sample(2.,10.);
+    assert_eq!(s.watts,[0.,20.,0.,0.]);
+    assert_eq!(sample(2.,0.).amps,[0.;4]);
+    assert_eq!(sample(3.4,10.).scale,0.);
+    assert_eq!(sample(3.4,-10.).scale,1.);
+    let stalled=sample(0.,100.);
+    assert!((stalled.amps[1]*stalled.scale-20.).abs()<1e-9);
+}
+
+#[test]
+fn shaft_balance_uses_two_motors_only() {
+    for model in [305,2735] {
+        let mut m=flat(model,0.,0.);
+        for _ in 0..120 {sample(&mut m,Action::default());}
+        for _ in 0..180 {
+            let r=sample(&mut m,Action{mv:[1.,0.],..Default::default()});
+            assert_eq!(r.wheel_angular_velocity[2..],[0.;2]);
+            assert_eq!(r.wheel_current_a[2..],[0.;2]);
+            assert!(r.wheel_current_a.iter().all(|a|a.abs()<=20.000001));
+        }
+        assert!(m.robots[0].wheel_work_w[..2].iter().all(|p|*p>0.));
+    }
+}
+
+#[test]
 fn pure_spin_preserves_linear_momentum_and_needs_two_supports() {
     let mut patches = [
         (point![0., -0.2, 0.], Vector::z(), 50.),

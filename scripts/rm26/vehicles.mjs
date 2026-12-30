@@ -1,13 +1,15 @@
 // Millimetres, +X forward, +Y up. Dimensions, sources and fit notes in README.md.
 import * as T from 'three'
+import {yawDrive,tcrTransfer,mecanumArm} from './tcrMecanum.mjs'
 import {toCreasedNormals} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {speed17,armor,gamePlates,lightBar,group,geo,disc,box,ring,plate,oct,panel,wire,hub,rod,bolt,camera,
   carbon,black,edge,silver,steel,rubber,white,blue,glass,copper,sides,PI,turn} from '../tunnel_trio/parts.mjs'
 import {honeycomb,truss,profile,conduit,optics} from './fabrication.mjs'
 import {bitLift} from './dreamChaser.mjs'
-import {taurusYaw,taurusFork,taurusLink,taurusHarness,taurusPitch} from './taurus.mjs'
-import {legMounts} from './legMounts.mjs'
-import {dressChassis,bitWheelWell,rearOmniLight,legSuspension} from './chassisDetails.mjs'
+import {nationalHub,taurusYaw,taurusFork,taurusLink,taurusHarness,taurusPitch} from './taurus.mjs'
+import {taurusBase,taurusOutput,taurusWheel,taurusWeb,taurusHead} from './taurusParts.mjs'
+import {legHeight,foldedLegHeight,originalLegs,omniDeck,mecanumDeck} from './tcrChassis.mjs'
+import {dressChassis,bitWheelWell,rearOmniLight} from './chassisDetails.mjs'
 import parts from './tcr.json' with {type:'json'}
 import {computerBay} from './tcrBay.mjs'
 
@@ -18,12 +20,14 @@ const tcrGeometry={arm:98.842084,offset:-15.173744,reach:200.28}
 const tcrCad={...tcrGeometry,deck:96,hinge:169,base:136,cover:192}
 const tcrRim={radius:131,top:64}
 export const vehicles=[
-  {slot:2736,key:'Taurus3',name:'华农 Taurus 过洞步兵',focus:'单大 Yaw，俯仰支架前置，云台向后收进两侧背舱之间',family:'taurus',r:77.5,axle:182.71,track:178.71,deck:111,hinge:182,arm:123,offset:0,low:219,reach:164,forward:106,seconds:.8,limits:[-20,60]},
+  {slot:2736,key:'Taurus3',regional:true,name:'华农 Taurus 过洞步兵',focus:'单大 Yaw，同轴下支点，电脑仓随大俯仰折叠',family:'taurus',r:77.5,axle:285/Math.SQRT2,track:285/Math.SQRT2,deck:111,hinge:138.2,arm:120,offset:0,low:190.63649167,reach:206.83,forward:0,seconds:.8,limits:[-20,60]},
   {slot:2737,key:'TCR4',name:'嘉庚 TCR 折叠全向步兵',focus:'开源版，滑轨悬挂、八角防撞框与直驱折叠云台',family:'tcr',r:76.5,axle:173.25465,track:173.22774,deck:96,hinge:159,...tcrGeometry,low:204,seconds:.8,limits:[-12,24]},
-  {slot:2738,key:'TCR4Leg',name:'嘉庚 TCR 四腿压缩步兵',focus:'四个单关节摆臂外展，麦轮贴地，云台同时收低',family:'legs',r:64,deck:170,hinge:218,...tcrGeometry,low:198,forward:44,seconds:.75,limits:[-12,24]},
+  {slot:2738,key:'TCR4Leg',name:'嘉庚 TCR 四腿压缩步兵',focus:'四个单关节摆臂外展，麦轮贴地，云台同时收低',family:'legs',r:77,deck:legHeight,hinge:legHeight+48,arm:99.5,offset:-Math.sqrt(100**2-99.5**2),reach:200.28,low:foldedLegHeight+48+34.5,forward:0,seconds:.75,limits:[-12,24]},
   {slot:2775,key:'Taurus7',name:'华农 Taurus 过洞哨兵',focus:'大 Yaw 左置灯条，前侧单雷达，前置小 Yaw 带动云台向后收拢',family:'taurus',r:77.5,axle:182.71,track:178.71,deck:111,hinge:182,arm:123,offset:0,low:219,reach:164,forward:106,seconds:.8,limits:[-20,60]},
   {slot:2776,key:'DreamChaser7',name:'北理工追梦变形哨兵',focus:'双丝杆带动云台下沉 128 mm，170 mm 连杆将轴距从 400 mm 展至 467.8 mm。左侧装甲上方为血量灯条',family:'bit',r:75,axle:200,track:182,deck:106,hinge:257.65,arm:49,offset:0,low:178.65,reach:192,seconds:1.05,limits:[-12,24]},
 ]
+// The original 2736 and 2775 share the same lower chassis and fold curve.
+export const national={...vehicles.find(m=>m.slot===2775),slot:2736,key:'Taurus3',national:true}
 const ivory=white.clone(),loom=black.clone()
 ivory.color.setHex(0xe3e1cf);loom.color.setHex(0x253d82)
 function cad(p,id,m,x=0,y=0,z=0,fit){
@@ -69,38 +73,6 @@ function tire(g,r,tcr,bit){
   }
   hub(g,0,0,0,30,34)
 }
-function mecanum(g,s,r){
-  hub(g,0,0,0,28,48)
-  for(const z of [-23,23]){
-    ring(g,carbon,0,0,z,53,12,4)
-    for(let j=0;j<10;j++){
-      const a=j*turn/10
-      brace(g,0,0,z,49*Math.cos(a),49*Math.sin(a),9,4,edge)
-      disc(g,silver,47*Math.cos(a),47*Math.sin(a),z,2.4,7,'z',6)
-    }
-  }
-  for(let j=0;j<10;j++){
-    const o=group(g,'',(r-12)*Math.cos(j*turn/10),(r-12)*Math.sin(j*turn/10),0)
-    o.rotation.order='ZXY';o.rotation.z=j*turn/10;o.rotation.x=s*PI/4
-    geo(o,rubber,new T.LatheGeometry([[0,-32],[6,-32],[10,-19],[12,0],[10,19],[6,32],[0,32]].map(v=>new T.Vector2(...v)),10))
-    disc(o,steel,0,0,0,3,71,'y',7)
-  }
-}
-function fourLegs(root,deck,m,poses){
-  // Hip, short upright and the silver sprung trailing link in BV1sqLB6xEME, 14 s.
-  for(let i=0;i<4;i++){
-    const sx=i<2?-1:1,sz=i%2?-1:1
-    const wheel=group(root,'Wheel_'+i,0,m.r,sz*202)
-    mecanum(wheel,sx*sz,m.r)
-    poses.push(legSuspension(deck,wheel,m,i,sx,sz))
-  }
-  for(const x of sides)for(const z of sides){
-    box(deck,black,x*198,0,z*109,52,116,56,5)
-    for(let i=0;i<7;i++)box(deck,black,x*226,0,z*(85+i*8),12,109,6,2)
-  }
-}
-
-
 function omni(root,deck,m,frames){
   const c=m.family==='tcr',b=m.family==='bit',t=m.family==='taurus'
   for(let i=0;i<4;i++){
@@ -109,6 +81,7 @@ function omni(root,deck,m,frames){
     const frame=group(host,'Axle'+i,m.axle*sx,m.r-(b?m.deck:0),m.track*sz)
     frame.rotation.y=Math.atan2(sx,sz)
     const wheel=group(frame,'Wheel_'+i)
+    if(m.regional){taurusWheel(frame,wheel,i);continue}
     tire(wheel,m.r,c,b)
     if(c){
       for(const id of [338,339,340,342,343,406,407,408,409,410,411,421,422])
@@ -156,8 +129,6 @@ function omni(root,deck,m,frames){
       }
     })
     for(const side of sides){
-      box(deck,steel,side*75,-26,0,30,40,475)
-      box(deck,steel,0,-26,side*70,475,40,20)
       for(const a of [0,PI/2]){
         if(side===-1&&a===0)continue // The rear handle is replaced by the LI01 bracket.
         const mount=group(deck);mount.rotation.y=a
@@ -279,15 +250,15 @@ function bitChassis(deck){
 function rear(p,m,sentry){
   if(m.family==='taurus')return taurusYaw(p,m,sentry)
   if(m.family==='tcr')return rearOmniLight(p)
-  const l=m.family==='legs',x=l?-240:-189,y=l?92:66
+  const l=m.family==='legs',x=l?-284:-189,y=l?92:66
   const bar=lightBar(p,blue,x,y,0,-PI/2,-.23)
   for(const s of sides){
     if(l){
       // Rise behind the transverse computer bay, clear of its folding arc.
-      profile(p,edge,0,0,s*56.5,[[-213,41],[-198,41],[-198,52],[-223,64],
-        [-229,75],[-229,93],[-237,93],[-237,61],[-213,49]],5)
-      box(p,black,-233,89,s*56.5,8,17,9)
-      disc(p,steel,-206,48,s*59.5,2.8,2,'z',8)
+      profile(p,edge,0,0,s*56.5,[[-251,-58],[-244,-58],[-244,36],[-267,52],
+        [-273,75],[-273,93],[-281,93],[-281,49],[-251,30]],5)
+      box(p,black,-277,89,s*56.5,8,17,9)
+      disc(p,steel,-247,-52,s*59.5,2.8,2,'z',8)
       continue
     }
     box(p,edge,x+10,y-10,s*56.5,19,24,6)
@@ -349,39 +320,10 @@ function driveHead(head,m){
   }
 }
 function tcrDeck(deck,m,legs){
-  const x=m.forward??0,r=tcrRim.radius
-  const seat=tcrRim.top-(tcrCad.cover-tcrCad.base)
-  const floor=seat-10
-  const opening=Array.from({length:56},(_,i)=>[x+r*Math.cos(turn*i/56),r*Math.sin(turn*i/56)])
-  // Neck the two deck sheets inboard at the tilted side plates.
-  const waist=(a,b,c,z)=>{
-    const side=[[-a,b-c],[-a+c,b],[-98,b],[-79,z],[79,z],[98,b],[a-c,b],[a,b-c]]
-    return [...side,...side.map(([u,v])=>[-u,-v])]
-  }
-  const stock=legs?waist(199,135.5,35,133.5):oct(165.5,159,35)
-  const cover=legs?waist(208.5,144.5,30,132.5):oct(171.5,173,30)
-  // Pocket through both the cover and the equipment case. The top of the
-  // stepped bearing meets the original yaw plate, without moving the optics.
-  flat(deck,black,0,(floor-49.5)/2,0,legs?398:331,legs?271:318,floor+49.5,35)
-  profile(deck,black,0,(39+floor)/2,0,stock,39-floor,[opening],0).rotation.x=PI/2
-  profile(deck,carbon,0,42,0,cover,6,[opening],0).rotation.x=PI/2
-  disc(deck,black,x,floor+3,0,87,6,'y',48)
-  disc(deck,edge,x,seat-2,0,81,4,'y',48)
-  ring(deck,steel,x,seat-3,0,84,3,2,'y',48)
-  // The front lip leaves a shallow running seam. Its open back frees the
-  // UWB coupler and the computer bay throughout the rearward fold.
-  const angle=(legs?72:105)*PI/180
-  const arc=radius=>Array.from({length:33},(_,i)=>{
-    const a=angle*(i/16-1)
-    return [radius*Math.cos(a),radius*Math.sin(a)]
-  })
-  const lip=[...arc(r),...arc(r+7).reverse()]
-  profile(deck,black,x,52,0,lip,14,[],0).rotation.x=PI/2
-  profile(deck,carbon,x,60,0,lip,2,[],0).rotation.x=PI/2
-  for(let j=-4;j<=4;j++){
-    const a=angle*j/4.25
-    disc(deck,steel,x+(r+3.5)*Math.cos(a),61.4,(r+3.5)*Math.sin(a),1.85,1.2,'y',8)
-  }
+  if(legs){
+    mecanumDeck(deck)
+    yawDrive(deck,m)
+  }else omniDeck(deck)
 }
 function tcrArm(yaw,hinge,level,head,m,poses){
   const offset=[m.offset,m.hinge+m.arm]
@@ -394,7 +336,7 @@ function tcrArm(yaw,hinge,level,head,m,poses){
   add(collar,[1276,1300],black,0,m.deck)
   add(collar,[1299],carbon,0,m.deck)
   add(yaw,[1263],edge,0,m.deck)
-  add(yaw,[1273],black,0,m.deck)
+  add(group(yaw,'Fold4310'),[1273],black,0,m.deck)
   const shoe=m.base-m.deck+4
   disc(collar,black,0,shoe+drop/2,0,24,drop,'y',32)
   for(const z of [-33,66])box(collar,edge,0,shoe+drop/2,z,50,drop,12,2)
@@ -412,14 +354,19 @@ function tcrArm(yaw,hinge,level,head,m,poses){
   add(retainer,[1185],steel,...offset)
   add(head,[1213,1270,1271],carbon,...offset)
   add(head,[1202,1214,1215,1216,1217,1258,1259,1260,1266,1268],steel,...offset)
-  add(head,[1193,1198,1199,1203,1272],black,...offset)
-  add(head,[1187,1196],rubber,...offset)
+  add(head,[1193,1203],black,...offset)
+  cad(group(hinge,'Pitch4310',m.offset,m.arm,60),1272,black,-offset[0],-offset[1],-60)
+  for(const [z,id] of [[-36.75,1196],[36.75,1187]]){
+    const roller=group(head,z<0?'LeftRoller':'RightRoller',64.5,0,z)
+    cad(roller,id,rubber,-offset[0]-64.5,-offset[1],-z)
+  }
   computerBay(head,...offset)
   const shaft=group(yaw,'UwbCoupler',-42.286168,153.609094-m.deck,0)
   const tray=group(hinge,'UwbTray',-45.658417,132.345415,0)
   add(shaft,[1278],edge,-42.286168,153.609094)
   add(tray,[1265,1287,1293],steel,-45.658417,301.345415)
-  add(tray,[1280,1289],black,-45.658417,301.345415)
+  add(tray,[1280],black,-45.658417,301.345415)
+  tray.userData.uw01Seat=[-29.051583,7.504585,-175.6,Math.PI/2]
   poses.push(()=>{shaft.rotation.z=hinge.rotation.z;tray.rotation.z=level.rotation.z})
   // The inner rim of 1200 is concentric with the 1272 upper pitch axis.
   group(head,'Bore',m.reach,0,0)
@@ -430,20 +377,31 @@ function turret(deck,m,sentry,poses){
   const t=m.family==='taurus',c=m.family==='tcr',l=m.family==='legs'
   const yaw=group(deck,'Turret'),mount=m.hinge-m.deck
   const x=m.forward??0
-  const az=t&&sentry?group(yaw,'SmallYaw',x,0,0):yaw
+  const dual=t&&sentry
+  const az=dual?group(yaw,'SmallYaw',x,0,0):t?group(yaw,'PitchMount',x,0,0):yaw
   // Both installations use the same lower and upper pivots in CAD space.
   const source=c||l?tcrCad:m
   const pivot=source.hinge-source.deck
   if(c||l)yaw.position.set(x,mount-pivot,0)
-  const hx=az===yaw&&!l?x:0
-  const bar=rear(t?group(yaw,'AftBay',0,mount,0):deck,m,sentry)
+  const hx=(az===yaw||m.regional)&&!l?x:0
+  const bar=rear(t&&!m.regional?group(yaw,'AftBay',0,71,0):deck,m,sentry)
   const hinge=group(az,'ElevationLink',hx,pivot,0)
   const level=group(hinge,'LevelCarrier',m.offset,m.arm,0)
   const head=group(level,'GunPitch')
-  if(c||l)tcrArm(yaw,hinge,level,head,source,poses)
+  if(c||l){
+    if(l)mecanumArm(yaw,hinge,level,head,m,poses)
+    else tcrArm(yaw,hinge,level,head,source,poses)
+    tcrTransfer(yaw,hinge,head,m,l)
+  }
+  else if(m.regional){
+    taurusOutput(yaw)
+    taurusWeb(hinge,level,az,hx,mount,poses)
+    taurusHead(head,m)
+  }
   else{
-    bearing(yaw,0,mount-18,0,63)
-    if(t&&sentry){
+    if(m.national)nationalHub(deck,yaw,mount)
+    else bearing(yaw,0,mount-18,0,63)
+    if(dual){
       forwardRadar(yaw,m)
       disc(yaw,black,x,mount-12,0,42,14,'y')
       ring(az,steel,0,mount-3,0,38,4,3,'y',36)
@@ -461,7 +419,7 @@ function turret(deck,m,sentry,poses){
         poses.push(()=>{tie.rotation.z=hinge.rotation.z})
       }
     }
-    if(t&&sentry){
+    if(dual||m.national){
       // The inlet sweeps across the bearing seat with the forward yaw.
       const bridge=group(az,'FeedBridge')
       wire(bridge,black,[[-x,mount-12,0],[-96,mount-10,-22],[-80,mount-9,-29],
@@ -472,7 +430,7 @@ function turret(deck,m,sentry,poses){
     if(t)taurusPitch(az,hinge,level,head,hx,mount,poses)
   }
   const initial=Math.atan2(m.arm,m.offset),radius=Math.hypot(m.arm,m.offset)
-  const end=PI-Math.asin((m.low-m.hinge+(l?65:0))/radius)
+  const end=PI-Math.asin((m.low-m.hinge+(l?m.deck-foldedLegHeight:0))/radius)
   poses.unshift(t=>{
     const f=Math.max(0,Math.min(1,(t-alignment)/(1-alignment)))
     hinge.rotation.z=(end-initial)*f
@@ -487,10 +445,11 @@ export function build(m){
   deck.userData.foldAlignment=alignment;deck.userData.rm27=m.key;deck.userData.sentryBadge=sentry
   const poses=[]
   const bit=m.family==='bit',frames=bit?bitChassis(deck):null
-  const dx=t?267:legs?238:c?255:270,dz=t?263:legs?158:c?255:260
-  if(!bit){
-    if(c||legs)tcrDeck(deck,m,legs)
-    else flat(deck,black,0,-8,0,331,318,83,35)
+  const dx=t?267:legs?277.38:c?255:270,dz=t?263:legs?267.09:c?255:260
+  if(m.regional)taurusBase(deck)
+  else if(c||legs)tcrDeck(deck,m,legs)
+  else if(!bit){
+    flat(deck,black,0,-8,0,331,318,83,35)
     for(const s of sides){
       if(t&&s>0){
         // The quick-release bearing sits inside the upper panel (report p. 36).
@@ -498,7 +457,8 @@ export function build(m){
       }else if(s<0||(!c&&!legs))flat(deck,carbon,0,s*42,0,legs?417:343,legs?289:346,6,30)
       box(deck,edge,0,c||legs?-19:1,s*109,c?390:dx*1.6,41,13)
       if(!legs)box(deck,edge,s*105,c?-19:1,0,14,43,c?400:dz*1.63)
-      const tray=group(deck,'',legs?-136:0,47,s*(legs?74:c?153:115));tray.rotation.x=PI/2
+      const recess=legs&&s<0
+      const tray=group(deck,'',recess?-141:legs?-136:0,47,recess?-39:s*(legs?74:c?153:115));tray.rotation.x=PI/2
       const half=legs?52:75
       const slots=Array.from({length:5},(_,i)=>oct(8,c?9:15,4).map(([x,y])=>[x+(legs?16:24)*(i-2),y]))
       profile(tray,edge,0,0,0,oct(half,c?14:24,8),3,slots)
@@ -510,15 +470,30 @@ export function build(m){
   const plates=[]
   for(const [i,[x,z,a]] of [[dx,0,PI/2],[0,-dz,PI],[-dx,0,-PI/2],[0,dz,0]].entries()){
     const host=bit&&(i===0||i===2)?frames[i===0?1:0]:deck
-    // Lower the front mount as a unit to clear the recessed bore and lens.
-    const dy=bit?(i===0?-22:z?12:0):0
+    // The incoming STEP places opposite armour pairs at different heights.
+    // Use the housing centres plus the common 0.5 mm tyre datum correction.
+    if(m.regional){
+      const [px,py,pz]=[[234.9,86.9,0],[0,97.9,-272.4],[-253.4,86.9,0],[0,95.9,272.4]][i]
+      plates.push(armor(host,blue,'',px,py-m.deck,pz,a).children[0])
+      continue
+    }
+    const dy=bit?(i===0?-22:z?12:0):legs?-12:0
     const stand=group(host,'Support'+i,x,dy,z);stand.rotation.y=a
     const flank=legs&&z!==0
-    if(flank)box(stand,black,0,-21,-42,133,48,67,5)
-    else if(legs&&x>0)box(stand,black,0,0,-32,133,90,47,5)
+    if(legs){
+      // Angle brackets tie the standard plates into the CAD mounting shelves.
+      const seat=flank?-48:-66,reach=flank?35:39
+      for(const sign of sides){
+        const u=sign*56
+        box(stand,edge,u,(seat-dy+30)/2,-13,10,30-seat+dy,4)
+        box(stand,steel,u,seat-dy+2,-13-reach/2,10,4,reach)
+        for(const h of [-28,28])disc(stand,silver,u,h,-11,3,5,'z',12)
+      }
+    }
+
     else if(bit&&i===0)box(stand,black,0,0,-34.5,133,90,52,5)
     else box(stand,black,0,0,-42,133,90,67,5)
-    for(const s of sides){
+    if(!legs)for(const s of sides){
       if(flank)panel(stand,edge,s*68,0,-20,7,91,12)
       else if(bit&&z!==0)panel(stand,edge,s*68,6,-32,7,79,26)
       else panel(stand,edge,s*68,0,-32,7,91,26)
@@ -531,19 +506,20 @@ export function build(m){
     plates.push(p.children[0])
   }
   if(legs){
-    fourLegs(root,deck,m,poses)
-    legMounts(deck)
+    originalLegs(root,deck,m,poses)
   }
   else omni(root,deck,m,frames)
   const {bar,yaw,head}=bit?bitLift(deck,m,poses,frames):turret(deck,m,sentry,poses)
   dressChassis({root,deck,m,legs,bit,t,c})
   // Bring the lower roller tangent to the driving plane at the neutral wheel phase.
   root.updateMatrixWorld(true)
-  const wheel=root.getObjectByName('Wheel_0')
-  const radius=wheel.getWorldPosition(new T.Vector3()).y-new T.Box3().setFromObject(wheel,true).min.y
-  for(let i=0;i<4;i++)root.getObjectByName('Wheel_'+i).scale.set(m.r/radius,m.r/radius,1)
+  for(let i=0;i<4;i++){
+    const wheel=root.getObjectByName('Wheel_'+i)
+    const radius=wheel.getWorldPosition(new T.Vector3()).y-new T.Box3().setFromObject(wheel,true).min.y
+    wheel.scale.set(m.r/radius,m.r/radius,1)
+  }
   function pose(t){
-    deck.position.y=m.deck-(legs?65*t:0)
+    deck.position.y=m.deck-(legs?(m.deck-foldedLegHeight)*t:0)
     for(const f of poses)f(t)
     root.updateMatrixWorld(true)
   }

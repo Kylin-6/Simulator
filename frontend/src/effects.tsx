@@ -1,6 +1,8 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {CollisionFlashes} from './collisionFlashes';
-import {useFrame} from '@react-three/fiber';
+import type {SpriteRenderer} from './spriteRenderer';
+import type {SpritePage} from './spriteVertices';
+import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import type {Frame,MatchEvent,Projectile,RenderFeed,TeamId} from './types';
 import {baseProtected,outpostHolder} from './types';
@@ -9,7 +11,7 @@ import {REBOUND_LIFE,Ricochets} from './ricochets';
 import {liveAlpha,robotWorld,sceneNow,toWorld} from './world';
 import {options} from './player/options';
 
-// Last trigger time per key (robot id, `base-red`, `outpost-blue`, `shot:red-3`) so models can flash armour lights and recoil.
+// Recoil follows the shot event. Armour lamps read the simulation's per-face hit times.
 export const pulses=new Map<string,number>();
 export const pulse=(key:string,span=.22)=>{const t=pulses.get(key);return t===undefined?0:Math.max(0,1-(sceneNow()-t)/(span*1000));};
 
@@ -78,11 +80,17 @@ class SpritePool{
       // muzzle glint must get its first image on a slow frame.
       if(s.age>=s.life)continue;
       const t=s.age/s.life,grow=1-(1-t)*(1-t),fade=(s.fadeIn>0?Math.min(1,t/s.fadeIn):1)*Math.pow(1-t,1.3);
-      this.write(s.p,s.s0+(s.s1-s.s0)*grow,s.c0,s.c1,t,s.a*fade,s.seed);this.items[j++]=s;
+      this.write(s.p,s.s0+(s.s1-s.s0)*grow,s.c0,s.c1,t,s.a*fade,s.seed+.09*t);this.items[j++]=s;
       s.age+=dt;
       s.v.multiplyScalar(Math.exp(-s.drag*dt));s.v.y-=s.g*dt;s.p.addScaledVector(s.v,dt);
     }
     this.items.length=j;
+  }
+  append(page:SpritePage){
+    const count=Math.min(page.count,this.buffer.count-this.n);
+    if(!count)return;
+    this.buffer.array.set(page.vertices.subarray(0,count*this.buffer.stride),this.n*this.buffer.stride);
+    this.n+=count;
   }
   commit(){this.geometry.setDrawRange(0,this.n);upload(this.buffer,this.n);this.n=0;}
 }
@@ -109,12 +117,14 @@ class SparkPool{
     a[i+6]=c[0];a[i+7]=c[1];a[i+8]=c[2];a[i+9]=alpha;a[i+10]=width;
   }
   step(dt:number){
-    let j=0;const tail=this.tail,c=this.tint;
+    let j=0,drag=NaN,decay=1;const tail=this.tail,c=this.tint;
     for(const s of this.items){
       if((s.age+=dt)>=s.life)continue;
-      s.v.multiplyScalar(Math.exp(-s.drag*dt));s.v.y-=s.g*dt;s.p.addScaledVector(s.v,dt);
+      // One emission produces adjacent sparks with the same drag.
+      if(s.drag!==drag){drag=s.drag;decay=Math.exp(-drag*dt);}
+      s.v.multiplyScalar(decay);s.v.y-=s.g*dt;s.p.addScaledVector(s.v,dt);
       if(s.p.y<s.floor){s.p.y=s.floor;if(s.v.y<0){s.v.y*=-.35;s.v.x*=.6;s.v.z*=.6;}}
-      const t=s.age/s.life;for(let k=0;k<3;k++)c[k]=s.c0[k]+(s.c1[k]-s.c0[k])*Math.min(1,t*1.6);
+      const t=s.age/s.life,mix=Math.min(1,t*1.6);for(let k=0;k<3;k++)c[k]=s.c0[k]+(s.c1[k]-s.c0[k])*mix;
       tail.copy(s.p).addScaledVector(s.v,-s.tail);this.write(tail,s.p,s.w,c,s.a*(1-t*t));this.items[j++]=s;
     }
     this.items.length=j;
@@ -142,11 +152,35 @@ void main(){
 // calculations on the overlapping smoke quads close to the camera.
 const smokeFragment=`varying vec3 vColor;varying float vAlpha;varying vec2 vAxis;
 float lobe(vec2 p,float scale){return max(0.,1.-dot(p,p)*scale);}
+#ifdef PUFF_DETAIL
+float hashCell(vec2 xy){
+  vec3 h=fract(xy.xyx*vec3(.1031,.103,.0973));
+  h+=dot(h,h.yzx+31.32);
+  return fract((h.x+h.y)*h.z);
+}
+float noise2d(vec2 q){
+  vec2 p=floor(q),f=fract(q);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hashCell(p),hashCell(p+vec2(1,0)),f.x),
+             mix(hashCell(p+vec2(0,1)),hashCell(p+1.),f.x),f.y);
+}
+#endif
 void main(){
   vec2 c=gl_PointCoord*2.-1.;
   vec2 p=vec2(dot(c,vAxis),dot(c,vec2(-vAxis.y,vAxis.x)));
   float m=.85*lobe(p,2.1)+.42*lobe(p-vec2(.31,.13),4.5)
          +.32*lobe(p+vec2(.25,.27),5.)+.27*lobe(p-vec2(-.17,.38),6.);
+  #ifdef PUFF_DETAIL
+    // Advect both scales with the puff, including while replaying slowly.
+    // Suppress subpixel detail on distant hits.
+    float detail=1.-smoothstep(.055,.18,fwidth(p.x)+fwidth(p.y));
+    // Keep derivatives outside the branch. Noise cannot affect a transparent
+    // corner or a fragment whose detail weight is already zero.
+    if(m>0.&&detail>0.){
+      vec2 q=4.5*p+vAxis*2.;
+      m*=1.+detail*(.86*(noise2d(q)-.5)+.41*(noise2d(q*2.3)-.5));
+    }
+  #endif
   gl_FragColor=vec4(vColor*(.78+.36*(1.-gl_PointCoord.y)),smoothstep(0.,1.2,m)*vAlpha);
 }`;
 const sparkVertex=`attribute vec3 aStart;attribute vec3 aEnd;attribute vec4 aColor;attribute float aWidth;uniform float uScale;varying vec2 vCorner;varying vec4 vColor;
@@ -164,19 +198,28 @@ void main(){
 const LIGHTS=3;
 const CONTACT=rgb('#c6d1d7'),CAPTURE=rgb('#7aebce');
 
+// InstancedMesh initializes each slot to identity. This pool only translates
+// and uniformly scales spheres, so the remaining ten components stay constant.
+function writeBall(mesh:THREE.InstancedMesh,index:number,p:THREE.Vector3,radius:number){
+  const a=mesh.instanceMatrix.array,i=index*16;
+  a[i]=a[i+5]=a[i+10]=radius;
+  a[i+12]=p.x;a[i+13]=p.y;a[i+14]=p.z;
+}
+
 class FxWorld{
   // Limit secondary debris at spawn. Never thin live projectiles, rebounds,
   // armour hits or referee signals, even when several robots fire together.
   constructor(readonly density=1,readonly lightCount=LIGHTS){}
   glow=new SpritePool(1100,320);smoke=new SpritePool(800,0);sparks=new SparkPool(1000,320);
+  renderer?:SpriteRenderer;
   flashes:Flash[]=[];later:{at:number;run:()=>void}[]=[];emitters=new Map<string,number>();
   court:Frame['court']|null=null;time=0;private previous:Frame|null=null;private projectiles=new Map<number,Projectile>();
-  private dummy=new THREE.Object3D();private v=new THREE.Vector3();private w=new THREE.Vector3();private robot=new THREE.Vector3();
+  private v=new THREE.Vector3();private w=new THREE.Vector3();private robot=new THREE.Vector3();
 
   private rebounds=new Ricochets();
   private head=new THREE.Vector3();private tail=new THREE.Vector3();
   private collisionFlashes=new CollisionFlashes();
-  clear(){this.collisionFlashes.clear();this.rebounds.clear();this.previous=null;this.projectiles.clear();pulses.clear();this.time=0;this.glow.items=[];this.smoke.items=[];this.sparks.items=[];this.flashes=[];this.later=[];this.emitters.clear();}
+  clear(){this.renderer?.clear();this.collisionFlashes.clear();this.rebounds.clear();this.previous=null;this.projectiles.clear();pulses.clear();this.time=0;this.glow.items=[];this.smoke.items=[];this.sparks.items=[];this.flashes=[];this.later=[];this.emitters.clear();}
   ground(x:number,z:number){const a=this.court;return a?terrainHeight(a,x+a.width/2,z+a.height/2):0;}
   light(p:THREE.Vector3,color:RGB|string,i:number,life:number,range=8){
     if(!this.lightCount)return;
@@ -194,13 +237,22 @@ class FxWorld{
   ricochet(p:THREE.Vector3,e:MatchEvent){
     this.rebounds.add(e);
     // A scored strike also sends an impact at the same point. The spent
-    // ball carries the direction. Only the scoring event lights the plate.
+    // ball carries the direction. Only the scoring event emits sparks.
     const v=e.rebound;
     if(!v||this.density<.5)return;
     const heavy=(e.radius??0)>=CALIBRE_SPLIT;
     const drift=new THREE.Vector3(v.vx,v.vz,v.vy).normalize().multiplyScalar(heavy?.55:.32);
     drift.y+=.12;
     this.smoke.add({p:p.clone(),v:drift,life:.25,s0:.035,s1:heavy?.23:.13,c0:CONTACT,c1:DUST,a:heavy?.22:.13,drag:3,fadeIn:.08});
+    // Dust ejected along the measured rebound, sharing the existing smoke
+    // batch. An unscored contact must never look like a glowing armour hit.
+    if(this.density<1)return;
+    const speed=Math.min(1.7,Math.hypot(v.vx,v.vy,v.vz)*.12);
+    for(let i=0;i<(heavy?6:3);i++){
+      const velocity=randomDir(undefined,.65).multiplyScalar(.42).addScaledVector(drift,speed);
+      this.smoke.add({p:p.clone(),v:velocity,life:rand(.14,.29),s0:.014,s1:heavy?.068:.04,
+        c0:CONTACT,c1:DUST,a:.42,drag:3.5,g:2.6});
+    }
   }
   strike(p:THREE.Vector3,normal:THREE.Vector3|null,heavy:boolean,team?:TeamId){
     const floor=this.ground(p.x,p.z),tint=team?GLOW[team]:GOLD;
@@ -280,11 +332,10 @@ class FxWorld{
       p.add(s.offset);if(!e.muzzle_origin)p.addScaledVector(this.v.set(dir.x,0,dir.z),reach);this.muzzle(p,dir,e.role==='hero'||e.role==='heavy');
     }else if(e.type==='impact')this.ricochet(p,e);
     else if(e.type==='hit'){
-      const s=this.rendered(feed,e.robot,alpha);if(s){p.add(s.offset);pulses.set(s.r.id,now);}
+      const s=this.rendered(feed,e.robot,alpha);if(s)p.add(s.offset);
       const normal=s?p.clone().sub(this.robot.setY(p.y)):UP.clone();if(normal.lengthSq()<1e-4)normal.copy(UP);
       this.strike(p,normal.normalize(),(e.damage??0)>=60,s?.r.team||(e.team==='red'?'blue':'red'));
     }else if(e.type==='base_hit'||e.type==='outpost_hit'){
-      if(e.target_team)pulses.set(`${e.type==='base_hit'?'base':'outpost'}-${e.target_team}`,now);
       this.strike(p,null,(e.damage??0)>=100||!!e.weakspot);
     }else if(e.type==='destroy'||e.type==='explosion'){
       const s=this.rendered(feed,e.robot,alpha),team=s?.r.team||e.team||'red';
@@ -350,7 +401,7 @@ class FxWorld{
       this.sparks.write(tail,head,heavy?.045:p.radius*2.25,heavy?LUMINOUS:STREAK,heavy?.95:.77);
       const color=heavy?LUMINOUS:BALL;
       this.glow.write(head,heavy?.14:p.radius*6.2,color,color,0,heavy?.65:.21);
-      if(balls){this.dummy.position.copy(head);this.dummy.rotation.set(0,0,0);this.dummy.scale.setScalar(p.radius);this.dummy.updateMatrix();balls.setMatrixAt(count++,this.dummy.matrix);}
+      if(balls)writeBall(balls,count++,head,p.radius);
     }
     // Live shots always have priority in the original 320-instance draw.
     if(balls)for(let i=0;i<this.rebounds.count&&count<320;i++){
@@ -361,8 +412,7 @@ class FxWorld{
       tail.copy(head).addScaledVector(this.v,-Math.min(b.age,heavy?.022:EXPOSURE_17));
       this.sparks.write(tail,head,b.radius*1.7,heavy?color:STREAK,(heavy?.65:.39)*fade);
       this.glow.write(head,b.radius*6,color,color,0,(heavy?.55:.12)*fade);
-      this.dummy.position.copy(head);this.dummy.scale.setScalar(b.radius);
-      this.dummy.updateMatrix();balls.setMatrixAt(count++,this.dummy.matrix);
+      writeBall(balls,count++,head,b.radius);
     }
     if(balls){balls.count=count;upload(balls.instanceMatrix,count);}
   }
@@ -375,7 +425,13 @@ class FxWorld{
     }
     if(feed.frame)this.rebounds.step(feed.frame.court,dt);
     if(feed.frame){this.court=feed.frame.court;this.emit(feed,alpha,dt);this.tracers(feed,alpha,balls);}
-    this.glow.step(dt);this.smoke.step(dt);this.sparks.step(dt);
+    if(this.renderer){
+      const page=this.renderer.draw(dt,this.glow.items,this.smoke.items);
+      this.glow.append(page.glow);this.smoke.append(page.smoke);
+    }else{
+      this.glow.step(dt);this.smoke.step(dt);
+    }
+    this.sparks.step(dt);
     this.glow.commit();this.smoke.commit();this.sparks.commit();
   }
   writeLights(lights:(THREE.PointLight|null)[],dt:number){
@@ -383,8 +439,12 @@ class FxWorld{
     let n=0;
     for(const flash of this.flashes)if((flash.age+=dt)<flash.life)this.flashes[n++]=flash;
     this.flashes.length=n;
-    const strongest=this.flashes.sort((a,b)=>b.i*(1-b.age/b.life)-a.i*(1-a.age/a.life));
-    lights.forEach((light,i)=>{if(!light)return;const f=strongest[i];if(!f){light.intensity=0;return;}light.position.copy(f.p);light.color.copy(f.c);light.distance=f.range;light.intensity=f.i*Math.pow(1-f.age/f.life,2);});
+    if(n>1)this.flashes.sort((a,b)=>b.i*(1-b.age/b.life)-a.i*(1-a.age/a.life));
+    for(let i=0;i<lights.length;i++){
+      const light=lights[i];if(!light)continue;
+      const f=this.flashes[i];if(!f){light.intensity=0;continue;}
+      light.position.copy(f.p);light.color.copy(f.c);light.distance=f.range;light.intensity=f.i*Math.pow(1-f.age/f.life,2);
+    }
   }
 }
 
@@ -442,7 +502,9 @@ function createEffects(level:typeof options.effects){
   return new FxWorld();
 }
 
-export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
+export function Effects({feed,createRenderer}:{feed:MutableRefObject<RenderFeed>;
+    createRenderer?:(canvas:HTMLCanvasElement,glow:number,smoke:number)=>SpriteRenderer|undefined}){
+  const canvas=useThree(state=>state.gl.domElement);
   const lastEvents=useRef<MatchEvent[]|null>(null);
   const fx=useMemo(()=>createEffects(options.effects),[]),seen=useRef(new Set<string>()),generation=useRef(''),balls=useRef<THREE.InstancedMesh>(null),lights=useRef<(THREE.PointLight|null)[]>([]);
   const domes=useRef<Record<TeamId,THREE.Mesh|null>>({red:null,blue:null}),domeState=useRef<Record<TeamId,DomeState>>({red:{mode:'idle',age:0,hp:-1,baseHp:-1,shield:-1,holder:'red'},blue:{mode:'idle',age:0,hp:-1,baseHp:-1,shield:-1,holder:'blue'}});
@@ -453,7 +515,8 @@ export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
     const uniforms={uScale:{value:800}};
     const pools={uniforms,
       glow:new THREE.ShaderMaterial({uniforms,vertexShader:spriteVertex,fragmentShader:glowFragment,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),
-      smoke:new THREE.ShaderMaterial({uniforms,vertexShader:spriteVertex,fragmentShader:smokeFragment,transparent:true,depthWrite:false}),
+      smoke:new THREE.ShaderMaterial({uniforms,defines:options.effects==='high'?{PUFF_DETAIL:1}:{},
+        vertexShader:spriteVertex,fragmentShader:smokeFragment,transparent:true,depthWrite:false}),
       spark:new THREE.ShaderMaterial({uniforms,vertexShader:sparkVertex,fragmentShader:sparkFragment,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}),
       ball:new THREE.SphereGeometry(1,10,6),plastic:new THREE.ShaderMaterial({vertexShader:ballVertex,fragmentShader:ballFragment,transparent:true,depthWrite:false})};
     // The station renders each lens into its own viewport. Scaling particles
@@ -465,7 +528,11 @@ export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
     pools.glow.onBeforeRender=pools.smoke.onBeforeRender=pools.spark.onBeforeRender=fitLens;
     return pools;
   },[]);
-  useLayoutEffect(()=>{if(balls.current)balls.current.count=0;},[]);
+  useLayoutEffect(()=>{if(balls.current){balls.current.count=0;balls.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}},[]);
+  useLayoutEffect(()=>{
+    fx.renderer=createRenderer?.(canvas,fx.glow.capacity,fx.smoke.capacity);
+    return ()=>{fx.renderer?.dispose();fx.renderer=undefined;};
+  },[fx,canvas,createRenderer]);
   useEffect(()=>()=>{for(const item of [assets.glow,assets.smoke,assets.spark,assets.ball,assets.plastic,
     fx.glow.geometry,fx.smoke.geometry,fx.sparks.geometry])item.dispose();},[assets,fx]);
   useFrame(({camera,size,gl},delta)=>{
@@ -486,18 +553,25 @@ export function Effects({feed}:{feed:MutableRefObject<RenderFeed>}){
     if(f)for(const team of ['red','blue'] as const){
       const d=domeState.current[team],outpost=f.outposts?.[team],base=f.bases[team],mesh=domes.current[team],u=domeMaterials[team].uniforms;
       if(!outpost||!mesh)continue;
-      const where=toWorld(f.court,base.x,base.y,base.z??0),top=toWorld(f.court,outpost.x,outpost.y,(outpost.z??0)+1.1);
       const shield=base.hp>0&&baseProtected(f,team)?1:0;
       if(d.hp>=0&&!current.paused){
         // The outpost bursts in the colour of the team that held it.
-        if(d.hp>0&&outpost.hp<=0){const held=d.holder;fx.explode(top,held,1.35);for(let i=0;i<3;i++)fx.later.push({at:fx.time+.18+i*.22,run:()=>fx.burst(top.clone().add(new THREE.Vector3(rand(-.4,.4),rand(0,.8),rand(-.4,.4))),GLOW[held],22)});}
+        if(d.hp>0&&outpost.hp<=0){
+          const top=toWorld(f.court,outpost.x,outpost.y,(outpost.z??0)+1.1),held=d.holder;
+          fx.explode(top,held,1.35);
+          for(let i=0;i<3;i++)fx.later.push({at:fx.time+.18+i*.22,run:()=>fx.burst(top.clone().add(new THREE.Vector3(rand(-.4,.4),rand(0,.8),rand(-.4,.4))),GLOW[held],22)});
+        }
         if(d.shield===1&&!shield&&base.hp>0)Object.assign(d,{mode:'break',age:0});
         else if(d.shield===0&&shield)Object.assign(d,{mode:'form',age:0});
-        if(d.baseHp>0&&base.hp<=0){fx.explode(where.clone().setY(where.y+.8),team,2.2);for(let i=0;i<6;i++)fx.later.push({at:fx.time+.25+i*.3,run:()=>fx.explode(where.clone().add(new THREE.Vector3(rand(-.9,.9),rand(.3,1.6),rand(-.9,.9))),team,.8)});}
+        if(d.baseHp>0&&base.hp<=0){
+          const where=toWorld(f.court,base.x,base.y,base.z??0);
+          fx.explode(where.clone().setY(where.y+.8),team,2.2);
+          for(let i=0;i<6;i++)fx.later.push({at:fx.time+.25+i*.3,run:()=>fx.explode(where.clone().add(new THREE.Vector3(rand(-.9,.9),rand(.3,1.6),rand(-.9,.9))),team,.8)});
+        }
       }
       d.hp=outpost.hp;d.baseHp=base.hp;d.shield=shield;if(outpost.hp>0)d.holder=outpostHolder(f,team);
       if(d.mode==='idle'){mesh.visible=false;continue;}
-      d.age+=dt;mesh.visible=true;mesh.position.copy(where);
+      d.age+=dt;mesh.visible=true;toWorld(f.court,base.x,base.y,base.z??0,mesh.position);
       const t=d.age;
       if(d.mode==='break'){
         u.uHeight.value=1-THREE.MathUtils.smoothstep(t,.18,1.12);

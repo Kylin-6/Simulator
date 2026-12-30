@@ -1,6 +1,8 @@
 //! Per-airframe orders. A strategy streams steering updates at 10 Hz, but dispatch
 //! is paid once per sortie or structure change, never once per steering sample.
 use super::*;
+#[path="as4.rs"]
+mod as4;
 
 // Clearance to the armor ring and speed at which recognition may begin.
 const STANDOFF: f64 = 0.9;
@@ -24,7 +26,8 @@ impl Drone {
         let h = &court.hangars[team];
         let (x, y) = (n(h, "x"), n(h, "y"));
         let (dx, dy) = (x - n(&court.rune, "x"), y - n(&court.rune, "y"));
-        let side = if (self.y - y) * dx - (self.x - x) * dy < 0.0 { -1.0 } else { 1.0 };
+        let (lane_x,lane_y) = if self.is_as4 { (self.dock[0], self.dock[1]) } else { (self.x,self.y) };
+        let side = if (lane_y - y) * dx - (lane_x - x) * dy < 0.0 { -1.0 } else { 1.0 };
         let offset = 0.6 * side / dx.hypot(dy).max(1e-9);
         let align = now + n(cfg, "return_s");
         let descend = align + n(cfg, "align_s");
@@ -35,7 +38,8 @@ impl Drone {
         // nose-to-nose over the wrong pads. Separate the approach heights
         // by more than a level guard's full height before converging.
         let transit_z = n(cfg, "ceiling_m") - 0.1;
-        let lane = transit_z - 0.07 * (self.index-1) as f64;
+        let lane = if self.is_as4 { transit_z - 0.10 * ((self.index-1)/2) as f64 }
+            else { transit_z - 0.07 * (self.index-1) as f64 };
         self.approach = Some(Homeward {
             via: [self.dock[0] - dy * offset, self.dock[1] + dx * offset, lane],
             transit_z,
@@ -69,7 +73,7 @@ impl Drone {
             ]);
         }
         let down = smooth((now - h.descend) / (self.land_at - h.descend));
-        Some([self.dock[0], self.dock[1], h.transit_z + (self.dock[2] - h.transit_z) * down])
+        Some([self.dock[0], self.dock[1], h.transit_z + (self.dock[2] - if self.is_as4 { 0.004 } else { 0. } - h.transit_z) * down])
     }
 
     pub(crate) fn move_lift(&mut self, dt: f64, enabled: bool) {
@@ -91,6 +95,15 @@ impl Drone {
         self.motor_thrust = 0.;
         self.commanded_accel = [0.; 3];
         self.power_w = 0.;
+    }
+
+    // A referee stop cancels the sortie without inflicting collision wear.
+    pub(crate) fn stop_rotors(&mut self) {
+        let integrity = self.integrity;
+        self.disable();
+        self.integrity = integrity;
+        self.shaft_rad_s = [0.; 4];
+        self.departure = None;
     }
 
     pub(crate) fn disable(&mut self) {
@@ -117,6 +130,10 @@ impl Drone {
         self.run = None;
         self.recover_until = now + n(cfg, "recovery_s");
         self.mission.repeat(self.recover_until, n(cfg, "wait_s"), n(cfg, "recognition_s"));
+        self.set_escape(normal);
+    }
+
+    pub(crate) fn set_escape(&mut self, normal: [f64; 3]) {
         let pos = [self.x, self.y, self.z];
         self.escape = Some(std::array::from_fn(|j| pos[j] + DASH_STANDOFF * normal[j]));
     }
@@ -350,12 +367,20 @@ impl Engine {
         } else { angle };
         let (sin, cos) = bearing.sin_cos();
         let radial = (plate.center[0] - b.x).hypot(plate.center[1] - b.y);
-        let normal = if outpost { [cos, sin, 0.] } else { plate.normal };
+        // The steep STEP normals point into the detector rail. Approach
+        // the exposed outer edge from outside the carriage's swept width.
+        let normal = if outpost { [cos, sin, 0.] }
+            else if self.step_base_armor && plate.face >= 3 { [0.8*cos,0.8*sin,0.6] }
+            else { plate.normal };
         let mut point = if outpost {
             [b.x + cos * radial, b.y + sin * radial, plate.center[2]]
         } else { plate.center };
         // Stagger aircraft sharing a fixed plate along its normal.
-        let gap = DASH_STANDOFF + 0.3 * (k / plates.len()) as f64;
+        let standoff = if !outpost && self.step_base_armor && plate.face > 3 {
+            // Leave a guard diameter beyond the back edge of the rail.
+            0.60
+        } else { DASH_STANDOFF };
+        let gap = standoff + 0.3 * (k / plates.len()) as f64;
         for j in 0..3 { point[j] += gap * normal[j]; }
         let go = json!({"goto": point});
         if d.mission.ready_target(now) != Some((outpost, side)) || active_until(d.recover_until,now) {
@@ -540,7 +565,11 @@ impl Engine {
             }
         }
         if self.robots[i].alive && !self.robots[i].red_card {
-            Self::schedule_deck(&mut self.robots[i], now, delay, flight);
+            if self.robots[i].design_slot() == 2764 {
+                self.robots[i].arbitrate_bays(now, delay, flight);
+            } else {
+                Self::schedule_deck(&mut self.robots[i], now, delay, flight);
+            }
         }
     }
 
@@ -600,6 +629,86 @@ mod tests {
         let mut rpc = json!({"drones":{"1":cmd}});
         m.drone_orders(i, &mut rpc);
         rpc["drones"]["1"].take()
+    }
+
+    #[test]
+    fn drone_escapes_base_receiver_and_rail_on_both_teams() {
+        for (team, id, sign) in [("blue","red-6",-1.),("red","blue-6",1.)] {
+            let mut m = Engine::new_with_lineups(42,420.,"rmuc2027",Some([
+                ("red".into(), vec![crate::Deployment {slot:6,model:2764}]),
+                ("blue".into(), vec![crate::Deployment {slot:6,model:2761}]),
+            ].into())).unwrap();
+            m.advance(&json!({"player_field":true,"step_base_armor":true}));
+            let i = m.robots.iter().position(|r| r.id==id).unwrap();
+            let b = &m.bases[team];
+            let (x,y,z) = (b.x,b.y,b.z);
+            // Embedded at the green lens, drifting against the rail end,
+            // incoming at cruise speed and descending on the carriage.
+            let cases = [
+                ([x+sign*0.09,y,z+1.04], [0.;3]),
+                ([x+sign*0.12,y+0.39,z+1.03], [-0.1*sign,0.,0.]),
+                ([x+sign*0.31,y-0.34,z+1.04], [-6.*sign,0.,0.]),
+                ([x,y,z+1.30], [0.,0.,-2.]),
+            ];
+            for (k,(at,v)) in cases.into_iter().enumerate() {
+                let d = &mut m.robots[i].drones[k];
+                d.state="flying".into();
+                [d.x,d.y,d.z]=at;
+                [d.vx,d.vy,d.vz]=v;
+                d.land_at=60.;
+                m.physics.as_mut().unwrap().place_drone(i,k,at,v);
+            }
+            for tick in 0..30 {
+                m.advance(&json!({}));
+                for (k,d) in m.robots[i].drones.iter().enumerate() {
+                    let half = m.physics.as_ref().unwrap().drone_half_extents(i,k);
+                    let front = (d.x-x)*sign-half[0];
+                    let bottom = d.z-z-half[2];
+                    let separation = if k==3 {bottom-1.1815} else {front-if k==0 {0.1035} else {0.066}};
+                    assert!(separation>=-1e-6, "{team} {tick} {k} {front} {bottom}");
+                    if tick==29 {
+                        assert!(separation>0.18,"{team} {k} still pinned: {separation}");
+                        assert_eq!(d.state,"flying");
+                        assert_eq!(d.strikes,0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn drone_base_sortie_clears_receiver_after_attack() {
+        let mut m = Engine::new_with_lineups(42,80.,"rmuc2027",Some([
+            ("red".into(), vec![crate::Deployment {slot:6,model:2764}]),
+            ("blue".into(), vec![crate::Deployment {slot:6,model:2761}]),
+        ].into())).unwrap();
+        m.advance(&json!({"player_field":true,"step_base_armor":true}));
+        m.outposts.get_mut("blue").unwrap().hp=0.;
+        m.positions.get_mut("blue_outpost").unwrap().controller="red".into();
+        let i=m.robots.iter().position(|r|r.id=="red-6").unwrap();
+        let b=&m.bases["blue"];
+        let (x,y,z)=(b.x,b.y,b.z);
+        for k in 0..4 {
+            let at=[x-2.5,y+(k as f64-1.5)*0.45,z+1.55];
+            let d=&mut m.robots[i].drones[k];
+            d.state="flying".into();
+            d.land_at=60.;
+            d.assignment=Some("attack".into());
+            d.mission=Mission::Positioning{until:0.,station:None};
+            [d.x,d.y,d.z]=at;
+            m.physics.as_mut().unwrap().place_drone(i,k,at,[0.;3]);
+        }
+        for tick in 0..250 {
+            if tick==170 { m.assign_flight(i,None,"dock").unwrap(); }
+            m.advance(&json!({}));
+            for d in &m.robots[i].drones {
+                assert_eq!(d.state, "flying");
+                if tick==90 {
+                    assert!((d.x-x).hypot(d.y-y)>0.3, "hover inside receiver: {}",d.index);
+                }
+            }
+        }
+        for d in &m.robots[i].drones { assert!(x-d.x>2.,"{} pinned",d.index); }
     }
 
     #[test]
@@ -703,6 +812,8 @@ mod tests {
         [d.x, d.y, d.z] = [x + nx * 0.03, y + ny * 0.03, z];
         [d.vx, d.vy] = [-nx * 3.0, -ny * 3.0];
         m.drone_strikes();
+        assert_eq!(m.robots[i].drones[0].strikes, 0);
+        m.settle_drone_impacts(m.time() + 0.1);
         assert_eq!(m.robots[i].drones[0].strikes, 1);
         assert_eq!(m.robots[i].drones[0].recover_until, 18.0);
         for tick in [301, 359, 360, 399, 400, 439] {
@@ -714,6 +825,7 @@ mod tests {
         }
         assert_eq!(order(&mut m, i, 440, dash.clone()), dash);
         m.drone_strikes();
+        m.settle_drone_impacts(m.time() + 0.1);
         assert_eq!(m.robots[i].drones[0].strikes, 2);
         let base = Engine::structure_plates_2027(&m.bases["blue"], false)[0];
         let change = json!({"goto":base.center});
@@ -740,4 +852,70 @@ mod tests {
         assert_eq!(order(&mut m, i, 360, change.clone()), change);
         assert!(matches!(m.robots[i].drones[0].mission, Mission::Positioning { until: 23.0, .. }));
     }
+}
+
+#[test]
+fn as4_simultaneous_release_and_recovery() {
+    let mut m = Engine::new_with_lineups(42,65.,"rmuc2027",
+        Some(["red","blue"].map(|team| (team.to_string(),vec![crate::Deployment {slot:6,model:2764}])).into())).unwrap();
+
+    for tick in 0..1060 {
+        let mut order=json!({});
+        if tick==0 || tick==150 {
+            for team in ["red","blue"] {
+                for k in 1..=4 { order[team]["6"]["drones"][k.to_string()] =
+                    if tick==0 {json!({"launch":true})} else {json!({"dock":true})}; }
+            }
+        }
+        m.step(&order);
+        for r in &m.robots {
+            let d=&r.drones;
+            assert_eq!(d.len(),4);
+            if tick==59 { assert!(d.iter().all(|x|x.state=="docked" && x.lift_drop_m.abs()<1e-6)); }
+            if tick==60 { assert!(d.iter().all(|x|x.state=="flying" && x.vz>1.15 && x.vx.hypot(x.vy)>0.12)); }
+            if tick==1059 { assert!(d.iter().all(|x|x.state=="docked" && x.deck_time==0. && x.grip==1. && x.lift_drop_m==AS4_STROKE)); }
+        }
+    }
+}
+
+#[test]
+fn mixed_hangars_follow_their_own_dispatch_and_landing_rules() {
+    let mut game = Engine::new_with_lineups(42, 75., "rmuc2027", Some([
+        ("red".into(), vec![crate::Deployment { slot: 6, model: 2761 }]),
+        ("blue".into(), vec![crate::Deployment { slot: 6, model: 2764 }]),
+    ].into())).unwrap();
+    let mut launched = [0; 2];
+    let mut launch_ticks = [vec![],vec![]];
+    let mut recovered = [0;2];
+    for tick in 0..1350 {
+        let mut cmd=json!({});
+        if tick==0 || tick==490 {
+            let mode=if tick==0 {"scout"} else {"dock"};
+            cmd["commander"]=json!(["red","blue"].map(|team| json!({
+                "team":team,"slot":6,"request_id":format!("{team}-{tick}"),"action":{"drone_mode":mode}
+            })));
+        }
+        game.advance(&cmd);
+        for r in &game.robots {
+            let i=usize::from(r.design_slot()==2764);
+            assert!(r.mechanical_joints>=24&&r.peak_flex_m.is_finite());
+            assert_eq!(r.self_contacts, 0, "hangar {} at step {tick}", r.design_slot());
+            if tick==120{eprintln!("JOINT {} {} {:.6} {}",r.design_slot(),r.mechanical_joints,r.peak_flex_m,r.self_contacts);}
+            let flying=r.drones.iter().filter(|d|d.state=="flying").count();
+            if tick < 490 && flying>launched[i] {
+                launch_ticks[i].push(tick);
+                if i==0 { assert_eq!(flying,launched[i]+1); } else { assert_eq!(flying,4); }
+                launched[i]=flying;
+            }
+            if i==0 { assert!(r.drones.iter().all(|d|d.deck_time==0. && !d.is_as4)); }
+            if tick>=490 {
+                recovered[i]=r.drones.iter().filter(|d|d.state=="docked" && d.deck_time==0.
+                    && (d.lift_drop_m-if i==0 {LIFT_STROKE} else {AS4_STROKE}).abs()<1e-7).count();
+            }
+        }
+    }
+    eprintln!("2761 / 2764 departure ticks: {launch_ticks:?}, stowed: {recovered:?}");
+    assert_eq!(launched,[4,4]);
+    assert_eq!(launch_ticks[1],vec![60]);
+    assert_eq!(recovered,[4,4]);
 }

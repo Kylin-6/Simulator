@@ -60,10 +60,14 @@ footer{display:flex;justify-content:space-between;align-items:center;padding:0 2
 @media(max-width:760px){.deck-builder{padding:16px}.deck-workbench{grid-template-columns:1fr}.card-library-list{grid-template-columns:repeat(3,minmax(0,1fr))}.deployment-decks{grid-template-columns:repeat(2,minmax(0,1fr))}.deployed-card>svg{display:none}.deck-builder .dialog-footer{flex-direction:column;gap:12px;align-items:stretch}.deck-builder .dialog-footer>span{font-size:10px}}
 .robot-card{touch-action:none}.deck-drag-preview{position:fixed;z-index:220;pointer-events:none;transform:translate(-50%,-50%) rotate(-4deg);display:flex;align-items:center;gap:8px;padding:13px 18px;background:#263a48ed;border:1px solid #ebc782;border-radius:8px;box-shadow:0 10px 30px #0008;color:#f1d39c;font-size:12px}
 
-.fortress-countdown{display:flex;flex-direction:column;align-items:center;padding:8px 15px 10px;border-radius:9px;background:#061019c9;box-shadow:0 0 28px #0005;border:1px solid var(--fort-color);white-space:nowrap;pointer-events:none;min-width:116px;transform:translateY(-8px);font-variant-numeric:tabular-nums}.fortress-countdown.red{--fort-color:#ff3b30;box-shadow:0 0 20px #ff3b3033}.fortress-countdown.blue{--fort-color:#2f8cff;box-shadow:0 0 20px #2f8cff33}.fortress-countdown>span{font-size:10px;letter-spacing:1px;color:#e2ebf3}.fortress-countdown>div{display:flex;align-items:baseline;gap:6px}.fortress-countdown b{font-size:34px;line-height:1.15;color:var(--fort-color);text-shadow:0 0 14px var(--fort-color)}.fortress-countdown small{font-size:11px;color:#bacbd6}
-/* Running capture: the bar under the seconds is the same progress the top HUD ring shows. */
-.fortress-countdown .fortress-bar{display:block;width:100%;height:3px;margin-top:5px;border-radius:2px;background:#ffffff22;overflow:hidden}
-.fortress-countdown .fortress-bar>em{display:block;height:100%;width:0;background:var(--fort-color);box-shadow:0 0 8px var(--fort-color);transition:width .1s linear}
+.fortress-countdown{position:relative;align-items:center;gap:12px;padding:5px 11px 7px;background:#07121ef2;box-shadow:0 3px 14px #0006;border-radius:4px;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums;color:#fff}
+.fortress-countdown.red{--fort-color:#ff6155}.fortress-countdown.blue{--fort-color:#52adff}
+.fortress-countdown>span{font-size:12px;font-weight:600;letter-spacing:.06em}
+.fortress-countdown>div{display:flex;align-items:baseline;gap:4px}
+.fortress-countdown b{font-size:21px;line-height:1.25}
+.fortress-countdown small{font-size:12px;color:#c2d1df}
+.fortress-countdown .fortress-bar{position:absolute;bottom:0;left:0;width:100%;height:3px;border-radius:0 0 4px 4px;background:#ffffff26;overflow:hidden}
+.fortress-countdown .fortress-bar>em{display:block;height:100%;width:0;background:var(--fort-color)}
 /* Buff / debuff chips: a glyph plus the final figure, shared by the broadcast cards and the cockpit
    status strip. The colour only names the kind; the number is the engine's own value. */
 .buff-chips{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;pointer-events:none}

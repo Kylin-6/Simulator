@@ -18,12 +18,15 @@ const seats=new Map([
   ['/assets/robot-2712-spec2027.glb',[131,22,34,36,6,5,-110]],
   ['/assets/robot-2771-spec2027.glb',[131,22,34,36,6,5,-110]],
   ['/assets/robot-2733-spec2027.glb',[90,42,55,23,3,3]],
-  ['/assets/rm27/NJUST.glb',[-49,23,50,32,4,4]],
+  ['/assets/rm27/NJUST.glb',[-49,4.67,50,32,4,4,0,136.5]],
+  ['/assets/rm27/NJUSTRegional.glb',[-49,4.67,50,32,4,4,0,136.5]],
+  ['/assets/rm27/NJUSTProvincial.glb',[-49,4.67,50,32,4,4,0,136.5]],
   ['/assets/rm27/ORIGIN.glb',[-52,5,36,30]],
-  ['/assets/rm27/Taurus3.glb',[-49.5,6,36,30]],
+  ['/assets/rm27/Taurus3.glb',[-72,0.5,31,25,6,5,165]],
+  ['/assets/rm27/Taurus3National.glb',[-49.5,6,36,30]],
   ['/assets/rm27/Taurus7.glb',[-49.5,6,36,30]],
-  ['/assets/rm27/TCR4.glb',[-49.5,5,36,30]],
-  ['/assets/rm27/TCR4Leg.glb',[-49.5,5,36,30]],
+  ['/assets/rm27/TCR4.glb',[-49.5,5,36,30,6,5,1.88,148.47]],
+  ['/assets/rm27/TCR4Leg.glb',[-73.5,1,36,30,6,5,167.15]],
   ['/assets/rm27/robot-2771-spec2027.glb',[140.8,26,40,32]],
   ['/assets/rm27/robot-2771-three.glb',[140.8,26,40,32]],
   ['/assets/rm27/A234.glb',[26,3,24,20,4,4]],
@@ -57,7 +60,7 @@ export function withReader(bytes,url){
   const {doc,data,node}=read(Buffer.from(bytes))
   const body=node('Chassis')
   assert(body&&seats.has(url),url)
-  const [plane,drop,cx,cz,w=6,d=5,offset=0]=seats.get(url)
+  const [plane,drop,cx,cz,w=6,d=5,offset=0,lateral=0]=seats.get(url)
   const shell=surface(),windows=surface()
   const x=121.67/2,z=105.67/2,h=17.8/2
   const corners=[[-x,-z],[-x,z],[x,z],[x,-z]]
@@ -93,8 +96,8 @@ export function withReader(bytes,url){
     body.children.push(doc.nodes.push(mount)-1)
   }
   assert(body.children.includes(doc.nodes.indexOf(mount)))
-  mount.translation=[offset*.001,(plane-drop-h)*.001,0]
-  if(url==='/assets/rm27/A234.glb')mount.rotation=[0,Math.SQRT1_2,0,Math.SQRT1_2]
+  mount.translation=[offset*.001,(plane-drop-h)*.001,lateral*.001]
+  if(lateral||url==='/assets/rm27/Taurus3.glb'||url==='/assets/rm27/TCR4Leg.glb'||url==='/assets/rm27/A234.glb')mount.rotation=[0,Math.SQRT1_2,0,Math.SQRT1_2]
   function part(name,g,material){
     let mesh=node(name)
     if(!mesh){

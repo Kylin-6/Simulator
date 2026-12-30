@@ -5,6 +5,7 @@ import {networkStats} from './network';
 export type ControlMode='ai'|'idle'|'off';
 export type LanPlayer={crew?:import('./crew').Crew;friction_wheels?:number;team:TeamId;slot:number;model:number;name:string};
 export type Formation={
+  detailed_mechanisms?:boolean;
   crew?:import('./crew').Crew;
   spectate?:boolean;
   players?:LanPlayer[];

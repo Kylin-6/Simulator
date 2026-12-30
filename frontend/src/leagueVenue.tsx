@@ -2,6 +2,9 @@ import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {clock} from './media';
+import {WorkingLights} from './workingLights';
+import {options} from './player/options';
+import type {HallCues} from './hallCues';
 import {formatControl,type Frame,type RenderFeed} from './types';
 
 // South China, match 30. The hall, production platform and seating are scenery.
@@ -33,7 +36,7 @@ class Shell {
 }
 
 function hall(){
-  const room=new Shell(),ceiling=new Shell();
+  const room=new Shell(),ceiling=new Shell(),beams:number[]=[];
   const dark=0x22212b,graphite=0x42424a;
   // Warm wall panels, acoustic ribs and the polished floor beyond the net.
   room.quad([-19,-.045,-16],[19,-.045,-16],[19,-.045,16],[-19,-.045,16],0xc6bfb1,.86,.98);
@@ -122,10 +125,11 @@ function hall(){
     for(const x of [-12,-6,0,6,12]){
       ceiling.box(x,9,z,1.56,.22,.59,graphite);
       ceiling.quad([x-.7,8.88,z-.23],[x+.7,8.88,z-.23],[x+.7,8.88,z+.23],[x-.7,8.88,z+.23],0xfffdf2);
+      if(Math.abs(x)===6&&Math.abs(i)===1)beams.push(x,8.88,z);
     }
   }
   for(let i=-8;i<=8;i++)ceiling.box(i*2,9.82,0,.095,.13,31,0x77777a);
-  return {room:room.mesh(),roof:ceiling.mesh()};
+  return {room:room.mesh(),roof:ceiling.mesh(),beams};
 }
 
 // A low-contrast mesh behind dark rails. The camera sees through the near
@@ -180,8 +184,8 @@ function screen(){
   return {mesh,map,update};
 }
 
-export function LeagueVenue({feed}:{feed:MutableRefObject<RenderFeed>}){
-  const {room,roof}=useMemo(hall,[]),board=useMemo(screen,[]);
+export function LeagueVenue({feed,cues}:{feed:MutableRefObject<RenderFeed>;cues:HallCues}){
+  const {room,roof,beams}=useMemo(hall,[]),board=useMemo(screen,[]);
   const net=useMemo(fences,[]);
   const {gl,scene}=useThree(),first=useRef(true);
   useFrame(({camera})=>{
@@ -217,6 +221,7 @@ export function LeagueVenue({feed}:{feed:MutableRefObject<RenderFeed>}){
   return <group name="RMUL 2027 · South China">
     <ambientLight color="#ffe2ac" intensity={.84}/>
     <primitive object={room}/><primitive object={roof}/><primitive object={board.mesh}/>
+    {options.effects!=='low'&&<WorkingLights lamps={beams} cues={cues} ceiling={6.45}/>}
     {net.map((o,i)=><primitive key={i} object={o}/>)}
   </group>;
 }

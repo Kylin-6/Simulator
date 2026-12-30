@@ -7,6 +7,81 @@ const code=ts.transpileModule(source,{fileName:'liveSnapshot.ts',compilerOptions
 const scope={exports:{},atob,require:id=>id==='react'?require('react'):{}};
 vm.runInNewContext(code,scope);
 const {liveSnapshotFeed}=scope.exports;
+test('worker snapshots keep an isolated delta baseline and discard late messages after close',()=>{
+  let socket,worker,reconnect;
+  const states=[],connections=[];
+  scope.location={protocol:'http:',host:'localhost'};
+  scope.window={setTimeout(fn){reconnect=fn;return 1;},clearTimeout(){}};
+  scope.WebSocket=class {
+    constructor(){socket=this;}
+    close(){this.onclose({code:1000});}
+    send(){}
+  };
+  const workerCode=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/snapshot.worker.ts'),'utf8'),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  scope.exports.installSnapshotWorker(()=>{
+    const self={postMessage(data){worker.onmessage({data:structuredClone(data)});}};
+    vm.runInNewContext(workerCode,{exports:{},self,require:()=>scope.exports});
+    return worker={postMessage(data){self.onmessage({data});},terminate(){this.stopped=true;}};
+  });
+  const stop=scope.exports.subscribeSnapshots('/api/drive/ws',s=>states.push(s),v=>connections.push(v),
+    {hello:{},expired:()=>assert.fail()});
+  const send=(type,state)=>socket.onmessage({data:JSON.stringify({type,state:{match_id:'match',...state}})});
+  send('static',{frame:{court:{}}});
+  send('snapshot',{busy:true,revision:1,frame:{tick:1,robots:[{x:3,hp:100}]}});
+  states[0].frame.robots[0].x=7;
+  send('snapshot',{busy:true,revision:2,base_revision:1,frame:{tick:2,robots:[{patch:{hp:90}}]}});
+  assert.deepEqual(states[1].frame.robots,[{x:3,hp:90}]);
+  assert.equal(states[0].frame.court,states[1].frame.court);
+  send('snapshot',{busy:true,revision:4,base_revision:3,frame:{tick:4}});
+  assert.equal(worker.stopped,true);
+  worker.onmessage({data:{type:'snapshot',state:states[1]}});
+  assert.equal(states.length,2);
+  assert.deepEqual(connections,[true,false]);
+  reconnect();
+  worker.onerror({preventDefault(){}});
+  assert.equal(worker.stopped,true);
+  reconnect();
+  send('snapshot',{busy:true,revision:5,frame:{tick:5,court:{},robots:[]}});
+  assert.equal(states.at(-1).revision,5);
+  stop();
+});
+test('local worker reuses unchanged metadata without skipping ticks or crossing a match or reconnect',()=>{
+  const workerCode=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../frontend/src/snapshot.worker.ts'),'utf8'),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  let socket,reconnect;
+  const sent=[],accepted=[];
+  scope.location={protocol:'http:',host:'localhost'};
+  scope.window={setTimeout(fn){reconnect=fn;return 1;},clearTimeout(){}};
+  scope.WebSocket=class {constructor(){socket=this;}close(){this.onclose({code:1000});}};
+  scope.exports.installSnapshotWorker(()=>{
+    const self={postMessage(message){sent.push(structuredClone(message));worker.onmessage({data:structuredClone(message)});}};
+    vm.runInNewContext(workerCode,{exports:{},self,require:()=>scope.exports});
+    const worker={postMessage(data){self.onmessage({data});},terminate(){}};
+    return worker;
+  });
+  const stop=scope.exports.subscribeSnapshots('/api/drive/ws',state=>accepted.push(state),()=>{});
+  const metadata={driver:{spectate:true},teams:{red:{name:'A'},blue:{name:'B'}}};
+  const feed=(tick,meta,match_id='a')=>socket.onmessage({data:JSON.stringify({
+    type:'snapshot',state:{match_id,metadata:meta,frame:{court:{},tick,robots:[{x:tick}]}}
+  })});
+  feed(1,metadata);feed(2,metadata);
+  assert.equal(sent[1].reuseMetadata,true);
+  assert.equal(sent[1].state.metadata,null);
+  assert.equal(accepted[1].metadata,accepted[0].metadata);
+  metadata.teams.blue.name='C';
+  feed(3,metadata);feed(4,null);feed(5,metadata);feed(6,metadata,'b');
+  assert.equal(accepted[2].metadata.teams.blue.name,'C');
+  assert.equal(accepted[0].metadata.teams.blue.name,'B');
+  assert.equal(accepted[3].metadata,null);
+  assert.notEqual(accepted[4].metadata,accepted[2].metadata);
+  assert.notEqual(accepted[5].metadata,accepted[4].metadata);
+  socket.close();reconnect();feed(7,metadata,'b');
+  assert.notEqual(accepted[6].metadata,accepted[5].metadata);
+  assert.deepEqual(accepted.map(s=>s.frame.robots[0].x),[1,2,3,4,5,6,7]);
+  stop();
+});
+
 test('only passive handset updates enter the interruptible render path',()=>{
   let next;
   const commits=[];

@@ -1,5 +1,7 @@
 import {OrthographicCamera} from 'three'
-import {install3508} from '../../frontend/src/balancePitch.ts'
+import {installUW01} from '../../frontend/src/uw01.ts'
+import {wireUW01} from '../../frontend/src/uw01Cable.ts'
+import {splitHeadRollers,install3508} from '../../frontend/src/balancePitch.ts'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {highlight,labels,frontFocus,referenceSheet,showDrives,driveFocus} from './inspection.mjs'
 import {stage} from '../tunnel_trio/scene.mjs'
@@ -142,10 +144,12 @@ async function init(){
     delete m.data
     const {scene}=await loader.parseAsync(bytes.buffer,'')
     m.template=prepareLightBar(scene,m.asset,rig=>{
+      if(m.slot===2736||m.slot===2775){splitHeadRollers(rig);install3508(rig)}
       if(m.slot===2776)install3508(rig)
       rig.userData.whiteArmorDigits=true
       return finishCadRobot(rig)
     })
+    if(m.slot===2736||m.slot===2775)wireUW01(installUW01(m.template,m.asset),m.asset)
     const b=document.createElement('button'),k=document.createElement('kbd')
     k.textContent=i+1;b.append(k,m.short);b.title=m.name;b.onclick=()=>select(i)
     $('list').append(b)

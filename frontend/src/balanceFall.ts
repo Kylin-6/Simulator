@@ -20,7 +20,7 @@ function direction(r:Robot){
 
 // Capture physical links before the renderer hides them behind joint batches.
 // The batch's local vertices have no joint transforms until the vertex shader.
-function bindSupports(asset:T.Object3D,wheels:T.Object3D[],thighs:T.Object3D[]=[]){
+function bindSupports(asset:T.Object3D,wheels:T.Object3D[]){
   const parts:T.Mesh[]=[];
   asset.traverse(o=>{
     if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh||o.geometry.hasAttribute('aJoint'))return;
@@ -31,13 +31,9 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[],thighs:T.Object3D[]=[
     for(let j:T.Object3D|null=o;j;j=j.parent)if(wheels.includes(j))return false;
     return true;
   });
-  const body=hull.filter(o=>{
-    for(let j:T.Object3D|null=o;j;j=j.parent)if(thighs.includes(j))return false;
-    return true;
-  });
   const box=new T.Box3(),nearby:Court['terrain']=[];
   let last=0;
-  function support(court:Court,released=false){
+  function support(court:Court){
     asset.updateWorldMatrix(true,true);
     const dx=court.width/2,dz=court.height/2;
     const slope=Math.tan((court.floor_slope_deg??(court.name==='rmuc2026'?1.5:0))*Math.PI/180);
@@ -45,7 +41,7 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[],thighs:T.Object3D[]=[
     // The same link usually supports consecutive poses. Check it first and
     // reject whole links whose lowest point cannot touch even the highest
     // ground in their footprint. Only actual vertices determine the lift.
-    const start=last,links=released?body:parts;
+    const start=last,links=parts;
     for(let k=0;k<links.length;k++){
       const index=(start+k)%links.length,o=links[index],g=o.geometry;
       // A shared LOD may have been prepared before the first bounds pass.
@@ -82,6 +78,54 @@ function bindSupports(asset:T.Object3D,wheels:T.Object3D[],thighs:T.Object3D[]=[
   return {support,hull};
 }
 
+// Rapier already resolves the rigid deck against walls. Correct only the
+// small caster penetration left by the solver and snapshot interpolation.
+// A high tread beside the armour is not a floor under the entire robot.
+function bindCasterSupport(deck:T.Object3D,origin:boolean){
+  const radius=origin?.017:.015,centres:T.Vector3[]=[],p=new T.Vector3();
+  const plates:T.Vector3[]=[];
+  if(origin){
+    for(const name of ['FrontLeftCaster','FrontRightCaster','RearLeftCaster','RearRightCaster']){
+      centres.push(deck.getObjectByName(name)!.position);
+    }
+  }else{
+    // Side falls rest on the rigid armour. Capture the contact corners in
+    // deck coordinates before the render batches hide the source meshes.
+    for(const name of ['ArmorMount_0','ArmorMount_1','ArmorMount_2','ArmorMount_3']){
+      const mount=deck.getObjectByName(name)!;
+      mount.updateMatrix();
+      for(const y of [-.0625,.0625])for(const z of [-.0675,.0675]){
+        plates.push(new T.Vector3(0,y,z).applyMatrix4(mount.matrix));
+      }
+    }
+    // Same roller shafts as PhysicsWorld::leg_hull with the hips released.
+    for(const side of [-1,1]){
+      for(const x of [-.03,.03])centres.push(new T.Vector3(x,.152,side*.096));
+      for(const x of [-.2575,.2575])centres.push(new T.Vector3(x,.184,side*.1355));
+      centres.push(new T.Vector3(.11871,.16489,side*.097),new T.Vector3(.15345,.16915,side*.097));
+    }
+  }
+  return (court:Court,sideFall=false)=>{
+    deck.updateWorldMatrix(true,false);
+    let lift=0;
+    for(const centre of centres){
+      p.copy(centre).applyMatrix4(deck.matrixWorld);
+      const floor=terrainHeight(court,p.x+court.width/2,p.z+court.height/2);
+      if(floor<=p.y)lift=Math.max(lift,floor+radius-p.y);
+    }
+    if(sideFall){
+      // Project only onto the continuous field floor. Rapier handles the
+      // vertical faces and elevated decks, including the tunnel entrance.
+      const slope=Math.tan((court.floor_slope_deg??0)*Math.PI/180);
+      for(const corner of plates){
+        p.copy(corner).applyMatrix4(deck.matrixWorld);
+        lift=Math.max(lift,(court.height/2-Math.abs(p.z))*slope-p.y);
+      }
+    }
+    return lift;
+  };
+}
+
 // Find first hull contact about the actual wheel axis for the loss-of-balance swing.
 function contactAngle(asset:T.Object3D,wheels:T.Object3D[],hull:T.Mesh[],sign:number,radius:number){
   asset.updateWorldMatrix(true,true);
@@ -114,8 +158,10 @@ export function bindBalanceFall(url:string,asset:T.Object3D,legs:LegRig|null,whe
   const level=new T.Quaternion(),original=new T.Quaternion();
   const chassis=asset.getObjectByName('Chassis_CAD')!;
   const sole=origin?0:new T.Box3().setFromObject(chassis,true).min.y;
-  const radius=new T.Box3().setFromObject(wheels[0],true).getSize(new T.Vector3()).y/2;
-  const {support,hull}=bindSupports(asset,wheels,rig.thigh);
+  // ORIGIN's wheel scale is set by the folding rig, which can bind after us.
+  const radius=origin?.055:new T.Box3().setFromObject(wheels[0],true).getSize(new T.Vector3()).y/2;
+  const {support,hull}=bindSupports(asset,wheels);
+  const casterSupport=bindCasterSupport(asset.getObjectByName('Chassis')!,origin);
   const {hip_height_m:hip,cadRadiusDelta:delta=0}=rig.geometry;
   const releasedLengths=[0,0],angles=[0,0],hub=new T.Vector3();
   const lerp=T.MathUtils.lerp;
@@ -137,7 +183,8 @@ export function bindBalanceFall(url:string,asset:T.Object3D,legs:LegRig|null,whe
       // Only the rigid parts can move the body. Linear interpolation of
       // stroke and hip angle between two contacts cuts across the rolling
       // arc. Resolve that error at the free hip, including the folded deck.
-      const lift=Math.max(0,support(court,true));
+      const lift=casterSupport(court);
+      if(origin)wheels[0].parent!.updateWorldMatrix(false,false);
       group.position.y+=lift;
       for(let k=0;k<2;k++){
         const wheel=wheels[1-k],{x,y,z}=wheel.position;
@@ -150,7 +197,9 @@ export function bindBalanceFall(url:string,asset:T.Object3D,legs:LegRig|null,whe
         hub.copy(wheel.position).applyMatrix4(matrix);
         const floor=terrainHeight(court,hub.x+court.width/2,hub.z+court.height/2);
         const gap=hub.y+lift-floor-radius;
-        if(gap>=0&&(!r.grounded||gap>.01))continue;
+        // Older 305 snapshots included a 40 mm extension along the leg.
+        const allowance=origin?0:.04*Math.abs(m[1]*Math.sin(angle)+m[5]*Math.cos(angle));
+        if(gap>=0&&(!r.grounded||gap>.01+allowance))continue;
         const drop=m[5]*hip+m[9]*z+m[13]+lift-floor-radius;
         const vertical=Math.atan2(m[1],m[5]);
         angles[k]=vertical+Math.acos(T.MathUtils.clamp(drop/(reach*scale),-1,1));
@@ -167,7 +216,7 @@ export function bindBalanceFall(url:string,asset:T.Object3D,legs:LegRig|null,whe
       // Only resolve CAD penetration, translating the whole robot together.
       if(saved){clear();saved=null;on=true;}
       if(!powered(r)||!powered(old)||r.self_righting||old.self_righting){
-        group.position.y+=Math.max(0,support(court));
+        group.position.y+=casterSupport(court,true);
       }
       return;
     }

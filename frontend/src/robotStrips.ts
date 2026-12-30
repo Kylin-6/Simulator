@@ -1,8 +1,9 @@
 import * as T from 'three';
 import {plateLamp,frontOnZ} from './robotSignals';
 import {stripBatch,type StripBatch} from './lightStrips';
+import {armorFace,type armorLights} from './armorLights';
 
-type Window={mesh:T.Mesh;from:T.Vector3;to:T.Vector3;half:T.Vector3;level?:{value:number}};
+type Window={mesh:T.Mesh;from:T.Vector3;to:T.Vector3;half:T.Vector3;level?:{value:number};face?:number};
 const vec=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
 
 // These exports bake all four pairs into the chassis. Partition the known
@@ -17,7 +18,7 @@ function chassisPairs(mesh:T.Mesh,windows:Window[]){
   const groups=Array.from({length:4},()=>[] as T.Vector3[]);
   for(let i=0;i<pos.count;i++){
     const p=new T.Vector3().fromBufferAttribute(pos,i);
-    groups[Math.abs(p.x)>Math.abs(p.z)?p.x>0?0:2:p.z>0?1:3].push(p);
+    groups[armorFace(p.x,p.z)].push(p);
   }
   for(const [i,points] of groups.entries()){
     const normal=vec([1,0,-1,0][i],0,[0,1,0,-1][i]);
@@ -36,13 +37,16 @@ function chassisPairs(mesh:T.Mesh,windows:Window[]){
       const depth=Math.max(...lens.map(p=>front(p)-slope*p.y))+.0006;
       const z=(Math.min(...lens.map(lateral))+Math.max(...lens.map(lateral)))*.5;
       const at=(y:number)=>normal.clone().multiplyScalar(depth+slope*y).addScaledVector(side,z).setY(y);
-      windows.push({mesh,from:at(minY+.003),to:at(maxY-.003),half:side.clone().multiplyScalar(.004)});
+      windows.push({mesh,face:i,from:at(minY+.003),to:at(maxY-.003),half:side.clone().multiplyScalar(.004)});
     }
   }
 }
 
-export function robotStrips(root:T.Object3D,url:string){
+export function robotStrips(root:T.Object3D,url:string,armor?:ReturnType<typeof armorLights>){
   const windows:Window[]=[];
+  const plates:T.Mesh[]=[];
+  const mask=armor?.mask??{value:0};
+  const tip=new T.Vector3();
   root.traverse(mesh=>{
     if(!(mesh instanceof T.Mesh)||!(mesh.material instanceof T.MeshStandardMaterial)||mesh.material.name!=='TeamGlow')return;
     if(mesh.name==='FI02Windows'&&mesh.parent?.name==='FI02'){
@@ -71,6 +75,10 @@ export function robotStrips(root:T.Object3D,url:string){
         windows.push({mesh,from:at(max.z),to:at(inner),half},{mesh,from:at(-inner),to:at(min.z),half});
       }
     }else if(plateLamp(mesh,url)){
+      armor?.bind(mesh,'mount');
+      root.worldToLocal(mesh.getWorldPosition(tip));
+      const face=armorFace(tip.x,tip.z);
+      plates[face]=mesh;
       const g=mesh.geometry;
       if(!g.boundingBox)g.computeBoundingBox();
       const {min,max}=g.boundingBox!,z=frontOnZ(mesh);
@@ -78,25 +86,34 @@ export function robotStrips(root:T.Object3D,url:string){
         // The 12 mm CAD lens includes its buried flange. The exposed
         // stripe is centred on the front ridge at +/-65 mm.
         const at=(y:number)=>z?vec(sign*.065,y,max.z+.0006):vec(max.x+.0006,y,sign*.065);
-        windows.push({mesh,from:at(min.y+.003),to:at(max.y-.003),half:z?vec(-.004,0,0):vec(0,0,.004)});
+        windows.push({mesh,face,from:at(min.y+.003),to:at(max.y-.003),half:z?vec(-.004,0,0):vec(0,0,.004)});
       }
     }else if(mesh.parent?.name==='Chassis'&&mesh.geometry.attributes.position.count===chassisCounts.get(url)){
+      armor?.bind(mesh,'chassis');
       chassisPairs(mesh,windows);
     }
   });
-  const tip=new T.Vector3();
   function draw(batch:StripBatch){
-    for(const {mesh,from,to,half,level} of windows){
+    // Traversal appends all windows of a mesh together. Resolve visibility
+    // and intensity once per mesh for this pose (up to eight windows).
+    for(let i=0;i<windows.length;){
+      const mesh=windows[i].mesh;
+      const first=i++;
+      while(i<windows.length&&windows[i].mesh===mesh)i++;
       const lamp=mesh.material as T.MeshStandardMaterial;
-      if(!lamp.visible||!lamp.emissiveIntensity||level?.value===0)continue;
+      if(!lamp.visible||!lamp.emissiveIntensity)continue;
       let parent:T.Object3D|null=mesh;
       while(parent&&parent.visible)parent=parent.parent;
       if(parent)continue;
       const gain=lamp.emissiveIntensity/(lamp.emissiveIntensity+.64);
-      batch.add(mesh.matrixWorld,from,level?tip.lerpVectors(from,to,level.value):to,half,lamp.emissive,gain);
+      for(let j=first;j<i;j++){
+        const {from,to,half,level,face}=windows[j];
+        if(face!==undefined&&(mask.value&(1<<face)))continue;
+        if(level?.value!==0)batch.add(mesh.matrixWorld,from,level?tip.lerpVectors(from,to,level.value):to,half,lamp.emissive,gain);
+      }
     }
   }
-  return {windows,draw};
+  return {windows,draw,plates,mask};
 }
 
 // Keep the helper outside the pickable hierarchy and its framing bounds.

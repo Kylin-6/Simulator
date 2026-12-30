@@ -135,7 +135,7 @@ export function SeatSettings({robot,league,portrait,lan,sound,onSound,fullscreen
               <div className="seat-row">远程补给<b>{touch?'更多':keyLabel('KeyH')}</b></div>}
           </section>
         </div>
-        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={robot.role==='sentry'}/></details>}
+        {touch&&<details className="seat-help"><summary>触屏操作说明</summary><TouchHelp mast={robot.model_slot===2764} league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={robot.role==='sentry'}/></details>}
         <footer>
           {pre?status:<><Signal/>{masked?'图传中断':'图传正常'}</>}
           <button aria-label="恢复默认云台灵敏度" title="恢复默认云台灵敏度" onClick={()=>sensitivity.change(100)}>恢复默认</button>
@@ -205,12 +205,12 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
           {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>{tr('退出驾驶','退出駕駛','Leave seat','操縦終了')}</button>
         </div>
-        {touch?<TouchHelp league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={sentry}/>:robot.role==='aerial'?<div className="pilot-keys">
-          <span><kbd>Q / E</kbd>三侧云台与四分屏</span><span><kbd>V / 右键</kbd>指挥菜单</span>
+        {touch?<TouchHelp mast={robot.model_slot===2764} league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={sentry}/>:robot.role==='aerial'?<div className="pilot-keys">
+          {robot.model_slot===2764?<span><kbd>鼠标 / 方向键</kbd>水平旋转 360°</span>:<span><kbd>Q / E</kbd>三侧云台与四分屏</span>}<span><kbd>V / 右键</kbd>指挥菜单</span>
           <span><kbd>{tr('按住 Tab','按住 Tab','Hold Tab','Tab 長押し')}</kbd>{league?'双方战况与占领进度':tr('双方战况与雷达情报','雙方戰況與雷達情報','Scoreboard & radar','戦況とレーダー')}</span>
           <span><kbd>H</kbd>甲板近景</span><span><kbd>M / N</kbd>地图 / 四机图传</span><span><kbd>J</kbd>哨兵指挥</span>
           <span><kbd>I</kbd>飞镖目标</span><span><kbd>K</kbd>飞镖架近景 / 返回</span><span><kbd>L</kbd>开舱 / 发射</span>
-          <p>菜单中按 ← → 选机，按 1 进攻、2 侦察、3 反导、4 召回。点击画面锁定云台，滚轮换侧。按 L 选靶，1 至 5 选择，再按 L 确认开舱。全开后按 L 发射。</p>
+          <p>菜单中按 ← → 选机，按 1 进攻、2 侦察、3 反导、4 召回。点击画面锁定云台{robot.model_slot!==2764&&'，滚轮换侧'}。按 L 选靶，1 至 5 选择，再按 L 确认开舱。全开后按 L 发射。</p>
         </div>:<>
         <div className="pilot-hints-title">{tr('驾驶操作','駕駛操作','Driving controls','操縦方法')}</div>
         <div className="pilot-keys">
@@ -229,6 +229,7 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
           {!league&&runeOperator(robot)&&<span><kbd>长按 {keyLabel('KeyF')} 2 秒</kbd>启动能量机关</span>}
           {!league&&runeOperator(robot)&&<span><kbd>{keyLabel('KeyQ')}</kbd>{tr('装甲板 / 能量机关自瞄','裝甲板 / 能量機關自瞄','Armor / rune aim','装甲・ルーン照準')}</span>}
           {robot.role==='heavy'&&<>
+            <span><kbd>{keyLabel('KeyQ')}</kbd>车头 / 车尾跟随</span>
             {league?<span><kbd>I</kbd>工作台拆除发射机构</span>:<><span><kbd>I</kbd>按住取矿或选择装配</span><span><kbd>Shift + I</kbd>双臂重装归还一枚</span></>}<span><kbd>按住 J</kbd>工位安装 42 mm</span>
             <span><kbd>R</kbd>吊射瞄具</span>
             {robot.dual_launcher&&<span><kbd>{keyLabel('KeyE')}</kbd>起身 / 收起</span>}

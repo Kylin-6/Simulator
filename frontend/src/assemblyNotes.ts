@@ -2,6 +2,7 @@
 // reason on the `assembly_failed` event and keep it on the team's core state until the next order,
 // so the HUD, the assembly panel and the event feed all read the same table.
 export const ASSEMBLY_FAIL_TEXT:Record<string,string>={
+  core_rotation:'旋转了科技核心不可操作结构，已退出装配并回收能量单元',
   left_assembly_area:'重装机器人连续 15 秒不在装配区交互模块卡上',
   heavy_destroyed:'重装机器人在装配中被击毁',
   unit_extracted:'能量单元被取出',

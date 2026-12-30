@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=r
 const THREE=require(path.join(path.dirname(require.resolve('three')),'three.module.js'));
 const {GLTFLoader}=require('three/examples/jsm/loaders/GLTFLoader.js');
 const deps={three:THREE};
-for(const name of ['teamMaterials','rigidMeshes','rmCad','robotFinish','robotRig']){
+for(const name of ['teamMaterials','rigidMeshes','rmCad','robotFinish','allianceSuspension','robotRig']){
   // The GLTF loader creates RGBA16 buffers in the host realm. Use the same
   // constructor for material type checks as in the single-realm browser.
   const context={Uint16Array,exports:{},require:id=>deps[id]??require(id)};

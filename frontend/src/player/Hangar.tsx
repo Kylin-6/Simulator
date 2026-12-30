@@ -217,7 +217,7 @@ export function Hangar({model,slot,team,wide,onInspect,gallery=false,children}:{
     if(stage.detail){stage.detail=undefined;stage.magnify(1);}
   },[model.asset,stage]);
   const scene=<div className="bay-stage" aria-label={model.name+' · '+stageHint(!!stage.clips.length&&(!touch||!wide||gallery))}>
-    {(!wide||gallery)&&<div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>}
+    <div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>
     <PreviewBoundary key={attempt} onRetry={()=>{useGLTF.clear(model.asset);setAttempt(a=>a+1);}}>
       <Canvas frameloop="demand" shadows dpr={touch?1:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch,alpha:true}}>
         <Studio team={team}/>

@@ -15,6 +15,5 @@ export const lineupNames=new Map<string,readonly [string,string]>([
   ['南方科技大学ARTINX 27 过洞大小 yaw 哨兵',['ARTINX 27','过洞大小 yaw 哨兵']],
   ['南方科技大学ARTINX 27 狗腿哨兵',['ARTINX 27','狗腿哨兵']],
   ['南方科技大学ARTINX 27 四机机库',['ARTINX 27','四机机库']],
-  ['南方科技大学ARTINX 27 双机机库',['ARTINX 27','双机机库']],
-  ['南方科技大学ARTINX 27 三机机库',['ARTINX 27','三机机库']],
+  ['ARTINX 云隼 AS-4 四机机库',['ARTINX','云隼 AS-4']],
 ]);

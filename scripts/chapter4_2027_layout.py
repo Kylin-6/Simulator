@@ -109,9 +109,9 @@ RUNE_GANTRY = dict(face_offset_m=.35, hub_height_m=2.3, arm_radius_m=.7,
                    pedestal_half_length_m=.95, pedestal_half_depth_m=.3, pedestal_height_m=.1,
                    foot_outer_m=1.35, foot_half_depth_m=.32, foot_height_m=.36,
                    crossbeam_depth_m=.1, crossbeam_height_m=.14, gearbox_m=[.26, .24, .26],
-                   # Figure 4-30: 400 x 400 hangar platforms (320 pad) 1200 mm above the plinth,
+                   # Figure 4-30: 400 x 400 rubber on metal (320 marking) 1200 mm above the plinth,
                    # outboard of each post; S109 places the hangar's infrared link on the post.
-                   hangar_platform_m=.40, hangar_pad_m=.32, hangar_platform_above_plinth_m=1.2,
+                   hangar_platform_m=.40, hangar_pad_m=.40, hangar_platform_above_plinth_m=1.2,
                    hangar_platform_center_m=1.40)
 CORE_INITIAL_POSE = [-.2, .2, .8, 0, 90, 0]
 # Figure 4-9: the robot start zone is an irregular hexagon (outer edge of its 52 mm white
@@ -120,7 +120,6 @@ START_ZONE = [[2.208, 5.4775], [4.245, 6.654], [4.245, 8.346], [2.208, 9.5225], 
 # Figure 4-25: fortress, pointy-ended hexagon 2107 across flats, 150 high, 20 degree sides.
 # On the field (figure 4-5) its points face along the long axis: vertices at +-x.
 FORTRESS_OUTER_R = 2.107/math.sqrt(3)
-FORTRESS_TOP_R = 1.131/math.sqrt(3)
 # Central highland outline, red half (figures 4-27 at 57 px/m and 4-35 at 100 px/m, both
 # matching figure 4-5): the 200 mm fortress-facing band's face spans y 6.631..8.080 at the
 # 9180 vertex; the deck's upper-left edge runs from its top end at 55 degrees down to it,
@@ -182,6 +181,18 @@ def inset_convex(points, d):
     return out
 
 
+def fortress_brackets():
+    # Fortress outline brackets (figures 4-5 and 4-8): 1.17 m from the centre across the flats, their corners 0.677 m
+    # either side, the side points 1.28 m out; the upper brackets end with a 0.14 m tick past the side point, the bottom
+    # one with 0.15 m ticks up toward them; 0.15 m pieces along the top flat.
+    fx, fy = FORTRESS; A, C, Rs = 1.17, .677, 1.28
+    brackets = []
+    for s_ in (-1, 1):
+        brackets.append([[fx+s_*(C-.15), fy-A], [fx+s_*C, fy-A], [fx+s_*Rs, fy], [fx+s_*(Rs-.08), fy+.115]])
+    brackets.append([[fx-C-.075, fy+A-.13], [fx-C, fy+A], [fx+C, fy+A], [fx+C+.075, fy+A-.13]])
+    return [[[round(x, 4), round(y, 4)] for x, y in line] for line in brackets]
+
+
 def markings(p):
     """Floor paint of one half (red coordinates; `p` rotates them for blue), measured on the
     module drawings: team lines 30 mm (drawn 36 mm), white lines 40..50 mm (figure 4-9: 52 mm).
@@ -236,13 +247,7 @@ def markings(p):
     # line, outer side at x 8.348, 45 degree chamfers of 0.226 m on the outer corners, open toward the band.
     white.append(([[9.15, 6.09], [8.574, 6.09], [8.348, 6.316], [8.348, 8.684], [8.574, 8.91], [9.15, 8.91]], .045))
     white.append((SUPPLY_LINE, .04))
-    # Fortress outline brackets (figures 4-5 and 4-8): 1.17 m from the centre across the flats, their corners 0.677 m
-    # either side, the side points 1.28 m out; the upper brackets end with a 0.14 m tick past the side point, the bottom
-    # one with 0.15 m ticks up toward them; 0.15 m pieces along the top flat.
-    fx, fy = FORTRESS; A, C, Rs = 1.17, .677, 1.28
-    for s_ in (-1, 1):
-        white.append(([[fx+s_*(C-.15), fy-A], [fx+s_*C, fy-A], [fx+s_*Rs, fy], [fx+s_*(Rs-.08), fy+.115]], .03))
-    white.append(([[fx-C-.075, fy+A-.13], [fx-C, fy+A], [fx+C, fy+A], [fx+C+.075, fy+A-.13]], .03))
+    white.extend((line, .03) for line in fortress_brackets())
     # Dart station: a 0.65 m bracket off its field end (figures 4-5 and 4-8).
     white.append(([[2.217, .52], [2.267, .57], [2.267, 1.12], [2.217, 1.17]], .03))
     # Road crossing cards (figure 4-8, 4-35): 100 mm chamfers, open at the step between them.
@@ -525,7 +530,12 @@ def make_court():
                              dock_point=p([wb['x'][1]+.42, sum(wb['y'])/2])))
         # ---- Buff points (figure 5-23).
         add_zone(team+'_base', 'base', base, 1.8, team, list(map(p, START_ZONE)))
-        add_zone(team+'_fortress', 'fortress', fort, .56, team, hexagon(*fort, FORTRESS_TOP_R))
+        # Join adjacent white endpoints across the three gaps, retaining the short returns.
+        left, right, bottom = fortress_brackets()
+        boundary = right + bottom[::-1] + left[::-1]
+        add_zone(team+'_fortress', 'fortress', fort, max(math.dist(FORTRESS, v) for v in boundary),
+                 team, list(map(p, boundary)))
+        zones[-1]['source'] = '2027 figures 4-5 and 4-8 fortress white outline'
         add_zone(team+'_supply', 'supply', p([1.4, 13.0]), .9, team, list(map(p, SUPPLY_AREA)))
         add_zone(team+'_resource', 'resource', p([RESOURCE_HUB[0]+.62, RESOURCE_HUB[1]]), .55, team)
         add_zone(team+'_workbench', 'workbench', fixtures[-1]['dock_point'], .45, team)
@@ -607,7 +617,7 @@ def make_court():
     positions = {}
     for team in ('red', 'blue'):
         positions[f'{team}_outpost'] = dict(owner=team, kind='outpost', zones=[f'{team}_outpost', f'{team}_central'])
-        positions[f'{team}_base'] = dict(owner=team, kind='base', zones=[f'{team}_base', f'{team}_fortress'])
+        positions[f'{team}_base'] = dict(owner=team, kind='base', zones=[f'{team}_base'])
     route = [[5.2, 9.9], [7.6, 10.6], [8.25, 11.6], [8.25, 12.3], [7.0, 12.5], [5.6, 12.0], [4.5, 12.2], [4.5, 13.7],
              [10.6, 13.9], [11.9, 13.9], [12.0, 12.7], [11.4, 11.9]]
     nodes = [[1.2, 10.6], [3.9, 10.2], [7.2, 9.6], [8.0, 7.5], [10.6, 7.5], [12.0, 5.2], [12.0, 9.8], [13.0, 6.4],

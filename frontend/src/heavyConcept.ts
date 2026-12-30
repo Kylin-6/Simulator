@@ -1,6 +1,9 @@
-import {bindCameraExtension} from './lobSight';
-import {feedLengths,feedPoint,H01_BASE as BASE,H01_SHOULDER as SHOULDER,H01_UPPER as UPPER,H01_YAW,H01_BAY,heavyRound,hopperRounds} from './heavyFeed';
+import {detectorLevel} from './teamMaterials';
+import {heavyCamera,fitPitchYoke} from './heavyCamera';
+import {bindCameraRoll} from './lobSight';
+import {h01FiringShoulder,feedLengths,feedPoint,H01_BASE as BASE,H01_SHOULDER as SHOULDER,H01_UPPER as UPPER,H01_YAW,H01_BAY,heavyRound,hopperRounds} from './heavyFeed';
 import * as THREE from 'three';
+import taurusNational from './taurusNational.json';
 import rm26Assets from './rm26Assets.json';
 import type {Frame,Robot,TeamId} from './types';
 import {terrainHeight} from './terrain';
@@ -12,23 +15,26 @@ export const HEAVY_DUAL='/assets/robot-heavy-dual.glb';
 // Keep saved model IDs stable and invalidate the year-long asset cache on rebuild.
 const assetRevisions=new Map([
   ...Object.entries(rm26Assets),
+  ...Object.entries(taurusNational),
+  ['/assets/rm27/NJUST.glb','1366cb08fc65'],
+  ['/assets/rm27/NJUSTProvincial.glb','d2ce0b6e933d'],
+  ['/assets/rm27/NJUSTRegional.glb','67302f87602b'],
+  ['/assets/rm27/ORIGIN.glb','f773e0081e3f'],
+  ['/assets/map-rmuc2027-terrain.glb','3e0ab08aa1cf'],
   ['/assets/drone-2761-spec2027.glb','570feb3fa36e'],
-  ['/assets/drone-2762-spec2027.glb','e0e63305d47d'],
-  ['/assets/drone-2763-spec2027.glb','96419d611731'],
-  ['/assets/rm27/NJUST.glb','055e03811153'],
-  [HEAVY_DUAL,'a451cbff2d67'],
+  ['/assets/drone-2764-spec2027.glb','570feb3fa36e'],
+  [HEAVY_DUAL,'7b84ea5a94ef'],
   ['/assets/rm27/A234.glb','bf9835066911'],
-  ['/assets/rm27/TDT.glb','353ebf9c5933'],
-  ['/assets/rm27/ORIGIN.glb','d623776043d5'],
-  [HEAVY_CONCEPT,'0894449614a6'],
-  ['/assets/rm27/balance.glb','f303a1c85939'],
-  ['/assets/rm27/balance-three.glb','4d95e7ae9136'],
+  ['/assets/rm27/TDT.glb','34121c0cbef6'],
+  [HEAVY_CONCEPT,'10529abfc18a'],
+  ['/assets/rm27/balance.glb','c93413682b97'],
+  ['/assets/rm27/balance-three.glb','d7a032ec484d'],
   ['/assets/robot-2711-spec2027.glb','589ab854e8fb'],
   ['/assets/robot-2712-spec2027.glb','ca4163ee8925'],
   ['/assets/robot-2733-spec2027.glb','924c8e233c45'],
   ['/assets/robot-2771-spec2027.glb','02fd94dc4c0c'],
-  ['/assets/rm27/robot-2771-spec2027.glb','aa754108e056'],
-  ['/assets/rm27/robot-2771-three.glb','e46df0c9ef5b'],
+  ['/assets/rm27/robot-2771-spec2027.glb','8ad540fc486c'],
+  ['/assets/rm27/robot-2771-three.glb','62dca594dd55'],
 ]);
 export function robotAssetUrl(url:string){
   const revision=assetRevisions.get(url);
@@ -214,13 +220,38 @@ function wristFrame(angles:number[]){
   q.multiply(new THREE.Quaternion().setFromAxisAngle(Z,bend)).multiply(new THREE.Quaternion().setFromAxisAngle(X,last));
   return {point:point.add(WRIST.clone().applyQuaternion(q)),q};
 }
+export const HEAVY_INSTALL_SECONDS=9;
+export function bindHeavyPower(asset:THREE.Object3D){
+  const display=detectorLevel(asset);
+  const wheels=[0,1,2].map(i=>asset.getObjectByName('HCSpin'+i)!);
+  const axes=wheels.map(w=>w.quaternion.clone());
+  const spin=new THREE.Quaternion(),omega=482*PI/30;
+  let last=-Infinity,angle=0,speed=0;
+  return (progress:number,time:number,powered:boolean,preview=false)=>{
+    // Sweep the detector once after seating, then return the LEDs to heat.
+    if(display&&(!powered||progress<1||preview))
+      display.value=powered?ease(progress,.77,.82)-ease(progress,.845,.89):0;
+    const next=powered?ease(progress,.83,.99):0;
+    const dt=time-last;
+    if(!powered||progress<=.83)angle=0;
+    else if(preview&&progress<1){
+      // Integral of the speed curve for reversible workshop playback.
+      const u=clamp((progress-.83)/.16,0,1);
+      angle=omega*HEAVY_INSTALL_SECONDS*(.16*u**4*(2.5-3*u+u*u)+Math.max(0,progress-.99));
+    }else if(preview||dt<0||dt>.25)angle=omega*time*next;
+    else angle+=omega*dt*(speed+next)/2;
+    last=time;speed=next;
+    spin.setFromAxisAngle(Z,angle);
+    wheels.forEach((w,i)=>w.quaternion.copy(axes[i]).multiply(spin));
+  };
+}
 // Absolute phase boundaries allow reversing an exchange or seeking in a replay.
 export function exchangePhase(t:number){
   return {
     align:ease(t,0,.13),lower:ease(t,.13,.27),release:ease(t,.27,.33),
     retreat:ease(t,.33,.39),clear:ease(t,.39,.43),across:ease(t,.43,.57),
-    descend:ease(t,.57,.62),approach:ease(t,.62,.69),secure:ease(t,.69,.76),
-    lift:ease(t,.76,.85),back:ease(t,.85,.90),ready:ease(t,.90,1),
+    descend:ease(t,.57,.62),approach:ease(t,.62,.69),secure:ease(t,.70,.75),
+    lift:ease(t,.77,.85),back:ease(t,.85,.90),ready:ease(t,.90,1),
   };
 }
 type Dock={forearm:THREE.Vector3;launcher:THREE.Vector3;rotation:THREE.Quaternion};
@@ -247,10 +278,9 @@ function localDock(frame:Frame,robot:Robot,root:THREE.Object3D):Dock|null{
   return {forearm:root.worldToLocal(front.clone().add(side)),launcher:root.worldToLocal(front.sub(side)),rotation};
 }
 
-// Fold the upper link to retain the horizontal shot reach with a fixed yaw
-// bearing. The vertical origin follows the elbow. See physics::muzzle.
-function gunPose(yaw:number,pitch:number,reach:number){
-  const root=Math.acos(clamp((reach-MUZZLE-QC)*cos(pitch)/UPPER,-1,1));
+// Stay on the rear branch and reserve the underside for the camera.
+function gunPose(yaw:number,pitch:number){
+  const root=h01FiringShoulder(pitch);
   return [yaw,root,pitch-root,0,0,0];
 }
 
@@ -274,7 +304,15 @@ function yawChain(mount:THREE.Object3D){
     if(d<arc)return p.set(-span-radius*sin(d/radius),0,-radius*cos(d/radius));
     return p.set(d-arc-span,0,radius);
   }
-  const m=new THREE.Matrix4(),a=new THREE.Vector3(),b=a.clone();
+  // InstancedMesh initializes every matrix to identity. Each roller only
+  // translates, and each plate turns about Y at a fixed lateral offset.
+  const pins=rollers.instanceMatrix.array,plates=links.instanceMatrix.array;
+  for(let i=0;i<44;i++){
+    const h=i%2?.0081:.0064;
+    plates[i*32+13]=-h;
+    plates[i*32+29]=h;
+  }
+  const a=new THREE.Vector3(),b=a.clone();
   let previous=Infinity;
   return (angle:number)=>{
     if(!links.visible&&!rollers.visible)return;
@@ -283,9 +321,13 @@ function yawChain(mount:THREE.Object3D){
     for(let i=0;i<44;i++){
       const d=loop*(i+angle*25/(2*PI))/44;
       at(d,a);at(d+loop/44,b);
-      rollers.setMatrixAt(i,m.makeTranslation(a.x,0,a.z));
-      m.makeRotationY(atan2(a.z-b.z,b.x-a.x));
-      for(let j=0;j<2;j++)links.setMatrixAt(2*i+j,m.setPosition((a.x+b.x)/2,(j?1:-1)*(i%2?.0081:.0064),(a.z+b.z)/2));
+      pins[i*16+12]=a.x;pins[i*16+14]=a.z;
+      const yaw=atan2(a.z-b.z,b.x-a.x),c=cos(yaw),s=sin(yaw),k=i*32;
+      plates[k]=plates[k+10]=plates[k+16]=plates[k+26]=c;
+      plates[k+2]=plates[k+18]=-s;
+      plates[k+8]=plates[k+24]=s;
+      plates[k+12]=plates[k+28]=(a.x+b.x)/2;
+      plates[k+14]=plates[k+30]=(a.z+b.z)/2;
     }
     rollers.instanceMatrix.needsUpdate=links.instanceMatrix.needsUpdate=true;
   };
@@ -304,12 +346,12 @@ type Pose={
   continuous?:boolean;
   tracking?:boolean;
   angles:number[];opening:number;held:boolean;bays:number;dock:Dock|null;seat?:THREE.Quaternion;measured?:boolean;reverse?:boolean;
-  install:number;aim:number;pitch:number;height:number;reach:number;ammo:number;age:number;time:number;alive:boolean;
+  install:number;powered?:boolean;preview?:boolean;aim:number;pitch:number;height:number;reach:number;ammo:number;age:number;time:number;alive:boolean;
 };
 
 // 底盘2.3 four-bar in the chassis side plane. A and D are fixed bearings,
 // B and C are the two shank pins. The wheel lies on BC, 295.1 mm from B.
-function bindHeavySuspension(get:(name:string)=>THREE.Object3D,wheels:THREE.Object3D[]){
+export function bindHeavySuspension(get:(name:string)=>THREE.Object3D,wheels:THREE.Object3D[]){
   const sides=[0,1].map(i=>({
     upper:get('HCThigh'+i),lower:get('HCShank'+i),drive:get('HCDrive'+i),
     tube:get('HCTube'+i),rod:get('HCRod'+i),rail:get('HCRail'+i),
@@ -377,12 +419,13 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
   const pinion=get('HCPinion'),qc=get('HCConnector'),forearm=get('HCForearm'),input=get('HCInputRoll');
   fitForearmPlate(input);
   const wrist=get('HCWristPitch'),tool=get('HCWristRoll'),pulley=get('HCPulley'),jaws=list('HCJaw',2);
-  const launcher=get('HCLauncher'),round=get('HCRound'),spinners=list('HCSpin',3),locks=list('HCLock',3);
+  const launcher=get('HCLauncher'),round=get('HCRound'),locks=list('HCLock',3);
+  heavyCamera(launcher);
+  fitPitchYoke(elbow);
   const cameraServo=get('HCCameraServo'),cameraFollower=get('HCCameraFollower'),cameraDeck=get('HCCameraDeck');
-  // Clockwise travel from (-60,-20) via (-52,36) to (36,52) mm.
-  const directTravel=atan2(4,3),lobTravel=Math.PI/2;
-  const extendCamera=bindCameraExtension(cameraDeck);
-  const wheels=list('HCWheel',4),axes=spinners.map(s=>s.quaternion.clone()),spin=new THREE.Quaternion();
+  const directTravel=atan2(4,3);
+  const rollCamera=bindCameraRoll(qc,cameraServo,cameraFollower);
+  const wheels=list('HCWheel',4),power=bindHeavyPower(asset);
   const drive=get('HCYawDrive'),chain=yawChain(mount),tray=get('HCFeedTray'),disk=get('HCFeedDisk');
   const guides=[yaw,shoulder,elbow];
   const {geometry,material}=heavyRound();
@@ -444,9 +487,9 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
   const qcMatrix=new THREE.Matrix4(),scale=new THREE.Vector3();
   const saddles=[.071,.03].map((x,i)=>{
     const saddle=new THREE.Group(),h=i?.081:.073;
-    const foot=new THREE.Mesh(new THREE.BoxGeometry(.084,.009,.143),new THREE.MeshStandardMaterial({color:0x485162}));
+    const foot=new THREE.Mesh(new THREE.BoxGeometry(.084,.009,.143),new THREE.MeshStandardMaterial({name:'HeavySaddle',color:0x485162}));
     foot.position.set(x,-.1355,0);saddle.add(foot);
-    const block=new THREE.Mesh(new THREE.BoxGeometry(i?.021:.011,h-.009,.091),new THREE.MeshStandardMaterial({color:0x997956}));
+    const block=new THREE.Mesh(new THREE.BoxGeometry(i?.021:.011,h-.009,.091),new THREE.MeshStandardMaterial({name:'HeavySaddle',color:0x997956}));
     block.position.set(x,-.14+(h+.009)/2,0);saddle.add(block);
     const toe=foot.clone(),pad=block.clone(),end=i?.143:.31,top=i?.088:.104;
     toe.position.x=end;pad.position.set(end,-.14+(top+.009)/2,0);
@@ -470,19 +513,17 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
   let lastPose:number[]|undefined,fixtureStart:number[]|undefined,lastPoseTime=-Infinity;
   let returningToSight=false;
   function pose(state:Pose){
-    const {dock,install,aim,pitch,reach,alive}=state;
+    const {dock,install,aim,pitch,alive}=state;
     root.position.setScalar(0);root.quaternion.identity();
     const phase=exchangePhase(install);
     // Raise the VT03 while both tools are parked. The deck pivots back
     // by the same angle so the lens stays parallel to the connector.
-    // Use the second part of the stroke only with the lob sight raised.
-    const lob=install===1&&alive?ease(state.lobLift??0,0,1):0;
-    cameraServo.rotation.z=-phase.across*directTravel-lob*lobTravel;
+    // Roll only the camera sleeve after the launcher has locked.
+    const lob=install===1&&alive?state.lobLift??0:0;
+    cameraServo.rotation.z=-phase.across*directTravel-degToRad(104)*ease(lob,0,.25);
     cameraFollower.rotation.z=cameraServo.rotation.z;
     cameraDeck.rotation.z=-cameraServo.rotation.z;
-    // Keep the second pair folded at low elevation. At the 45° ballistic
-    // limit use the full stroke, including clearance for a depressed sight.
-    extendCamera(lob*(.065+.935*clamp(pitch/(PI/4),0,1)));
+    rollCamera(ease(lob,.25,.75));
     // The order changes the underlying work pose on the first fitting
     // tick. Start alignment at the last rendered joints, not the new order.
     if(!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15||!dock||install<=0||install>=1)
@@ -495,7 +536,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     let angles=state.angles;
     mount.position.set(0,0,0);
     if(install>0){
-      const gun=gunPose(aim,pitch,reach);
+      const gun=gunPose(aim,pitch);
       if(dock&&install<1){
         const slot=dock.forearm.clone().lerp(dock.launcher,phase.across);
         const height=.11*(1-phase.lower+phase.lift)+.054*(phase.clear-phase.descend);
@@ -604,8 +645,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
       if(state.measured)item.quaternion.multiply(AT_STATION);
     });
     round.position.x=HEAVY_BREECH-(fired?.048*(1-heavyFeedTravel(state.age)):0);
-    spin.setFromAxisAngle(Z,live?state.time*482*PI/30:0);
-    spinners.forEach((s,i)=>s.quaternion.copy(axes[i]).multiply(spin));
+    power(install,state.time,alive&&state.powered!==false,state.preview);
   }
   const suspension=bindHeavySuspension(get,wheels);
   return {root,mount,yaw,shoulder,forearm,launcher,tool,held,cargo,wheels,jaws,pose,suspension};
@@ -1002,7 +1042,7 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   }
   rig.pose({...state,lobLift,sightDriven:freeSight||install===1&&r.alive,continuous:!!previous&&frame.time>previous.time,tracking:!!contact||pickup?.stage==='gripping'||install>0,dock:localDock(frame,r,rig.root),install,aim,pitch,
     height:r.muzzle_height_m??model?.muzzle_z_m??.64,reach:r.muzzle_reach_m??.3,
-    ammo:r.ammo,age:time-(r.last_shot_time??-Infinity),time,alive:r.alive});
+    ammo:r.ammo,age:time-(r.last_shot_time??-Infinity),time,alive:r.alive,powered:r.powered});
   const elapsed=clamp(time-(rig.root.userData.wheelTime??time),0,.2);
   rig.root.userData.wheelTime=time;
   rig.wheels.forEach((wheel,i)=>{
@@ -1115,7 +1155,7 @@ export function previewHeavy(rig:HeavyRig,seconds:number,active:boolean,mechanis
   }
   const {age,pitch}=axis?{age:Infinity,pitch:axis.pitch}:heavyDemoShot(t-20);
   rig.pose({angles,opening,seat:t>=9.65&&t<14?SEAT:undefined,held:(t>=2.5&&t<5.7)||(t>=8.45&&t<10.45),bays:t>=5.7&&t<8.45?1:0,
-    dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),lobLift:axis?.lobLift,aim:axis?.yaw??0,pitch,height:.64,reach:.3,ammo:100,age,time:axis?.spinTime??t,alive:true});
+    preview:true,dock:t>=14&&t<20?demoBench:null,install:clamp((t-14)/6,0,1),lobLift:axis?.lobLift,aim:axis?.yaw??0,pitch,height:.64,reach:.3,ammo:100,age,time:axis?.spinTime??t,alive:true});
   if(active&&!axis)rig.wheels.forEach((wheel,i)=>{
     wheel.rotation.z=-(rig.root.position.x+([1,-1,-1,1][i])*rig.root.position.z)/.076903;
   });

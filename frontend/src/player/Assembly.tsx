@@ -22,7 +22,7 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
   const modeFor=(side:TeamId,slot:number)=>spectate&&teams[side].modes[slot]!=='off'?'ai':teams[side].modes[slot];
   const aiCount=(side:TeamId)=>rules.slots.filter(slot=>modeFor(side,slot)==='ai'&&!driver(side,slot)).length;
   const variants=modelsFor(catalog,season,focus);
-  const appearances=model.slot===305||model.slot===2735||model.role==='heavy'||model.role==='sentry'?[]:catalog.skins.filter(skin=>skin.base_model===model.slot);
+  const appearances=model.slot===305||model.slot===2734||model.slot===2735||model.slot===2736||model.role==='heavy'||model.role==='sentry'?[]:catalog.skins.filter(skin=>skin.base_model===model.slot);
   const shown=catalog.models[preview??model.slot];
   const league=rules.map===RMUL_MAP,automatic=league&&focus===7;
   const stats=league?{hp:shown.role==='heavy'?100:shown.role==='sentry'?400:350}:shown.initial_stats_by_season?.[season];
@@ -96,7 +96,7 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
       <div key={team+focus+status}>{teamTitle(team)} {focus} 号 · {title}
         {driving?<em><Gamepad2 size={17}/>{status}</em>:status}{preview!==undefined&&<em>{tr('预览','預覽','Preview','プレビュー')}</em>}</div>
       <h2 key={team+focus+'-'+shown.slot}>{shown.name}</h2>
-      <p>{spectate?'点机位调整车型和上场状态':league?shown.role==='heavy'?'工作台安装 42 mm 发射机构，首发后提升性能':shown.role==='sentry'?'750 发，局内不可补弹':'补给区兑换弹量，争夺中央和双方高地':shown.focus}</p>
+      <p>{spectate?'点机位调整车型和上场状态':league?shown.role==='heavy'?'工作台安装 42 mm 发射机构，首发后提升性能':shown.role==='sentry'?'750 发，局内不可补弹':'补给区兑换弹量，争夺中央和双方高地':skins[shown.slot]==='taurus-national'?'单大 Yaw 带动云台和后置电脑仓转动':shown.focus}</p>
     </div>
     <section className="bay-console" aria-label={teamTitle(team)+' '+focus+' 号'+title}>
       {!driving&&<div className="bay-control" role="group" aria-label={teamTitle(team)+' '+focus+' 号 · '+status}>
@@ -106,7 +106,7 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
       {!driving&&last&&<small role="status">{league?'每队至少保留两台':tr('每队至少保留一台','每隊至少保留一台','Keep one robot per team','各チーム最低1台必要です')}</small>}
       <div className="bay-specs" key={team+focus+'-'+shown.slot}>
         {stats&&<span>{tr('初始血量','初始血量','Initial HP','初期HP')} <b>{stats.hp}</b></span>}
-        <span>{tr('整机质量','整機質量','Mass','機体質量')} <b>{shown.mass_kg}</b> kg</span>
+        <span>{tr('整机质量','整機質量','Mass','機体質量')} <b>{shown.mass_kg.toFixed(2)}</b> kg</span>
         <span>{tr('电池容量','電池容量','Battery','電池容量')} <b>{shown.battery_wh}</b> Wh</span>
       </div>
     </section>

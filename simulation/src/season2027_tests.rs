@@ -119,7 +119,7 @@ fn default_lineup_fields_heavy_infantry_sentry_and_aerial_system() {
     let sentry = &m.robots[robot(&m, "red-7")];
     assert_eq!((sentry.role.as_str(), sentry.hp, sentry.ammo, sentry.max_heat, sentry.posture.as_str()), ("sentry", 400.0, 300, 260.0, "move"));
     let aerial = &m.robots[robot(&m, "red-6")];
-    assert_eq!((aerial.role.as_str(), aerial.drones.len()), ("aerial", 2));
+    assert_eq!((aerial.role.as_str(), aerial.drones.len()), ("aerial", 4));
     assert!(aerial.drones.iter().all(|d| d.state == "docked"));
     assert_eq!((m.bases["red"].max_hp, m.outposts["red"].max_hp), (10000.0, 1000.0));
     assert_eq!(m.teams["red"].energy_units_left, Some(6));
@@ -127,7 +127,7 @@ fn default_lineup_fields_heavy_infantry_sentry_and_aerial_system() {
         let p = &m.positions[id];
         assert_eq!((p.control.as_str(), p.controller.as_str()), ("full", p.owner.as_str()));
     }
-    assert_eq!(m.snapshot()["rules"], "rmuc-2027-v1.0.0-soul-v1");
+    assert_eq!(m.snapshot()["rules"], "rmuc-2027-v1.1.0-soul-v1");
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn only_the_heavy_robot_pays_for_turning() {
 
 #[test]
 fn a_team_can_only_deploy_one_aerial_system() {
-    let twice = Engine::new_with_lineups(42, 10.0, "rmuc2027", lineup(&[(1, 2761), (2, 2762)]));
+    let twice = Engine::new_with_lineups(42, 10.0, "rmuc2027", lineup(&[(1, 2761), (2, 2761)]));
     assert!(twice.err().unwrap().contains("one aerial system"));
 }
 
@@ -242,14 +242,20 @@ fn occupying_an_outpost_position_takes_temporary_control_and_strips_the_base_def
     assert_eq!((p.control.as_str(), p.controller.as_str()), ("temporary", "blue"));
     assert_eq!(m.structure_defense("red", false), 0.0);
     assert!(m.fortress_active("red"));
-    // Absent for five seconds, the temporary holder hands it back.
+    // An empty point never reverts on its own.
     place(&mut m, blue, 20.0, 7.5);
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..200 {
         m.step(&json!({}));
     }
     let p = &m.positions["red_outpost"];
-    assert_eq!((p.control.as_str(), p.controller.as_str()), ("full", "red"));
+    assert_eq!((p.control.as_str(), p.controller.as_str()), ("temporary", "blue"));
+    let red = robot(&m, "red-3");
+    place(&mut m, red, spot[0], spot[1]);
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+    for _ in 0..100 { m.step(&json!({})); }
+    assert_eq!(m.positions["red_outpost"].control, "full");
+    assert_eq!(m.positions["red_outpost"].controller, "red");
 }
 
 #[test]
@@ -260,6 +266,12 @@ fn a_destroyed_outpost_is_rebuilt_for_the_team_that_takes_full_control() {
     m.outpost_destroyed("red");
     assert_eq!(m.positions["red_outpost"].control, "temporary");
     assert_eq!(m.positions["red_outpost"].controller, "red");
+    let blue = robot(&m, "blue-3");
+    let card = m.court.zones.iter().find(|z| z.id == "red_central").unwrap();
+    let (x, y) = (card.x, card.y);
+    assert!(point_in_polygon(x, y, &card.polygon));
+    place(&mut m, blue, x, y);
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     for _ in 0..120 {
         m.step(&json!({}));
     }
@@ -304,7 +316,7 @@ fn an_aerial_robot_strike_damages_enemy_outpost_armor_and_wears_its_guard() {
 }
 
 #[test]
-fn the_heavy_launcher_unlocks_fits_at_the_workbench_and_installs_with_its_first_shot() {
+fn the_heavy_launcher_installs_online_before_its_first_shot() {
     let mut m = match_();
     let h = robot(&m, "red-1");
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2, 3];
@@ -313,27 +325,20 @@ fn the_heavy_launcher_unlocks_fits_at_the_workbench_and_installs_with_its_first_
     let dock = m.court.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
     place(&mut m, h, dock[0], dock[1]);
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
-    for _ in 0..160 {
+    for _ in 0..200 {
         m.step(&json!({"red":{"1":{"install_launcher":true,"brake":true}}}));
-        if m.robots[h].launcher == "fitted" {
-            break;
-        }
-    }
-    assert_eq!(m.robots[h].launcher, "fitted");
-    m.robots[h].ammo = 3;
-    let mut shots = 0;
-    for _ in 0..10 {
-        m.step(&json!({"red":{"1":{"fire":true,"aim":0.0,"pitch":0.1,"brake":true}}}));
-        shots += m.events.iter().filter(|e| e["type"] == "shot").count();
-        if m.robots[h].launcher == "installed" {
-            break;
-        }
+        if m.robots[h].launcher == "installed" { break; }
     }
     assert_eq!(m.robots[h].launcher, "installed");
-    assert!(shots >= 1);
+    assert_eq!(m.robots[h].max_hp, 600.);
+    assert!(m.events.iter().any(|e| e["type"] == "launcher_installed"));
+    m.robots[h].ammo = 3;
+    m.step(&json!({"red":{"1":{"fire":true,"aim":0.0,"pitch":0.1,"brake":true}}}));
+    assert_eq!(m.robots[h].ammo, 2);
     assert_eq!(m.robots[h].max_hp, 600.0);
     assert_eq!(m.robots[h].max_heat, 300.0);
-    assert!(m.projectiles.iter().any(|p| p.source == "red-1" && p.damage == 0.0) || shots == 1);
+    assert_eq!(m.robots[h].heat, 100.);
+    assert!(m.projectiles.iter().any(|p| p.source == "red-1" && p.damage == 200.));
 }
 
 #[test]
@@ -375,7 +380,7 @@ fn a_locked_heavy_fits_early_but_cannot_fire_until_the_unlock() {
     assert_eq!(m.robots[h].ammo, 5);
     assert!(!m.events.iter().any(|e| e["type"] == "shot" && e["robot"] == "red-1"));
     assert_eq!(m.robots[h].launcher, "fitted");
-    // Finish difficulty 3 and the same trigger fires, installing the module on its first shot.
+    // The pre-fitted module goes online as soon as difficulty 3 unlocks it.
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2, 3];
     for _ in 0..20 {
         m.step(&json!({"red":{"1":{"fire":true,"aim":0.0,"pitch":0.1,"brake":true}}}));
@@ -403,7 +408,7 @@ fn sentry_postures_trade_power_cooling_and_protection() {
     m.tick = 320;
     m.step(&json!({"red":{"7":{"posture":"defense","posture_enhanced":true}}}));
     assert_eq!((m.robots[s].posture.as_str(), m.robots[s].posture_enhanced), ("defense", true));
-    assert_eq!(m.robots[s].defense_buff, 0.99);
+    assert_eq!(m.robots[s].defense_buff, 1.0);
     for _ in 0..320 {
         m.step(&json!({}));
     }
@@ -583,7 +588,12 @@ fn lost_base_hp_scales_bandwidth_and_fpv_pixels_while_the_ui_stays_sharp() {
 fn a_fully_controlled_outpost_heals_at_half_the_supply_rate_and_clears_weakness() {
     let mut m = match_();
     let i = robot(&m, "red-3");
-    let spot = zone_center(&m, "red_outpost");
+    // The centre lies inside the pedestal. Use the same accessible
+    // card strip as the outpost control test.
+    let card=m.court.zones.iter().find(|z|z.id=="red_outpost").unwrap();
+    let pedestal=m.court.terrain.iter().find(|t|t.id=="red_outpost_pedestal").unwrap();
+    let [a,b]=[card.polygon[0],card.polygon[1]];
+    let spot=[(a[0]+b[0])/2.,(a[1]+pedestal.y)/2.];
     place(&mut m, i, spot[0], spot[1]);
     m.robots[i].last_shot_time = -1000.0;
     m.robots[i].last_damage_time = -1000.0;
@@ -1446,7 +1456,7 @@ fn solo_lineup_2027() -> Engine {
         42,
         420.0,
         "rmuc2027",
-        lineup(&[(1, 2711), (3, 2733), (4, 305), (6, 2762), (7, 2771)]),
+        lineup(&[(1, 2711), (3, 2733), (4, 305), (6, 2761), (7, 2771)]),
     )
     .unwrap();
     m.player_field = true;
@@ -1683,7 +1693,7 @@ fn solo_2027_pairing_recovery_and_new_record_only_budget_reset() {
 #[test]
 fn tcr_four_leg_supply_rfid_clears_weakness_throughout_folding() {
     let mut m = Engine::new_with_terrain(42,60.0,"rmuc2027",lineup(&[
-        (1,2711),(3,2738),(4,305),(6,2762),(7,2771),
+        (1,2711),(3,2738),(4,305),(6,2761),(7,2771),
     ]),None,true).unwrap();
     for team in ["red", "blue"] {
         let i = robot(&m, &format!("{team}-3"));
@@ -1704,12 +1714,36 @@ fn tcr_four_leg_supply_rfid_clears_weakness_throughout_folding() {
 }
 
 #[test]
+fn taurus_versions_share_the_infantry_slot_but_not_the_pitch_frame() {
+    let mut m = Engine::new_with_terrain(42,60.0,"rmuc2027",lineup(&[
+        (1,2711),(3,2736),(4,305),(6,2761),(7,2775),
+    ]),None,true).unwrap();
+    let i = robot(&m, "red-3");
+    let j = robot(&m, "red-7");
+    let sentry = m.robots[j].model_asset.clone();
+    let regional = m.robots[i].model_asset.clone();
+    for (skins,stage,reach) in [
+        (json!({"red":{"2736":{"id":"taurus-national"}}}),2775,0.164),
+        (json!({}),2736,0.20683),
+    ] {
+        m.configure_gimbals(&skins);
+        let r = &m.robots[i];
+        assert_eq!(r.design_slot(),2736);
+        assert_eq!(physics::folding_infantry::geometry_slot(r),stage);
+        assert_eq!(r.muzzle_reach_m,reach);
+        assert_eq!(r.muzzle_height_m,physics::folding_infantry::pose(stage,0.)[3]);
+        assert_eq!(r.model_asset==regional,stage==2736);
+        assert_eq!(m.robots[j].model_asset,sentry);
+    }
+}
+
+#[test]
 fn rm26_folded_vehicles_clear_tunnel_and_recover() {
     for model in [2736,2737,2738,2775,2776] {
         let sentry = model == 2775 || model == 2776;
         let slot = if sentry { "7" } else { "3" };
         let mut m = Engine::new_with_terrain(42,60.0,"rmuc2027",lineup(&[
-            (1,2711),(3,if sentry {2733} else {model}),(4,305),(6,2762),
+            (1,2711),(3,if sentry {2733} else {model}),(4,305),(6,2761),
             (7,if sentry {model} else {2771}),
         ]),None,true).unwrap();
         let i = robot(&m, &format!("red-{slot}"));

@@ -48,8 +48,9 @@ function hipDrivePoint(scene,id,side,dir){
 for(const id of Object.keys(player).map(Number)){
   const d=designs[id],air=d.drone,heavy=d.role==='heavy';
   assert.equal(d.friction_wheels,player[id].friction_wheels);
-  for(const alternative of gimbals[id]?[false,true]:[false]){
-    const url=air?d.asset.replace('/robot-','/drone-'):alternative?gimbals[id].alternate:player[id].asset;
+  for(const alternative of (id===2736||gimbals[id])?[false,true]:[false]){
+    const national=id===2736&&alternative;
+    const url=air?d.asset.replace('/robot-','/drone-'):national?'/assets/rm27/Taurus3National.glb':alternative?gimbals[id].alternate:player[id].asset;
     const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(readFileSync('frontend/public'+url)).buffer,'');
     const balance=id===305||id===2735;
     const hips=balance?[-1,1].map(side=>[1,-1].map(dir=>hipDrivePoint(scene,id,side,dir))):[];
@@ -61,8 +62,8 @@ for(const id of Object.keys(player).map(Number)){
       return o;
     }
     const at=node=>get(node).getWorldPosition(new Vector3()).multiplyScalar(1000).toArray().map(n=>Math.round(n*10)/10);
-    const rollers=alternative?3:d.friction_wheels;
-    const label=id+' '+names[id].name+(gimbals[id]?(alternative?' · 三摩擦':' · 双摩擦'):'');
+    const rollers=alternative&&!national?3:d.friction_wheels;
+    const label=id+' '+names[id].name+(id===2736?(national?' · 国赛':' · 分区赛'):gimbals[id]?(alternative?' · 三摩擦':' · 双摩擦'):'');
     const rows=[];
     // The position is a render joint datum, never an inferred motor centre.
     function add(group,site,model,axis,effect,ref,source,point){
@@ -88,8 +89,8 @@ for(const id of Object.keys(player).map(Number)){
       for(let j=0;j<3;j++){
         const location=['进攻侧','外场侧','防守侧'][j],centre=[[129,44,0],[0,44,129],[-129,44,0]][j];
         for(const [name,axis] of [['偏航','局部 Y'],['俯仰','局部 X']])
-          add('机库',location+'相机 · '+name,'微型舵机',axis,'只调本路视线，指挥手切换视角时保留角度','',
-            '机库设计 · 规格自定，未指定商品型号',centre);
+          add('机库',location+'相机 · '+name,'TowerPro SG90 Digital',axis,'只调本路视线，指挥手切换视角时保留角度','',
+            '仿真选型 · 4.8 V，60° / 0.1 s',centre);
       }
     }else{
       const corners=[];
@@ -103,13 +104,13 @@ for(const id of Object.keys(player).map(Number)){
         const axle=new Vector3(0,0,1).transformDirection(get(wheel).matrixWorld);
         assert.equal(link.channel,(balance||x<0?0:2)+Number(z>0),label+' '+corner);
         assert.equal(link.forward,-Math.sign(axle.z),label+' '+wheel);
-        add('轮驱',corner+'轮轴','M3508 P19','前进 '+(link.forward===1?'+':'−')+'Z · 通道 '+link.channel,
+        add('轮驱',corner+'轮轴',d.chassis_type==='mecanum'?'M3508 P19':'M3508 268/17','前进 '+(link.forward===1?'+':'−')+'Z · 通道 '+link.channel,
           balance?'合力前后加速并稳住俯仰，左右差速转向':
           id===2712?'沿舵轮指向牵引，四轮合成平移和自转':
           (d.chassis_type==='omni'?'全向':'麦克纳姆')+'轮，前进与'+(x*z<0?'右移':'左移')+'同号，四轮差速自转',
-          wheel,'用户统一轮驱');
+          wheel,d.chassis_type==='mecanum'?'麦轮沿用原表':'用户确认 · 268/17');
         if(id===2712)motion(corner+'舵轴','GM6020','Y','改变该轮牵引方向，影响横移与自转','SteerModule_'+i,'用户');
-        if(id===2734)motion(corner+'平行臂根部','DM4340P','局部 Z','轮架外展，降低车身并改变轮距','Shoulder'+i+' / Fork'+i,'用户');
+        if(id===2734)motion(corner+'平行臂根部','MG5010-i36','局部 Z','轮架外展，降低车身并改变轮距','Shoulder'+i+' / Fork'+i,'用户');
         if(id===2738)motion(corner+'摆臂根部','DM4340','局部 Z','向外展开，改变车高与轴距，减震杆随动','Swing'+i,'用户选型');
       }
       assert.equal(new Set(corners).size,corners.length);
@@ -125,11 +126,17 @@ for(const id of Object.keys(player).map(Number)){
       if(!heavy){
         const yaw={
           305:['DM-J4310P','平步图纸 · 带轮'],
+          2734:['MG4010E-i10','Alliance 总装 · 后置同步带'],
+          2735:['DM4310','用户 · 后置带传动'],
+          2736:['DM4340P',national?'沿用旧步兵参数 · 国赛大 Yaw':'沿用旧步兵参数 · 华农分区赛等径带轮'],
+          2737:['DM4310','总的1.0 · 140 mm S5M 60T 同步带'],
+          2738:['GM6020','嘉庚麦轮总装 · 同步带'],
           2771:['DM-J4310','狗腿图纸 · 偏置带轮'],
           2774:['DM4310','用户特例 · VT03 随大轴'],
           2776:['DM4310','北理工模型 · 1∶1 带轮']
         }[id]??['DM4340P',id===2733?'图纸 · 48/48 带轮':'用户大轴通则'];
-        aim('底盘上方 · 主 Yaw',yaw[0],'Y',id===2774?'带动背舱和固定相机，跟随小轴回中':'改变整个上装朝向，抵消底盘自转','Turret',yaw[1]);
+        aim('底盘上方 · 主 Yaw',yaw[0],'Y',id===2774?'带动背舱和固定相机，跟随小轴回中':'改变整个上装朝向，抵消底盘自转',
+          id===2736&&!national?'TaurusYawMotor / YawMotorPulley / Turret':id===2734?'YawMG4010E / YawMotorPulley / Turret':id===2737?'Yaw4310 / YawMotorPulley / Turret':id===2738?'YawGM6020 / YawMotorPulley / Turret':'Turret',yaw[1]);
         if(id===2773||id===2775)aim('前置小 Yaw','DM4310','Y','先修正瞄准，大轴随后跟进。折叠时让位','SmallYaw',id===2773?'GitLab 哨兵 · 带轮':'用户');
         if(id===2774){
           aim('前端 Roll','DM4310','X','带动小轴和发射头侧倒 90°，背舱保持水平','TdtRollInput / Roll','TDT 模型 · 2∶1 带传动');
@@ -140,15 +147,16 @@ for(const id of Object.keys(player).map(Number)){
           2773:['DM4310','FoldArm','GitLab 哨兵 · 大 Pitch'],
           2736:['DM4310','TaurusLiftMotor / ElevationLink','用户 · 下四连杆'],
           2775:['DM4310','TaurusLiftMotor / ElevationLink','用户 · 下四连杆'],
-          2737:['DM4310','ElevationLink','嘉庚 V2.1 · 下直驱'],
-          2738:['DM4310','ElevationLink','共用嘉庚 V2.1 上装']
+          2737:['DM4310','Fold4310 / ElevationLink','嘉庚 V2.1 · 下直驱'],
+          2738:['DM4340P','Fold4340P / ElevationLink','嘉庚麦轮直驱折叠云台装配体']
         }[id];
         if(fold)aim('下支点 · 折叠 Pitch',fold[0],'Z','收放支臂，改变枪口高度和过洞包络',fold[1],fold[2]);
         const upper=id===2736||id===2775;
-        aim(fold?'上支点 · 瞄准 Pitch':'发射头 · Pitch',id===305?'DM-J4310P':'DM4310','局部 Z',
+        aim(fold?'上支点 · 瞄准 Pitch':'发射头 · Pitch',id===305?'DM-J4310P':id===2734?'MG4010E-i10':'DM4310','局部 Z',
           '抬头或低头，改变弹道仰角'+(id===2774?'，VT03 不随动':''),
-          upper?'TaurusPitchMotor / GunPitch':id===2733?'PitchCrank / GunPitch':id===2774?'TdtPitchDrive / GunPitch':'GunPitch',
-          ({305:'平步图纸 · 四连杆',2771:'狗腿原图 · 游戏共用平步头',2733:'图纸 · 连杆',2773:'GitLab 哨兵',2737:'嘉庚 V2.1',2738:'共用嘉庚上装'})[id]??'用户通则');
+          upper?'TaurusPitchMotor / GunPitch':id===2734?'PitchMG4010E / PitchCrank / GunPitch':
+          id===2737||id===2738?'Pitch4310 / GunPitch':id===2733?'PitchCrank / GunPitch':id===2774?'TdtPitchDrive / GunPitch':'GunPitch',
+          ({305:'平步图纸 · 四连杆',2771:'狗腿原图 · 游戏共用平步头',2733:'图纸 · 连杆',2734:'Alliance 2.1.4 · 平行四连杆',2735:'用户 · 四连杆',2773:'GitLab 哨兵',2737:'嘉庚 V2.1',2738:'嘉庚麦轮总装'})[id]??'用户通则');
       }
       if(id===2711){
         arm('底座 · Yaw','DM4340P','Y','链传动，改变整臂和快换头方位','HCYawDrive / HCYaw','单臂图纸');
@@ -169,27 +177,30 @@ for(const id of Object.keys(player).map(Number)){
         aim('后桅杆 · 视角俯仰','DM4310','Z','垂直转动观察相机','MastPitch','自拟');
         for(const [s,side] of [['Left','左'],['Right','右']]){
           for(const [i,[site,motor,axis,desc]] of [
-            ['肩偏航','DM8009P','Y','切换工作方向'],['肩俯仰','DM8009P','Z','抬落大臂'],
+            ['肩偏航','DM4340P','Y','下置驱动，20 齿带动 40 齿，双端支承'],['肩俯仰','DM8009P','Z','抬落大臂'],
             ['大臂滚转','DM4340P','X','改变肘平面'],['肘俯仰','DM4340P','Z','改变臂展'],
             ['前臂滚转','DM4310','X','调整腕部朝向'],['腕俯仰','DM4310','Z','控制插入倾角'],
             ['末端滚转','DM4310','X','旋正夹持面']
           ].entries()){
             const joint=s+'J'+(i+1);
             assert.deepEqual(get(joint).userData.axis,{X:[1,0,0],Y:[0,1,0],Z:[0,0,1]}[axis]);
-            arm(side+'臂 · '+site,motor,axis,desc,joint,'模型轴向 · 自拟型号');
+            arm(side+'臂 · '+site,motor,axis,desc,
+              i===0?s+'Shoulder4340P / '+s+'ShoulderPinion / '+joint:joint,
+              i===0?'用户确认型号及下置驱动':'模型轴向 · 自拟型号');
           }
           get(s+'TCP');
           arm(side+'掌内对中驱动','DM4310','沿 ±Z','一台带两指，对中夹紧，连杆从动',s+'Pad0 / '+s+'Pad1','自拟 · '+s+'TCP');
         }
       }
+      const taurus=id===2736&&!national;
       const feed=([2733,2737,2738,2771,2773].includes(id))?'M2006 P36':'M2006';
       add('供弹',id===2712?'腰部下供弹入口':id===2711?'后弹舱下方拨盘':'弹仓交拨处',feed,
         id===2711?'Y':'进弹 / 退弹','拨弹入管，决定供弹节拍，不决定出膛速度',
-        id===2711?'HCFeedDisk':id===2712?'DualLowerFeed':'',feed==='M2006'?'用户默认':'图纸 · 2738 共用上装');
+        taurus?'TaurusFeeder':id===2711?'HCFeedDisk':id===2712?'DualLowerFeed':'',taurus?'沿用旧步兵参数 · 华农分区赛拨盘位置':feed==='M2006'?'用户默认':'图纸 · 2738 共用上装');
       for(let i=0;i<rollers;i++){
         if(rollers===2){
           const pair=id===2734?['DriveLeft','DriveRight']:id===2735?['OriginLeftRoller','OriginRightRoller']:['LeftRoller','RightRoller'];
-          add('摩擦轮',i?'右侧':'左侧','M3508 电机端',i?'头架 −Y':'头架 +Y','两轮对转，影响初速与左右偏差',pair[i],'平步胶圈 · 三摩擦预言电机端');
+          add('摩擦轮',i?'右侧':'左侧','M3508 电机端',i?'头架 −Y':'头架 +Y','两轮对转，影响初速与左右偏差',pair[i],taurus?'华农分区赛 STEP · 72 mm 轴距':'平步胶圈 · 三摩擦预言电机端');
         }else{
           const tdt=id===2774;
           const position=(heavy?['上','左下','右下']:tdt?['上','右下','左下']:['右上','下','左上'])[i];
@@ -202,7 +213,7 @@ for(const id of Object.keys(player).map(Number)){
       }
     }
     const q=air||d,m=q.mass_kg;
-    const reference=id===305||id===2735?balanceSpeed:q.speed_reference_mps;
+    const reference=id===305||id===2735?Math.min(balanceSpeed,9085*2*Math.PI/60*17/268*d.wheel_radius_m):q.speed_reference_mps;
     const v=d.role==='infantry'?Math.min(reference,rulebook_2027.speed_limits.infantry_mps):reference;
     const stats={m,v,p:+(m*v).toFixed(3),e:+(m*v*v/2).toFixed(3),
       force:air?air.thrust_max_n:d.motor_force_max_n,brake:d.brake_force_max_n,torque:d.yaw_torque_max_nm,

@@ -93,7 +93,8 @@ export const inSupply=(robot:Robot|null,frame?:Frame,commander=false)=>{
   const zones=robot.last_raw_zones??[];
   if(isLeague(frame))return !!frame?.zones[robot.team+'_supply']?.occupants?.includes(robot.id);
   const team=robot.team,other:TeamId=team==='red'?'blue':'red';
-  if(zones.includes(`${team}_base`)||zones.includes(`${team}_supply`)||(!commander&&frame?.season==='2027'&&zones.includes(`${team}_high_point`)))return true;
+  const baseAvailable=(frame?.darts?.[team]?.base_disabled_until??0)<=(frame?.time??0);
+  if((baseAvailable&&zones.includes(`${team}_base`))||zones.includes(`${team}_supply`)||(!commander&&frame?.season==='2027'&&zones.includes(`${team}_high_point`)))return true;
   if(frame?.season!=='2027'){
     // 2026 also accepts a live own outpost, or the enemy one while it is down (first 5 minutes).
     const own=frame?.outposts?.[team],foe=frame?.outposts?.[other];
@@ -205,7 +206,9 @@ export function supplyHint(frame:Frame,robot:Robot){
   }
   const due=deliveries(frame,robot);
   if(due)return `配送中 · ${due}`;
-  if(robot.weak)return '虚弱 · 返回己方补给区或基地';
+  const disabled=(frame.darts?.[robot.team]?.base_disabled_until??0)-frame.time;
+  if(disabled>0&&robot.last_raw_zones?.includes(robot.team+'_base'))return '飞镖命中 · 基地增益暂停 '+Math.ceil(disabled)+' 秒';
+  if(robot.weak)return disabled>0?'虚弱 · 返回己方补给区':'虚弱 · 返回己方补给区或基地';
   const zones=robot.last_raw_zones??[];
   if(robot.role==='heavy'){
     if(zones.includes(`${robot.team}_assembly`))return 'I 选择装配等级';

@@ -480,6 +480,40 @@ fn only_ground_robots_can_spend_coins_on_remote_health_or_revive() {
 }
 
 #[test]
+fn fortress_contact_follows_all_three_white_brackets_and_their_gaps() {
+    let mut m = court();
+    let i = robot(&m, "red-3");
+    for id in ["red_fortress", "blue_fortress"] {
+        let z = card(&m, id);
+        let paint = m.court.field_geometry["paint"].as_array().unwrap();
+        let mut edges = 0;
+        for line in paint.iter().filter(|line| line["team"].is_null()) {
+            let points: Vec<[f64; 2]> = serde_json::from_value(line["points"].clone()).unwrap();
+            for pair in points.windows(2) {
+                if z.polygon.contains(&pair[0]) && z.polygon.contains(&pair[1]) {
+                    edges += 1;
+                }
+            }
+        }
+        assert_eq!(edges, 9);
+        assert_eq!(z.polygon.len(), 12);
+        place_on_card(&mut m, i, id);
+        for (a, b) in z.polygon.iter().zip(z.polygon.iter().cycle().skip(1)) {
+            let dx = (a[0] + b[0]) / 2.0 - z.x;
+            let dy = (a[1] + b[1]) / 2.0 - z.y;
+            for scale in [0.75, 0.99, 1.0, 1.01] {
+                let (x, y) = (z.x + scale * dx, z.y + scale * dy);
+                let r = &mut m.robots[i];
+                r.x = x;
+                r.y = y;
+                r.z = height_at(&m.court, x, y);
+                assert_eq!(m.card_contact_2027(i, &z), scale <= 1.0, "{id} at {x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn fortress_opening_removes_only_its_vulnerability_for_every_attacker() {
     let mut m = court();
     let infantry = robot(&m, "red-3");
@@ -634,4 +668,128 @@ fn a_card_cannot_end_the_three_second_instant_respawn_weakness_early() {
     m.tick = 20;
     m.update_buffs_2027();
     assert!(m.robots[i].weak);
+}
+
+#[test]
+fn both_teams_get_central_defense_and_empty_positions_do_not_flip() {
+    let mut m = court();
+    let red = robot(&m, "red-3");
+    let blue = robot(&m, "blue-3");
+    m.tick = 60; // Expire the base card acquired at spawn.
+    for i in [red, blue] { place_on_card(&mut m, i, "red_central"); }
+    m.update_buffs_2027();
+    assert_eq!(m.zones["red_central"].occupants.len(), 2);
+    for i in [red, blue] { assert_eq!(m.robots[i].defense_buff, 0.25); }
+    assert_eq!(m.positions["red_base"].zones, ["red_base"]);
+    m.set_position("red_base","temporary","blue");
+    m.zones.get_mut("red_base").unwrap().occupants.clear();
+    m.zones.get_mut("red_fortress").unwrap().occupants = vec!["red-3".into()];
+    for _ in 0..130 { m.update_positions(); }
+    assert_eq!(m.positions["red_base"].controller,"blue");
+    m.zones.get_mut("red_base").unwrap().occupants = vec!["red-3".into()];
+    for _ in 0..50 { m.update_positions(); }
+    m.zones.get_mut("red_base").unwrap().occupants.clear();
+    for _ in 0..10 { m.update_positions(); }
+    assert!((m.positions["red_base"].progress - 2.).abs() < 1e-8);
+    m.zones.get_mut("red_base").unwrap().occupants = vec!["red-3".into()];
+    for _ in 0..60 { m.update_positions(); }
+    assert_eq!(m.positions["red_base"].controller,"red");
+}
+
+#[test]
+fn stacked_defense_uses_original_defense_clock_in_either_order() {
+    for (first, second, duration) in [("road","tunnel",5.), ("tunnel","road",5.), ("highland","road",30.)] {
+        let mut m = court();
+        let i = robot(&m, "red-3");
+        for kind in [first,second] {
+            let cards: &[u32] = if kind == "tunnel" { &[0,1,2] } else { &[0,1] };
+            for &order in cards { m.process_crossing_2027(i,kind,order,kind); }
+            m.tick += 40;
+        }
+        let r = &m.robots[i];
+        assert_eq!(r.crossing_defense,0.5);
+        assert_eq!(r.crossing_defense_until,2.+duration);
+        if let Some(t) = r.crossing_buffs.get("tunnel_through") { assert!(*t >= 120.); }
+    }
+}
+
+#[test]
+fn launcher_sensor_and_independent_masks_at_impact() {
+    let mut m = court();
+    let i = robot(&m,"red-1");
+    m.tick = 6000;
+    m.robots[i].launcher = "fitted".into();
+    m.robots[i].ammo = 5;
+    let report = |m: &mut Engine, values: Value| {
+        m.process_referee_commands(Some(&json!([{"kind":"robot_state","robot":"red-1","values":values}])));
+        m.update_launcher_unlocks();
+        m.update_42_masks();
+    };
+    report(&mut m,json!({"speed_offline":true}));
+    assert_eq!(m.robots[i].max_hp,400.);
+    report(&mut m,json!({"speed_offline":false}));
+    assert_eq!(m.robots[i].max_hp,600.);
+    assert_eq!(m.robots[i].ammo,5);
+    m.robots[i].last_shot_time = m.time();
+    report(&mut m,json!({"launcher_loss_percent":5}));
+    assert!(!m.heavy_42_enabled("red"));
+    report(&mut m,json!({"launcher_loss_percent":4.99}));
+    assert!(m.heavy_42_enabled("red"));
+    m.tick += 80;
+    assert!(!m.heavy_42_enabled("red"));
+    m.robots[i].last_shot_time = m.time();
+    report(&mut m,json!({"main_offline":true}));
+    m.tick += 60;
+    m.update_42_masks();
+    assert!(!m.heavy_42_enabled("red"));
+    report(&mut m,json!({"main_offline":false,"ammo":0}));
+    assert!(!m.heavy_42_enabled("red"));
+    report(&mut m,json!({"ammo":1}));
+    assert!(m.heavy_42_enabled("red"));
+}
+
+#[test]
+fn forfeit_preserves_live_results_and_settles_pre_match_separately() {
+    for tick in [0, 2400] {
+        let mut m = court();
+        m.tick = tick;
+        m.bases.get_mut("red").unwrap().hp = 4300.;
+        m.teams.get_mut("blue").unwrap().attack_damage = 234.;
+        m.process_referee_commands(Some(&json!([{"kind":"forfeit","team":"red"}])));
+        assert_eq!(m.winner.as_deref(),Some("blue"));
+        assert_eq!(m.bases["red"].hp,if tick==0 {10000.} else {4300.});
+        assert_eq!(m.teams["blue"].attack_damage,if tick==0 {0.} else {234.});
+        assert_eq!(m.teams["blue"].control,Some(if tick==0 {1680} else {0}));
+        assert_eq!(m.time(), if tick==0 {420.} else {120.});
+    }
+}
+
+#[test]
+fn safety_stop_deadline_and_air_red_card_stop_the_entire_fleet() {
+    for (started, tick, red) in [(true,100,false),(true,101,true),(false,0,true)] {
+        let mut m = court();
+        let i = robot(&m,"red-6");
+        if started {
+            m.process_referee_commands(Some(&json!([{"kind":"air_emergency","robot":"red-6"}])));
+        }
+        m.tick = tick;
+        m.settle_equipment_2027();
+        if !m.robots[i].red_card {
+            m.process_referee_commands(Some(&json!([{"kind":"air_stop","robot":"red-6"}])));
+        }
+        assert_eq!(m.robots[i].red_card, red);
+        assert!(m.robots[i].drones.iter().all(|d| d.state=="disabled" && d.motor_thrust==0.));
+    }
+}
+
+#[test]
+fn drone_guard_touching_an_enemy_supply_prism_is_a_red_card() {
+    let mut m = court();
+    let i = robot(&m,"red-6");
+    m.robots[i].drones[0].state = "flying".into();
+    for (x,y,illegal) in [(1.,13.,false),(24.,2.,false),(24.48,2.,true)] {
+        m.physics.as_mut().unwrap().place_drone(i,0,[x,y,2.],[0.;3]);
+        m.advance(&json!({}));
+        assert_eq!(m.robots[i].red_card,illegal);
+    }
 }

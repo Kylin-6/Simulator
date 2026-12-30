@@ -180,7 +180,7 @@ export function Launcher(){
     setSound(!sound);
   }
   async function launch(plan:Formation){
-    const config={...plan,crew};
+    const config={...plan,crew,detailed_mechanisms:options.detailedMechanisms};
     if(locked.current)return;
     locked.current=true;
     setPending(true);setError('');

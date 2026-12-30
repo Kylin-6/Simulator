@@ -32,20 +32,16 @@ for(let i=0;i<3;i++){
   pair(meshes('Roll'),lamp,'roll/lamp')
   pair(meshes('RearBay'),base,'bay/chassis')
  }else if(i===2){
-  pair(meshes('Pitch'),meshes('OpticFrame'),'pitch/optic')
+  pair(meshes('MuzzleSpeedModule'),meshes('OpticFrame'),'speed/optic')
   pair(meshes('Sight'),meshes('OpticFrame'),'sight/optics')
   pair(meshes('Sight'),meshes('HeadFrame',false),'sight/support')
   pair(meshes('Sight'),meshes('RearElectronics'),'sight/rear')
-  for(const name of ['DriveLeft','DriveRight','Shroud'])pair(meshes('Sight'),meshes(name),'sight/'+name)
+  for(const name of ['DriveLeft','DriveRight','MuzzleSpeedModule'])pair(meshes('Sight'),meshes(name),'sight/'+name)
   pair(meshes('Sight'),meshes('Pitch',false),'sight/casting')
   pair(lamp,meshes('RearElectronics'),'lamp/rear')
   pair(meshes('Pitch'),base,'pitch/chassis')
   pair(meshes('Sight'),base,'sight/chassis')
-  const links=['SightRear','SightFront'].flatMap(name=>meshes(name))
-  pair(links,meshes('Pitch',false),'links/casting')
-  pair(links,meshes('DriveLeft'),'links/drive')
-  pair(links,meshes('HeadFrame',false),'links/frame')
-  pair(links,base,'links/chassis')
+
  }
  let count=0
  function check(p){
@@ -72,11 +68,10 @@ for(let i=0;i<3;i++){
  }
  for(let j=0;j<=40;j++)check({fold:j/40})
  for(let j=-12;j<=12;j++)check({yaw:j*Math.PI/12})
- if(i===2)for(let j=0;j<=16;j++)check({sight:j/16})
- for(const pitch of [-Math.PI/15,Math.PI*2/15])for(let j=-6;j<=6;j++)check({yaw:j*Math.PI/6,pitch})
+ if(i===2)for(let j=0;j<=89;j++)check({pitch:(-9.5+j/2)*Math.PI/180})
+ for(const pitch of info.pitchLimits??[-Math.PI/15,Math.PI*2/15])for(let j=-6;j<=6;j++)check({yaw:j*Math.PI/6,pitch})
  if(i===1)for(const yaw of [-Math.PI,Math.PI])for(let j=0;j<=20;j++)check({yaw,fold:j/20})
  for(let j=0;j<=40;j++)check({special:[1.06,3.6,3][i]*j/40})
- if(i===2)for(const pitch of [-Math.PI/15,Math.PI*2/15])for(let j=0;j<=16;j++)check({sight:j/16,pitch})
  const rec={model:info.key,dims,tests:tests.map(t=>t.label),count,collisions:Object.fromEntries(fails)}
  console.log(info.key,dims,count,JSON.stringify(rec.collisions).slice(0,2400))
  results.push(rec)

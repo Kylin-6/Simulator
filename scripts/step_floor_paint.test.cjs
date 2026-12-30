@@ -8,6 +8,13 @@ const {batchMeasuredFloor}=require('../frontend/src/matchBatches.ts');
 const {fieldParts,readFieldBake}=require('../frontend/src/fieldBake.ts');
 const {STEP_FIELD}=require('../frontend/src/robotLod.ts');
 
+test('the terrain request invalidates the old JPEG without changing the replay asset path',()=>{
+  const {robotAssetUrl}=require('../frontend/src/heavyConcept.ts');
+  const bytes=readFileSync('frontend/public'+STEP_FIELD);
+  const version=require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0,12);
+  assert.equal(robotAssetUrl(STEP_FIELD),STEP_FIELD+'?v='+version);
+});
+
 test('STEP spawn stripes keep only the printed floor, retaining both base returns and upper pads',async()=>{
   const T=await import('three');
   const loader=new GLTFLoader().register(()=>({name:'geometryOnly',loadTexture:async()=>new T.Texture()}));
@@ -19,6 +26,10 @@ test('STEP spawn stripes keep only the printed floor, retaining both base return
   assert.equal(root.getObjectByName('StepFloor').userData.stepInstance,24852);
   const bake=readFieldBake(readFileSync('frontend/src/fieldBake.bin'));
   const white=root.getObjectByName('CourtChapter4_WhiteFieldPaint').geometry;
+  const sections=[];
+  root.traverse(m=>{if(m.material?.name==='MeasuredField')sections.push(m.geometry);});
+  assert.equal(sections.length,11);
+  const originalCount=sections.reduce((count,g)=>count+g.index.count,0);
   const checks=['RedFieldPaint','BlueFieldPaint'].map(name=>{
     const mesh=root.getObjectByName('CourtChapter4_'+name),source=mesh.geometry;
     const {index,attributes:{position}}=source,kept=[],bars=new Map();
@@ -45,7 +56,11 @@ test('STEP spawn stripes keep only the printed floor, retaining both base return
     const undo=batchMeasuredFloor(root);
     try{
       assert.equal(root.getObjectByName('StepFloor').visible,false);
-      assert.equal(root.getObjectByName('MeasuredFloorBatch').geometry.index.count,9915);
+      const batch=root.getObjectByName('MeasuredFloorBatch');
+      assert.equal(batch.geometry.index.count,originalCount);
+      assert.equal(batch.geometry.attributes.color.count,batch.geometry.attributes.position.count);
+      assert.equal(batch.material.vertexColors,true);
+      assert.equal(batch.material.map,null);
       assert.equal(root.getObjectByName('CourtChapter4_WhiteFieldPaint').geometry,white);
       for(const {mesh,source,kept,material} of checks){
         assert.equal(mesh.material,material);
@@ -55,6 +70,62 @@ test('STEP spawn stripes keep only the printed floor, retaining both base return
       }
     }finally{undo();restore();}
     for(const {mesh,source} of checks)assert.equal(mesh.geometry,source);
+  }
+});
+
+test('raised STEP print has a single coloured cap and a closed edge on both tunnel approaches',async()=>{
+  const T=await import('three');
+  const bytes=readFileSync('frontend/public'+STEP_FIELD);
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  scene.updateMatrixWorld(true);
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0));
+  function sample(name,x,z,ink){
+    ray.ray.origin.set(x,1,z);
+    const hits=ray.intersectObject(scene.getObjectByName(name),false);
+    assert.equal(hits.length,1,name+' '+x+','+z);
+    const {face,object,point}=hits[0],attr=object.geometry.attributes.color;
+    const rgb=new T.Color().fromBufferAttribute(attr,face.a);
+    if(ink){
+      const expected=scene.getObjectByName('CourtChapter4_'+ink+'FieldPaint').material.color;
+      assert.ok(rgb.toArray().every((c,i)=>Math.abs(c-expected.toArray()[i])<.00001));
+    }else assert.ok(Math.max(...rgb.toArray())<.13);
+    return point.y;
+  }
+  for(const s of [1,-1]){
+    const side=s===1?'RedSide':'BlueSide',team=s===1?'Red':'Blue';
+    const ramp=scene.getObjectByName(side);
+    const {index,attributes:{position,color}}=ramp.geometry;
+    const edges=new Map();
+    for(let i=0;i<index.count;i+=3){
+      const ids=[index.getX(i),index.getX(i+1),index.getX(i+2)];
+      const points=ids.map(j=>new T.Vector3().fromBufferAttribute(position,j).toArray().join(','));
+      for(let j=0;j<3;j++){
+        assert.equal(color.getX(ids[j]),color.getX(ids[0]));
+        const edge=[points[j],points[(j+1)%3]].sort().join('/');
+        edges.set(edge,(edges.get(edge)??0)+1);
+      }
+    }
+    // An edge in the interior of this 1 m wide ramp must have two neighbours.
+    for(const [edge,count] of edges){
+      const inside=edge.split('/').every(p=>{
+        const [x,,z]=p.split(',').map(Number);
+        return s*x> -5.17&&s*x< -4.20&&s*z>4.70&&s*z<5.04;
+      });
+      if(inside)assert.equal(count,2,edge);
+    }
+    for(const [x,z] of [[-4.65342,4.87535],...[-5.11645,-4.25605].flatMap(x=>
+      [4.7555,4.8461,4.9669].map(z=>[x,z]))]){
+      const cap=sample(side,s*x,s*z,'White'),mat=sample(side,s*-4.39,s*z);
+      assert.ok(Math.abs((cap-mat)*.97237-.001)<.000003);
+    }
+    sample(side,s*-5.11645,s*4.80);
+    sample(team+'Road',s*-4.65342,s*5.81504,'White');
+    sample('CentralDeck',s*-3.4632,s*2.81145,team);
+    sample('CentralDeck',s*-2.45575,s*4.53484,'White');
+    // #24852 inner bars retain their 40 mm width and 201 mm pitch.
+    for(const offset of [-.201,0,.201])for(const dz of [-.021,-.019,.019,.021]){
+      sample('StepFloor',s*-10.27,s*(.020+offset+dz),Math.abs(dz)<.020?team:null);
+    }
   }
 });
 

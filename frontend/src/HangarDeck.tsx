@@ -1,11 +1,12 @@
+import {gameDeck,assistHeight} from './as4Rig.mjs';
 import {stripBatch} from './lightStrips';
 import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
-import {useFrame,type ThreeEvent} from '@react-three/fiber';
+import {useFrame,useThree,type ThreeEvent} from '@react-three/fiber';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import {liveAlpha} from './world';
-import {sideAngles,commandChannels} from './commandView';
+import {beyondDriverRange,liveAlpha} from './world';
+import {sideAngles,mastAngles,commandChannels} from './commandView';
 import type {Drone,Robot,RenderFeed,TeamId,RobotHardware} from './types';
 import {cloneForTeam} from './teamMaterials';
 import {useRobotScene} from './customModels';
@@ -290,7 +291,11 @@ function buildDeck(team:TeamId,count:number){
   }};
 }
 
-export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;feed:MutableRefObject<RenderFeed>;onSelect:(id:string)=>void;groundView?:boolean}){
+type HangarDeckProps={robot:Robot;feed:MutableRefObject<RenderFeed>;onSelect:(id:string)=>void;groundView?:boolean;scope?:{active:boolean;optic:number}};
+export function HangarDeck(props:HangarDeckProps){
+  return props.robot.model_slot===2764 ? <SpringDeck {...props}/> : <VerticalDeck {...props}/>;
+}
+function VerticalDeck({robot,feed,onSelect,groundView=false,scope}:HangarDeckProps){
   const count=robot.drones!.length;
   const deck=useMemo(()=>buildDeck(robot.team,count),[robot.team,count]);
   useEffect(()=>()=>deck.dispose(),[deck]);
@@ -302,7 +307,8 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
     deck.root.rotation.y=Math.PI/2-bay.yaw;
     const p=deck.root.position,m=camera.matrixWorldInverse.elements;
     const depth=-(m[2]*p.x+m[6]*p.y+m[10]*p.z+m[14]);
-    const shellOnly=groundView&&options.robotDetail==='low'&&camera.position.y<bay.z&&
+    const far=!touch&&groundView&&!scope?.active&&!scope?.optic&&beyondDriverRange(camera,p);
+    const shellOnly=groundView&&(options.robotDetail==='low'||far)&&camera.position.y<bay.z&&
       depth>.15*gl.domElement.height*Math.abs(camera.projectionMatrix.elements[5])/15;
     deck.setShellOnly(shellOnly);
     if(shellOnly)return;
@@ -338,7 +344,11 @@ export function HangarDeck({robot,feed,onSelect,groundView=false}:{robot:Robot;f
 
 // Use the same mechanical rig in the robot picker. Only the showroom uses
 // a repeating demonstration. Match and replay always consume the lift state.
-export function DeckPreview({model,team,demo,clock}:{clock?:import('./player/showMotion').ShowClock;model:RobotHardware;team:TeamId;demo:boolean}){
+type DeckPreviewProps={clock?:import('./player/showMotion').ShowClock;model:RobotHardware;team:TeamId;demo:boolean};
+export function DeckPreview(props:DeckPreviewProps){
+  return props.model.slot===2764 ? <SpringPreview {...props}/> : <VerticalPreview {...props}/>;
+}
+function VerticalPreview({model,team,demo,clock}:DeckPreviewProps){
   const count=model.drone_count!;
   const deck=useMemo(()=>buildDeck(team,count),[team,count]);
   const scene=useRobotScene(model.asset.replace('/robot-','/drone-'));
@@ -373,6 +383,90 @@ export function DeckPreview({model,team,demo,clock}:{clock?:import('./player/sho
       body.position.copy(platform.position);
       body.position.y+=halfPlate+paintHeight+seat+.103*flight;
       for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?spin?clock.phase*Math.PI*16*(k%2?1:-1):(chosen?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
+    });
+  },-.5);
+  return <group scale={4.65}>
+    <primitive object={deck.root}/>
+    {craft.map(({body},i)=><primitive key={i} object={body}/>)}
+  </group>;
+}
+
+function SpringDeck({robot,feed,onSelect,groundView=false,scope}:HangarDeckProps){
+  const multiDraw=useThree(s=>!touch&&s.gl.extensions.has('WEBGL_multi_draw'));
+  const deck=useMemo(()=>gameDeck(robot.team,multiDraw),[robot.team,multiDraw]);
+  useEffect(()=>()=>deck.dispose(),[deck]);
+  useFrame(({camera,gl})=>{
+    const {frame,previous,hangarGimbal}=feed.current;
+    const r=frame?.robots.find(r=>r.id===robot.id),bay=frame?.court.hangars?.[robot.team];
+    if(!frame||!r||!bay)return;
+    deck.root.position.set(bay.x-frame.court.width/2,bay.z,bay.y-frame.court.height/2);
+    deck.root.rotation.y=Math.PI/2-bay.yaw;
+    if(!touch)deck.selectDetail(camera,gl.domElement.height,
+      groundView&&!scope?.active&&!scope?.optic&&beyondDriverRange(camera,deck.root.position));
+    const prev=previous?.robots.find(o=>o.id===r.id);
+    const alpha=liveAlpha(feed.current);
+    const mix=(x:number|undefined,y:number|undefined)=>{
+      const to=y??0,from=x??to;
+      return from===to?to:THREE.MathUtils.lerp(from,to,alpha);
+    };
+    const t=mix(prev?.drones?.[0]?.deck_time,r.drones?.[0]?.deck_time);
+    const {pan,pitch}=mastAngles(hangarGimbal?.team===r.team?hangarGimbal:undefined);
+    const guide=(d:Drone,time:number)=>d.flight_phase==='descend'?
+      THREE.MathUtils.smoothstep(6-((d.phase_until??time)-time),0,.6):
+      d.state==='docked'&&d.grip!=null&&d.grip>=.5&&(d.lift_drop_m??1)<.0001?2*(1-d.grip):0;
+    deck.pose(t,r.drones!.map((d,k)=>{
+      const old=prev?.drones?.[k]??d;
+      const drop=mix(old.lift_drop_m,d.lift_drop_m);
+      const reset=d.state==='docked'&&d.flight_phase==='charge'&&drop<.094||
+        d.state==='flying'&&drop<0&&(d.lift_drop_m??0)>(old.lift_drop_m??0);
+      return [drop,mix(old.grip,d.grip),mix(guide(old,previous?.time??frame.time),guide(d,frame.time)),+reset];
+    }),pan,pitch);
+  });
+  return <group name={'robot:'+robot.id} onPointerDown={(e:ThreeEvent<PointerEvent>)=>{e.stopPropagation();onSelect(robot.id);}}>
+    <primitive object={deck.root}/>
+  </group>;
+}
+
+
+// Use the same mechanical rig in the robot picker. Only the showroom uses
+// a repeating demonstration. Match and replay always consume the lift state.
+function SpringPreview({model,team,demo,clock}:DeckPreviewProps){
+  const count=model.drone_count!;
+  const deck=useMemo(()=>gameDeck(team),[team]);
+  const scene=useRobotScene(model.asset.replace('/robot-','/drone-'));
+  const craft=useMemo(()=>Array.from({length:count},()=>{
+    const body=cloneForTeam(scene,team);
+    const seat=droneSeatHeight(body);
+    const rotors=commandChannels.map(n=>body.getObjectByName('Rotor_'+(n-1)));
+    return {body,seat,rotors};
+  }),[count,team,scene]);
+  useEffect(()=>()=>deck.dispose(),[deck]);
+  useEffect(()=>()=>{for(const {body} of craft)body.traverse(node=>{
+    if(node instanceof THREE.Mesh)for(const m of [node.material].flat())m.dispose();
+  });},[craft]);
+  const elapsed=useRef(0);
+  useFrame((_,dt)=>{
+    if(demo)elapsed.current+=Math.min(.05,dt);
+    const t=clock?.current??elapsed.current+1.9,phase=t%8;
+    const smooth=THREE.MathUtils.smoothstep;
+    const tDeck=demo?(clock&&!clock.action.startsWith('机位')?2.85:Math.min(2.85,phase,(8-phase)*2)):0;
+    const turn=clock?Math.sin(2*Math.PI*clock.phase):0;
+    const chosen=(i:number)=>demo&&(!clock||clock.action==='机位 '+(i+1)+' 起降');
+    deck.pose(tDeck,craft.map((_,i)=>{
+      if(clock?.action==='平台升降')return [.094*Math.cos(Math.PI*clock.phase)**2,0,0,0];
+      if(!chosen(i))return [.094,1,0,0];
+      const drop=phase<3.05?(200-assistHeight(phase-3))*.001:
+        -.0325*(1-smooth(phase,3.25,4.15))+.094*smooth(phase,5.95,6.55);
+      return [drop,1-smooth(phase,1.65,2)+smooth(phase,5.55,5.9),
+        smooth(phase,4.3,4.75)-smooth(phase,5.55,5.9),+(phase>5.95&&phase<6.55)];
+    }),clock?.action==='机库偏航'?turn:0,clock?.action==='机库俯仰'?turn*.35:0);
+    craft.forEach(({body,seat,rotors},i)=>{
+      const {platform}=deck.pads[i];
+      const spin=clock?.action==='旋翼对转';
+      const flight=chosen(i)?smooth(phase,3,3.65)-smooth(phase,4.8,5.55):0;
+      body.position.copy(platform.position);
+      body.position.y+=seat+.103*flight;
+      for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?spin?clock.phase*Math.PI*16*(k%2?1:-1):(chosen(i)?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
     });
   },-.5);
   return <group scale={4.65}>

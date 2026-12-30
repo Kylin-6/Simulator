@@ -108,6 +108,17 @@ impl Step {
                 if sample(mid)-low>0.04 {hi=mid;}else{lo=mid;}
             }
             let rise=sample(hi)-sample(lo);
+            // The terrain height excludes the rail standing on the RMUL lip.
+            // A front support cannot land through that solid, even on auto-climb.
+            if court.name == RMUL_MAP {
+                let p = origin + side * offset;
+                let landing = dir * (hi + g.radius);
+                if court.obstacles.iter().any(|w| w.kind == "barrier"
+                    && segment_box(p.x, p.y, landing.x, landing.y, w).is_some()
+                    && w.bottom + w.height > low + RISER + PLANE_EPS_M) {
+                    return None;
+                }
+            }
             // Player terrain planes are offset along the deck normal.
             // On the sloped field a 200 mm step has a slightly larger vertical rise.
             let normal_rise=rise*court.floor_slope_deg.to_radians().cos();

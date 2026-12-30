@@ -97,13 +97,14 @@ export function stripBatch(capacity:number,driver={value:0}){
   g.setAttribute('position',new T.BufferAttribute(new Float32Array(12),3));
   g.setAttribute('uv',new T.Float32BufferAttribute([0,-1,1,-1,1,1,0,1],2));
   g.setIndex([0,1,2,0,2,3]);
-  function stream(name:string,size=3){
-    const attr=new T.InstancedBufferAttribute(new Float32Array(capacity*size),size).setUsage(T.DynamicDrawUsage);
-    g.setAttribute(name,attr);
-    return attr;
-  }
-  const start=stream('startPoint'),end=stream('endPoint'),width=stream('across'),color=stream('tint',4);
-  const streams=[start,end,width,color];
+  // The four attributes are always consumed together. Submit the active
+  // prefix in a single upload, preserving all 13 float components per lens.
+  const stride=13,values=new Float32Array(capacity*stride);
+  const stream=new T.InstancedInterleavedBuffer(values,stride).setUsage(T.DynamicDrawUsage);
+  g.setAttribute('startPoint',new T.InterleavedBufferAttribute(stream,3,0));
+  g.setAttribute('endPoint',new T.InterleavedBufferAttribute(stream,3,3));
+  g.setAttribute('across',new T.InterleavedBufferAttribute(stream,3,6));
+  g.setAttribute('tint',new T.InterleavedBufferAttribute(stream,4,9));
   const viewport=new T.Vector4();
   const mat=new T.ShaderMaterial({uniforms:{viewport:{value:viewport},uDriverView:driver},
     vertexShader,fragmentShader,blending:T.CustomBlending,blendSrc:T.OneFactor,
@@ -121,17 +122,18 @@ export function stripBatch(capacity:number,driver={value:0}){
     a.copy(from).applyMatrix4(matrix);
     b.copy(to).applyMatrix4(matrix);
     w.addVectors(from,halfWidth).applyMatrix4(matrix).sub(a);
-    start.setXYZ(count,a.x,a.y,a.z);
-    end.setXYZ(count,b.x,b.y,b.z);
-    width.setXYZ(count,w.x,w.y,w.z);
-    color.setXYZW(count++,c.r,c.g,c.b,gain);
+    const i=count++*stride;
+    values[i]=a.x;values[i+1]=a.y;values[i+2]=a.z;
+    values[i+3]=b.x;values[i+4]=b.y;values[i+5]=b.z;
+    values[i+6]=w.x;values[i+7]=w.y;values[i+8]=w.z;
+    values[i+9]=c.r;values[i+10]=c.g;values[i+11]=c.b;values[i+12]=gain;
   }
   function commit(){
     g.instanceCount=count;
-    if(count)for(const attr of streams){
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(0,count*attr.itemSize);
-      attr.needsUpdate=true;
+    if(count){
+      stream.clearUpdateRanges();
+      stream.addUpdateRange(0,count*stride);
+      stream.needsUpdate=true;
     }
     count=0;
   }

@@ -1,3 +1,4 @@
+import {bindInfantryPitch} from './infantryPitch';
 import {Quaternion,Vector3,type Object3D} from 'three';
 import {legRig,poseLegs} from './robotRig';
 import {terrainHeight} from './terrain';
@@ -7,10 +8,10 @@ export type WheelGround={court:Court;position:Vector3;rotation:Quaternion;old:Ro
 
 // Chassis position is cubic between packets, leg lengths are linear. Resolve
 // the small difference in the leg linkage, without moving the hull or camera.
-// Sample the bottom arc of the 53 mm tyre at both tread shoulders.
+// Sample the bottom arc of the 55 mm tyre at both tread shoulders.
 const tread=[-60,-30,0,30,60].map(degrees=>{
   const a=degrees*Math.PI/180;
-  return [.053*Math.sin(a),.053*Math.cos(a)];
+  return [.055*Math.sin(a),.055*Math.cos(a)];
 });
 function treadRise(ground:WheelGround,hub:Vector3,side:number,sample:Vector3){
   const {court,rotation,position,old,now}=ground;
@@ -19,9 +20,11 @@ function treadRise(ground:WheelGround,hub:Vector3,side:number,sample:Vector3){
   let rise=-Infinity;
   for(const [dx,depth] of tread)for(const dz of [-.01365,.01365]){
     sample.set(hub.x+dx,hub.y-depth,hub.z+dz).applyQuaternion(rotation).add(position);
-    const d=terrainHeight(court,sample.x+court.width/2,sample.z+court.height/2)-sample.y;
-    // A riser above the axle cannot support a tyre from underneath.
-    if(d<=depth)rise=Math.max(rise,d);
+    const surface=terrainHeight(court,sample.x+court.width/2,sample.z+court.height/2);
+    const d=surface-sample.y;
+    // An uncompressed first snapshot can put the axle below the chassis
+    // ground datum. Still reject risers above both the axle and that datum.
+    if(d<=depth||surface<=position.y)rise=Math.max(rise,d);
   }
   // Never pull an airborne or tucked wheel down onto the next tread.
   const planted=(old.wheel_loads_n?.[side]??0)>0&&(now.wheel_loads_n?.[side]??0)>0;
@@ -38,9 +41,12 @@ export function bindFoldingInfantry(asset:Object3D){
     return o;
   };
   const deck=joint('Chassis'),yaw=joint('Turret'),head=joint('GunPitch');
+  const syncPitch=bindInfantryPitch(yaw,head);
   const level=asset.getObjectByName('UW01Level');
   const yawMotor=asset.getObjectByName('YawMotorPulley');
   const minor=asset.getObjectByName('SmallYaw');
+  const regional=asset.getObjectByName('TaurusComputer')&&asset.getObjectByName('UwbCoupler');
+  const lift=regional?{arm:joint('ElevationLink'),crank:joint('TaurusLiftCrank'),rod:joint('TaurusLiftRod')}:null;
   const pitchCrank=asset.getObjectByName('TaurusPitchCrank');
   const pitchRod=pitchCrank?joint('TaurusPitchRod'):undefined;
   const tracks=(deck.userData.foldTracks as [string,number[]][]).map(([name,keys])=>({node:joint(name),keys}));
@@ -54,6 +60,8 @@ export function bindFoldingInfantry(asset:Object3D){
   const data=cad?.userData.originLeg;
   const rig=cad?legRig(asset,data):null;
   const wheels=cad?[joint('Wheel_0'),joint('Wheel_1')]:[],lengths=[0,0];
+  // ORIGIN's exported wheel radius is 53 mm. Preserve the axial width.
+  for(const wheel of wheels)wheel.scale.set(55/53,55/53,1);
   const angles=[0,0],hub=new Vector3(),sample=new Vector3();
   return (progress:number,legs?:number[],hip=0,fine?:number,dead=false,ground?:WheelGround)=>{
     const t=Math.max(0,Math.min(1,progress)),u=t*count,i=Math.min(count-1,Math.floor(u)),f=u-i;
@@ -66,6 +74,17 @@ export function bindFoldingInfantry(asset:Object3D){
       screw.rotation.y=(table.position.y-top)*56*2*Math.PI/.132;
       if(rearScrew)rearScrew.rotation.y=screw.rotation.y;
     }
+    // Solve between samples too. Linear interpolation near the extended
+    // dead centre would detach the connecting rod from its bearing.
+    if(lift){
+      const angle=lift.arm.rotation.z;
+      const dx=.052-.0648207432*Math.sin(angle),dy=.0648207432*Math.cos(angle)-.0042;
+      const r=.04,l=.03986785656,d=Math.hypot(dx,dy);
+      const b=Math.atan2(dy,dx)+Math.acos(Math.min(1,(d*d+r*r-l*l)/(2*d*r)));
+      lift.crank.rotation.z=b;
+      lift.rod.position.set(r*Math.cos(b),r*Math.sin(b),0);
+      lift.rod.rotation.z=Math.atan2(dy-lift.rod.position.y,dx-lift.rod.position.x);
+    }
     const a=yaw.rotation.y;
     const travel=Math.max(0,1-t/(deck.userData.foldAlignment??1));
     yaw.rotation.y=Math.atan2(Math.sin(a),Math.cos(a))*travel;
@@ -74,6 +93,7 @@ export function bindFoldingInfantry(asset:Object3D){
     // Level the ORIGIN receiver at the end of the bracket in deck coordinates.
     if(level)level.quaternion.copy(yaw.quaternion).invert().multiply(delta.copy(deck.quaternion).invert()).multiply(yaw.quaternion);
     head.rotation.z*=travel;
+    syncPitch?.();
     // Upper parallelogram follows live aim. The lower four-bar uses foldTracks.
     if(pitchCrank&&pitchRod){
       pitchCrank.rotation.z=head.rotation.z;

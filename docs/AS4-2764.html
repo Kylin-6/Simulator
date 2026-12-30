@@ -1,0 +1,119 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARTINX Soul · 2764 四机助飞方案</title>
+<style>
+*{box-sizing:border-box}body{background:#0f091f;color:#f7f4ff;margin:0;font:16px/1.65 "Microsoft YaHei",sans-serif}main{max-width:1240px;margin:auto;padding:34px 36px}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}small{color:#c9bfe0;letter-spacing:1px}h1,h2,p{margin:0}h1{font-size:32px}h2{font-size:20px}b,output{color:#afff00}nav{margin:24px 0 12px}button{border:1px solid #58487a;background:none;color:#e3dbfc;padding:8px 18px;border-radius:6px;cursor:pointer;font:inherit}button[aria-pressed=true]{background:#402580;border-color:#a387fb;color:white}button:hover{border-color:#afff00}.row{justify-content:flex-start;gap:7px}
+.grid{display:grid;grid-template-columns:1.16fr 1fr;gap:14px}section{background:#19132b;border:1px solid #362b50;padding:18px 20px;border-radius:12px}
+svg{width:100%;display:block;color:#c9bfe0}svg text{fill:currentColor;font:16px "Microsoft YaHei",sans-serif;text-anchor:middle}p,td{color:#c9bfe0}section p{font-size:15px}article{padding-top:24px}th,td{text-align:left;border-bottom:1px solid #362b50;padding:9px 12px}th{font-weight:500;color:#e3dbfc}table{width:100%;border-collapse:collapse;margin:12px 0}footer{padding:24px 0;color:#bcb2d0;font-size:14px}input{accent-color:#afff00;width:100%;margin:16px 0}#time{font:bold 20px monospace}#step{color:#e3dbfc}
+@media(max-width:850px){.grid{grid-template-columns:1fr}main{padding:15px}section{padding:12px}h1{font-size:24px}th,td{padding:6px 3px;font-size:14px}button{padding:5px 9px}}
+a{color:#bdadff}th:first-child{min-width:6em}h2+p{margin:7px 0 14px}</style><main>
+<header><div><small>ARTINX SOUL　 /　 RMUC 2027　 /　 2764</small><h1>云隼 AS-4 · 四机拉簧撒放</h1></div><div><b>1.311 m/s　↖ ↗</b>　目标离叉速度<br><small>机构方案　·　尺寸单位 mm</small></div></header>
+<nav><div class="row" id="buttons"></div><div><span id="step"></span>　<output id="time"></output></div></nav>
+<div class="row"><a href="../build/AS4-2764-flight.html" style="color:#afff00">播放四机三维总装　↗</a>　<a href="../build/AS4-2761-Falcon-R2.mp4">观看完整起降</a>　<a href="../build/AS4-2764-detail.html">查看单舱传动与充电接口</a></div>
+<input type="range" min="0" max="3250" step="1" value="3000" aria-label="起飞动作时间，毫秒" id="slider">
+<div class="grid"><section><h2>俯视　<small>沿平台左右展开</small></h2><svg viewBox="-350 -242 700 502" id="top"></svg><p id="caption"></p></section>
+<section><h2>右舱侧视　<small>银色滑轨　橙红拉簧　青橙回拉绳</small></h2><svg viewBox="0 0 480 435" id="side"></svg><p id="info"></p></section></div>
+<article><h2>方向按 15° 总张角设计</h2><p>组委会答疑 <a href="https://qingflow.com/appView/g79clgn1kk02/shareView/g79clh9dkk02?applyId=800986785">#66</a> 和 <a href="https://qingflow.com/appView/g79clgn1kk02/shareView/g79clh9dkk02?applyId=800986984">#265</a> 允许机库提供初始动力，方向原文为“机库竖直法线 15°张角以内”。依据<a href="https://birdiebot.org/rules/">木鸢整理的答疑全文</a>，未见单侧偏角定义或专门的速度、能量和加速行程上限。本图把左右两条极限方向的夹角取到 15°，每侧偏 7.5°。若单侧偏角可达 15°，需另有明确依据。所有角度均相对机库竖直法线，托盘保持水平。</p><h2>双轨导向，动滑轮带动托叉</h2><p>每个机位前后两片槽板，每片开两条平行直槽。槽内安装银色双唇滑轨，四个滑块带动横梁，推块上端是一副水平托叉，只接触机底支点。左右机位的槽向互为镜像。舱体横移到位后锁止，助飞全程只有推块沿槽移动，四个机位可分别出动。</p><h2>展开和指挥手云台</h2><p>两台展舱电机各带一个中央齿轮。上、下齿条分别向右、向左移动，双侧伸缩轨承载，到位后四枚销轴锁定。中轴支臂从近柱排一侧翻起，两级各伸出 77 mm。指挥手镜头中心高 287 mm，可偏航与俯仰。收拢前收回镜头及支臂。云台翻转采用减速电机和齿轮副，伸展到位后接管游戏图传。</p>
+<h2>电机回拉，四簧撒放</h2><p>每舱独立上紧。夹爪固定机脚，接合离合，电机经齿轮副、贯通轴、凯夫拉线和滑轮组下拉托面。两侧各两根 36 圈拉簧，下端固定，上端连动滑轮。托面下行时弹簧伸长。底锁承载后离合脱开，电机停转。四舱松爪后同步撤锁，拉簧收缩，浅金色绳路经顶轮向上提拉横梁，底轮自由跟转。机体离叉后，顶部缓冲层制动空托面。每架飞机离叉目标为向外 0.171 m/s、向上 1.300 m/s，合速 1.311 m/s。</p>
+<h2>接机和再上紧</h2><p>空叉从制动位回拉到 200 mm 接机位并锁定。各机依次对准，四片导向板展开，机脚接触软垫后两台舵机分别通过摇臂、滑动叉与推杆带动四只夹爪升起并内收。托面再下行 94 mm，拉簧轴向跨度从 62.28 mm 恢复到 109.69 mm。下视区域留空，机底触片对准弹针。充电须另行确认触点极性、落座与电流，演示未接通实物电路。</p>
+<table><tr><th>指令后时间</th><th>动作</th><th>托面高度</th><th>控制条件</th></tr>
+<tr><td>0–1.80 s</td><td>两排向两侧平移</td><td>106</td><td>底座不动，机舱横移到位后锁止</td></tr>
+<tr><td>1.80–2.885 s</td><td>锁止、松爪、云台伸展</td><td>106</td><td>核对供电、飞控、姿态与上方净空，保持正支承力</td></tr>
+<tr><td>2.885–3.00 s</td><td>直接撒放</td><td>106 → 200</td><td>竖直加速度从 17.5 降至约 0.48 m/s²</td></tr>
+<tr><td>3.00–3.05 s</td><td>飞机离叉，推块制动</td><td>200 → 232.5</td><td>沿槽 −26.22 m/s²，制动终点展开长 600</td></tr>
+<tr><td>3.05 s 后</td><td>垂直净空、左右分流</td><td>232.5 → 200</td><td>飞机脱离后托叉退回接机面，返航结束再降回 106</td></tr></table>
+<p>采用设定的位移曲线，未解算执行器受力。尺寸图画到离叉后 0.25 秒，空叉暂留在制动终点。完整三维演示包含空叉回位与分流。返航优先，逐架对准展开后的原机位，全部回收后才收拢。</p></article>
+<article><h2>竖直分量选取 · 仅为仿真约束</h2><p>用现有模拟器的 2.35 m 高度参数作为本方案机顶包络线，按模型顶部高于原点 46.8 mm 计算。在原飞控纯竖直模型内，以 0.01 m/s 步长比较，1.30 m/s 的机顶峰值约 2.3478 m，1.31 m/s 达 2.3506 m。前者仅余 2.2 mm，不能据此断言三维联飞通过。这个高度限值是设计选取的模拟器边界，答疑未给出速度上限。</p><table><thead><tr><th>竖直初速</th><th>爬升 100 mm</th><th>机顶峰值</th><th>50 ms 上升量</th></tr></thead><tbody id="results"></tbody></table>
+<p>沿用 2764 的 145 g、3.3 N 推力上限、45 ms 电机时间常数和 120 Hz 物理步长。平台高 1.770472 m，离叉时碰撞体中心高 1.998672 m，目标高 2.25 m。按竖直速度反馈、加速度变化率、推力滞后和空气阻力做一维数值积分。图中飞机用模型外形包络表示，离叉后显示相对上升量。俯视图按离叉水平速度匀速外推，侧视以锁止后的舱体为基准，滑轨和滑轮组用透视画法显示。未计姿态耦合、下洗、碰撞及执行机构弹性。</p></article>
+<article><h2>结构与验收边界</h2>
+<table><tr><th>项目</th><th>设计依据和待验证项</th></tr>
+<tr><th>尺寸</th><td>固定底座 298 × 298，舱口高 198。四个 146 × 148 开放机舱中心在 (±75, ±75)，近柱排各移约 137.35，远柱排各移约 77.35，到位后锁止。托叉沿槽外移 16.65。展开后计入爪端 599.988 × 299.45。按托叉到极限时仍带 91 高机体计，总高 323.5。收纳含轨顶约 199.26。外壳、支架及裁判模块须一并计入。</td></tr>
+<tr><th>间隙</th><td>沿助推方向两端开放，前后槽板之间净宽 144，托叉宽 142。模型实测 139.4 × 139.4 × 91，居中时每侧 2.3。按 141 上限，每侧仅 1.5。相邻排中心纵距 150，展开后横向错开 60。水平无偏航时，按 141 方形包络仍只有 9 的纵向净距。不得用圆形碰撞体代替方形桨保验收。</td></tr>
+<tr><th>滑槽</th><td>横梁中点低于托面 48，高度从 58 到 184.5。沿槽助推 94.81、制动 32.78，总有效行程 127.59。滑轨长 144.5，滑块长 12。定滑轮节圆半径 5，驱动轮 6，动滑轮 4.5。槽板随横移机构越过平台边沿，底面暂定高 44，按图 4-30 的 40 高边沿仅余 4，伸缩轨下表面 40.5，跨边沿名义余隙仅 0.5。</td></tr>
+<tr><th>装配</th><td>侧板厚度预算每侧 2，前后机位之间只有 2 的板外间隙。绳轮、轨唇、滑块端面及走绳需要核验厚度和错层，运动模型未覆盖实体选型。驱动轮附着力、四舱同步撒放误差、断电抱闸、绳伸长与双侧同步尚未验证。空叉在常规制动后停稳，槽端另设机械防脱限位。仿真按槽向运动约束计算，失电时单独处理惯性。</td></tr>
+<tr><th>裁判系统</th><td>固定中部靠柱侧布置主控，红外朝立柱 150 × 150 区域。图传朝场内，电源管理置于底座。执行机构由 Gimbal 接口控制。需验证收拢时主控与图传的天线净空、散热、插拔和上电联网，不能依赖比赛开始后展开才联网。图中虚线仅示意布置区，导轨与裁判模块需分层避让。机库沿用 24 V、120 Wh 预算，符合 S4 的电池及峰值电流仍需核对。</td></tr>
+<tr><th>故障</th><td>准备阶段不转桨，自检及倒计时保持收纳。上电前检查行程与干涉。机库离线切断执行机构并停止多机通信。失去急停信号时全机停桨，红牌按规则断电停桨。离叉前故障按实际速度制动，离叉后按动力学继续运动，禁止瞬移复位。验证中断时惯性离叉风险。</td></tr>
+<tr><th>游戏内选型</th><td>在 6 号位选择 2764 云隼，同批就绪无人机同步撒放，按各自机位分时接地。2761 保留原版垂直升降和逐架放飞。两款机库独立调度，双方可以选择不同型号。2762 和 2763 已退出可选阵容。</td></tr></table>
+<p>干涉检查按两排各 601 个展开位置和 40 个额外插销位置做几何抽检。收回时按相反路径运动。另抽检云台与底座、单舱横梁、滑块、锁扣、机脚夹爪和导向板等运动件。设计接触面单独检查穿透深度。四机按 120 Hz 取样，居中、水平返航时，机体水平包络最小间距 10.60 mm。未覆盖所有零件配合、载荷变形、落点偏差和飞行姿态误差。</p><p>制作规范表 2-10 的伸展上限为 600 × 300 × 400 mm，机库最多 4 架、300 Wh、30 V。本方案只把左右展开和助飞方向取到设计边界。极限位置剩余总长约 0.012 mm，无法覆盖制造公差，仅用于模拟器。实际设备须复核误差、承载、制动、机体扫掠和裁判模块安装。</p></article>
+<footer>RMUC 2027 V1.0.0 · 2026-10-15　制作规范 §2.4、S75–S83、S109、表 3-4、§3.9　/　比赛规则 表 3-1、3-7、3-8、图 4-30、表 5-4、R47–49、R61–64<br>项目依据　config/rules.json　·　simulation/src/drone2027.rs　·　simulation/src/drone_dynamics.rs　·　frontend/src/HangarDeck.tsx<br>设计评审用　/　未接入游戏，未完成三维干涉与四机联飞验证</footer></main>
+<script>
+function sim(v,half=.0282){
+let h=1/120,z=1.770472+.2+half,z0=z,t=.145*9.81,a=0,r=[{v,z,mm:0}],cl=(x,l,u)=>Math.max(l,Math.min(x,u))
+for(let i=1;i<=162;i++){
+let d=-v*.5*1.225*1.1*.6*.141**2*Math.abs(v)
+a+=cl(cl(7*(cl((2.25-z)*2.8,-2,2)-v),-5,5)-a,-36*h,36*h)
+t+=(cl((9.81+a)*.145-d,.15*9.81*.145,3.3)-t)*(1-Math.exp(-h/.045))
+v+=h*((t+d)/.145-9.81);z+=h*v
+r.push({v,z,mm:(z-z0)*1000})}
+return r}
+
+const $=x=>document.getElementById(x),green='#afff00',amber='#ffad27',lilac='#b59dfd',grey='#807794'
+const rect=(x,y,w,h,f,s='none',r=3)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+f+'" stroke="'+s+'"/>'
+const line=(x,y,a,b,c=grey,w=1)=>'<path d="M'+x+' '+y+'L'+a+' '+b+'" stroke="'+c+'" stroke-width="'+w+'"/>'
+const label=(x,y,t,c='#e3dbfc')=>'<text x="'+x+'" y="'+y+'" style="fill:'+c+'">'+t+'</text>'
+const circle=(x,y,r,f,s)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+f+'" stroke="'+s+'"/>'
+const smooth=x=>x*x*(3-2*x),r=sim(1.30),stages=[[0,'收纳'],[2000,'展舱'],[2886,'撒放'],[3000,'离叉'],[3050,'制动完成'],[3250,'爬升']]
+for(let [t,n] of stages){let b=document.createElement('button');b.textContent=n;b.onclick=()=>{$('slider').value=t;draw()};$('buttons').append(b)}
+for(let v of [0,1,1.2,1.30,1.31]){
+let a=sim(v),row=[v.toFixed(2)+' m/s',Math.round(a.findIndex(p=>p.mm>=100)/.12)+' ms', (Math.max(...a.map(p=>p.z))+.0468).toFixed(4)+' m',a[6].mm.toFixed(1)+' mm']
+$('results').innerHTML+='<tr>'+row.map(t=>'<td>'+(v==1.30?'<b>'+t+'</b>':t)+'</td>').join('')+'</tr>'}
+function draw(){
+let ms=+$('slider').value,t=ms/1000,f=smooth(Math.min(t/1.8,1)),b=Math.min(.05,t-3)
+const rate=2*(17.5*.094-.5*1.3**2)/.094**2,w0=Math.sqrt(rate),start=3-Math.acos(1-.094*rate/17.5)/w0
+let pad=t<start?106:t<3?106+17500/rate*(1-Math.cos(w0*(t-start))):200+1300*b-13000*b*b
+let k=Math.max(0,t-3)*120,i=Math.floor(k),air=t<3?pad:200+r[i].mm+(r[i+1].mm-r[i].mm)*(k-i)
+let tan=Math.tan(Math.PI/24),travel=(pad-106)*tan,near=f*137.35,far=f*77.35,coast=Math.max(0,(1300*(t-3)-Math.max(0,pad-200))*tan)
+$('time').textContent=t.toFixed(3)+' s'
+$('step').textContent=t==0?'满载':t<1.8?'向两侧展开':t<2?'插销锁止':t<start?'锁定待发':t<3?'带机加速':t==3?'速度交接':t<=3.05?'空叉制动':'独立爬升'
+Array.from($('buttons').children).forEach((e,j)=>e.setAttribute('aria-pressed',stages[j][0]==ms))
+let s=rect(-200,-200,400,400,'#201939','#73668e',22)+rect(-160,-160,320,320,'#30244e','#836ac0',10)+rect(-149,-149,298,298,'#3d315b','#ac9dd6')
+s+=label(0,-214,'↑ 能量机关立柱')+label(0,226,'↓ 远离立柱')+label(0,-171,'平台 400　/　内区 320')
+for(let j of [-1,1])for(let q of [-1,1]){
+let x=q*(75+(j<0?near:far)),y=j*75
+for(let a of [-36,36])s+=line(38*q,y+a,x,y+a,grey,11)+line(38*q,y+a,x,y+a,'#342551',4)
+s+=rect(x-73,y-74,146,148,'#171427','none',2)+line(x-73,y-73,x+73,y-73,lilac,2)+line(x-73,y+73,x+73,y+73,lilac,2);x+=q*travel;s+=rect(x-71,y-71,142,142,'#382a1c',amber,2);x+=q*coast;s+=rect(x-69.7,y-69.7,139.4,139.4,'#2e2751','#c8bcff',10)
+for(let u of [-32,32])for(let v of [-32,32]){
+s+=circle(x+u,y+v,31,'#141026',grey)+circle(x+u,y+v,28,'none','#6851a9')+line(x+u-17,y+v-16,x+u+17,y+v+16,lilac,5)+circle(x+u,y+v,6,'#d5c6ff','none')}
+s+=circle(x,y,18,'#402580',lilac)+label(x,y+6,'0'+(1+(q>0?1:0)+(j>0?2:0)),'white')
+}
+if(f>.75)s+='<g stroke-dasharray="4 4">'+rect(-50,-134,100,268,'none',grey)+'</g>'+label(0,-90,'主控')+label(0,91,'图传')+label(0,6,'固定座')
+let w=Math.max(149,148+near,145.99+near+travel)
+s+=line(-w,179,w,179,green)+line(-w,170,-w,188,green)+line(w,170,w,188,green)+rect(-37,163,74,28,'#201939')+label(0,184,(w*2).toFixed(1),green)
+$('top').innerHTML=s
+$('caption').textContent='近柱排各移 '+near.toFixed(2)+'，远柱排各移 '+far.toFixed(2)+'。底座居中，机库长 '+(w*2).toFixed(1)+'、含轨宽 299.45。'
+const scale=1.19,base=124,X=base+travel*scale,airX=X+coast*scale
+const Y=z=>405-z*scale,slot=(x,z)=>base+(x+(z-58)*tan)*scale
+const rail=(x,z1,z2,c,width)=>line(slot(x,z1),Y(z1),slot(x,z2),Y(z2),c,width)
+s='<g transform="translate(0 0)">'
+s+=rect(15,Y(44),229,44*scale,'#30244e','#8672b0')+label(129,385,t<2?(t===0?'横移底座　·　收纳':'横移底座　·　移动'):'横移底座　·　锁止')
+s+=rect(base-73*scale,Y(198),146*scale,154*scale,'#2f2550','#847894',6)
+s+=rect(airX-69.7*scale,Y(air+91),139.4*scale,91*scale,'#2d2547',green,7)
+for(let q of [-1,1]){let u=airX+q*38;s+=rect(u-33,Y(air+62),66,54,'#17132a','#8b80a8')+line(u-29,Y(air+31),u+29,Y(air+31),lilac,4)+rect(u-10,Y(air+54),20,22,grey)}
+s+=label(airX,Y(air+70),'2764',green)
+s+=rect(X-71*scale,Y(pad),142*scale,7,amber,'none',2)+rect(X-53,Y(pad)+6,106,54,'#774a2688',amber,4)
+const cyan='#5fe7df',salmon='#ff9870',stroke=(pad-106)/Math.cos(Math.PI/24),m=6/Math.cos(Math.PI/24)+stroke
+s+='<g transform="translate('+slot(0,52)+' '+Y(52)+') rotate(7.5) scale('+scale+')">'
+for(let q of [-36,36])s+=rect(q-5,-142,10,144.5,'#b4bace','none',1)+rect(q-2.5,-140,5,141,'#171327','none',0)
+for(let q of [-1,1]){
+ let p=116-stroke*.5,x=q*46
+ for(let i=0;i<72;i++)s+=line(x+(i%2?2:-2),-3-i*(p-6.31)/72,x+(i%2?-2:2),-3-(i+1)*(p-6.31)/72,'#ff7046',1)
+ s+=circle(x,-p,2.5,'#22213b',amber)+line(x+q*2.5,-p,x+q*2.5,-139,amber)+line(x-q*2.5,-p,x-q*2.5,-139,amber)+circle(x+q*5,-139,2.5,'#22213b',amber)+line(x+q*7.5,-139,x+q*7.5,-m,amber)
+}
+s+=line(-54,-m,54,-m,amber,4)
+for(let q of [-36,36])s+=rect(q-2.5,-m-6,5,12,'#302345',amber,.6)
+s+=line(25,-140,25,-m,cyan,1.3)+line(16,-140,16,-m,cyan,1.3)+line(6,-140,6,0,cyan,1.3)+line(-6,0,-6,-m,salmon,1.3)+line(-15,0,-15,-m,salmon,1.3)
+s+=rect(23,-142,4,4,cyan)+rect(-17,-2,4,4,salmon)
+for(let [x,z,r,c,dir] of [[0,0,6,cyan,-2],[11,140,5,cyan,2],[20.5,m,4.5,amber,-1],[-10.5,m,4.5,salmon,1]]){
+ let a=dir*stroke/r
+ s+=circle(x,-z,r,'#22213b',c)+line(x,-z,x+r*.85*Math.cos(a),-z-r*.85*Math.sin(a),c,1.4)
+}
+s+='</g>'
+s+='</g>'+line(0,Y(0),293,Y(0),grey,2)+label(381,Y(0)+6,'0　平台')
+for(let [d,n] of [[106,'锁定待发'],[200,'离叉'],[232.5,'制动终点']])s+=line(249,Y(d),306,Y(d),d==200?green:grey)+label(385,Y(d)+6,d+'　'+n,d==200?green:'#c9bfe0')
+s+=label(376,30,'托面高度　'+pad.toFixed(1),amber)+label(376,56,'沿槽位移　'+((pad-106)/Math.cos(Math.PI/24)).toFixed(1),cyan)
+s+=line(330,108,330,68,grey)+line(330,108,330+40*tan,68,green,2)+label(403,96,'外倾 7.5°',green)
+s+=label(379,Y(58)+5,'58　横梁下位',lilac)+line(248,Y(58),300,Y(58),grey)
+$('side').setAttribute('viewBox','0 '+Math.min(0,Y(air+91)-10)+' 480 '+(435-Math.min(0,Y(air+91)-10)));$('side').style.aspectRatio='480 / 435'
+$('side').innerHTML=s;$('info').textContent='推块沿槽运动 127.6 mm。'+(t<3?'托叉贴住机底，滑块沿轨移动。':'机底与托叉竖直间距 '+(air-pad).toFixed(1)+'。')
+}
+$('slider').oninput=draw;draw()
+</script></html>

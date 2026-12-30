@@ -1,4 +1,4 @@
-// Rest at the end of every cue. The latch fires at mechanical contact even
+// Keep the dial turning between cues. The latch fires at mechanical contact even
 // when a selection was reversed halfway through a change.
 export function lightCue(){
   let pulse=0,active=false;
@@ -24,8 +24,8 @@ export function lightCue(){
       state.lift=t>=1?1:t*t*(3-2*t);
       const entry=1-state.entry,contact=1-state.seat;
       state.energy=Math.max(entry*(2-entry),contact,state.lift*.7);
-      state.turn+=step*(state.energy*2.7+state.lift*1.2);
-      state.running=state.entry<1||state.seat<1||moving;
+      state.turn+=step*(.46+state.energy*2.7+state.lift*1.2);
+      state.running=true;
     },
   });
 }

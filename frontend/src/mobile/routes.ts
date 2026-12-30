@@ -11,7 +11,7 @@ type Field=Court&{
   forbidden:(Wall&{kind:string;owner:TeamId|null})[];
   outposts:Record<TeamId,Point>;
 };
-type Link='tunnel'|'steps'|'road'|'drop'|'highland'|'farRoof';
+type Link='tunnel'|'steps'|'stepsDown'|'road'|'drop'|'highland'|'farRoof';
 type Leg={to:Point;link?:Link};
 type Edge=Leg&{weight:number};
 type Crossing={a:Point;b:Point;kind:Link;reverse?:boolean;jumped?:number};
@@ -114,7 +114,8 @@ export class Course{
     const add=(p:Point,q:Point,kind:Link)=>{
       nodes.push(p,q);
       this.links.push({a:p,b:q,kind});
-      if(kind!=='highland')this.links.push({a:q,b:p,kind:kind==='tunnel'||kind==='farRoof'?kind:'drop'});
+      if(kind!=='highland')this.links.push({a:q,b:p,kind:kind==='tunnel'||kind==='farRoof'?kind:
+        kind==='steps'&&balanceInfantry(r.model_slot)?'stepsDown':'drop'});
     };
     for(const side of ['red','blue'] as const){
       const point=(p:Point)=>local(a,side,p);
@@ -353,7 +354,16 @@ export class Navigator{
         if(gap<span+Math.max(0,v*v-lead*lead)/6+.08)return {...motion,brake:true};
       }
     }
-    let speed=c.reverse?-.45:tunnel?.76:kind==='drop'?.54:.85;
+    let speed=c.reverse?-.45:tunnel?.76:(kind==='drop'||kind==='stepsDown')?.54:.85;
+    if(kind==='stepsDown'&&!c.reverse&&c.jumped===undefined&&along<.63){
+      if(!inBalanceStance(r))return {...motion,transform:false};
+      const v=r.vx*ux+r.vy*uy;
+      speed=Math.min(speed,1.55/r.speed_reference_mps!);
+      if(.63-along<=v*.30&&v>=.8&&error<.12&&r.grounded&&r.powered&&
+        (r.wheel_loads_n?.[0]??0)>0&&(r.wheel_loads_n?.[1]??0)>0){
+        motion.jump=.25;c.jumped=now;
+      }
+    }
     const high=kind==='highland'||kind==='farRoof';
     if(!c.reverse&&(kind==='steps'||kind==='road'||high)){
       if(balanceInfantry(r.model_slot)){

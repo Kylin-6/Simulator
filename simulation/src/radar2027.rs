@@ -268,6 +268,8 @@ impl Engine {
             .map(|(id, _)| id)
             .collect();
         json!({"online":s.online(),"sent_off":s.sent_off,"automatic":s.automatic,
+            "information_mhz":self.rules["radar_wave"]["information"]["center_mhz"],
+            "interference_mhz":self.rules["radar_wave"]["interference"]["centers_mhz"][(other.level-1) as usize],
             "level":s.level,"blocked":s.level<other.level,"token":s.online().then_some(&s.token),
             "tracks":tracks,"double":s.credits(),"used":s.used,"until":s.until,
             "seconds":s.exposed_ticks.min(2400) as f64*DT,

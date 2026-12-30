@@ -4,6 +4,7 @@ import {Patrol} from './patrol';
 import {Defense} from './defense';
 import {Navigator,course,dist,xy,local,zone,other,tunnelFit,rm26,type Point} from './routes';
 
+export type TeamOrder={job:string;points:Point[];focus:string|null;watch:Point|null;visible:string[]};
 type Station={team:TeamId;kind:'resource';units:number;pick_point:number[];pick_dir:number[]}
   |{team:TeamId;kind:'workbench';dock_point:Point};
 type PlayerField={field_geometry:{fixtures:Station[]}};
@@ -41,6 +42,8 @@ export class Mission{
   private grabbing=false;
   private load=0;
   private rackSince=0;
+  private firstDeparture?:number;
+  private outboundSeconds?:number;
   private rackRetry=0;
   private parking?:Point;
   private retry=0;
@@ -49,7 +52,7 @@ export class Mission{
   private retreat=0;
   private centering=false;
 
-  decide(f:Frame,r:Robot,resupply=false,runeGoal?:Point){
+  decide(f:Frame,r:Robot,resupply=false,runeGoal?:Point,order?:TeamOrder){
     const a=f.court,team=r.team,enemy=other(team),now=f.time;
     this.servicing=false;
     if(r.role==='sentry'&&r.commander_marker){
@@ -73,11 +76,11 @@ export class Mission{
     const tunnel=tunnelFit(f,r);
     const choose=(job:string,points:Point[])=>{
       if(this.nav.crossing&&this.goal)return this.goal;
-      if(job!==this.job||!this.goal){
+      if(job!==this.job||!this.goal||!points.some(p=>dist(local(a,team,p),this.goal!)<.01)){
         this.job=job;this.index=0;this.since=now;this.arrived=undefined;
         // A useful flank can be on this side of the next tunnel. Count the
         // route to each objective, including both transitions for every roof.
-        if(rm26(r)&&tunnel&&(job==='flank'||job==='relieve')){
+        if(rm26(r)&&tunnel&&(job==='flank'||job==='relieve'||job==='pin_low'||job==='pin_high'||job==='push')){
           const graph=course(f,r),start=xy(r),speed=r.speed_reference_mps!;
           let best=Infinity;
           points.forEach((p,i)=>{
@@ -92,7 +95,8 @@ export class Mission{
         }
       }else{
         if(dist(xy(r),this.goal)<.4)this.arrived??=now;
-        if(points.length>1&&(now-(this.arrived??now)>4.8||now-this.since>19)){
+        const occupying=['base','recover_post','relieve','capture','defend'].includes(job)&&this.arrived!==undefined;
+        if(points.length>1&&(occupying?now-this.arrived!>=5:now-(this.arrived??now)>4.8||now-this.since>19)){
           this.index=(this.index+1)%points.length;this.since=now;this.arrived=undefined;
         }
       }
@@ -100,12 +104,14 @@ export class Mission{
     };
     let goal:Point;
     if(r.weak||resupply)goal=choose('recover',guard?[[2.1,12.48]]:[[1.65,13.45]]);
-    else if((guard||r!==lead)&&(base.controller!==team||base.active.includes(enemy)))goal=choose('base',[[6.571,7.5],[4.15,6],[4.15,9]]);
+    else if(order&&(order.job==='base'||order.job==='open'))goal=choose(order.job,order.points);
+    else if(!order&&(guard||r!==lead)&&(base.controller!==team||base.active.includes(enemy)))goal=choose('base',[[3.85,7.5],[3.2,6.15],[3.2,8.85]]);
     else if(runeGoal){
       this.job='rune';
       this.goal=goal=runeGoal;
       if(dist(xy(r),goal)<=.30)this.nav=new Navigator();
     }
+    else if(order)goal=choose(order.job,order.points);
     else if(guard&&rm26(r)&&tunnel&&!contest&&covered&&attack.active.includes(team))
       goal=captured&&f.bases[enemy].armor_open?choose('siege',siege):choose('support',support);
     else if(guard)goal=choose('defend',home);
@@ -239,7 +245,26 @@ export class Mission{
       if(now<this.retreat)work=[work[0]+.16*fx,work[1]+.16*fy];
     }else{this.progress='';this.retreat=0;this.centering=false;}
     const unlock=f.rulebook_rules.assembly.unlock_times_s[level-1];
-    if(!active&&Math.max(unlock-now,core.repeat_cooldown_s)>3){
+    const remaining=Math.max(unlock-now,core.repeat_cooldown_s);
+    if(!active&&this.parking){
+      const atRack=dist(xy(r),this.parking)<1;
+      if(level===1&&this.outboundSeconds===undefined){
+        if(atRack)this.firstDeparture=now;
+        else if(dist(xy(r),work)<1&&this.firstDeparture!==undefined)this.outboundSeconds=now-this.firstDeparture;
+      }
+      if(level===3&&atRack&&remaining>(this.outboundSeconds??0)){
+        this.job='staging';
+        this.goal=this.parking;
+        return {...stop,heading:Math.atan2(rack.pick_dir[1],rack.pick_dir[0])};
+      }
+    }
+    // A loaded heavy already at the socket can wait on the plinth.
+    if(!active&&(level===2||level===3)&&remaining>3&&dist(xy(r),work)<.4){
+      this.job='staging';
+      this.goal=xy(r);
+      return {...stop,heading:r.heading};
+    }
+    if(!active&&level===1&&remaining>3){
       this.job='staging';
       this.goal=[work[0]+.85*fx,work[1]+.85*fy];
       if(dist(xy(r),this.goal)>.18)return travel(this.goal,.16);

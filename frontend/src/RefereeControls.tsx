@@ -15,6 +15,8 @@ const fields={
   hp:'当前血量',max_hp:'血量上限',level:'步兵等级',experience:'步兵经验',ammo:'剩余弹量',heat:'当前热量',
   max_heat:'热量上限',cooling_rate:'冷却速率',buffer_energy_j:'缓冲能量 (J)',weak:'虚弱',
   fpv_blocked_s:'操作界面遮挡 (秒)',power_cutoff_s:'底盘断电 (秒)',invulnerable_s:'无敌 (秒)',
+  air_emergency:'空中系统紧急情况',air_stop:'安全员紧急停桨',safety_red:'安全员红牌',air_intervention:'违规干预自动飞行',
+  core_rotation:'旋转科技核心不可操作结构',detected_42:'补录测速模块检测到的 42 mm 弹丸',
   yellow:'黄牌',red:'红牌罚下',yellow_both:'双方同时黄牌',forfeit:'本局判负',
   locator_offline:'定位模块离线',locator_online:'定位模块恢复',dart_offline:'飞镖离线',dart_red:'飞镖红牌',
   radar_red:'雷达红牌',radar_online:'雷达恢复',radar_offline:'雷达离线',
@@ -26,8 +28,8 @@ const leagueActions:Record<string,Key[]>={
 };
 const standardActions:Record<string,Key[]>={
   队伍:['set','delta','level_cap','energy_units_left','fortress_ammo'],
-  机器人:['hp','max_hp','level','experience','ammo','heat','max_heat','cooling_rate','buffer_energy_j','weak','fpv_blocked_s','power_cutoff_s','invulnerable_s'],
-  判罚与设备:['yellow','red','yellow_both','forfeit','locator_offline','locator_online','dart_offline','dart_red','radar_red','radar_online','radar_offline'],
+  机器人:['hp','max_hp','level','experience','ammo','heat','max_heat','cooling_rate','buffer_energy_j','weak','fpv_blocked_s','power_cutoff_s','invulnerable_s','main_offline','speed_offline','launcher_loss_percent'],
+  判罚与设备:['yellow','red','yellow_both','forfeit','locator_offline','locator_online','dart_offline','dart_red','radar_red','radar_online','radar_offline','air_emergency','air_stop','safety_red','air_intervention','core_rotation','detected_42'],
 };
 const names:Record<string,string>={...fields,resources:'金币',fortress_capacity:'堡垒容量',infantry:'步兵',robot:'机体',
   alive:'存活',power_limit:'功率上限',overheated:'过热',heat_permanent_lock:'永久热量锁定',
@@ -73,18 +75,19 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
   const [receipt,setReceipt]=useState(0);
   const side=live.teams[team],ruling=group==='判罚与设备',both=action==='yellow_both';
   const moduleKey=group==='设备状态'?action as keyof LeagueModules:null;
-  const byRobot=!!moduleKey||group==='机器人'||['yellow','red','locator_offline','locator_online'].includes(action);
+  const air=['air_emergency','air_stop','safety_red','air_intervention'].includes(action);
+  const byRobot=air||action==='detected_42'||!!moduleKey||group==='机器人'||['yellow','red','locator_offline','locator_online'].includes(action);
   const infantry=action==='level'||action==='experience';
-  const units=live.robots.filter(r=>r.team===team&&(action!=='launcher_loss_percent'||r.role==='heavy')&&(!infantry||r.role==='infantry')&&
+  const units=live.robots.filter(r=>r.team===team&&(!['launcher_loss_percent','detected_42'].includes(action)||r.role==='heavy')&&(!infantry||r.role==='infantry')&&
     (!r.red_card||action==='locator_online'||action==='locator_offline')&&
-    (r.role!=='aerial'||action==='red'||action==='yellow'));
+    (air?r.role==='aerial':r.role!=='aerial'||action==='red'||action==='yellow'));
   const robot=target?units.find(r=>r.id===target):units[0];
   function changeValue(v:string){
     if(byRobot&&robot)setTarget(robot.id);
     setAmount(v);
   }
   const confirmed=live.log.find(item=>item.index===receipt&&item.tick!==null);
-  const coins=action==='set'||action==='delta',flag=action==='weak'||!!moduleKey&&moduleKey!=='launcher_loss_percent'&&moduleKey!=='armor_offline';
+  const coins=action==='set'||action==='delta',flag=action==='weak'||action==='main_offline'||action==='speed_offline'||!!moduleKey&&moduleKey!=='launcher_loss_percent'&&moduleKey!=='armor_offline';
   let min=0,max=65535,value:number|boolean=0;
   switch(action){
     case 'delta': min=-Math.floor(side.resources); max=Math.floor(65535-side.resources);value=side.resources;break;
@@ -94,6 +97,9 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
     case 'fortress_ammo': max=side.fortress_capacity;value=side.fortress_ammo;break;
   }
   if(robot)switch(action){
+    case 'main_offline':value=robot.offline_at!=null;break;
+    case 'speed_offline':value=!!robot.speed_offline;break;
+    case 'launcher_loss_percent':max=100;value=robot.launcher_loss_percent??0;break;
     case 'fpv_blocked_s': max=420;value=secondsLeft(robot.fpv_blocked_until,live.time);break;
     case 'power_cutoff_s': max=420;value=secondsLeft(robot?.power_cutoff_until,live.time);break;
     case 'invulnerable_s': max=420;value=secondsLeft(robot?.invulnerable_until,live.time);break;
@@ -113,7 +119,8 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
   const needAlive=byRobot&&robot&&!robot.alive&&['weak','heat','buffer_energy_j','invulnerable_s'].includes(action);
   const locked=!!moduleKey&&!robot?.rmul?.modules||offline||!live.running||sending||waiting||needAlive||(byRobot&&!robot);
   const number=Number(amount);
-  const valid=ruling||!!amount&&Number.isInteger(number)&&min<=number&&number<=max&&(action!=='delta'||number!==0);
+  const fraction=!league&&action==='launcher_loss_percent';
+  const valid=ruling||!!amount&&(fraction?Number.isFinite(number):Number.isInteger(number))&&min<=number&&number<=max&&(action!=='delta'||number!==0);
   async function submit(e:FormEvent){
     e.preventDefault();
     if(locked||!valid||(byRobot&&!robot))return;
@@ -124,7 +131,7 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
     else if(coins)command[action]=number;
     else if(!ruling)command.values={[action]:flag?amount==='1':number};
     if(reason.trim())command.reason=reason.trim();
-    if((ruling||action==='hp'&&number===0)&&!window.confirm('确认执行「'+fields[action]+(ruling?'':'清零')+'」？\n'+
+    if(action!=='air_stop'&&(ruling||action==='hp'&&number===0)&&!window.confirm('确认执行「'+fields[action]+(ruling?'':'清零')+'」？\n'+
       (byRobot&&robot?unitName(robot):both?'双方':teamTitle(team))))return;
     setSending(true);setError('');
     try{
@@ -154,12 +161,15 @@ export function RefereeControls({live,grant,offline,refresh,revoke,roomSequence}
       {!ruling&&(!byRobot||robot)&&<label>{action==='delta'?'变化量，扣减填负数':'目标值'} · 当前 {format(value)}
         {flag?<select value={amount} onChange={e=>changeValue(e.target.value)}>
           <option value="">请选择</option><option value="1">开启</option><option value="0">关闭</option>
-        </select>:<input type="number" min={min} max={max} required step={1} placeholder={min+' 至 '+max}
+        </select>:<input type="number" min={min} max={max} required step={fraction?'any':1} placeholder={min+' 至 '+max}
           value={amount} onChange={e=>changeValue(e.target.value)}/>}</label>}
       <label>原因（选填）<input maxLength={128} value={reason} onChange={e=>setReason(e.target.value)}/></label>
       <button className="main-action" disabled={locked||!valid}>{sending?'正在提交':ruling?'提交判定':'提交调值'}</button>
     </div>
     <small>{!live.running?'正式开赛后可操作':waiting?'已入队，正在等待引擎回报':needAlive?'此项需先恢复机器人血量':
+      air&&robot?.emergency_until!=null?'紧急停桨剩余 '+secondsLeft(robot.emergency_until,live.time)+' 秒':
+      action==='air_stop'?'非紧急停桨将对空中系统出示红牌':action==='air_emergency'?'触发后须在 5 秒内停桨':
+      action==='detected_42'?'仅用于记录异常发弹，正常射击自动计数':
       action==='hp'?'血量清零将击毁，正值可复活未被罚下的地面机器人':action==='delta'?'增减量须非零，余额保持在 0 至 65535':
       action==='level_cap'?'降低等级上限会同步限制本队步兵的等级与经验':'提交后请核对裁判记录中的引擎回报'}</small>
     {error&&<strong role="alert">{error}</strong>}

@@ -29,6 +29,8 @@ fn merge(a: &mut V, b: V) {
 pub(super) struct Heavy {
     nav: Nav,
     clear_base: bool,
+    first_departure: Option<f64>,
+    outbound_seconds: Option<f64>,
     clear_plinth: bool,
     single_exit_until: Option<f64>,
     tried: bool,
@@ -47,7 +49,7 @@ pub(super) struct Heavy {
     centering: bool,
     defense: Defense,
     heal: bool,
-    task: usize,
+    task: &'static str,
     index: usize,
     arrived: Option<f64>,
     started: f64,
@@ -75,6 +77,7 @@ struct View<'a> {
     count: usize,
     field: Option<&'a mut Field>,
     approach: &'a mut Field,
+    order: &'a rmuc_sim::uc_command::Order,
     state: &'a mut Heavy,
 }
 impl Heavy {
@@ -87,6 +90,7 @@ impl Heavy {
         rules: &V,
         field: Option<&mut Field>,
         approach: &mut Field,
+        order: &rmuc_sim::uc_command::Order,
     ) -> V {
         let team = o["team"].as_str().unwrap();
         let t = n(&o["time"]);
@@ -127,12 +131,14 @@ impl Heavy {
             center: zone(a, &format!("{team}_assembly")),
             done: list(&eco["completed_difficulties"]),
             count: n(&r["carried_units"]) as usize
-                + list(&r["dual_cargo"]["hands"])
-                    .iter()
-                    .filter(|v| !v.is_null())
-                    .count(),
+                + if r["dual_cargo"].is_null() {
+                    usize::from(r["unit_pickup"]["stage"] == "carrying" && !yes(&r["unit_pickup"]["from_bay"]))
+                } else {
+                    list(&r["dual_cargo"]["hands"]).iter().filter(|v| !v.is_null()).count()
+                },
             field,
             approach,
+            order,
             state: self,
         };
         merge(&mut out, v.task());
@@ -369,9 +375,26 @@ impl View<'_> {
             level
         };
         let unlock = n(&self.unlocks[level as usize - 1]);
-        // Don't park on the socket for the rest of the minute. Stay clear
-        // of the moving core until the final approach, with the next unit.
-        if (unlock - t).max(n(&c["repeat_cooldown_s"])) > 3. {
+        // Measure the first loaded trip only up to the final approach.
+        // Alignment, manipulation and time waiting for the core are not travel.
+        let at_rack = dist(p, rack) < 1.;
+        if level == 1 && self.state.outbound_seconds.is_none() {
+            if at_rack {
+                self.state.first_departure = Some(t);
+            } else if dist(p, work) < 1. {
+                self.state.outbound_seconds = self.state.first_departure.map(|start| t - start);
+            }
+        }
+        let remaining = (unlock - t).max(n(&c["repeat_cooldown_s"]));
+        if level == 3 && at_rack && remaining > self.state.outbound_seconds.unwrap_or(0.) {
+            return brake(angle(dir));
+        }
+        // The old staging point is down the bevel. Stay on the plinth
+        // with the next unit and let the arm retract without backing off.
+        if matches!(level, 2 | 3) && remaining > 3. && dist(p, work) < 0.4 {
+            return brake(n(&r["heading"]));
+        }
+        if !matches!(level, 2 | 3) && remaining > 3. {
             let wait = plus(work, 0.85, self.x);
             if dist(p, wait) > 0.18 {
                 return self.approach_core(wait, h);
@@ -769,15 +792,8 @@ impl View<'_> {
             out["buy_ammo"] = json!({"amount":p["remote_batch"],"remote":true});
         }
     }
-    fn post(&mut self, vulnerable: bool) -> P {
-        let (task, points): (usize, &[P]) =
-            if self.o["positions"][format!("{}_outpost", self.team)]["controller"] != self.team {
-                (1, &[[12., 9.6], [10.8, 6.3]])
-            } else if vulnerable {
-                (2, &[[16., 5.2], [17.1, 8.8], [15.4, 10.]])
-            } else {
-                (3, &[[14.9, 5.], [12.3, 4.8], [15.4, 10.]])
-            };
+    fn post(&mut self) -> P {
+        let (task,points)=(self.order.job,self.order.points);
         let s = &mut self.state;
         if s.task != task {
             s.task = task;
@@ -813,7 +829,7 @@ impl View<'_> {
             && n(&self.o["bases"][self.other]["hp"]) > 0.;
         let refill = needs && !here && (d <= 12. || r["ammo"] == 0)
             && n(&r["ammo"]) < 3. && out.get("buy_ammo").is_none();
-        let goal = if refill { shop } else { self.post(vulnerable) };
+        let goal = if refill { shop } else { self.post() };
         merge(&mut out, self.drive(goal, if refill { 0.3 } else { 0.5 }));
         weapon::heavy(
             self.o,
@@ -821,6 +837,7 @@ impl View<'_> {
             self.model["muzzle_speed_mps"].as_f64().unwrap_or(15.6),
             self.other,
             vulnerable,
+            self.order.focus.as_deref(),
             &mut out,
         );
         if refill || yes(&out["_busy"]) {
@@ -835,5 +852,48 @@ impl View<'_> {
             }
         }
         out
+    }
+}
+
+#[test]
+fn third_load_leaves_the_rack_on_the_measured_schedule() {
+    let config = rmuc_sim::config();
+    let rules = &config.rulebook_2027;
+    let unlock = n(&rules["assembly"]["unlock_times_s"][2]);
+    let model = &config.robot_designs["2711"];
+    let engine = rmuc_sim::Engine::new_with_terrain(42, 420., "rmuc2027", None, None, true).unwrap();
+    let a = json!(engine.court);
+    for team in ["red", "blue"] {
+        let rack = list(&a["field_geometry"]["fixtures"]).iter()
+            .find(|f| f["team"] == team && f["kind"] == "resource").unwrap();
+        let home = plus(point(&rack["pick_point"]), -0.6, point(&rack["pick_dir"]));
+        let center = zone(&a, &format!("{team}_assembly"));
+        let mut ai = Heavy::default();
+        let mut r = json!({"team":team,"slot":1,"model_slot":2711,"role":"heavy","arm_count":1,
+            "alive":true,"carried_units":2,"speed_reference_mps":model["speed_reference_mps"]});
+        let mut field = Field::approach(&a, &r);
+        let mut o = json!({"team":team,"teams":{(team):{"completed_difficulties":[],"energy_units_left":3}},
+            "assemblies":{(team):{"stage":"idle","repeat_cooldown_s":0.}}});
+        let mut step = |t:f64, p:P, level:u32, hand:bool| {
+            o["time"] = json!(t);
+            o["teams"][team]["completed_difficulties"] = json!((1..level).collect::<Vec<_>>());
+            r["carried_units"] = json!(if hand { 0 } else if level == 1 { 2 } else { 1 });
+            r["unit_pickup"] = if hand { json!({"stage":"carrying","from_bay":false}) } else { V::Null };
+            r["x"] = json!(p[0]);
+            r["y"] = json!(p[1]);
+            ai.decide(&r, &o, &a, model, rules, None, &mut field,
+                &rmuc_sim::uc_command::Order{job:"support",points:&[[14.9,5.]],focus:None,watch:None,visible:vec![]})
+        };
+        step(15., home, 1, false);
+        step(25., center, 1, false);
+        for hand in [false, true] {
+            let hold = step(35., center, 2, hand);
+            assert_eq!(point(&hold["move"]), [0., 0.]);
+            assert_eq!(hold["brake"], true);
+        }
+        assert_eq!(point(&step(unlock - 11., home, 3, false)["move"]), [0.,0.]);
+        assert!(len(point(&step(unlock - 10., home, 3, false)["move"])) > 0.);
+        assert!(step(unlock - 1., center, 3, false).get("assembly").is_none());
+        assert_eq!(step(unlock, center, 3, false)["assembly"], 3);
     }
 }

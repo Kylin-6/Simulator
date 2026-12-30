@@ -36,8 +36,6 @@ function batch(name:string,parts:Part[],material:THREE.Material){
 function buildModel(carbon:THREE.Material){
   const model=new THREE.Group();
   model.name='GuidedDart';
-  // Match DartRound1's lip-to-tail extent in both the rack and flight.
-  model.scale.setScalar(.2374052/244);
   // Recessed glass, pale bezel, luminous transponder and dark retaining band.
   const frame=[
     collar(8.1,8.1,-3,1.5,0x07101f),collar(5.6,5.6,-2,1,0x163552),
@@ -106,6 +104,23 @@ function buildModel(carbon:THREE.Material){
     vane.rotation.y=(2*i+1)*Math.PI/4;
     model.add(vane);
   }
+  // All four wings and hinges are rigid in flight. Bake their local transforms
+  // once per shared template. Keep the separate surfaces for transparent
+  // impacts, where Three must sort them individually against the camera.
+  const paintParts:Part[]=[],carbonParts:Part[]=[];
+  for(const child of model.children){
+    child.updateMatrixWorld(true);
+    child.traverse(part=>{
+      if(part instanceof THREE.Mesh){
+        const group=part.material===carbon?carbonParts:paintParts;
+        group.push(part.geometry.clone().applyMatrix4(part.matrixWorld));
+      }
+    });
+    child.visible=false;
+  }
+  model.add(batch('GuidedPaintBatch',paintParts,finish),batch('GuidedCarbonBatch',carbonParts,carbon));
+  // Match DartRound1's lip-to-tail extent in both the rack and flight.
+  model.scale.setScalar(.2374052/244);
   return {model,shell};
 }
 

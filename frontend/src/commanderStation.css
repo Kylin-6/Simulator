@@ -72,6 +72,8 @@
 .command-drawer button[aria-pressed=true]{opacity:1;background:#a3ff7614;color:var(--signal)}
 .command-drawer :is(button.is-current,button:hover:enabled,button:focus-visible){background:#ffffff15;border-color:#b4ff8099;color:white;outline:none}
 .command-drawer button.is-current{box-shadow:inset 3px 0 var(--signal)}
+.command-tactics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.command-tactics button{justify-content:center;border-color:var(--line);padding:9px 0}
 .command-fleet{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .command-fleet button{position:relative;flex-direction:column;justify-content:center;gap:5px;border-color:var(--line);background:#ffffff06;padding:12px 0 8px}
 .command-fleet kbd{position:absolute;top:4px;right:4px;border:none;background:none;opacity:.7;min-width:13px;font-size:10px}

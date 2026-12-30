@@ -144,7 +144,7 @@ function foldLabel(robot:Robot){
   return '折展';
 }
 
-type ControlProps={league?:boolean;boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean;choosingPosture:boolean};
+type ControlProps={driveOnly?:boolean;league?:boolean;boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean;choosingPosture:boolean};
 export function TouchControls({robot,...props}:ControlProps){
   // The driver callbacks are read through the live pilot ref. Changing pose,
   // heat and HP must not rebuild the stick, icons and pointer handlers.
@@ -152,31 +152,32 @@ export function TouchControls({robot,...props}:ControlProps){
     dualLauncher={!!robot.dual_launcher} dualCargo={!!robot.dual_cargo} launcher={robot.launcher}
     fold={directFold(robot)?foldLabel(robot):null} rune={runeOperator(robot)}/>;
 }
-const TouchPad=memo(function TouchPad({league,boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,choosingPosture,
+const TouchPad=memo(function TouchPad({driveOnly,league,boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,choosingPosture,
   balance,role,dualLauncher,dualCargo,launcher,fold,rune}:Omit<ControlProps,'robot'>&{
     balance:boolean;role:Robot['role'];dualLauncher:boolean;dualCargo:boolean;
     launcher:Robot['launcher'];fold:string|null;rune:boolean
   }){
   const [extra,setExtra]=useState(false);
   const heavy=role==='heavy',infantry=role==='infantry',sentry=role==='sentry';
-  return <div className="touch-controls touch-drive" data-posture-open={choosingPosture} onContextMenu={e=>e.preventDefault()}>
-    {!dead&&<LookPad look={(x,y)=>pilot.current?.look(x,y)}/>}
-    <div className="touch-top">
+  return <div className="touch-controls touch-drive" data-posture-open={choosingPosture} data-drive-only={driveOnly} onContextMenu={e=>e.preventDefault()}>
+    {!dead&&!driveOnly&&<LookPad look={(x,y)=>pilot.current?.look(x,y)}/>}
+    {!driveOnly&&<div className="touch-top">
       {!preparing&&<Hold label="战况" code="Tab"/>}
       <Hold label="暂停" code="KeyP"><Pause size={18}/></Hold>
-    </div>
+    </div>}
     {!dead&&<>
       <Stick move={(x,y)=>pilot.current?.move(x,y)}/>
       <div className="touch-motion">
         <Hold label="加速" className="touch-boost" pressed={boostOn} tap={()=>pilot.current?.toggleBoost()}>
           加速<b>{boostOn?'开':'关'}</b>
         </Hold>
+        {driveOnly&&<Hold label="自旋" code="ShiftLeft"/>}
         {climb&&<Hold label="登阶" code="KeyX"/>}
-        {!preparing&&dualLauncher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE"/>}
+        {!driveOnly&&!preparing&&dualLauncher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE"/>}
         {legs&&<Hold label="跳跃" code="Space"/>}
         {balance&&<Hold label="大跳" code="KeyZ"/>}
       </div>
-      {!preparing&&<>
+      {!driveOnly&&!preparing&&<>
         <div className="touch-fire">
           <Hold className="touch-assist" label="自瞄" pressed={assistOn} tap={()=>pilot.current?.toggleAssist()}>
             <Focus size={19}/><span>自瞄</span><b>{assistOn?'开':'关'}</b>
@@ -212,9 +213,9 @@ const TouchPad=memo(function TouchPad({league,boostOn,assistOn,standing,pilot,le
   </div>;
 });
 
-export function TouchHelp({air,heavy,league,sentry}:{air:boolean;heavy:boolean;league?:boolean;sentry?:boolean}){
+export function TouchHelp({air,mast,heavy,league,sentry}:{air:boolean;mast?:boolean;heavy:boolean;league?:boolean;sentry?:boolean}){
   return <div className="touch-help">
-    {air?<><p>滑动转动云台，点「换侧」切换画面。</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。点「飞镖架近景」查看落镖和发射，点「返回原视角」退出。</p></>:
+    {air?<><p>{mast?'滑动可让云台水平旋转 360°，点「四分屏」查看无人机图传。':'滑动转动云台，点「换侧」切换画面。'}</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。点「飞镖架近景」查看落镖和发射，点「返回原视角」退出。</p></>:
       <><p>左手推摇杆移动，松手制动。右手滑动转向，按住「开火」也能拖动瞄准。</p><p>点「自瞄」进入待命，再点关闭。按住「开火」才追踪，松开后自由瞄准。「加速」也可点按切换。右侧切换姿态、加速和跳跃，左侧查看战况、购弹和补给。</p></>}
     {sentry&&!league&&<p>按住「姿态」，滑向普通或强化姿态，松手确认。滑回轮盘中心松手取消。</p>}
     {heavy&&league&&<p>停在工作台前，按住「安装」，购弹后发射一枚 42 mm 弹丸完成定装。在工作台点「更多」里的「拆除」可拆下发射机构。</p>}

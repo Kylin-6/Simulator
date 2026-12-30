@@ -5,7 +5,7 @@ import type {MatchEvent,Robot} from './types';
 const machines:Partial<Record<number,InterfaceCue>>={
   2711:'tool',2712:'twin',305:'balance',2733:'slide',2734:'njust',2735:'origin',2771:'linkage',2773:'dualYaw',2774:'tdt',
   2736:'taurus',2737:'rail',2738:'swing',2775:'taurusGuard',2776:'chaserGuard',
-  2761:'quadBay',2762:'armoredBay',2763:'tripleBay'
+  2761:'quadBay',2764:'as4'
 };
 export const modelSound=(model:number):InterfaceCue=>machines[model]??'select';
 
@@ -68,8 +68,7 @@ const shapes={
   taurusGuard:({tap,motor})=>{motor(0,145,279,650,.29);motor(64,113,952,447,.26);tap(162,329,.77,89);},
   chaserGuard:({tap,air,motor})=>{air(0,72,.34);motor(31,136,892,348,.28);tap(116,530,.71,64);tap(162,268,.78,111);},
   quadBay:tools=>bay(tools,4,850),
-  tripleBay:tools=>bay(tools,3,660),
-  armoredBay:tools=>bay(tools,2,466),
+  as4:tools=>{bay(tools,4,660);tools.tap(205,1040,.5,53);},
   jump:({tap,motor,air})=>{tap(0,157,.87,115);motor(0,112,187,730,.29);air(12,169,.64,1850);},
   step:({tap,air})=>{air(0,74,.41,1200);tap(31,251,.73,77);},
   paw:({tap,air})=>{tap(0,295,.72,76);tap(52,219,.78,78);air(17,87,.42,1400);},

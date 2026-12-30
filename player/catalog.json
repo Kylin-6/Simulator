@@ -3,8 +3,8 @@
     "lan": false,
     "local_hosting": false,
     "local_discovery": false,
-    "version": "0.8.12",
-    "rules": "rmuc-2027-v1.0.0-soul-v1",
+    "version": "0.9.0",
+    "rules": "rmuc-2027-v1.1.0-soul-v1",
     "season": "2027",
     "roster": [
       1,
@@ -17,7 +17,7 @@
     "seasons": {
       "2027": {
         "label": "RMUC 2027",
-        "rules_profile": "rmuc-2027-v1.0.0-soul-v1",
+        "rules_profile": "rmuc-2027-v1.1.0-soul-v1",
         "map": "rmuc2027",
         "slots": [
           1,
@@ -38,7 +38,7 @@
           "1": 2711,
           "3": 2733,
           "4": 305,
-          "6": 2762,
+          "6": 2761,
           "7": 2771
         },
         "legal_models": [
@@ -52,8 +52,7 @@
           2737,
           2738,
           2761,
-          2762,
-          2763,
+          2764,
           2771,
           2773,
           2774,
@@ -164,7 +163,7 @@
         ],
         "wheelbase_m": 0,
         "track_m": 0.5,
-        "wheel_radius_m": 0.1,
+        "wheel_radius_m": 0.06,
         "wheel_width_m": 0.05,
         "chassis_type": "wheel_legged",
         "speed_reference_mps": 4.4,
@@ -600,7 +599,7 @@
         ],
         "launcher_module_voltage_v": 24,
         "launcher_capacitance_mf": 40,
-        "launcher_install_s": 6.0,
+        "launcher_install_s": 9.0,
         "muzzle_speed_mps": 15.6,
         "carried_units_max": 2,
         "referee_modules": [
@@ -1015,7 +1014,7 @@
         ],
         "launcher_module_voltage_v": 24,
         "launcher_capacitance_mf": 40,
-        "launcher_install_s": 6.0,
+        "launcher_install_s": 9.0,
         "muzzle_speed_mps": 15.6,
         "carried_units_max": 2,
         "referee_modules": [
@@ -1887,17 +1886,17 @@
           }
         }
       },
-      "2762": {
-        "slot": 2762,
+      "2764": {
+        "slot": 2764,
         "role": "aerial",
-        "name": "南方科技大学ARTINX 27 双机机库",
-        "focus": "双机机库，加固护罩，续航短",
-        "name_en": "AS-2 Twin Heavy-guard Hangar",
-        "focus_en": "Two compact reinforced drones survive more strikes",
+        "name": "ARTINX 云隼 AS-4 四机机库",
+        "focus": "对向展舱，四机同步弹射，独立回收充电",
+        "name_en": "Yunsun AS-4 Spring Launch Hangar",
+        "focus_en": "Four synchronized launch rails and individual recovery",
         "season": "2027",
         "revision": "construction-2027-v1",
-        "asset": "/assets/robot-2762-spec2027.glb",
-        "bare_mass_kg": 2.84,
+        "asset": "/assets/robot-2764-spec2027.glb",
+        "bare_mass_kg": 3.08,
         "referee_mass_kg": 0.55,
         "battery_wh": 120,
         "voltage_v": 24,
@@ -1907,9 +1906,9 @@
           0.2
         ],
         "extended_m": [
-          0.58,
+          0.6,
           0.3,
-          0.38
+          0.4
         ],
         "chassis_size_m": [
           0.3,
@@ -1927,7 +1926,7 @@
         "wheel_radius_m": 0,
         "wheel_width_m": 0,
         "chassis_type": "hangar",
-        "speed_reference_mps": 4.6,
+        "speed_reference_mps": 6.0,
         "tire_friction": 0,
         "lateral_friction_ratio": 0,
         "drive_efficiency": 0,
@@ -1978,7 +1977,7 @@
         "transform_allowed": false,
         "arm_count": 0,
         "rotor_count": 4,
-        "drone_count": 2,
+        "drone_count": 4,
         "hangar_capacity": 4,
         "referee_modules": [
           "main_controller",
@@ -1986,203 +1985,28 @@
           "video_transmitter"
         ],
         "drone": {
-          "mass_kg": 0.205,
-          "size_m": 0.095,
-          "size_limit_m": 0.096,
-          "battery_wh": 3.9,
-          "voltage_v": 11.1,
-          "rotor_count": 4,
-          "rotor_radius_m": 0.02,
-          "guard_hole_m": 0.012,
-          "guard": "enclosed above, below and around every rotor",
-          "thrust_max_n": 4.6,
-          "speed_reference_mps": 4.6,
-          "climb_mps": 2.0,
-          "tilt_limit_rad": 0.6,
-          "impact_integrity": 6,
-          "radius_m": 0.0475,
-          "nav_light": "7 x XL-3528SURUBC, 22 mm circle, top centre",
-          "emergency_stop_rc": true,
-          "hover_efficiency": 0.48,
-          "avionics_w": 2.0
-        },
-        "source_status": "chosen hangar and micro-drone parameters; impact thresholds are simulation assumptions (manual: TBD)",
-        "mass_kg": 3.39,
-        "capabilities": {
-          "deployment": false,
-          "transformation": false,
-          "jump": false,
-          "self_righting": false,
-          "tunnel": false,
-          "arms": 0,
-          "drive": "hangar",
-          "launcher": "none",
-          "drones": 2,
-          "step_climb_m": 0
-        },
-        "seasons": {
-          "2026": {
-            "legal": false,
-            "role": "aerial",
-            "issues": [
-              {
-                "code": "launcher",
-                "zh": "2026空中机器人须搭载17mm发射机构",
-                "en": "A 2026 aerial robot needs a 17 mm launcher"
-              },
-              {
-                "code": "aerial",
-                "zh": "缺少2026要求的保护杆与1.5m以上航行灯",
-                "en": "Missing the 2026 safety mast and 1.5 m navigation lights"
-              }
-            ]
-          },
-          "2027": {
-            "legal": true,
-            "role": "aerial",
-            "issues": []
-          }
-        },
-        "initial_stats": {
-          "hp": 0,
-          "power_w": 0,
-          "max_heat": 0,
-          "cooling": 0,
-          "damage": 200,
-          "ammo": 0
-        },
-        "initial_stats_by_season": {
-          "2027": {
-            "hp": 0,
-            "power_w": 0,
-            "max_heat": 0,
-            "cooling": 0,
-            "damage": 200,
-            "ammo": 0
-          }
-        }
-      },
-      "2763": {
-        "slot": 2763,
-        "role": "aerial",
-        "name": "南方科技大学ARTINX 27 三机机库",
-        "focus": "三机机库，兼顾速度与耐撞性",
-        "name_en": "AS-3 Balanced Three-drone Hangar",
-        "focus_en": "Three mid-size drones balance speed and robustness",
-        "season": "2027",
-        "revision": "construction-2027-v1",
-        "asset": "/assets/robot-2763-spec2027.glb",
-        "bare_mass_kg": 2.96,
-        "referee_mass_kg": 0.55,
-        "battery_wh": 120,
-        "voltage_v": 24,
-        "stowed_m": [
-          0.3,
-          0.3,
-          0.2
-        ],
-        "extended_m": [
-          0.58,
-          0.3,
-          0.38
-        ],
-        "chassis_size_m": [
-          0.3,
-          0.3,
-          0.2
-        ],
-        "ground_clearance_m": 0,
-        "com_m": [
-          0,
-          0,
-          0.08
-        ],
-        "wheelbase_m": 0,
-        "track_m": 0,
-        "wheel_radius_m": 0,
-        "wheel_width_m": 0,
-        "chassis_type": "hangar",
-        "speed_reference_mps": 5.3,
-        "tire_friction": 0,
-        "lateral_friction_ratio": 0,
-        "drive_efficiency": 0,
-        "rolling_resistance": 0,
-        "drag_area_m2": 0,
-        "motor_force_max_n": 0,
-        "brake_force_max_n": 0,
-        "yaw_torque_max_nm": 0,
-        "velocity_gain_per_s": 0,
-        "yaw_gain_per_s": 0,
-        "suspension_rest_m": 0,
-        "suspension_travel_m": 0,
-        "suspension_static_compression_m": 0.018,
-        "suspension_stiffness_npm": 0,
-        "suspension_damping_nspm": 0,
-        "inertia_kgm2": [
-          0.02,
-          0.02,
-          0.02
-        ],
-        "supercap_nominal_j": 0,
-        "supercap_max_current_a": 0,
-        "charge_receiver": false,
-        "hero_profile": "ranged",
-        "chassis_profile": "hp",
-        "weapon_profile": "cooling",
-        "armor_count": 0,
-        "armor_width_m": 0,
-        "armor_height_m": 0,
-        "armor_center_z_m": 0,
-        "armor_inset_m": 0,
-        "armor_normal_to_up_deg": 75,
-        "armor_mount_offset_m": 0,
-        "armor_hit_face_offset_m": 0,
-        "turret_yaw_rate_rad_s": 0,
-        "turret_pitch_rate_rad_s": 0,
-        "pitch_limits_rad": [
-          0,
-          0
-        ],
-        "muzzle_z_m": 0.12,
-        "muzzle_reach_m": 0,
-        "trigger_interval_s": 0,
-        "finish_gloss_gs": 20,
-        "contact_restitution": 0.1,
-        "launcher": "none",
-        "deploy_allowed": false,
-        "transform_allowed": false,
-        "arm_count": 0,
-        "rotor_count": 4,
-        "drone_count": 3,
-        "hangar_capacity": 4,
-        "referee_modules": [
-          "main_controller",
-          "power_management",
-          "video_transmitter"
-        ],
-        "drone": {
-          "mass_kg": 0.175,
-          "size_m": 0.12,
-          "size_limit_m": 0.12,
-          "battery_wh": 3.9,
+          "mass_kg": 0.145,
+          "size_m": 0.141,
+          "size_limit_m": 0.141,
+          "battery_wh": 3.8,
           "voltage_v": 7.4,
           "rotor_count": 4,
-          "rotor_radius_m": 0.024,
+          "rotor_radius_m": 0.028,
           "guard_hole_m": 0.012,
           "guard": "enclosed above, below and around every rotor",
-          "thrust_max_n": 3.9,
-          "speed_reference_mps": 5.3,
+          "thrust_max_n": 3.3,
+          "speed_reference_mps": 6.0,
           "climb_mps": 2.0,
           "tilt_limit_rad": 0.6,
-          "impact_integrity": 4,
-          "radius_m": 0.06,
+          "impact_integrity": 3,
+          "radius_m": 0.0705,
           "nav_light": "7 x XL-3528SURUBC, 22 mm circle, top centre",
           "emergency_stop_rc": true,
           "hover_efficiency": 0.48,
           "avionics_w": 2.0
         },
         "source_status": "chosen hangar and micro-drone parameters; impact thresholds are simulation assumptions (manual: TBD)",
-        "mass_kg": 3.51,
+        "mass_kg": 3.63,
         "capabilities": {
           "deployment": false,
           "transformation": false,
@@ -2192,7 +2016,7 @@
           "arms": 0,
           "drive": "hangar",
           "launcher": "none",
-          "drones": 3,
+          "drones": 4,
           "step_climb_m": 0
         },
         "seasons": {
@@ -2242,7 +2066,7 @@
         "role": "infantry",
         "friction_wheels": 2,
         "name": "南京理工主动悬挂步兵",
-        "focus": "四角平行臂主动悬挂，轮组外展与瞄具侧收联动",
+        "focus": "省赛丝杆舵轮、分区赛直驱全向轮、国赛无悬挂全向轮，MG4010 平行四连杆云台",
         "revision": "construction-2027-v1",
         "asset": "/assets/rm27/NJUST.glb",
         "bare_mass_kg": 21.1,
@@ -2253,12 +2077,12 @@
         "stowed_m": [
           0.519902,
           0.519902,
-          0.360198
+          0.30583
         ],
         "extended_m": [
           0.588892,
           0.588892,
-          0.360198
+          0.30583
         ],
         "chassis_size_m": [
           0.382,
@@ -2314,22 +2138,22 @@
         "turret_yaw_rate_rad_s": 5.5,
         "turret_pitch_rate_rad_s": 2.5,
         "pitch_limits_rad": [
-          -0.20943951023931956,
-          0.4188790204786391
+          -0.1658062789394613,
+          0.6108652381980153
         ],
-        "muzzle_z_m": 0.282,
-        "muzzle_reach_m": 0.1355,
+        "muzzle_z_m": 0.27533,
+        "muzzle_reach_m": 0.20383,
         "trigger_interval_s": 0.05,
         "finish_gloss_gs": 20,
         "contact_restitution": 0.08,
-        "source_status": "Video-fitted simulation geometry. Existing 2733 omni drive and 2027 infantry profile. No physical inspection or manufacturer performance data.",
+        "source_status": "Alliance RM26 national assembly with two selectable tournament appearances. Shared 2027 game hardware profile. See scripts/rm26/README.md.",
         "coast_friction": 0.22,
         "transform_allowed": true,
-        "folded_muzzle_z_m": 0.212,
-        "folded_height_m": 0.249193,
+        "folded_muzzle_z_m": 0.20533,
+        "folded_height_m": 0.23583,
         "transform_time_s": 0.75,
         "name_en": "NJUST Active Suspension Infantry",
-        "focus_en": "Omni wheels, active suspension and folding sight",
+        "focus_en": "Omni wheels, active suspension and side-mounted video transmitter",
         "arm_count": 0,
         "rotor_count": 0,
         "capabilities": {
@@ -2405,7 +2229,7 @@
         "role": "infantry",
         "friction_wheels": 2,
         "name": "华农 Taurus 过洞步兵",
-        "focus": "单大 Yaw，俯仰支架前置，云台向后收进两侧背舱之间",
+        "focus": "单大 Yaw，同轴下支点，电脑仓随大俯仰折叠",
         "revision": "construction-2027-v1",
         "asset": "/assets/rm27/Taurus3.glb",
         "bare_mass_kg": 21.1,
@@ -2414,28 +2238,28 @@
         "battery_wh": 260,
         "voltage_v": 24,
         "stowed_m": [
-          0.59399933,
-          0.58599933,
-          0.332
+          0.58579001,
+          0.59453905,
+          0.36798
         ],
         "extended_m": [
-          0.59399933,
-          0.58599933,
-          0.332
+          0.58579001,
+          0.59453905,
+          0.36798
         ],
         "chassis_size_m": [
           0.343,
           0.346,
           0.09
         ],
-        "ground_clearance_m": 0.066,
+        "ground_clearance_m": 0.0195,
         "com_m": [
           0,
           0,
           0.13
         ],
-        "wheelbase_m": 0.36542,
-        "track_m": 0.35742,
+        "wheelbase_m": 0.40305086,
+        "track_m": 0.40305086,
         "wheel_radius_m": 0.0775,
         "wheel_width_m": 0.042,
         "chassis_type": "omni",
@@ -2480,19 +2304,19 @@
           -0.3490658503988659,
           1.0471975511965976
         ],
-        "muzzle_z_m": 0.305,
-        "muzzle_reach_m": 0.164,
+        "muzzle_z_m": 0.2582,
+        "muzzle_reach_m": 0.20683,
         "trigger_interval_s": 0.05,
         "finish_gloss_gs": 20,
         "contact_restitution": 0.08,
         "source_status": "RM26 game reconstruction. See scripts/rm26/README.md for measured and fitted geometry. Simulation profile 2734.",
         "coast_friction": 0.22,
         "transform_allowed": true,
-        "folded_muzzle_z_m": 0.219,
-        "folded_height_m": 0.246,
+        "folded_muzzle_z_m": 0.19063649,
+        "folded_height_m": 0.22733649,
         "transform_time_s": 0.8,
         "name_en": "Taurus3 RM26 Infantry",
-        "focus_en": "Single yaw with forward mount and rear-folding gimbal",
+        "focus_en": "Single yaw with centred pivot and folding computer bay",
         "arm_count": 0,
         "rotor_count": 0,
         "capabilities": {
@@ -2579,19 +2403,19 @@
         "stowed_m": [
           0.57112,
           0.57112,
-          0.33235001
+          0.33235
         ],
         "extended_m": [
           0.57112,
           0.57112,
-          0.33235001
+          0.33235
         ],
         "chassis_size_m": [
           0.343,
           0.346,
           0.09
         ],
-        "ground_clearance_m": 0.051,
+        "ground_clearance_m": 0.0445,
         "com_m": [
           0,
           0,
@@ -2652,7 +2476,7 @@
         "coast_friction": 0.22,
         "transform_allowed": true,
         "folded_muzzle_z_m": 0.204,
-        "folded_height_m": 0.23961951,
+        "folded_height_m": 0.2396195,
         "transform_time_s": 0.8,
         "name_en": "TCR4 RM26 Infantry",
         "focus_en": "Linear suspension and direct-drive folding gimbal",
@@ -2740,30 +2564,30 @@
         "battery_wh": 260,
         "voltage_v": 24,
         "stowed_m": [
-          0.52573905,
-          0.498,
-          0.39135001
+          0.72822776,
+          0.59745,
+          0.39470983
         ],
         "extended_m": [
-          0.57270558,
-          0.498,
-          0.39135001
+          0.76889048,
+          0.59745,
+          0.39470983
         ],
         "chassis_size_m": [
-          0.398,
-          0.271,
-          0.09
+          0.43828,
+          0.38689,
+          0.1232
         ],
-        "ground_clearance_m": 0.125,
+        "ground_clearance_m": 0.08306542,
         "com_m": [
           0,
           0,
           0.13
         ],
-        "wheelbase_m": 0.37139428,
-        "track_m": 0.404,
-        "wheel_radius_m": 0.064,
-        "wheel_width_m": 0.054,
+        "wheelbase_m": 0.57420774,
+        "track_m": 0.47834,
+        "wheel_radius_m": 0.077,
+        "wheel_width_m": 0.041,
         "chassis_type": "mecanum",
         "speed_reference_mps": 5,
         "tire_friction": 0.9,
@@ -2795,7 +2619,7 @@
         "armor_count": 4,
         "armor_width_m": 0.135,
         "armor_height_m": 0.125,
-        "armor_center_z_m": 0.17,
+        "armor_center_z_m": 0.18156542,
         "armor_inset_m": 0,
         "armor_normal_to_up_deg": 75,
         "armor_mount_offset_m": 0,
@@ -2806,7 +2630,7 @@
           -0.20943951023931953,
           0.41887902047863906
         ],
-        "muzzle_z_m": 0.31684208,
+        "muzzle_z_m": 0.32906542,
         "muzzle_reach_m": 0.20028,
         "trigger_interval_s": 0.05,
         "finish_gloss_gs": 20,
@@ -2814,8 +2638,8 @@
         "source_status": "RM26 game reconstruction. See scripts/rm26/README.md for measured and fitted geometry. Simulation profile 2734.",
         "coast_friction": 0.22,
         "transform_allowed": true,
-        "folded_muzzle_z_m": 0.198,
-        "folded_height_m": 0.23361951,
+        "folded_muzzle_z_m": 0.18946,
+        "folded_height_m": 0.22404826,
         "transform_time_s": 0.75,
         "name_en": "TCR4Leg RM26 Infantry",
         "focus_en": "Four swing arms and folding gimbal",
@@ -3235,7 +3059,7 @@
         "stowed_m": [
           0.504,
           0.527618,
-          0.32605
+          0.32885
         ],
         "extended_m": [
           0.65458,
@@ -3255,7 +3079,7 @@
         ],
         "wheelbase_m": 0,
         "track_m": 0.393878333,
-        "wheel_radius_m": 0.053,
+        "wheel_radius_m": 0.055,
         "wheel_width_m": 0.026,
         "chassis_type": "wheel_legged",
         "speed_reference_mps": 5.0,
@@ -3296,19 +3120,19 @@
         "turret_yaw_rate_rad_s": 5.5,
         "turret_pitch_rate_rad_s": 2.5,
         "pitch_limits_rad": [
-          -0.20943951023931956,
-          0.5235987755982988
+          -0.1658062789394613,
+          0.6108652381980153
         ],
-        "muzzle_z_m": 0.268,
-        "muzzle_reach_m": 0.169,
+        "muzzle_z_m": 0.2708,
+        "muzzle_reach_m": 0.218,
         "trigger_interval_s": 0.05,
         "finish_gloss_gs": 20,
         "contact_restitution": 0.08,
         "source_status": "Video-fitted simulation geometry. Existing 305 balance drive and 2027 infantry profile. No physical inspection or manufacturer performance data.",
         "coast_friction": 0.22,
         "transform_allowed": true,
-        "folded_muzzle_z_m": 0.192202122,
-        "folded_height_m": 0.248393,
+        "folded_muzzle_z_m": 0.196895867,
+        "folded_height_m": 0.24953,
         "transform_time_s": 1.25,
         "name_en": "ECUST ORIGIN Serial-Leg Infantry",
         "focus_en": "Normal and high jumps and step climbing in balance stance, trailing support for tunnels",
@@ -3748,7 +3572,7 @@
       "1": 2711,
       "3": 2733,
       "4": 305,
-      "6": 2762,
+      "6": 2761,
       "7": 2771
     },
     "slots": [
@@ -3762,7 +3586,7 @@
     "seasons": {
       "2027": {
         "label": "RMUC 2027",
-        "rules_profile": "rmuc-2027-v1.0.0-soul-v1",
+        "rules_profile": "rmuc-2027-v1.1.0-soul-v1",
         "map": "rmuc2027",
         "slots": [
           1,
@@ -3783,7 +3607,7 @@
           "1": 2711,
           "3": 2733,
           "4": 305,
-          "6": 2762,
+          "6": 2761,
           "7": 2771
         },
         "legal_models": [
@@ -3797,8 +3621,7 @@
           2737,
           2738,
           2761,
-          2762,
-          2763,
+          2764,
           2771,
           2773,
           2774,
@@ -3809,6 +3632,30 @@
       }
     },
     "builtin_skins": [
+      {
+        "id": "taurus-national",
+        "name": "国赛 · 大小 Yaw",
+        "base_model": 2736,
+        "forward": "+x",
+        "asset": "/assets/rm27/Taurus3National.glb",
+        "builtin": true
+      },
+      {
+        "id": "njust-provincial",
+        "name": "省赛 · 丝杆舵轮",
+        "base_model": 2734,
+        "forward": "+x",
+        "asset": "/assets/rm27/NJUSTProvincial.glb",
+        "builtin": true
+      },
+      {
+        "id": "njust-regional",
+        "name": "分区赛 · 直驱全向轮",
+        "base_model": 2734,
+        "forward": "+x",
+        "asset": "/assets/rm27/NJUSTRegional.glb",
+        "builtin": true
+      },
       {
         "id": "dogleg-three",
         "name": "南方科技大学ARTINX 27 狗腿哨兵 · 三摩擦",

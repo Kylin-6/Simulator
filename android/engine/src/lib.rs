@@ -10,6 +10,7 @@ mod intel;
 struct Training {
     engine: Engine,
     rune: rmuc_sim::RunePlanner,
+    commander: rmuc_sim::uc_command::Commander,
     court: Value,
     wave: Value,
     seat: Option<(String, u32)>,
@@ -30,6 +31,15 @@ pub extern "C" fn prepare(len: usize) -> *mut u8 {
     })
 }
 
+// Attach instructions only for the next policy sample. The worker consumes
+// them before it posts a frame to the UI or saves a training replay.
+fn orders(engine:&Engine, modes:&Value, busy:&Value, rune:&rmuc_sim::RunePlanner, commander:&mut rmuc_sim::uc_command::Commander, frame:&mut Value) {
+    if engine.is_rmul() || engine.tick%2!=0 || engine.status=="finished" {return;}
+    commander.plan(engine,|r|modes[&r.team][r.slot.to_string()]=="ai",
+        |r|busy[&r.id]==true || rune.goal(engine,&r.team,r.slot).is_some());
+    frame["uc_orders"]=json!(commander.orders);
+}
+
 fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String> {
     if request["op"] == "init" {
         let lineups = serde_json::from_value(request["lineups"].clone()).map_err(|e| e.to_string())?;
@@ -38,17 +48,21 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
             request["duration"].as_f64().ok_or("duration required")?,
             request["map"].as_str().ok_or("map required")?,
             Some(lineups), None, true, request.get("rmul_series"),
-        )?;
+        )?.with_player_mechanisms(request["detailed_mechanisms"] == true);
         engine.configure_gimbals(&request["skins"]);
         engine.configure_sentries_2027(request.get("sentry_modes"), None)?;
-        let frame = engine.snapshot();
+        let mut frame = engine.snapshot();
+        let mut commander=Default::default();
+        let rune=Default::default();
+        orders(&engine,&request["modes"],&Value::Null,&rune,&mut commander,&mut frame);
         let seat = request["driver"]["team"].as_str().zip(request["driver"]["slot"].as_u64())
             .map(|(team, slot)| (team.to_owned(), slot as u32));
-        *state = Some(Training { engine, rune: Default::default(), court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
+        *state = Some(Training { engine, commander, rune, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
             seat, modes:request["modes"].take() });
         return Ok(frame);
     }
-    let Training { engine, rune, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
+    let Training { engine, commander, rune, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
+    let busy = request["rune_busy"].take();
     match request["op"].as_str() {
         Some("step") => {
             if engine.court.name == rmuc_sim::RMUL_MAP {
@@ -60,7 +74,6 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
                 }
             } else {
                 engine.command_ai_hangars(modes, &mut request["commands"]);
-                let busy = request["rune_busy"].take();
                 rune.apply(engine, &mut request["commands"], |r| {
                     modes[&r.team][r.slot.to_string()] == "ai" && busy[&r.id] != true
                 });
@@ -77,6 +90,7 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
         _ => return Err("unknown op".into()),
     }
     let mut frame = engine.dynamic_snapshot();
+    if request["op"]=="step" {orders(engine,modes,&busy,rune,commander,&mut frame);}
     let side = seat.as_ref().and_then(|(team, slot)| {
         engine.robots.iter().any(|r| r.team == *team && r.slot == *slot && !r.red_card)
             .then_some(team.as_str())

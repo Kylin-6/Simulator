@@ -66,7 +66,7 @@ test('a solid part that an exporter left in blend mode joins a batch, a real ble
 });
 
 test('shipped robots keep all triangles, bounds and articulated groups while reducing mesh count',async()=>{
- for(const name of ['robot-2711-spec2027','robot-2712-spec2027','robot-2762-spec2027','robot-2771-spec2027','drone-2761-spec2027']){
+ for(const name of ['robot-2711-spec2027','robot-2712-spec2027','robot-2761-spec2027','robot-2771-spec2027','drone-2761-spec2027']){
   const file=path.join(__dirname,'../frontend/public/assets',name+'.glb');if(!fs.existsSync(file))throw new Error('Missing fixture: '+file);
   const bytes=fs.readFileSync(file),{scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
   const result=batchRigidMeshes(scene),before=counts(scene),after=counts(result);

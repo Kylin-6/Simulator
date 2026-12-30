@@ -155,14 +155,20 @@ export type PlateCandidate={id:string;angle:number;distance:number;priority:numb
   plate?:{point:Point;normal:number[];face:number;width:number;height:number}};
 
 export type RuneLock={arm:number;hit_deadline:number;pair_deadline:number};
-export function lockRune(robot:Robot,frame:Frame,vision:VisionPose,keep:RuneLock|null):RuneLock|null{
+// A network update can arrive between draws. Only use lamps already drawn
+// for this feed, at the same interpolated positions as the rotor.
+export type RuneView={hit_deadline:number;pair_deadline:number;points:Map<number,Point>};
+export const runeViews=new WeakMap<object,Partial<Record<TeamId,RuneView>>>();
+export function lockRune(robot:Robot,frame:Frame,vision:VisionPose,keep:RuneLock|null,view:RuneView|undefined):RuneLock|null{
   const rune=frame.court.rune,state=frame.runes?.[robot.team];
   if(!rune||rune.axis_yaw===undefined||state?.status!=='activating'||!runeOperator(robot)||!robot.alive||robot.red_card||robot.weak)return null;
+  if(!view||state.relight_at!=null||view.hit_deadline!==state.hit_deadline||view.pair_deadline!==state.pair_deadline)return null;
   const {eye}=vision,project=projection(vision);
   const sign=robot.team==='red'?1:-1;
   let result:RuneLock|null=null,best=Infinity;
   for(const t of state.targets){
-    if(!t.lit)continue;
+    const drawn=view.points.get(t.arm);
+    if(!t.lit||!drawn||project(drawn)===null||sightBlocked(frame.court,eye,drawn,0)||vision.blocked?.(drawn))continue;
     const dx=t.x-eye[0],dy=t.y-eye[1];
     if(sign*(dx*Math.cos(rune.axis_yaw)+dy*Math.sin(rune.axis_yaw))<=0)continue;
     const point:Point=[t.x,t.y,t.z],error=project(point);

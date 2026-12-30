@@ -6,11 +6,53 @@ const G: f64 = 9.81;
 const AIR: f64 = 1.225;
 const MOTOR_TAU: f64 = 0.045;
 
-// Uniform disc approximation with the same half-height as the guard used by
-// the outpost contact solver. The control torques use these principal moments.
+// Rotor_0..3 in flight_cage.mjs, transformed from X upstage, Z right
+// to the physics body's X forward, Y left. Keep collective on saturation.
+fn mix_rotors(total: f64, maximum: f64, arm: f64, torque: Vector<f64>) -> ([f64;4], f64) {
+    let mean = total * 0.25;
+    let x = torque.x / (4. * arm);
+    let y = torque.y / (4. * arm);
+    let delta = [-x+y, x+y, x-y, -x-y];
+    let mut scale = 1_f64;
+    for d in delta {
+        if d > 0. { scale = scale.min((maximum * 0.25 - mean) / d); }
+        if d < 0. { scale = scale.min(-mean / d); }
+    }
+    (delta.map(|d| (mean + d * scale).max(0.)), scale)
+}
+
+#[test]
+fn rotor_mix_conserves_collective_and_limits_each_propeller() {
+    let (hover,_) = mix_rotors(2.,4.,0.03,Vector::zeros());
+    assert_eq!(hover,[0.5;4]);
+    for total in [0.,1.,2.,3.,4.] {
+        let (f,k)=mix_rotors(total,4.,0.03,vector![0.12,-0.06,0.]);
+        assert!((f.iter().sum::<f64>()-total).abs()<1e-10);
+        assert!(f.iter().all(|x|(0.0..=1.0).contains(x)));
+        assert!(((-f[0]+f[1]+f[2]-f[3])*0.03-k*0.12).abs()<1e-10);
+        assert!(((f[0]+f[1]-f[2]-f[3])*0.03+k*0.06).abs()<1e-10);
+    }
+}
+
+// Counter-rotating pairs share the remaining thrust headroom after tilt.
+// Q/T = induced velocity / (efficiency * rotor speed), with estimated
+// induced/tip speed ratio 0.1 pending a measured propeller curve.
+fn mix_yaw(f:&mut [f64;4],max:f64,request:f64,blade:f64,eff:f64)->f64{
+    let lever=blade*0.1/eff;
+    let mut delta=request/(4.*lever);
+    for (v,s) in f.iter().zip([1.,-1.,1.,-1.]){
+        let room=if delta*s>0.{max/4.-v}else{*v};
+        delta=delta.signum()*delta.abs().min(room.max(0.));
+    }
+    for (v,s) in f.iter_mut().zip([1.,-1.,1.,-1.]){*v+=s*delta;}
+    4.*lever*delta
+}
+
+// Uniform box with the measured cage dimensions. Control uses the same inertia.
 fn moments(mass: f64, radius: f64) -> Vector<f64> {
-    let roll = mass * (3. * radius.powi(2) + (0.8 * radius).powi(2)) / 12.;
-    vector![roll, roll, 0.5 * mass * radius.powi(2)]
+    let span=2.*(radius-0.003+0.0022);
+    let roll=mass*(span.powi(2)+0.0884_f64.powi(2))/12.;
+    vector![roll,roll,mass*span.powi(2)/6.]
 }
 
 fn point_command(cmd: &Value, key: &str) -> Option<Vector<f64>> {
@@ -108,6 +150,9 @@ impl PhysicsWorld {
         yaw: f64,
         design: &Value,
     ) -> ColliderHandle {
+        if r.design_slot() == 2764 {
+            return self.add_as4_deck(handle,r,yaw,design);
+        }
         let size = p3(&design["chassis_size_m"]);
         let bottom = size.z - crate::season2027::LIFT_STROKE - 0.012;
         let wall = (size.z - bottom) / 2.;
@@ -123,13 +168,6 @@ impl PhysicsWorld {
             shell.push((
                 Isometry::translation(0., c, bottom + wall),
                 SharedShape::cuboid(0.15, 0.001, wall),
-            ));
-        }
-        // Unfitted stations are blanked off on the two- and three-drone bays.
-        for k in r.drones.len()..4 {
-            shell.push((
-                Isometry::translation(if k % 2 == 0 { -0.075 } else { 0.075 }, 0.075, size.z - 0.004),
-                SharedShape::cuboid(0.073, 0.073, 0.004),
             ));
         }
         let hull = self.colliders.insert_with_parent(
@@ -156,6 +194,52 @@ impl PhysicsWorld {
         hull
     }
 
+    fn add_as4_deck(
+        &mut self,
+        handle: RigidBodyHandle,
+        r: &Robot,
+        yaw: f64,
+        design: &Value,
+    ) -> ColliderHandle {
+        let size = p3(&design["chassis_size_m"]);
+        let hull = self.colliders.insert_with_parent(
+            ColliderBuilder::cuboid(0.149,0.149,0.022)
+                .translation(vector![0.,0.,0.022]).friction(0.6).build(),
+            handle, &mut self.bodies,
+        );
+        for dr in &r.drones {
+            let bay = self.bodies.insert(RigidBodyBuilder::kinematic_position_based()
+                .translation(vector![dr.x, dr.y, r.z]).rotation(Vector::z()*yaw).build());
+            for offset in [-0.073,0.073] {
+                self.colliders.insert_with_parent(
+                    ColliderBuilder::cuboid(0.073,0.001,0.077)
+                        .translation(vector![0.,offset,0.121]).build(), bay, &mut self.bodies);
+            }
+            self.bay_bodies[self.drone_bodies.len()].push(bay);
+            let pad = self.bodies.insert(
+                RigidBodyBuilder::kinematic_position_based()
+                    .translation(vector![dr.x, dr.y, r.z + size.z - dr.lift_drop_m - 0.004])
+                    .rotation(Vector::z() * yaw)
+                    .build(),
+            );
+            self.colliders.insert_with_parent(
+                ColliderBuilder::cuboid(0.071, 0.071, 0.004)
+                    .restitution_combine_rule(CoefficientCombineRule::Min)
+                    .friction(0.7)
+                    .build(),
+                pad,
+                &mut self.bodies,
+            );
+            self.lift_bodies[self.drone_bodies.len()].push(pad);
+        }
+        hull
+    }
+
+    pub(crate) fn drone_half_extents(&self, i: usize, k: usize) -> [f64; 3] {
+        let guard = self.bodies[self.drone_bodies[i][k]].colliders()[0];
+        self.colliders[guard].compute_aabb().half_extents().into()
+    }
+
     pub(super) fn add_drone(&mut self, dr: &Drone, design: &Value) -> RigidBodyHandle {
         let mass = n(design, "mass_kg");
         let radius = n(design, "radius_m");
@@ -169,8 +253,9 @@ impl PhysicsWorld {
                 .build(),
         );
         // The bevel prevents the guard lip from catching on seams in the floor.
-        let guard = ColliderBuilder::round_cylinder(0.26 * radius, 0.86 * radius, 0.14 * radius)
-            .rotation(vector![std::f64::consts::FRAC_PI_2, 0., 0.])
+        // flight_cage.mjs corner pads, 4.4 mm across, at +/-42 mm.
+        let span=0.5*n(design,"size_m")-0.003;
+        let guard = ColliderBuilder::round_cuboid(span,span,0.042,0.0022)
             .density(0.)
             .active_events(ActiveEvents::CONTACT_FORCE_EVENTS)
             .friction(0.65)
@@ -196,22 +281,49 @@ impl PhysicsWorld {
         let (max_force, tilt) = (n(design, "thrust_max_n"), n(design, "tilt_limit_rad"));
         let disc = n(design, "rotor_count") * std::f64::consts::PI * n(design, "rotor_radius_m").powi(2);
         let ceiling = n(flight, "ceiling_m") - 0.1;
+        let yaw = n(&court.hangars[&r.team], "yaw") - std::f64::consts::FRAC_PI_2;
+        let along = vector![yaw.cos(),yaw.sin(),0.];
+        let out = vector![-yaw.sin(),yaw.cos(),0.];
+        let slope = (std::f64::consts::PI/24.).tan();
+        let enabled = r.alive && !r.red_card;
+        let arm=mechanisms::rotor_arm(r.design_slot());
+        let opening = r.design_slot()==2764 && r.drones.iter().any(Drone::wants_open);
         for (k, dr) in r.drones.iter_mut().enumerate() {
-            if dr.state == "docked" {
-                dr.move_lift(PHYSICS_DT, r.alive && !r.red_card);
-                let center = vector![dr.dock[0], dr.dock[1], dr.dock[2] - dr.lift_drop_m];
+            let offset=self.rigs[i].lift_offset(k);
+            let dz=Vector::z()*offset.z;
+            dr.shaft_rad_s=[0.;4];
+            let side = along * if k%2==0 { -1. } else { 1. };
+            if dr.is_as4 {
+                if enabled {
+                    dr.deck_time = (dr.deck_time + if opening { PHYSICS_DT } else { -PHYSICS_DT }).clamp(0.,2.85);
+                }
+                dr.move_rail(now,enabled);
+                let travel = if k<2 {0.13735} else {0.07735};
+                let home = Vector::from(dr.dock) - side*((1.-dr.spread())*travel);
+                let center = home + dz - (side*slope+Vector::z())*dr.lift_drop_m;
+                self.bodies[self.bay_bodies[i][k]].set_next_kinematic_translation(
+                    home-side*(crate::season2027::AS4_STROKE*slope)-Vector::z()*(dr.dock[2]-r.z));
                 self.bodies[self.lift_bodies[i][k]]
-                    .set_next_kinematic_translation(center - Vector::z() * (0.4 * radius + 0.004));
+                    .set_next_kinematic_translation(center - Vector::z() * (0.0442 + 0.004));
+                if dr.state == "docked" {
+                    self.bodies[self.drone_bodies[i][k]].set_next_kinematic_translation(center);
+                }
+            } else if dr.state == "docked" {
+                dr.move_lift(PHYSICS_DT, r.alive && !r.red_card);
+                let center = dz+vector![dr.dock[0], dr.dock[1], dr.dock[2] - dr.lift_drop_m];
+                self.bodies[self.lift_bodies[i][k]]
+                    .set_next_kinematic_translation(center - Vector::z() * (0.0442 + 0.004));
                 self.bodies[self.drone_bodies[i][k]].set_next_kinematic_translation(center);
             }
             let body = &mut self.bodies[self.drone_bodies[i][k]];
             let cmd = &action.rpc["drones"][dr.index.to_string()];
-            let (p, v) = (*body.translation(), *body.linvel());
+            let (p, mut v) = (*body.translation(), *body.linvel());
             dr.previous = p.into();
             body.reset_forces(false);
             body.reset_torques(false);
             let usable = dr.battery_wh > 0. && dr.integrity > 1e-9 && r.alive && !r.red_card;
             if dr.state == "docked" && dr.charge_until > 0. && r.alive && !r.red_card {
+                if dr.captured_at.is_some() { continue; }
                 let capacity = n(design, "battery_wh");
                 let remaining = (dr.charge_until - now + PHYSICS_DT).max(PHYSICS_DT);
                 dr.battery_wh += (capacity - dr.battery_wh) * PHYSICS_DT / remaining;
@@ -224,16 +336,25 @@ impl PhysicsWorld {
             let goal = point_command(cmd, "goto");
             let stick = point_command(cmd, "move");
             let takeoff = usable
-                && dr.lift_drop_m < 1e-6
+                && (if dr.is_as4 {
+                    dr.state=="down" || (dr.deck_time>=2.82 && dr.grip<=1e-6 && dr.lift_drop_m.abs()<1e-6)
+                } else { dr.lift_drop_m < 1e-6 })
                 && (cmd["launch"] == true || goal.is_some() || stick.is_some());
             if dr.state == "docked" || dr.state == "down" {
                 if takeoff {
+                    let from_rail = dr.state == "docked";
                     body.set_body_type(RigidBodyType::Dynamic, true);
                     dr.state = "flying".into();
-                    // The rotors spin up to weight support before releasing the pad.
                     dr.motor_thrust = mass * G;
                     dr.commanded_accel = [0.; 3];
-                    dr.departure = if (Vector::from(dr.dock) - p).norm() < radius {
+                    dr.departure = if from_rail && dr.is_as4 {
+                        // At the end of the constrained stroke transfer its tangent velocity once.
+                        v = (Vector::z()+side*slope)*1.3;
+                        body.set_linvel(v,true);
+                        dr.released_at = Some(now-PHYSICS_DT);
+                        let row = if k < 2 {0.} else {0.32};
+                        Some((Vector::from(dr.dock) + side*0.60 + out*row).into())
+                    } else if !dr.is_as4 && (Vector::from(dr.dock) - p).norm() < radius {
                         let axis = vector![r.x - n(&court.rune, "x"), r.y - n(&court.rune, "y"), 0.];
                         let side = vector![-axis.y, axis.x, 0.].normalize();
                         let dock = Vector::from(dr.dock);
@@ -271,6 +392,27 @@ impl PhysicsWorld {
             let elapsed = n(&sim["drone_impact"], "recovery_s") - remaining;
             let dock = Vector::from(dr.dock);
             let landing = cmd["land"] == true && !recovering;
+            // On a crossing to a rear station or back to the hangar, clear
+            // the full receiver before descending. This is a velocity command
+            // through the attitude controller, not a position correction.
+            let navigate = |mut target: Vector<f64>| {
+                if dr.approach.is_none() && dr.assignment.as_deref()!=Some("attack") {
+                    return seek(target-p,speed,climb);
+                }
+                for base in court.bases.values() {
+                    let dx = p.x-base[0];
+                    if dx.abs()>2. || (p.y-base[1]).abs()>1.2 { continue; }
+                    let tx = target.x-base[0];
+                    if dx*tx>0. && dx.abs()>0.21 { continue; }
+                    let clearance = height_at(court,base[0],base[1])+1.45;
+                    target.z = target.z.max(clearance);
+                    if p.z<clearance-0.12 && dx.abs()<0.65 && dx*tx<0. {
+                        target.x=p.x;
+                        target.y=p.y;
+                    }
+                }
+                seek(target-p, speed, climb)
+            };
             let mut wanted = if recovering && elapsed < 0.18 {
                 // The first response is to level the craft, preserving the
                 // outgoing velocity produced by the contact solver.
@@ -278,30 +420,33 @@ impl PhysicsWorld {
             } else if recovering && (elapsed < 0.85 || goal.is_none()) {
                 seek(Vector::from(dr.escape.unwrap_or(p.into())) - p, speed, climb)
             } else if let Some(home) = dr.home_target(now) {
-                let capture = n(flight, "dock_radius_m").min(0.018);
-                if now + 1e-8 >= dr.land_at
-                    && (dock - p).norm() < capture
-                    && v.norm() < n(flight, "dock_speed_mps")
-                    && body.angvel().norm() < 1.
-                    && (body.rotation() * Vector::z()).z > 0.99
+                let capture = n(flight, "dock_radius_m").min(if dr.is_as4 {0.002} else {0.018});
+                let positioned = if dr.is_as4 {
+                    (dock.x-p.x).hypot(dock.y-p.y)<capture && (dock.z-p.z).abs()<0.0015
+                        && (body.rotation()*Vector::x()).dot(&along)>0.9998 && dr.grounded
+                        && v.norm()<0.08
+                } else { (dock-p).norm()<capture };
+                if now+1e-8 >= dr.land_at && positioned && v.norm()<n(flight,"dock_speed_mps")
+                    && body.angvel().norm()<1. && (body.rotation()*Vector::z()).z>0.99
                 {
-                    dr.latch(now);
-                    body.set_body_type(RigidBodyType::KinematicPositionBased, true);
-                    body.set_position(Isometry::new(dock, Vector::z() * r.heading), true);
+                    if dr.is_as4 { dr.capture_as4(now); } else { dr.latch(now); }
+                    body.set_body_type(RigidBodyType::KinematicPositionBased,true);
+                    let seat_yaw = if dr.is_as4 { yaw } else { r.heading };
+                    body.set_position(Isometry::new(dock,Vector::z()*seat_yaw),true);
                     body.set_linvel(Vector::zeros(), true);
                     body.set_angvel(Vector::zeros(), true);
                     continue;
                 }
-                seek(Vector::from(home) - p, speed, climb)
+                navigate(Vector::from(home))
             } else if now < dr.launch_until {
                 // Clear the roof vertically before moving sideways past the post.
                 let t = 1. - (dr.launch_until - now) / n(flight, "launch_s");
-                let mut target = if t > 0.45 {
+                let mut target = if t > (if dr.is_as4 {0.23} else {0.45}) {
                     dr.departure
                         .map(Vector::from)
                         .unwrap_or(Vector::from(dr.previous))
                 } else if dr.departure.is_some() {
-                    dock
+                    if dr.is_as4 { dock + side * 0.085 } else { dock }
                 } else {
                     p
                 };
@@ -326,7 +471,7 @@ impl PhysicsWorld {
                 {
                     target.z = ceiling;
                 }
-                seek(target - p, speed, climb)
+                navigate(target)
             } else if let Some(input) = stick {
                 let scale = speed / input.x.hypot(input.y).max(1.);
                 vector![input.x * scale, input.y * scale, input.z.clamp(-1., 1.) * climb]
@@ -377,7 +522,9 @@ impl PhysicsWorld {
             let rates = q.inverse_transform_vector(body.angvel());
             let forward = q * Vector::x();
             let yaw = forward.y.atan2(forward.x);
-            let heading = if dr.approach.is_some() && (p - dock).norm() < 1. {
+            let heading = if dr.is_as4 && (dr.approach.is_some() || now < dr.launch_until) {
+                along.y.atan2(along.x)
+            } else if dr.approach.is_some() && (p-dock).norm()<1. {
                 r.heading
             } else if v.x.hypot(v.y) > 0.6 && !recovering {
                 v.y.atan2(v.x)
@@ -388,19 +535,57 @@ impl PhysicsWorld {
             let desired_rates = vector![error.x * 24., error.y * 24., (turn * 4.).clamp(-3., 3.)];
             let torque = (desired_rates - rates).component_mul(&moments(mass, radius)) * 54.;
             let limit = max_force * radius * 0.26;
-            body.add_torque(q * torque.map(|t| t.clamp(-limit, limit)), true);
             let collective = (force.z / up.z.max(tilt.cos())).min(max_force) * (up.z * 2.).clamp(0., 1.);
             dr.motor_thrust += (collective - dr.motor_thrust) * (1. - (-PHYSICS_DT / MOTOR_TAU).exp());
+            let blade = n(design,"rotor_radius_m");
+
+            let mut delivered = torque.map(|t| t.clamp(-limit,limit));
+            let (mut rotors, scale) = mix_rotors(dr.motor_thrust,max_force,arm,delivered);
+            delivered.x *= scale;
+            delivered.y *= scale;
+            delivered.z=mix_yaw(&mut rotors,max_force,delivered.z,blade,n(design,"hover_efficiency"));
+            dr.shaft_rad_s=std::array::from_fn(|k| (if k%2==0{1.}else{-1.})*(rotors[k].max(0.)*2./(AIR*disc)).sqrt()/(0.1*blade));
+            for (j,f) in rotors.iter().enumerate(){
+                delivered+=self.rigs[i].rotor_offset(k,j).cross(&(Vector::z()* *f));
+            }
+            body.add_torque(q * delivered, true);
             body.add_force(up * dr.motor_thrust, true);
             // Thrust is nonnegative. Evaluate T^(3/2) with the same IEEE operations
             // in the player and replay verifier, independent of the linked pow().
-            let induced = dr.motor_thrust * dr.motor_thrust.sqrt();
+            // Each rotor has one quarter of the total disc area.
+            let induced = 2. * rotors.iter().map(|t| t*t.sqrt()).sum::<f64>();
             dr.power_w = induced / (2. * AIR * disc).sqrt() / n(design, "hover_efficiency")
                 + n(design, "avionics_w");
             dr.battery_wh = (dr.battery_wh - dr.power_w * PHYSICS_DT / 3600.).max(0.);
         }
         r.motor_power_w = r.drones.iter().map(|d| d.power_w).sum();
         r.power_w = 0.;
+    }
+
+    // R61 / R67: intersect the real guard, including tilt and bevel, with the
+    // vertical prism above each restricted footprint on every physics step.
+    pub(crate) fn air_violation(&self, i: usize, r: &Robot, court: &Court) -> Option<&'static str> {
+        for (k, dr) in r.drones.iter().enumerate() {
+            if dr.state == "docked" || dr.state == "disabled" { continue; }
+            let body = &self.bodies[self.drone_bodies[i][k]];
+            let guard = &self.colliders[body.colliders()[0]];
+            let bounds = guard.compute_aabb();
+            for zone in &court.forbidden {
+                let rule = match zone["kind"].as_str() {
+                    Some("supply") if forbidden_for(zone, &r.team, 0) => "R61",
+                    Some("dart_station") => "R67",
+                    _ => continue,
+                };
+                let (x,y,w,h) = (n(zone,"x"),n(zone,"y"),n(zone,"w"),n(zone,"h"));
+                if bounds.maxs.x < x || bounds.mins.x > x+w || bounds.maxs.y < y || bounds.mins.y > y+h { continue; }
+                let wall = Cuboid::new(vector![w/2., h/2., bounds.half_extents().z]);
+                let pose = Isometry::translation(x+w/2., y+h/2., bounds.center().z);
+                if rapier3d::parry::query::intersection_test(guard.position(),guard.shape(),&pose,&wall).unwrap() {
+                    return Some(rule);
+                }
+            }
+        }
+        None
     }
 
     pub(super) fn read_drones(&self, robots: &mut [Robot], now: f64, sim: &Value, hits: &[ContactImpulse]) {

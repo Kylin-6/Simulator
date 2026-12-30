@@ -1,3 +1,6 @@
+import {bindInfantryPitch} from '../../frontend/src/infantryPitch.ts'
+import {alliancePitchFeed} from './alliance.mjs'
+import {lowerDrive,motor,njustPitchLimits} from './infantryDrive.mjs'
 import {hipDrive} from '../balance_drive.mjs'
 import {legRig,poseLegs} from '../../frontend/src/robotRig.ts'
 import {populateVT03} from './vt03.mjs'
@@ -157,47 +160,115 @@ function ventPlate(p,material,x,y,z,width,height,slots,thickness=3){
  const geoV=new T.ExtrudeGeometry(profile,{bevelEnabled:false,depth:thickness,curveSegments:4})
  return geo(p,material,geoV.translate(0,0,-thickness/2),x,y,z)
 }
-function originCabin(turret,rail){
- // Yaw carries the whole bay. Both end faces share the rear datum of the
- // lamp cap. The front cutout leaves the full pitch sweep free.
- const tray=group(turret,'OriginElectronics')
- const rear=rail.position.x-rail.userData.rearSpan,front=-52,mid=(rear+front)/2
- const len=front-rear,top=rail.position.y+20
- deck(tray,matte,mid,9,0,len,5,132,4)
- deck(tray,carbon,mid,top-2,0,len,4,132,4)
- box(tray,belt,mid,31,0,len-12,40,104,3)
+// X/Z profiles on the two top faces. Window rims and vent lands are
+// continuous with the side returns. The motor cover opens toward the camera.
+function cabinRoof(tray,twill){
+ const poly=points=>points.map(([x,z])=>new T.Vector2(x,z))
+ function cover(m,y,thickness,outline,cutouts=[]){
+  const shape=new T.Shape(poly(outline))
+  for(const cut of cutouts)shape.holes.push(new T.Path(poly(cut)))
+  const g=new T.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false})
+  geo(tray,m,g.translate(0,0,-thickness/2),0,y,0).rotation.x=PI/2
+ }
+ function slot(x,z,w,d,c=1,tilt=0){
+  return oct(w/2,d/2,c).map(([u,v])=>[x+u+v*tilt,z+v])
+ }
+ function screw(x,top,z){
+  disc(tray,edge,x,top+.16,z,2.9,.36,'y',12)
+  disc(tray,nickel,x,top+.51,z,1.95,.56,'y',12)
+  disc(tray,enamel,x,top+.815,z,1,.08,'y',6)
+ }
+ const rearVents=[slot(-132,0,61,99,7)]
+ const frontVents=[]
  for(const s of sides){
-  const z=s*64
-  ventPlate(tray,matte,front-29,32,z,58,46,[-18,-6,6,18].map(x=>[x,32,6/2]))
-  ventPlate(tray,carbon,rear+32,32,z,62,46,[-3,8,19].map(x=>[x,24,2.6]))
-  box(tray,black,front-59,32,s*61,5,46,5)
-  for(const x of [rear+6,front-62,front-54,front-6]){
-   for(const y of [15,50])cap(tray,x,y,z+2*s,s,1.8)
-   disc(tray,black,x,top+.5,55*s,2.5,1.2,'y',12)
-   disc(tray,steel,x,top+1,55*s,1,1,'y',6)
+  for(let i=0;i<6;i++)rearVents.push(slot(-157+10*i,69*s,5.4,28,2,.19*s))
+  for(let i=0;i<6;i++)frontVents.push(slot(-69+11*i,s<0?-99.5:82,5,14,1.8,.18*s))
+  // Peripheral rails and two full-width crossmembers carry the hatch.
+  box(tray,edge,-132,70.5,s*90,82,5,6)
+  box(tray,edge,-37,68.5,s<0?-108.5:91,98,5,4)
+  box(tray,matte,-37,69,s*72,98,4,4)
+  box(tray,edge,-132,70,s*49,65,4,6)
+  for(const x of [-166,-98]){
+   box(tray,edge,x,70.5,s*45,7,5,90)
+   screw(x,75,s*87)
+   screw(x,75,s*43)
   }
-  for(const x of [front-9,rear+13])box(tray,edge,x,32,s*57,10,45,12,1)
-  box(tray,matte,front+21,30,60*s,45,41,6,2)
-  for(const y of [16,46])cap(tray,front+32,y,64*s,s,2)
-  box(tray,edge,front+45,24,60*s,10,30,7,2)
-  for(const [k,m] of [belt,copper].entries())wire(tray,m,[[front+5,17+k*5,s*55],[front-20,25+k*4,s*57],[front-61,17+k*3,s*55],[rear+10,35,s*57]],1.7)
+  for(const x of [-82,-16,6])screw(x,73,s<0?-104.5:87)
  }
- ventPlate(tray,matte,rear+1.5,32,0,124,46,[-42,-32,-22,22,32,42].map(x=>[x,26,2.8])).rotation.y=-PI/2
- for(const k of sides)for(const j of sides)disc(tray,steel,rear+.8,32+j*15,k*54,2,1.6,'x',8)
- // Foot of each rail lug touches the side plate, at the original lamp height.
- for(const x of [rear+8,mid,front-4,-14]){
-  box(tray,edge,x,35,72,9,36,16,2)
-  for(const y of [23,47])disc(tray,steel,x,y,80,3,4)
+ // Recessed, independently fastened grille over a finned aluminium sink.
+ cover(twill,74,2,slot(-132,0,83,190,5),rearVents)
+ cover(edge,72.5,1,slot(-132,0,65,103,8),[slot(-132,0,51,87,5)])
+ const grille=[]
+ for(const k of sides)for(let i=0;i<7;i++)grille.push(slot(-132+k*12,(i-3)*11,18,5,1.8,k*.35))
+ cover(matte,73.9,1.8,slot(-132,0,59,97,6),grille)
+ for(const k of sides)for(const j of sides)screw(-132+k*24,74.8,j*40)
+ box(tray,black,-132,66,0,49,2,85)
+ for(let j=-5;j<=5;j++)box(tray,steel,-132+j*4,69,0,1.2,4.5,80)
+ // A turned-down lip across the rear of the open camera notch.
+ for(let i=-3;i<=3;i++)frontVents.push(slot(-68,i*16,17,7,2))
+ cover(twill,72,2,[[-86,-107.5],[-81,-112.5],[8,-112.5],[12,-108.5],[12,-74],[8,-70],
+  [-46,-70],[-53,-63],[-53,63],[-46,70],[8,70],[12,74],[12,91],[8,95],[-81,95],[-86,90]],frontVents)
+ box(tray,edge,-83,69.5,0,5,3,180)
+ box(tray,matte,-55,69.5,0,4,3,142)
+ for(const k of sides)for(const x of [-82,-58])screw(x,73,k*62)
+ // Return flanges beside the open seam between the independent covers.
+ for(const k of sides){
+  box(tray,edge,-92,41,k*84,3,64,18)
+  box(tray,matte,-85,39,k*81,2,62,18)
  }
- for(let j=0;j<2;j++){
-  const lid=ventPlate(tray,matte,mid,top+.8,(j?1:-1)*29,99,46,[-35,-25,-15,-5,5,15,25,35].map(x=>[x,32,2.6]),1.8)
-  lid.rotation.x=-PI/2
+}
+function originCabin(turret,rail){
+ const tray=group(turret,'OriginElectronics')
+ const rear=rail.position.x-rail.userData.rearSpan
+ // Two separate vented shells. The front shell encloses the stationary motor.
+ const twill=carbon.clone()
+ twill.name='NjustTwill'
+ twill.color.setHex(0x25282e)
+ deck(tray,matte,-130,7,0,87,5,188,6)
+ box(tray,belt,-132,37.25,0,75,55.5,154,4)
+ for(const s of sides){
+  const z=s*94
+  ventPlate(tray,twill,-132,41,z,83,66,[-5,6,17].map(x=>[x,31,2.8]),2.5)
+  // Wrap the feed and loom behind the front edge of the camera. Leave
+  // the straight run of the coupler clear on the inboard face.
+  const wall=s<0?-111.5:z
+  ventPlate(tray,twill,-37,39,wall,98,66,[-36,-20,-4,12].map(x=>[x,42,4]),2.5)
+  if(s>0)box(tray,matte,-37,7,s*76,98,4,37,1)
+  else{
+   box(tray,matte,-37,7,-108,98,4,5,.75)
+   for(const x of [-82,7])box(tray,matte,x,7,-86,7,4,45,1)
+  }
+  box(tray,edge,10,19,s<0?-90:81,3,21,s<0?41:24,1)
+  box(tray,edge,10,68,s<0?-91.75:83,3,6,s<0?37.5:20,1)
+  for(const y of [12,66])cap(tray,7,y,wall+2*s,s,1.8)
+  // Pillar shoulders sit on the base and reach the underside of the rails.
+  for(const [x,base,top,span] of [[-166,9.5,68,87],[-98,9.5,68,87],[-82,9,66,89],[s<0?0:-16,9,67,74]]){
+   const lip=x>=-82&&s<0?110.5:93
+   const reach=x===0&&s<0?107.5:span
+   const vz=s*reach
+   for(const y of [12,66])cap(tray,x,y,s*(lip+3),s,1.6)
+   disc(tray,steel,x,(base+top)/2,vz,2.6,top-base,'y',12)
+   for(const y of [base+1.5,top-1.5])disc(tray,edge,x,y,vz,3.65,3,'y',12)
+   // Folded tabs tie the side-panel fasteners to the pillar.
+   for(const y of [12,67])box(tray,matte,x,y,s*(reach+lip)/2,6,3,lip-reach)
+  }
+  for(const [x,vz] of [[-20,89],[-157,82]]){
+   if(x===-20&&s<0)continue
+   box(tray,edge,x,25,vz*s,7,20,7,1)
+   box(tray,black,x,24,(vz+93)/2*s,8,14,93-vz+1)
+  }
+  for(const [j,m] of [belt,copper,edge].entries())
+   wire(tray,m,s<0?[[-20,18+j*4,-108],[-56,16+j*4,-108],[-75,18+j*4,-108],[-90,30+j*4,-88],[-117,36+j*5,-83],[-157,24+j*4,-82]]:[[-20,18+j*4,s*89],[-56,16+j*4,s*90],[-90,18+j*4,s*88],[-117,36+j*5,s*83],[-157,24+j*4,s*82]],1.55)
  }
- box(tray,enamel,rear+30,top+4,-12,22,6,19,2)
- box(tray,green,rear+30,top+7,-12,4,1,2)
+ cabinRoof(tray,twill)
+ ventPlate(tray,matte,rear+1.5,41,0,188,64,[-70,-55,-40,-25,25,40,55,70].map(x=>[x,33,3])).rotation.y=-PI/2
+ for(const x of [rear+8,-100,-22]){
+  box(tray,edge,x,35,98,9,36,7,2)
+  for(const y of [23,47])disc(tray,steel,x,y,102,3,4)
+ }
 }
 function lightRail(p,s){
- const rail=lightBar(p,blue,-173.5+285/2,38,(80+31.07158/2)*s,0)
+ const rail=lightBar(p,blue,-173.5+285/2,38,(102+31.07158/2)*s,0)
  rail.userData.rearSpan=285/2
  return rail
 }
@@ -205,7 +276,9 @@ function ecust(root,b){
  const {wheels:driveWheels,solve,k:cadScale,rig:serialRig}=bindOrigin(b)
  const r=53,hip=-14,hy=10
  const casters=[]
- deck(b,matte,0,0,0,367,83,148,17)
+ plate(b,matte,0,-22.1,0,oct(183.5,74,17),38.8,[[0,0,14],[-102,0,32]]).rotation.x=PI/2
+ plate(b,matte,0,31.5,0,oct(183.5,74,17),20,[[0,0,62]]).rotation.x=PI/2
+ for(const x of [-153,119])box(b,matte,x,9.4,0,42,24.2,136,4)
  for(const k of sides){
   const z=104*k
   plate(b,matte,0,0,z,[[-191,-49],[-172,49],[45,49],[77,16],[181,19],[194,-49]],5,
@@ -219,7 +292,10 @@ function ecust(root,b){
   wire(b,belt,[[-184,-19,77*k],[-118,-39,97*k],[56,-45,93*k],[142,-41,109*k]],4)
  }
  for(const s of sides){
-  deck(b,black,0,49*s,0,404,6,211,17)
+  if(s>0){
+   plate(b,black,0,49,0,oct(202,105.5,12),6,[[0,0,62]]).rotation.x=PI/2
+  }
+  else deck(b,black,0,-49,0,404,6,211,17)
   armor(b,blue,'4',216*s,-3,0,s*PI/2)
   for(const k of sides){
    const z=103*k
@@ -294,36 +370,24 @@ function ecust(root,b){
   disc(mount,black,0,0,0,12,8)
   legs.push({mount,side})
  }
- pivot(b,0,59,0,71,14)
- const turret=group(b,'Yaw',0,65)
- deck(turret,carbon,0,4,0,216,10,142)
- originCabin(turret,lightRail(turret,1))
- for(const s of sides){
-  // Open bearing supports leave the two roller treads visible at the sides.
-  box(turret,matte,31,11,s*60,70,6,8,2)
-  for(const x of [3,59]){
-   rod(turret,silver,[x,12,60*s],[x,38,60*s],3.5)
-   rod(turret,edge,[x,38,60*s],[31,35,60*s],3.3)
-   cap(turret,x,38,s*64,s,2)
-  }
-  hub(turret,31,35,s*60,10,12)
-  disc(turret,steel,31,35,s*54,5,8)
- }
- const tilt=group(turret,'Pitch',31,35)
+ // The 80 mm Alliance pitch height is set from the bottom of the feed.
+ // Recess the rotary union below the original shell, keeping the UWB datum.
+ const turret=group(b,'Yaw',0,22.8)
+ lowerDrive(b,turret)
+ const shell=group(turret,'OriginShell',0,65-22.8)
+ originCabin(shell,lightRail(shell,1))
+ const pitch=alliancePitchFeed(turret,true)
+ // Part 270 ends at Z=-53.2. The 4310 register projects 1.7 mm.
+ motor(turret,'Pitch4310',-37.623021,66.5,-54.9,0)
+ const tilt=group(pitch,'OriginReceiver',58)
  const tube=barrel(tilt,27,0,0,133)
- // Bridge the roller guides to the SM01 rear face at X=50.17.
- ring(tilt,black,39,0,0,12,3,26,'x')
- ring(tilt,steel,48,0,0,13,2,4,'x')
- box(tilt,matte,43,15,0,14,7,22,1)
- for(const s of sides){
-  box(tilt,black,108,-4,23*s,97,16,2)
-  for(let j=0;j<18;j++)box(tilt,steel,68+j*4.8,-4,25*s,2.5,7,1)
-  box(tilt,blue,61,-4,26*s,3,5,2)
- }
  // ECUST 0531 / 0612. Open lower frame beneath the upper drive case.
- box(tilt,matte,-53,0,0,34,44,91,4)
- deck(tilt,silver,-10,11,0,91,3,106,6)
- deck(tilt,carbon,-10,-21,0,91,3,106,6)
+ for(const k of sides)box(tilt,matte,-43,6,34*k,14,26,23,4)
+ for(const k of sides)deck(tilt,silver,-10,11,k*37,91,3,32,5)
+ box(tilt,silver,12,11,0,47,3,42)
+ // One open-backed lower guard. The centre slot follows the feed elbow.
+ plate(tilt,carbon,0,-21,0,[[-13,-48],[-10,-53],[30,-53],[35,-48],[35,48],[30,53],
+  [-10,53],[-13,48],[-13,23],[8,23],[12,19],[12,-19],[8,-23],[-13,-23]],3).rotation.x=PI/2
  for(const s of sides){
   const z=s*30
   const roller=group(tilt,s>0?'OriginRightRoller':'OriginLeftRoller',0,0,z)
@@ -335,7 +399,7 @@ function ecust(root,b){
   disc(tilt,edge,0,15,z,20,5,'y',32)
   ring(tilt,steel,0,17,z,19,3,1,'y')
   ring(tilt,steel,0,-20,z,10,4,6,'y')
-  for(const x of [-32,29]){
+  for(const x of [-10,29]){
    disc(tilt,silver,x,-5,s*47,3.8,31,'y',8)
    disc(tilt,black,x,-23,s*47,3.4,3,'y',6)
    disc(tilt,steel,x,13,s*47,3,2,'y',6)
@@ -346,7 +410,9 @@ function ecust(root,b){
  // The SM01 starts at X=50.17. Locate both bodies from the roller
  // axis, keeping the full VT03 foot on the bridge behind the SM01.
  const opticalX=10.9,seat=20.5
- deck(tilt,edge,-2,seat-1.5,11,104,3,84,4)
+ // Leave the fixed feed cheeks a window between the two VT03 mounting strips.
+ plate(tilt,edge,0,seat-1.5,0,[[-54,-19],[-54,-27],[-50,-31],[46,-31],[50,-27],
+  [50,49],[46,53],[-50,53],[-54,49],[-54,19],[-16,19],[-12,15],[-12,-15],[-16,-19]],3).rotation.x=PI/2
  const transmitter=group(tilt,'VT03',opticalX-vt03Length/2,seat,tube.z)
  populateVT03(transmitter)
  // VT03 foot reaches Z=-30.212. The shared bridge steps down beside
@@ -360,7 +426,7 @@ function ecust(root,b){
   box(tilt,edge,x,16.075,-29,9,2.85,4)
   for(const z of [-38,-62])disc(tilt,steel,x,13.85,z,2,1.6,'y',10)
  }
- for(const s of sides)wire(tilt,black,[[-75,-8,s*43],[-56,27,s*42],[-41,27,s*32],[-29,27,s*15]],2.8)
+ for(const s of sides)wire(tilt,black,[[-49,5,s*43],[-56,27,s*42],[-41,27,s*32],[-29,27,s*15]],2.8)
  return ({f,a,e,t,wheels})=>{
   // Keep both link lengths fixed. The root rises off the plane only during the flight phase.
   const airTime=2*Math.sqrt(2*.186/fit.gravity),leap=clamp((t-.32)/airTime),flight=4*leap*(1-leap)
@@ -376,20 +442,25 @@ function ecust(root,b){
    j.side.position.y=hy-12*cos(j.mount.rotation.z)
    j.side.rotation.z=j.mount.rotation.z
   }
-  turret.rotation.y=a*(1-f);tilt.rotation.z=e*(1-f)
+  turret.rotation.y=a*(1-f);pitch.rotation.z=e*(1-f)
  }
 }
 
 
 export function buildOrigin(){
- const info={index:0,key:'ecust',school:'华东理工大学',name:'低姿越隧串联腿',type:'步兵',short:'华东理工',feature:'撑腿起跳',axis:'后撑降姿',detail:'双轮平衡 · 双侧气弹簧 · 降姿后撑过洞',ref:[0,6],duration:1.25,riseTime,speed:fit.speed[0]}
+ const info={index:0,pitchLimits:njustPitchLimits,key:'ecust',school:'华东理工大学',name:'低姿越隧串联腿',type:'步兵',short:'华东理工',feature:'撑腿起跳',axis:'后撑降姿',detail:'双轮平衡 · 双侧气弹簧 · 降姿后撑过洞',ref:[0,6],duration:1.25,riseTime,speed:fit.speed[0]}
  const {root,body}=rig('ORIGIN')
  const update=ecust(root,body)
  batch(root)
+ const feedYaw=root.getObjectByName('Yaw')
+ const syncPitch=feedYaw&&bindInfantryPitch(feedYaw,root.getObjectByName('Pitch'))
+ const pulley=root.getObjectByName('YawMotorPulley')
  function pose({fold=0,yaw=0,pitch=0,special=0,spin=[0,0,0,0]}={}){
-  update({f:clamp(fold),a:yaw,e:pitch,t:special,wheels:spin})
+  update({f:clamp(fold),a:yaw,e:clamp(pitch,...info.pitchLimits),t:special,wheels:spin})
+  syncPitch?.()
+  if(pulley)pulley.rotation.z=feedYaw.rotation.y
   root.updateMatrixWorld(true)
  }
  pose()
- return {info,root,body,pose}
+ return {info,root,body,pose,syncPitch}
 }

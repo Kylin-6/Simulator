@@ -223,6 +223,13 @@ fn player_dogleg_mounts_the_measured_road_from_rest() {
 }
 
 // Reproduce with cargo test --manifest-path simulation/Cargo.toml --lib balance_power -- --nocapture
+fn bench_speed(model:u32) -> f64 {
+    match model {
+        305 => 9085. * 17. / 268. * std::f64::consts::TAU * 0.06 / 60.,
+        2735 => 9085. * 17. / 268. * std::f64::consts::TAU * 0.055 / 60.,
+        _ => unreachable!(),
+    }
+}
 fn balance_bench(model: u32) -> Engine {
     balance_bench_with_profile(model, "hp")
 }
@@ -329,8 +336,9 @@ fn balance_power_cruise_braking_spin_and_depleted_assist() {
                         r.supercap_energy_j
                     );
                     if tick == 39 {
-                        assert!((4.5..=5.).contains(&r.vx));
-                        assert!((190.0..245.0).contains(&(1800. - r.supercap_energy_j)));
+                        assert!((r.vx-bench_speed(model)).abs()<0.08);
+                        let draw = if model == 305 {190.0..245.0} else {75.0..85.0};
+                        assert!(draw.contains(&(1800. - r.supercap_energy_j)));
                     }
                 }
                 if tick == 39 {
@@ -348,12 +356,12 @@ fn balance_power_cruise_braking_spin_and_depleted_assist() {
                     println!("{model} {mode} 2s={speed:.2} cruise={:.3} yaw={:.3} motor={:.2} supply={:.2} battery={watts:.2} cap={:.2} dJ={:.2} peak={peak:.1}",
                         r.vx,r.angular_velocity[2],r.motor_power_w,r.power_w,r.supercap_energy_j,before-r.supercap_energy_j);
                     if mode == "ordinary" {
-                        assert!((4.5..5.).contains(&r.vx) && speed > 3.);
+                        assert!((r.vx-bench_speed(model)).abs()<0.08 && speed > 3.);
                         assert!((r.motor_power_w - 35.).abs() < 1. && (r.power_w - r.motor_power_w - 35.).abs() < 1e-6);
                         assert!((watts - r.power_w - 18.).abs() < 1.);
                         assert!((190.0..197.).contains(&peak) && r.supercap_energy_j > cap);
                     } else if mode == "manual" {
-                        assert!(peak > 200. && speed > 4.);
+                        assert!(peak > 200. && speed > bench_speed(model)-0.58);
                     } else if mode == "spin" {
                         assert!((r.angular_velocity[2] - 12.).abs() < 0.1);
                         assert!((r.motor_power_w - 60.).abs() < 1.);
@@ -377,7 +385,8 @@ fn balance_power_cruise_braking_spin_and_depleted_assist() {
             }
             println!("{model} {mode} brake={brake:.1} lateral={lateral:.2}");
             if mode == "ordinary" {
-                assert!((95.0..101.).contains(&brake));
+                let expected = if model==305 {95.0..101.} else {82.0..88.};
+                assert!(expected.contains(&brake),"{model}: {brake}");
                 assert!(m.robots[0].vx.abs() < 0.05);
             }
         }
@@ -558,9 +567,9 @@ fn origin_wheel_clearance_in_motion() {
             let axle = if r.transform_progress == 0. {
                 Vector3::new(a[4]-l*spin.sin(),side*a[6],0.178-l*spin.cos())
             } else {
-                Vector3::new(a[4],side*a[6],0.053)
+                Vector3::new(a[4],side*a[6],0.055)
             };
-            let h = r.z + (q * axle).z - 0.053;
+            let h = r.z + (q * axle).z - 0.055;
             worst = worst.min(h);
             if r.wheel_loads_n[i]>10. && r.transform_progress==0. && r.vz.abs()<0.4 {
                 gap = gap.max(h);
@@ -642,8 +651,8 @@ fn balance_two_second_meter() {
                 m.robots[0].level = level;
                 m.apply_performance_2027(0, false);
                 m.robots[0].supercap_energy_j = store;
-                let (mut peak, mut supply, mut motor, mut at, mut loss, mut fed) =
-                    (0_f64, 0., 0., 0., 0., 0.);
+                let (mut peak, mut supply, mut motor, mut at) = (0_f64, 0., 0., 0.);
+                let [out0,in0]=m.physics.as_ref().unwrap().cap_flow_j(0);
                 let initial = m.robots[0].battery_remaining_wh;
                 for tick in 1..=60 {
                     let r = &m.robots[0];
@@ -654,11 +663,11 @@ fn balance_two_second_meter() {
                     peak = peak.max(r.motor_power_w);
                     supply += r.power_w * DT;
                     motor += r.motor_power_w * DT;
-                    if cap > r.supercap_energy_j {
-                        loss += cap - r.supercap_energy_j;
-                    } else {
-                        fed += r.supercap_energy_j - cap;
-                    }
+                    // Charging and discharge have different efficiencies. The
+                    // sign can change within the six substeps of a single tick.
+                    let [out_j,in_j]=m.physics.as_ref().unwrap().cap_flow_j(0);
+                    let (loss,fed)=(out_j-out0,in_j-in0);
+                    assert!((store-loss+fed-r.supercap_energy_j).abs()<1e-7);
                     if at == 0. && r.vx >= 0.98 * r.speed_reference_mps {
                         at = tick as f64 * DT;
                     }
@@ -668,23 +677,28 @@ fn balance_two_second_meter() {
                         r.supercap_energy_j >= 0.
                             && (cap - r.supercap_energy_j) <= 24. * 12. * DT + 1e-6
                     );
-                    let target = 4.58 * (limit / 80.).min(1.).sqrt();
+                    let target = bench_speed(model) * (limit / 80.).min(1.).sqrt();
                     assert!((r.speed_reference_mps - target).abs() < 1e-6);
                     assert!(r.vx <= target + 0.05);
-                    // Six substeps per sample can straddle the start of trickle charging.
-                    assert!((motor - supply - 0.85 * loss + fed / 0.90).abs() < 0.12);
+                    assert!((motor - supply - 0.85 * loss + fed / 0.90).abs() < 1e-6,
+                        "{model} {limit} {store} {manual} {tick}: {motor} {supply} {loss} {fed}");
                     if tick == 40 {
                         if store == 1800. {
                             assert!((target - r.vx).abs() < 0.05 && at > 0.);
                             if manual {
                                 assert!(at < 1.85 && peak <= limit + 244.8 + 1e-6);
                             } else {
-                                assert!((1.8..=2.).contains(&at));
+                                let interval = if model==305 {1.8..=2.} else {0.9..=1.3};
+                                assert!(interval.contains(&at),"{model} {limit} {at}");
                             }
                         } else if store == 0. {
-                            assert!(r.vx > 2. && r.vx < target - 0.3);
+                            if model==305 {
+                                assert!(r.vx > 2. && r.vx < target-0.3);
+                            } else {
+                                assert!(r.vx>0.75*target && r.vx<target, "empty {limit} {}",r.vx);
+                            }
                         } else {
-                            assert!(r.vx > 3.3);
+                            assert!(r.vx > 3.3_f64.min(target-0.05));
                         }
                     }
                     if tick == 60 && store == 1800. {
@@ -727,18 +741,18 @@ fn balance_effective_limit_changes_while_driving() {
                 prev = r.vx;
                 if tick == 40 || tick == down + 24 {
                     assert_eq!(r.power_limit, 45.);
-                    assert!((r.vx - 3.435).abs() < 0.05);
+                    assert!((r.vx - bench_speed(model)*0.75).abs() < 0.05);
                 }
                 if tick == 68 {
                     assert_eq!(r.power_limit, if boost { 90. } else { 80. });
-                    assert!((r.vx - 4.58).abs() < 0.05);
+                    assert!((r.vx - bench_speed(model)).abs() < 0.05);
                 }
                 if tick == down {
                     // Restoring 45 W lowers the reference immediately. Inertia
                     // keeps the actual wheel speed above the new target.
                     assert_eq!(r.power_limit, 45.);
                     assert!(
-                        (r.speed_reference_mps - 3.435).abs() < 1e-6 && r.vx > 4.2,
+                        (r.speed_reference_mps - bench_speed(model)*0.75).abs() < 1e-6 && r.vx > bench_speed(model)-0.38,
                         "down {model} {boost} {} {} {}",
                         r.power_limit,
                         r.speed_reference_mps,
@@ -1039,7 +1053,7 @@ fn balance_death_releases_hips_and_revives_without_a_jump() {
                         * Vector3::new(side*0.235, 0.103, -0.063);
                     r.z + (rot * (Vector3::z()*deck[1] + caster)).z - 0.017
                 };
-                assert!(gap.abs() < 0.003, "{model} {action} support gap {gap}");
+                assert!(gap.abs() < 0.003, "{model} {action} ticks={ticks} side={side} support gap {gap} z={} q={:?} spin={:?} fold={fold}",r.z,r.quaternion,r.angular_velocity);
             }
             // A moving 305 can rock between the two central roller shafts
             // after touchdown. Check contact above before waiting for rest.
@@ -1180,7 +1194,12 @@ fn balance_power_stop_start() {
                 } else if tick % 80 == 79 {
                     assert!(r.vx.abs() < 0.05);
                     // Recovery must exceed what 35 W charging alone can supply.
-                    assert!(r.supercap_energy_j - before_braking > 35. * 1.6 * 0.9);
+                    let charging_only = before_braking + 35. * 1.6 * 0.9;
+                    if charging_only < 1800. {
+                        assert!(r.supercap_energy_j > charging_only);
+                    } else {
+                        assert_eq!(r.supercap_energy_j,1800.);
+                    }
                     assert!(r.supercap_energy_j > 1700.);
                     println!("{model} {}W {tick} cap={:.2}", r.power_limit, r.supercap_energy_j);
                 }
@@ -1365,11 +1384,23 @@ fn spin_then_drive_all_ground_models() {
         let x = m.robots[0].x;
         let before = m.robots[0].angular_velocity[2];
         let mut peak = 0_f64;
-        for _ in 0..40 {
+        let mut simultaneous=0;
+        for tick in 0..40 {
             m.robots[0].supercap_energy_j = 0.;
             m.advance(&json!({"red":{slot.to_string():{"move":[1.,0.],"aim":0.,"power":limit,"yaw_rate":rate}}}));
             peak = peak.max(m.robots[0].power_w);
+            if matches!(model,305|2735) {
+                let r=&m.robots[0];
+                let [left,right,_,_]=r.wheel_angular_velocity;
+                if r.angular_velocity[2].abs()>1. && r.vx.hypot(r.vy)>0.1
+                    && (left+right).abs()>0.1 && (left-right).abs()>0.1 {simultaneous+=1;}
+                if tick%10==9 {
+                    println!("{model} tick {tick} dx {:.3} v {:.3} yaw {:.3} wheels {:.2} {:.2} W {:.2}",
+                        r.x-x,r.vx.hypot(r.vy),r.angular_velocity[2],left,right,r.power_w);
+                }
+            }
         }
+        if matches!(model,305|2735) {assert!(simultaneous>0);}
         let r = &m.robots[0];
         println!("{model} dx {:.3} spin {before:.2} -> {:.2} power {peak:.1}/{limit}", r.x-x, r.angular_velocity[2]);
         assert!(r.x - x > 0.5 && r.angular_velocity[2] > 1., "{model}");

@@ -223,11 +223,59 @@ pub(crate) fn outpost_overlap(b: &Base, p: [f64; 3], r: f64, hz: f64) -> Option<
     best
 }
 
+// Bounds in base-crown-rmuc2027.glb, local forward / field lateral / height.
+// The detector travels along field Y even on the mirrored base. Expand each
+// part by the actual banked guard, then leave the union, never a seam between
+// parts. A downward exit would pin the aircraft against the column or covers.
+fn crown_push(b: &Base, p: [f64; 3], half: [f64; 3], offset: f64) -> Option<[f64; 3]> {
+    let sign = b.yaw.cos();
+    let q = [(p[0]-b.x)*sign, p[1]-b.y, p[2]-b.z];
+    let parts = [
+        ([-0.1186,-0.1106,0.901], [0.0683,0.1106,0.941]),
+        ([-0.1484,-0.490,0.940], [0.066,0.490,1.1275]),
+        ([-0.0996,offset-0.1195,0.975], [0.1035,offset+0.1195,1.1815]),
+    ];
+    let mut best = None;
+    let mut shortest = f64::INFINITY;
+    for (axis, dir) in [(0,1.),(0,-1.),(1,1.),(1,-1.),(2,1.)] {
+        let mut point = q;
+        for _ in 0..parts.len() {
+            let Some((lo,hi)) = parts.iter().find(|(lo,hi)| (0..3).all(|j|
+                point[j] > lo[j]-half[j] && point[j] < hi[j]+half[j])) else { break };
+            point[axis] = if dir > 0. { hi[axis]+half[axis]+0.0001 } else { lo[axis]-half[axis]-0.0001 };
+        }
+        let delta = point[axis]-q[axis];
+        if delta == 0. { return None; }
+        if delta.abs() < shortest {
+            shortest = delta.abs();
+            let mut push = [0.; 3];
+            push[axis] = if axis==0 { delta*sign } else { delta };
+            best = Some(push);
+        }
+    }
+    best
+}
+
+#[test]
+fn base_receiver_solid_follows_its_carriage() {
+    let m = Engine::new(42, 420., "rmuc2027").unwrap();
+    for team in ["red","blue"] {
+        let b = &m.bases[team];
+        let half = [0.07,0.07,0.0442];
+        for offset in [-0.28,0.28] {
+            let p = [b.x+b.yaw.cos()*0.16,b.y+offset,b.z+1.04];
+            assert!(crown_push(b,p,half,0.).is_none());
+            let push = crown_push(b,p,half,offset).unwrap();
+            assert!(push[0]*b.yaw.cos()>0.);
+            let clear = std::array::from_fn(|j| p[j]+push[j]);
+            assert!(crown_push(b,clear,half,offset).is_none());
+        }
+    }
+}
+
 impl Engine {
-    /// 2027 aerial robots stay outside the outposts' solid parts: each physics substep after
-    /// the strike checks, a drone overlapping the tower, collar, housing or a rotating armor
-    /// module is moved back to its surface and loses its approach speed relative to it (the
-    /// armor bounces with the strike restitution). Strikes themselves are judged before this.
+    /// Resolve solid base and outpost contacts after strike scoring each substep.
+    /// Only the incoming normal velocity is removed, relative to the surface.
     pub(super) fn keep_drones_clear_2027(&mut self) {
         let restitution = self.sim["drone_impact"]["restitution"].as_f64().unwrap_or(0.35);
         let now = self.time();
@@ -247,7 +295,40 @@ impl Engine {
                     let d = &self.robots[i].drones[k];
                     let p = [d.x, d.y, d.z];
                     let mut contact = None;
+                    let mut crown = false;
                     for team in ["red", "blue"] {
+                        if self.step_base_armor {
+                            let base = &self.bases[team];
+                            if (p[0]-base.x).abs()<0.4 && (p[1]-base.y).abs()<0.7
+                                && (0.70..1.35).contains(&(p[2]-base.z)) {
+                                let attacker = if team=="red" { "blue" } else { "red" };
+                                let half = self.physics.as_ref().unwrap().drone_half_extents(i,k);
+                                let offset = self.darts[attacker].detector(now).0;
+                                if let Some(push) = crown_push(base, p, half, offset) {
+                                    crown = true;
+                                    contact = Some((push, false, 0., base.x, base.y));
+                                    break;
+                                }
+                                // The three inclined plates overhang the column.
+                                // Use the same finite faces and guard radius as
+                                // strike scoring, even while not cleared to strike.
+                                if p[2]-base.z < 1.02 {
+                                    for plate in self.field_plates_2027(base,false) {
+                                        if plate.face<3 { continue; }
+                                        let (u,v,depth) = coordinates(&plate,p);
+                                        if depth > -radius && depth < radius
+                                            && u.abs() <= plate.width/2.+radius*0.5
+                                            && v.abs() <= plate.height/2.+radius*0.5 {
+                                            let push = plate.normal.map(|a| a*(radius-depth+0.0001));
+                                            contact = Some((push,true,0.,base.x,base.y));
+                                            crown = true;
+                                            break;
+                                        }
+                                    }
+                                    if contact.is_some() {break;}
+                                }
+                            }
+                        }
                         let b = &self.outposts[team];
                         // Plates use the strike radius so the strike window stays reachable.
                         let hit = outpost_overlap(b, p, radius, hz)
@@ -266,6 +347,13 @@ impl Engine {
                     d.x += push[0];
                     d.y += push[1];
                     d.z += push[2];
+                    // A slow scrape or a moving receiver can trap a hovering
+                    // drone without reaching the impact threshold. Break off
+                    // along the free face even if a prior rebound aimed inward.
+                    if crown && d.state == "flying" {
+                        d.recover(now, &self.sim["drone_impact"], n);
+                        d.set_escape(n);
+                    }
                     let surface = [-spin * (d.y - cy), spin * (d.x - cx), 0.0];
                     let vn = (d.vx - surface[0]) * n[0] + (d.vy - surface[1]) * n[1] + (d.vz - surface[2]) * n[2];
                     if vn < 0.0 {

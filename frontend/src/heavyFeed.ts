@@ -3,6 +3,9 @@ import {DataTexture,LinearFilter,LinearMipmapLinearFilter,MeshStandardMaterial,R
 // Axle midpoint datum of 底盘2.3.SLDASM. Yaw bearing + 106 mm to Pitch1.
 export const H01_BASE=.1718-.178725217205,H01_YAW=.12647455+.164+.001,H01_UPPER=.300;
 export const H01_SHOULDER=H01_YAW+.105;
+// Camera sleeve meets the upper arm at 122.6 degrees relative bend.
+// The rear deck limits the absolute shoulder at high elevation.
+export const h01FiringShoulder=(pitch:number)=>Math.min(155*Math.PI/180,120*Math.PI/180+pitch);
 // Contact face of each front energy-unit seat, in chassis coordinates.
 export const H01_BAY={x:.225,y:.342,z:.22};
 // The rear magazine sits over the pickup end of HCFeedDisk.

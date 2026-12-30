@@ -51,11 +51,23 @@ def m3508(name,location,axis,parent,scale=1.0):
 
 
 def gm6020(name,location,axis,parent):
-    """GM6020 gimbal motor: Ø66 x 30 mm pancake with a bolt ring."""
-    v=Vector(axis).normalized();c=Vector(location)
-    rod(name+'Stator',c-v*.015,c+v*.015,.033,MOTOR,parent,28)
-    rod(name+'Rotor',c+v*.015,c+v*.021,.026,MOTOR_CAP,parent,28)
-    rod(name+'Ring',c-v*.017,c-v*.015,.030,MOTOR_CAP,parent,28)
+    """Reuse the measured TCR motor in the procedural Blender builds."""
+    import base64, struct
+    data=json.loads((ROOT/'scripts/rm26/tcrBase.json').read_text(encoding='utf8'))
+    _,coords,indices=data['drive_55']
+    # Assembly millimetres, +Y output, to local SI coordinates.
+    points=[((x-7100)*1e-5,(y+11050)*1e-5,z*1e-5)
+            for x,y,z in struct.iter_unpack('<hhh',base64.b64decode(coords))]
+    triangles=list(struct.iter_unpack('<HHH',base64.b64decode(indices)))
+    mesh=bpy.data.meshes.new(name)
+    mesh.from_pydata(points,[],triangles)
+    mesh.update()
+    obj=bpy.data.objects.new(name,mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location=location
+    obj.rotation_euler=Vector((0,1,0)).rotation_difference(Vector(axis).normalized()).to_euler()
+    finish(obj,name,MOTOR,parent)
+    return obj
 
 
 def mecanum_wheel(wheel,radius,width,hand,motor_side):

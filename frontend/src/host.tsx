@@ -85,6 +85,7 @@ function Occupancy({panel,offline}:{panel:Panel;offline:boolean}){
 const cloudDesk=document.documentElement.dataset.panel==='referee';
 function Host(){
   const [panel,setPanel]=useState<Panel>(),[offline,setOffline]=useState(false),[error,setError]=useState('');
+  const [mechanisms,setMechanisms]=useState(false);
   const [grant,setGrant]=useState<string|null>(null),[busy,setBusy]=useState(false),[copied,setCopied]=useState(false);
   const [visible,setVisible]=useState(!document.hidden),[watch,setWatch]=useState(false);
   const [revision,refresh]=useState(0),poll=()=>refresh(n=>n+1);
@@ -140,7 +141,7 @@ function Host(){
   }
   async function start(){
     setBusy(true);setError('');
-    try{setPanel(await request<Panel>('/api/host/start',{}));poll();}
+    try{setPanel(await request<Panel>('/api/host/start',{detailed_mechanisms:mechanisms}));poll();}
     catch(e){setError((e as Error).message);}
     finally{setBusy(false);}
   }
@@ -171,6 +172,10 @@ function Host(){
           {panel.browser&&<button className="copy-link" onClick={copy}>{copied?'已复制':'复制玩家地址'}</button>}
         </div>:<div><small>其他电脑打开玩家地址</small>
           <div className="url"><code>{panel.url}</code><button onClick={copy}>{copied?'已复制':'复制'}</button></div>
+        </div>}
+        {!panel.busy&&!panel.self_service&&<div className="host-mechanisms">
+          <label><input type="checkbox" role="switch" checked={mechanisms} onChange={e=>setMechanisms(e.currentTarget.checked)} aria-describedby="host-physics-warning"/>开启物理模拟</label>
+          <small id="host-physics-warning">物理模拟非常不稳定</small>
         </div>}
         <div className="phase"><b>{panel.stage}</b>
           {panel.busy&&panel.remaining!==null?<strong>{clock(Math.ceil(panel.remaining))}</strong>:

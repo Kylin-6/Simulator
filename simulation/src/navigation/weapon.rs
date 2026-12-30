@@ -91,8 +91,12 @@ pub(super) fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> 
 pub(super) fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
     let q = &r["quaternion"];
     let dual = !r["dual_launcher"].is_null();
-    let (origin, base, reach) = if dual {
-        let [dx, dy, dz] = rotate(q, [0.117, 0., 0.373 + 0.286]);
+    let single = r["model_slot"] == 2711;
+    let (origin, base, reach) = if single {
+        let [dx, dy, dz] = rotate(q, rmuc_sim::H01_PIVOT);
+        (plus(xy(r), 1., [dx, dy]), n(&r["z"]) + dz, 0.)
+    } else if dual {
+        let [dx, dy, dz] = rotate(q, [0.117, 0., 0.373 + 0.250]);
         let pivot = plus(xy(r), 1., [dx, dy]);
         let [nx, ny, nz] = rotate(q, [0., 0., 1.]);
         let axis = sub([x, y], pivot);
@@ -125,9 +129,14 @@ pub(super) fn solve(r: &V, [x, y, z]: XYZ, speed: f64) -> (f64, f64, bool) {
     let dt = 1. / 120.;
     let reaches = |angle: f64| {
         let (s, c) = angle.sin_cos();
+        let (forward, rise) = if single {
+            rmuc_sim::h01_muzzle_offset(angle)
+        } else {
+            (reach * c + if dual { 0.090 * (-s).max(0.) } else { 0. }, reach * s)
+        };
         let (mut x, mut h, mut vx, mut vz) = (
-            reach * c + if dual { 0.090 * (-s).max(0.) } else { 0. },
-            base + reach * s,
+            forward,
+            base + rise,
             speed * c + inherited,
             speed * s + n(&r["vz"]),
         );
@@ -168,6 +177,7 @@ pub(super) fn track(
     o: &V,
     r: &V,
     enemies: &[&V],
+    focus: Option<&str>,
     goal: P,
     out: &mut V,
     speed: f64,
@@ -178,7 +188,8 @@ pub(super) fn track(
     let base = &o["bases"][other];
     let d = |e: &V| dist(xy(r), xy(e));
     let score = |e: &V| if d(e) <= 3.2 { d(e) } else {
-        d(e) + 2. * n(&e["hp"]) / n(&e["max_hp"])
+        (d(e) + 2. * n(&e["hp"]) / n(&e["max_hp"])
+            - if focus.is_some() && e["id"].as_str()==focus { 3. } else { 0. }).max(3.21)
     };
     let mut target = enemies
         .iter()
@@ -193,7 +204,9 @@ pub(super) fn track(
             .map(|e| target_point(r, e, xy(e), true, false));
     }
     let structure = target.is_none();
+    // Save the final sentry burst for a robot entering the card.
     if target.is_none() && n(&r["ammo"]) > 18.
+        && (r["role"]!="sentry" || n(&r["ammo"])>35. || n(&o["remaining"])<20.)
         && (r["role"] != "infantry" || n(&r["ammo"]) >= 30. || n(&o["remaining"]) < 30.) {
         let p = &o["positions"][format!("{other}_outpost")];
         if (p["controller"] != other || p["control"] != "full") && d(base) <= 9. {
@@ -261,7 +274,7 @@ pub(super) fn track(
     true
 }
 
-pub(super) fn heavy(o: &V, r: &V, speed: f64, other: &str, vulnerable: bool, out: &mut V) {
+pub(super) fn heavy(o: &V, r: &V, speed: f64, other: &str, vulnerable: bool, focus: Option<&str>, out: &mut V) {
     let d = |e: &V| dist(xy(r), xy(e));
     let mut targets: Vec<_> = list(&o["enemies"])
         .iter()
@@ -269,8 +282,11 @@ pub(super) fn heavy(o: &V, r: &V, speed: f64, other: &str, vulnerable: bool, out
             yes(&e["alive"]) && yes(&e["targetable"]) && !yes(&e["invulnerable"]) && d(e) <= 12.
         })
         .collect();
+    let score=|e:&V| if d(e)>3.2 && focus.is_some() && e["id"].as_str()==focus {
+        (d(e)-3.).max(3.21)
+    } else {d(e)};
     targets.sort_by(|a, b| {
-        d(a).total_cmp(&d(b))
+        score(a).total_cmp(&score(b))
             .then(n(&a["hp"]).total_cmp(&n(&b["hp"])))
     });
     let mut solution = None;
@@ -318,7 +334,7 @@ pub(super) fn heavy(o: &V, r: &V, speed: f64, other: &str, vulnerable: bool, out
         out["aim"] = json!(aim);
         out["pitch"] = json!(pitch);
         let tracking = !locked
-            && matches!(r["launcher"].as_str(), Some("installed" | "fitted"))
+            && r["launcher"] == "installed"
             && n(&r["ammo"]) > 0.;
         if tracking && !r["dual_launcher"].is_null() {
             // Hold the deployed pose while cooling or acquiring a new target.

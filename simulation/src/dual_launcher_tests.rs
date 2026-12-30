@@ -11,9 +11,32 @@ fn rig(model: u32) -> (Engine, usize) {
     .unwrap();
     let i = m.robots.iter().position(|r| r.id == "red-1").unwrap();
     m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2, 3];
-    m.robots[i].launcher = "fitted".into();
+    m.robots[i].launcher = "installed".into();
+    m.apply_performance_2027(i, true);
     m.robots[i].ammo = 4;
     (m, i)
+}
+
+#[test]
+fn heavy_detector_follows_the_actual_muzzle() {
+    for slot in [2711, 2712] {
+        let (mut m, i) = rig(slot);
+        let r = &mut m.robots[i];
+        r.aim = r.heading + 0.63;
+        r.pitch = 0.32;
+        if let Some(gun) = &mut r.dual_launcher {
+            gun.rise = 1.;
+            gun.pitch = -0.12;
+            gun.yaw = 0.07;
+        }
+        let (eye, rotation) = physics::assist_lens(r).unwrap();
+        let (exit, axis) = physics::muzzle(r);
+        let local = rotation.inverse() * (rapier3d::na::Vector3::from(exit) - eye);
+        assert!((local - rapier3d::na::Vector3::new(0.022, 0., 0.055)).norm() < 1e-9);
+        assert!((rotation * rapier3d::na::Vector3::x() - rapier3d::na::Vector3::from(axis)).norm() < 1e-9);
+        r.launcher = "installing".into();
+        assert!(physics::assist_lens(r).is_none());
+    }
 }
 
 fn step(m: &mut Engine, fire: bool, aim: f64, pitch: f64) -> bool {
@@ -82,7 +105,7 @@ fn stand_toggle_prepares_without_firing_and_holds_between_shots() {
     for _ in 0..40 {
         m.step(&command(false));
         let r = &m.robots[i];
-        assert_eq!((r.ammo, r.last_shot_time, r.launcher.as_str()), (4, last, "fitted"));
+        assert_eq!((r.ammo, r.last_shot_time, r.launcher.as_str()), (4, last, "installed"));
     }
     assert!(m.robots[i].dual_launcher.unwrap().ready);
     m.step(&command(true));
@@ -172,7 +195,7 @@ fn heat_guard_and_target_switch_keep_the_launcher_up_but_never_queue_a_shot() {
         let r = &m.robots[i];
         let first = shots.len() < 6;
         let aim = initial + if first { -1. } else { 1. };
-        let fire = r.launcher == "fitted" || r.heat + m.specs["heavy"].heat_per_shot <= r.max_heat;
+        let fire = r.heat + m.specs["heavy"].heat_per_shot <= r.max_heat;
         // A chassis route is asking to face forward. The tracking command
         // must win while the driver keeps the trigger down.
         m.advance(&json!({"red":{"1":{"aim":aim,"heading":initial,"pitch":0.1,
