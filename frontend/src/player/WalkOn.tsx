@@ -18,7 +18,7 @@ const player=(r:Robot,config:Formation)=>!config.spectate&&config.team===r.team&
 const mode=(r:Robot,config:Formation)=>player(r,config)?'玩家':config.players?.some(p=>p.team===r.team&&p.slot===r.slot)?'真人':config.modes[r.team][r.slot]==='idle'?tr('待机','待機','Idle','待機'):'AI';
 
 // First visible row (at least six pixels above alpha 170), in source pixels.
-const portraitTop:Record<Character,number>={console:47,engineer:8,mecha:30,pilot:1,programmer:13,signal:35,stand:26};
+const portraitTop:Record<Character,number>={console:47,engineer:8,mecha:30,pilot:1,programmer:13,signal:35,stand:26,hyj:6,hope:34};
 function Roster({robots,config,images,team,portraits=false}:{team:TeamId;portraits?:boolean}&Crew){
   const units=robots.filter(r=>r.team===team).sort((a,b)=>a.slot-b.slot);
   const columns=units.length<=3?units.length:Math.ceil(units.length/2);

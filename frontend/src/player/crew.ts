@@ -1,15 +1,17 @@
 import type {Metadata,Robot} from '../types';
 
-export const characters=['mecha','pilot','engineer','console','signal','stand','programmer'] as const;
+export const characters=['mecha','pilot','engineer','console','signal','stand','programmer','hyj','hope'] as const;
 export type Character=typeof characters[number];
 export const characterNames:Record<Character,string>={
   mecha:'小南娘',
   pilot:'命苦队长',
   engineer:'可爱の机械师',
-  console:'王牌操作手',
+  console:'工程王牌操作手',
   signal:'A队最帅的男人',
   stand:'被AI性转的神秘长发男',
   programmer:'通子不吃压力',
+  hyj:'或许他真的是hyj',
+  hope:'生活充满希望',
 };
 export type Crew={style:'portrait';operator:Character;developer?:Character};
 export const defaultCrew:Crew={style:'portrait',operator:'mecha',developer:'engineer'};

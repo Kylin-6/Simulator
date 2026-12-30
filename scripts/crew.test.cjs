@@ -25,14 +25,21 @@ test('old games, missing seats and bad IDs do not use a viewer preset',()=>{
     {style:'portrait',operator:'mecha'});
 });
 
-test('all seven characters work in either role and can leave the partner empty',()=>{
-  assert.deepEqual(characters,['mecha','pilot','engineer','console','signal','stand','programmer']);
+test('all nine characters work in either role and can leave the partner empty',()=>{
+  assert.deepEqual(characters,['mecha','pilot','engineer','console','signal','stand','programmer','hyj','hope']);
   assert.deepEqual(characters.map(id=>characterNames[id]),
-    ['小南娘','命苦队长','可爱の机械师','王牌操作手','A队最帅的男人','被AI性转的神秘长发男','通子不吃压力']);
+    ['小南娘','命苦队长','可爱の机械师','工程王牌操作手','A队最帅的男人','被AI性转的神秘长发男','通子不吃压力','或许他真的是hyj','生活充满希望']);
   for(const operator of characters)for(const developer of [...characters,undefined]){
     const crew={style:'portrait',operator,...(developer?{developer}:{})};
     assert.deepEqual(readCrew(crew),crew);
   }
+});
+
+test('same slot across teams keeps each new portrait with its own player',()=>{
+  const a={...red,crew:{style:'portrait',operator:'hyj',developer:'hope'}};
+  const b={...blue,crew:{style:'portrait',operator:'hope',developer:'hyj'}};
+  const metadata=roster(b,a);
+  for(const seat of [a,b])assert.deepEqual(awardCrew(metadata,seat),{name:seat.name,...seat.crew});
 });
 
 test('offline training records only the human seat',()=>{

@@ -67,7 +67,7 @@ fn legal(team: &str, slot: &str, model: &V) -> bool {
 // Rebuild the public display selection from preset IDs. Never retain client URLs,
 // arbitrary properties, or a claimed identity for the partner.
 fn set_crew(public: &mut V, value: &V) {
-    let portrait = |id: &V| matches!(id.as_str(), Some("mecha" | "pilot" | "engineer" | "console" | "signal" | "stand" | "programmer"));
+    let portrait = |id: &V| matches!(id.as_str(), Some("mecha" | "pilot" | "engineer" | "console" | "signal" | "stand" | "programmer" | "hyj" | "hope"));
     if value["style"] != "portrait" || !portrait(&value["operator"]) {
         return;
     }
