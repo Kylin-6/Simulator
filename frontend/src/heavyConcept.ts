@@ -50,7 +50,7 @@ const turn=(angle:number)=>atan2(sin(angle),cos(angle));
 export function armServo(dual=false){
   const duration=.32,speed=.75*PI/duration,accel=3*PI/(duration*duration);
   let time=-Infinity,position:number[]=[],velocity:number[]=[];
-  return (desired:number[],now:number,continuous:boolean,constrained=false,homeWrist=false)=>{
+  return (desired:number[],now:number,continuous:boolean,constrained=false,homeWrist=false,rack=false)=>{
     const dt=now-time;
     time=now;
     if(!continuous||dt<0||dt>.15||position.length!==desired.length){
@@ -74,14 +74,15 @@ export function armServo(dual=false){
     const brakingSpeed=(distance:number)=>Math.sqrt(2*accel*distance+(accel*dt/2)**2)-accel*dt/2;
     position=target.map((x,i)=>{
       const error=turn(x-position[i]);
-      if(constrained&&dual){
+      // Dispenser extraction is already planned along the physical bore.
+      if(rack&&dual&&constrained){
         velocity[i]=clamp(error/dt,-speed,speed);
         return position[i]+error;
       }
       const braking=brakingSpeed(Math.abs(error));
       const travel=homeWrist?speed*.55:speed;
       const cap=i<group&&span>0?travel*Math.abs(error)/span:travel;
-      const wanted=Math.sign(error)*Math.min(cap,Math.abs(error)/dt,constrained?speed:braking);
+      const wanted=Math.sign(error)*Math.min(cap,Math.abs(error)/dt,constrained&&Math.abs(error)<=speed*dt?speed:braking);
       velocity[i]+=clamp(wanted-velocity[i],-accel*dt,accel*dt);
       // Start braking before the elbow reserve, including a moving target.
       if(!dual&&i===2&&x<=-degToRad(4)&&position[i]<=-degToRad(4))
@@ -248,9 +249,10 @@ export function bindHeavyPower(asset:THREE.Object3D){
 // Absolute phase boundaries allow reversing an exchange or seeking in a replay.
 export function exchangePhase(t:number){
   return {
-    align:ease(t,0,.13),lower:ease(t,.13,.27),release:ease(t,.27,.33),
-    retreat:ease(t,.33,.39),clear:ease(t,.39,.43),across:ease(t,.43,.57),
-    descend:ease(t,.57,.62),approach:ease(t,.62,.69),secure:ease(t,.70,.75),
+    // Hold both interfaces still before lock travel and again before moving off.
+    align:ease(t,0,.13),lower:ease(t,.13,.25),release:ease(t,.27,.32),
+    retreat:ease(t,.34,.39),clear:ease(t,.39,.43),across:ease(t,.43,.57),
+    descend:ease(t,.57,.61),approach:ease(t,.61,.68),secure:ease(t,.70,.75),
     lift:ease(t,.77,.85),back:ease(t,.85,.90),ready:ease(t,.90,1),
   };
 }
@@ -265,6 +267,9 @@ export function workbench(court:Frame['court'],team:Robot['team']):Bench|undefin
   if(table)return {kind:'workbench',team,point:[table.x+table.w/2,table.y+table.h/2],
     yaw:team==='red'?PI/2:-PI/2,size_m:[table.h,table.w],top_m:0};
 }
+// The launcher saddle extends 12 mm behind its connector. Leave another
+// 28 mm of tabletop behind the foot on both fields.
+export const BENCH_INSET=.04;
 function localDock(frame:Frame,robot:Robot,root:THREE.Object3D):Dock|null{
   const court=frame.court,bench=workbench(court,robot.team);
   if(!bench)return null;
@@ -272,7 +277,7 @@ function localDock(frame:Frame,robot:Robot,root:THREE.Object3D):Dock|null{
   // Two slots along the field-facing edge of the 2027 bench. The deposited module stays
   // here as the chassis drives away. Recompute from the fixture even for a mid-replay seek.
   const height=terrainHeight(court,x,y)+top_m+.14;
-  const front=new THREE.Vector3(x+cos(yaw)*length/2-court.width/2,height,y+sin(yaw)*length/2-court.height/2);
+  const front=new THREE.Vector3(x+cos(yaw)*(length/2-BENCH_INSET)-court.width/2,height,y+sin(yaw)*(length/2-BENCH_INSET)-court.height/2);
   const side=new THREE.Vector3(-sin(yaw),0,cos(yaw)).multiplyScalar(width/4);
   const rotation=root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(new THREE.Quaternion().setFromAxisAngle(Y,PI-yaw));
   return {forearm:root.worldToLocal(front.clone().add(side)),launcher:root.worldToLocal(front.sub(side)),rotation};
@@ -512,10 +517,20 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
   let released:ReturnType<typeof releaseStart>|undefined;
   let lastPose:number[]|undefined,fixtureStart:number[]|undefined,lastPoseTime=-Infinity;
   let returningToSight=false;
+  let detached=false,attached=false,previousInstall=0,seatedSince:number|undefined;
   function pose(state:Pose){
     const {dock,install,aim,pitch,alive}=state;
     root.position.setScalar(0);root.quaternion.identity();
     const phase=exchangePhase(install);
+    // A seek reconstructs completed transfers. During playback only a
+    // measured, seated connector can change which body carries the tool.
+    const seek=!dock||!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15||
+      install<previousInstall||(previousInstall<.25&&install>.34)||(previousInstall<.68&&install>.77);
+    if(seek){
+      detached=install>.34;attached=install>.77;
+      seatedSince=undefined;
+    }
+    previousInstall=install;
     // Raise the VT03 while both tools are parked. The deck pivots back
     // by the same angle so the lens stays parallel to the connector.
     // Roll only the camera sleeve after the launcher has locked.
@@ -538,7 +553,10 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     if(install>0){
       const gun=gunPose(aim,pitch);
       if(dock&&install<1){
-        const slot=dock.forearm.clone().lerp(dock.launcher,phase.across);
+        // Solve height and reach in the same level fixture frame. The parent
+        // can pitch and roll on its suspension while the seats stay still.
+        const slot=dock.forearm.clone().lerp(dock.launcher,phase.across)
+          .applyQuaternion(dock.rotation.clone().invert());
         const height=.11*(1-phase.lower+phase.lift)+.054*(phase.clear-phase.descend);
         const seated=dockPose(slot),target=dockPose(slot,height);
         const extension=BASE+UPPER*cos(seated[1])+QC;
@@ -547,14 +565,14 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
         // use its inverse, keeping the bench stationary throughout the swap.
         const weight=phase.align*(1-phase.ready);
         root.quaternion.slerp(dock.rotation,weight);
-        root.position.copy(slot).addScaledVector(X.clone().applyQuaternion(dock.rotation),-extension-pull);
-        root.position.y=0;root.position.multiplyScalar(weight);
+        root.position.set(slot.x-extension-pull,slot.y-SHOULDER-UPPER*sin(seated[1]),slot.z)
+          .applyQuaternion(dock.rotation).multiplyScalar(weight);
         angles=mix(mix(fixtureStart??angles,target,phase.align),gun,phase.ready);
       }else if(install>=1)angles=gun;
     }
     // Capture the last displayed tool frame once. Re-solving the moving
     // world pin as the chassis drives off can reverse the wrist at full reach.
-    if(state.release==null||!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15)released=undefined;
+    if(install>0||state.release==null||!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15)released=undefined;
     else if(lastPose){
       released??=releaseStart(lastPose);
       const {point,q,back}=released;
@@ -605,14 +623,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     advanceFeed(live,alive?state.ammo-Number(round.visible):0,state.age);
     const open=lerp(state.opening,.4,phase.align);
     jaws.forEach((jaw,i)=>jaw.position.y=(i?1:-1)*(.002+.058*clamp(open,0,1)));
-    const unlocked=phase.release-phase.secure;
-    locks.forEach((lock,i)=>{
-      const radius=.046+.010*unlocked,a=i*2*PI/3-PI/2;
-      lock.rotation.x=-a;
-      lock.position.set(0,sin(a)*radius,cos(a)*radius);
-    });
-    status.emissive.setHex(unlocked<.02?2087369:unlocked>.98?16734766:16754483);
-    status.emissiveIntensity=alive?(unlocked<.02?2:2.6):0;
+    let unlocked=phase.release-phase.secure;
     qc.updateWorldMatrix(true,false);
     qcMatrix.copy(root.matrixWorld).invert().multiply(qc.matrixWorld).decompose(connectorPosition,connectorRotation,scale);
     forearm.visible=!!dock||phase.release<1;
@@ -627,9 +638,28 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
         module.quaternion.copy(inverse).multiply(dock.rotation);
       };
       park(saddles[0],dock.forearm);park(saddles[1],dock.launcher);
-      if(phase.release===1)park(forearm,dock.forearm);
-      if(phase.secure<1)park(launcher,dock.launcher);
+      if(!attached){
+        const seat=saddles[detached?1:0],start=detached?.68:.25;
+        const seated=install>=start&&connectorPosition.distanceToSquared(seat.position)<1e-10&&
+          connectorRotation.angleTo(seat.quaternion)<1e-5;
+        if(!seated)seatedSince=undefined;
+        else seatedSince??=seek?start:install;
+        // Require continuous contact for at least half the scheduled dwell.
+        // A replay seek samples the known stationary interval directly.
+        if(seatedSince===undefined||install-seatedSince<.01)unlocked=detached?1:0;
+        else if(!detached&&phase.release===1){detached=true;seatedSince=undefined;}
+        else if(detached&&phase.secure===1)attached=true;
+      }
+      if(detached)park(forearm,dock.forearm);
+      if(!attached)park(launcher,dock.launcher);
     }
+    locks.forEach((lock,i)=>{
+      const radius=.046+.010*unlocked,a=i*2*PI/3-PI/2;
+      lock.rotation.x=-a;
+      lock.position.set(0,sin(a)*radius,cos(a)*radius);
+    });
+    status.emissive.setHex(unlocked<.02?2087369:unlocked>.98?16734766:16754483);
+    status.emissiveIntensity=alive?(unlocked<.02?2:2.6):0;
     held.visible=state.held&&alive&&install===0;
     held.position.set(TCP,0,state.reverse?FROM_BORE:-FROM_BORE);
     held.quaternion.copy(IN_HAND);
@@ -935,7 +965,18 @@ export function heavyWorking(r:Robot,frame:Frame){
 }
 
 const fitted=(r:Robot)=>r.launcher==='fitted'||r.launcher==='installed';
-const fitting=(r:Robot)=>fitted(r)?1:r.launcher==='installing'?r.launcher_progress??0:0;
+function fitting(r:Robot,frame:Frame){
+  if(fitted(r))return 1;
+  if(r.launcher!=='installing')return 0;
+  const progress=r.launcher_progress??0;
+  // RMUC samples the order on even ticks, then publishes tick + 1. Spread
+  // that 100 ms step over both 50 ms frames. RMUL advances every tick.
+  if(frame.court.name==='rmuc2027'&&frame.tick%2===1){
+    const duration=frame.robot_models?.[String(r.model_slot??r.slot)]?.launcher_install_s;
+    if(duration&&frame.dt>0)return Math.max(0,progress-frame.dt/Math.max(.5,duration));
+  }
+  return progress;
+}
 // Only the transition from a gripped station unit back to that exact
 // available socket counts as a cancellation. A bay deposit never qualifies.
 export function returnedSocket(frame:Frame,old:Robot,r:Robot){
@@ -1009,7 +1050,8 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   if(contact)Object.assign(state,contact,{reverse:false});
   // The hardware still allows a later arm order after fitting. Give that operation the
   // tool, then restore the launcher. A cancelled installation returns immediately to idle.
-  const install=(work||state.held||contact)&&fitted(r)?0:fitting(r)>0?lerp(fitting(old),fitting(r),t):0;
+  const progress=fitting(r,frame);
+  const install=(work||state.held||contact)&&fitted(r)?0:progress>0?lerp(fitting(old,previous??frame),progress,t):0;
   // After the lift the third unit stays in the jaws. Keeping CARRY's fixed
   // 28 degree yaw here would make a chassis following the VT03 turn forever.
   const transfer=handoffs.get(rig);

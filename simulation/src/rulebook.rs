@@ -1570,6 +1570,7 @@ impl Engine {
                 }
             }
             let state = &self.assemblies[&team];
+            let mut secondary=physics::ArmGoal::default();secondary.mode="stow".into();
             let mut secondary_core = None;
             if self.season == 2027 {
                 // 2027: the tool follows the selected core's step progress; a dual-arm heavy
@@ -1579,21 +1580,27 @@ impl Engine {
                 // then brings it out in front of the mast — the mining sequence in reverse. The core
                 // does not start moving until that is done.
                 if goal.mode == "stow" && state.stage == "unloading" && self.raw_zone(i, "assembly", Some(&team)) {
-                    goal.mode = "assembly".into();
-                    let arm = &self.physics.as_ref().unwrap().design(i)["arm"];
-                    if state.unload_step < 2 {
-                        let mut stowed = physics::arm_stowed(arm);
-                        // Jaws open while the arm goes back to the bay, closed once it is clamped on
-                        // the unit — the same jaw channel a real grab uses.
-                        stowed[6] = if state.unload_step == 0 { 1.0 } else { 0.0 };
-                        goal.joints = Some(stowed);
-                    } else {
-                        let y = arm["base_m"].get(1).and_then(Value::as_f64).unwrap_or(0.0);
-                        goal.point = Some([0.45, y, 0.72]);
-                        goal.dir = Some([1.0, 0.0, 0.0]);
-                        goal.local = true;
-                        goal.roll = 0.0;
-                        goal.grip = 0.0;
+                    let unload = |goal: &mut physics::ArmGoal, key: &str| {
+                        goal.mode = "assembly".into();
+                        let arm = &self.physics.as_ref().unwrap().design(i)[key];
+                        if state.unload_step < 2 {
+                            let mut stowed = physics::arm_stowed(arm);
+                            // Jaws open while the arm goes back to the bay, closed once it is clamped on
+                            // the unit — the same jaw channel a real grab uses.
+                            stowed[6] = if state.unload_step == 0 { 1.0 } else { 0.0 };
+                            goal.joints = Some(stowed);
+                        } else {
+                            let y = arm["base_m"].get(1).and_then(Value::as_f64).unwrap_or(0.0);
+                            goal.point = Some([0.45, y, 0.72]);
+                            goal.dir = Some([1.0, 0.0, 0.0]);
+                            goal.local = true;
+                            goal.roll = 0.0;
+                            goal.grip = 0.0;
+                        }
+                    };
+                    unload(goal, "arm");
+                    if state.difficulty == 4 && r.arm_count == 2 {
+                        unload(&mut secondary, "arm2");
                     }
                 }
                 if goal.mode == "stow" && ["moving", "inserting"].contains(&state.stage.as_str()) && self.raw_zone(i, "assembly", Some(&team)) {
@@ -1607,7 +1614,9 @@ impl Engine {
                             || state.difficulty >= 3 && r.design_slot() == 2712) {
                             let secondary = side == 1 && r.arm_count == 2;
                             let arm = &self.physics.as_ref().unwrap().design(i)[if secondary { "arm2" } else { "arm" }];
-                            dir = physics::assembly_grip::wrist_feed(r, arm, point, dir);
+                            let rotating = state.difficulty == 3
+                                && state.flipped >= n(&self.rules["assembly"], "flip_deg") - 1e-8;
+                            dir = physics::assembly_grip::wrist_feed(r, arm, point, dir, rotating);
                         }
                         Some((point, dir, roll))
                     };
@@ -1642,7 +1651,6 @@ impl Engine {
                     goal.roll = (state.current_pose[5] + state.rotation).to_radians();
                 }
             }
-            let mut secondary=physics::ArmGoal::default();secondary.mode="stow".into();
             if let Some((point,dir,roll))=secondary_core {secondary.mode="assembly".into();secondary.point=Some(point);secondary.dir=Some(dir);secondary.roll=roll;}
             if r.arm_count==2 {if let Some(cmd)=rpc.get("arm2").filter(|v|v.is_object()) {
                 if let Some(g)=physics::manual_arm_goal(cmd,r,&self.physics.as_ref().unwrap().design(i)["arm2"]) {secondary=g;}

@@ -2212,7 +2212,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       <PostureWheel ref={postureWheel} robot={piloted} time={frame.time} anchor={posturePanel.anchor}/>}
     {enabled&&assembly&&heavy&&!card&&!dead&&assembling&&coreState&&<>
       <div className="pilot-backdrop drive-core-shade" onClick={closeAssembly}/>
-      <CoreConsole robot={piloted} s={coreState} progress={oreGauge} time={frame.time} selected={selectedCore.current} work={coreJob.current}
+      <CoreConsole robot={piloted} rearDock={rearDock.current} s={coreState} progress={oreGauge} time={frame.time} selected={selectedCore.current} work={coreJob.current}
         onSelect={side=>operateCore(null,side)} onWork={job=>operateCore(job)}
         onExtract={orderExtract} onClose={closeAssembly} notice={pilotPrompt(notice)}/>
     </>}

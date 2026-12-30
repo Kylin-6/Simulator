@@ -150,6 +150,24 @@ fn player_level_two_from_both_recorded_stops() {
         assert_eq!(m.teams[team].completed_difficulties, [1, 2]);
         assert_eq!(m.robots.iter().find(|r| r.team == team).unwrap().units_on_board(), 0);
     }
+    for (team, ..) in stops {
+        let h = m.robots.iter().position(|r| r.team == team).unwrap();
+        reverse_after_success(&mut m, h);
+    }
+}
+
+fn reverse_after_success(m: &mut Engine, h: usize) {
+    let r = &m.robots[h];
+    assert_eq!(m.assemblies[&r.team].stage, "complete");
+    let (x, y, yaw) = (r.x, r.y, r.heading);
+    let (s, c) = yaw.sin_cos();
+    let cmd = json!({(r.team.clone()):{"1":{"heading":yaw,"move":[-c,-s],"power":r.power_limit}}});
+    for _ in 0..20 {
+        m.advance(&cmd);
+        let r = &m.robots[h];
+        if (x-r.x)*c + (y-r.y)*s > 0.4 { return; }
+    }
+    panic!("{} could not back away after assembly", m.robots[h].id);
 }
 
 #[test]
@@ -989,13 +1007,114 @@ fn player_dual_arm_can_turn_positive_q_at_lift_stop() {
             if s.step_times[0].is_none() { action["assembly_insert"] = json!(true); }
             else if s.step_times[1].is_none() { action["assembly_lift"] = json!(true); }
             else if s.flipped < 90.0 { action["assembly_flip"] = json!(true); }
-            else { action["assembly_rotate"] = json!(s.target_rotation); }
+            else if s.step_times[3].is_none() { action["assembly_rotate"] = json!(s.target_rotation); }
+            else { action["assembly_confirm"] = json!(true); }
         }
         m.advance(&json!({"red":{"1":action}}));
-        if m.assemblies["red"].rotation > 6.0 { break; }
+        if m.assemblies["red"].stage == "complete" { break; }
     }
     assert!(!repositioned);
     assert_eq!(m.assemblies["red"].target_rotation, 55.0);
     assert!(m.assemblies["red"].rotation > 6.0, "{}", m.assembly_snapshots()["red"]);
     assert_eq!(m.robots[h].units_on_board(), 1);
+    reverse_after_success(&mut m, h);
+}
+
+#[test]
+fn single_rear_dock_completes_three_grades_and_drives_clear() {
+    for grade in [1, 2, 3] {
+        let list = vec![Deployment { slot: 1, model: 2711 }];
+        let teams = [("red".into(), list.clone()), ("blue".into(), list)].into();
+        let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+        let zone = m.court.zones.iter().find(|z| z.id == "red_assembly").unwrap();
+        let axis = &m.court.assembly_frames["red"]["x_axis"];
+        let yaw = axis[1].as_f64().unwrap().atan2(axis[0].as_f64().unwrap());
+        let (s, c) = yaw.sin_cos();
+        let r = &mut m.robots[0];
+        r.x = zone.x - 0.10 * c;
+        r.y = zone.y - 0.10 * s;
+        r.z = height_at(&m.court, r.x, r.y);
+        r.heading = yaw;
+        r.quaternion = [0., 0., (yaw / 2.).sin(), (yaw / 2.).cos()];
+        r.carried_units = 1;
+        m.teams.get_mut("red").unwrap().completed_difficulties = (1..grade).collect();
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+        m.advance(&json!({"player_field":true,"player_drive":true}));
+        m.tick = 4000;
+        for tick in 0..480 {
+            let state = &m.assemblies["red"];
+            if state.stage == "complete" { break; }
+            let mut action = json!({"brake":true,"heading":yaw});
+            if tick == 20 { action["assembly"] = json!(grade); }
+            if state.stage == "inserting" {
+                action["assembly_insert"] = json!(true);
+                action["assembly_lift"] = json!(true);
+                action["assembly_flip"] = json!(true);
+                action["assembly_rotate"] = json!(state.target_rotation);
+                action["assembly_confirm"] = json!(true);
+            }
+            m.advance(&json!({"red":{"1":action}}));
+        }
+        assert_eq!(m.assemblies["red"].stage, "complete", "{grade}: {}", m.assembly_snapshots()["red"]);
+        let (x, y) = (m.robots[0].x, m.robots[0].y);
+        for _ in 0..20 {
+            m.advance(&json!({"red":{"1":{"move":[c,s],"heading":yaw}}}));
+        }
+        assert!((m.robots[0].x - x)*c + (m.robots[0].y - y)*s > 0.4);
+    }
+}
+
+#[test]
+fn single_grade_three_recorded_rear_stops() {
+    // Player replay, 169.65 s and 240 s, just before the requested wrist rotation.
+    let stops = [
+        (13.445655598444326, 6.886754084272661, 0.5779090670388223, -2.355899098809031,
+         [-0.006118721407045499, -0.006682507803246805, -0.9237730374334997, 0.3828332282452616]),
+        (13.44536523858739, 6.865220899441871, 0.5783970161915254, -2.356193542026197,
+         [-0.004903367650121033, -0.006341346351134052, -0.9238390659555272, 0.3826971707846318]),
+    ];
+    for (x, y, z, heading, quaternion) in stops {
+        let list = vec![Deployment { slot: 1, model: 2711 }];
+        let teams = [("red".into(), list.clone()), ("blue".into(), list)].into();
+        let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+        let r = &mut m.robots[0];
+        (r.x, r.y, r.z, r.heading, r.quaternion) = (x, y, z, heading, quaternion);
+        r.carried_units = 1;
+        m.teams.get_mut("red").unwrap().completed_difficulties = vec![1, 2];
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+        m.advance(&json!({"player_field":true,"player_drive":true}));
+        m.tick = 3020;
+        m.assembly_rpc_2027(0, &json!({"assembly":3}));
+        let state = m.assemblies.get_mut("red").unwrap();
+        assert_eq!(state.stage, "unloading");
+        // Restore the draw from the match, not its progress or arm joints.
+        state.pose = [-0.042, 0.11223254129086696, 0.5, -0.3878718495839825,
+            88.2946949687536, -0.6943899364052439];
+        state.target_rotation = -70.;
+        let mut drift = 0_f64;
+        let mut crossed_stop = false;
+        for _ in 0..500 {
+            let s = &m.assemblies["red"];
+            let r = &m.robots[0];
+            drift = drift.max((r.x - x).hypot(r.y - y));
+            if s.stage == "complete" { break; }
+            let mut action = json!({"move":[0.,0.],"heading":3.9269908169872414,"heavy_follow":true});
+            if s.stage == "inserting" {
+                if s.step_times[0].is_none() { action["assembly_insert"] = json!(true); }
+                else if s.step_times[1].is_none() { action["assembly_lift"] = json!(true); }
+                else if s.flipped < 90. { action["assembly_flip"] = json!(true); }
+                else if s.step_times[3].is_none() { action["assembly_rotate"] = json!(s.target_rotation); }
+                else { action["assembly_confirm"] = json!(true); }
+                if s.rotation <= -18. && m.assembly_alignment_error_2027(0, 0).is_none() {
+                    crossed_stop = true;
+                }
+            }
+            m.advance(&json!({"red":{"1":action}}));
+        }
+        let s = &m.assemblies["red"];
+        assert_eq!(s.stage, "complete", "y={y}, rotation={}, drift={drift}", s.rotation);
+        assert!(crossed_stop && (s.rotation - s.target_rotation).abs() <= 5.);
+        assert_eq!(m.teams["red"].completed_difficulties, [1, 2, 3]);
+        assert!(drift < 0.01);
+    }
 }

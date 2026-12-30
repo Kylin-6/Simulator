@@ -271,7 +271,8 @@ function stepLights(s:AssemblySnapshot,c:CoreSummary){
   return '就位指示 · 三组灯 1 Hz';
 }
 
-export function CoreConsole({s,robot,progress,time,selected,work,onSelect,onWork,onExtract,onClose,notice}:{
+export function CoreConsole({s,robot,rearDock,progress,time,selected,work,onSelect,onWork,onExtract,onClose,notice}:{
+  rearDock:boolean;
   s:AssemblySnapshot;robot:Robot;progress:ReactNode;time:number;selected:number;work:CoreJob|null;
   onSelect:(index:number)=>void;onWork:(job:CoreJob|null)=>void;onExtract:()=>void;onClose:()=>void;notice:string;
 }){
@@ -291,6 +292,10 @@ export function CoreConsole({s,robot,progress,time,selected,work,onSelect,onWork
   const warning=!inZone?`已离开交互卡 · ${seconds(s.buffer_until+15-time)} 内返回`
     :robot.weak?'虚弱 · 返回己方基地或补给区'
     :blocked==='chassis_unstable'?'底盘不稳 · 停稳后继续'
+    :blocked==='arm_out_of_reach'&&robot.model_slot===2711&&!rearDock&&!touch
+      ?`单臂够不到 · 按 ${keyLabel('KeyQ')} 切到车尾朝向核心，再倒车靠近`
+    :blocked==='arm_out_of_reach'&&robot.model_slot===2711&&rearDock&&s.difficulty!==4
+      ?'已选车尾朝向核心 · 若误差不再减小，倒车靠近后停稳'
     :blocked==='arm_out_of_reach'&&s.difficulty===4
       ?`末端尚未到位 · 若误差不再减小，向${coreName(selected)}一侧挪车后停稳`
     :blocked==='arm_out_of_reach'?'末端尚未到位 · 若误差不再减小，关闭面板调整车位'

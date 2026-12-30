@@ -432,7 +432,14 @@ test('loaded heavy waits at home for level three and reuses the outbound travel 
     f.rulebook_rules.assembly=rulebook_2027.assembly;
     const step=time=>{f.time=time;return mission.decide(f,r)};
     step(15);
-    [r.x,r.y]=mission.goal;
+    const dock=mission.goal;
+    const [fx,fy]=court.assembly_frames[team].x_axis;
+    r.x=dock[0]+.3*fx;
+    r.y=dock[1]+.3*fy;
+    const approach=step(25);
+    assert.equal(approach.heading,Math.atan2(fy,fx));
+    assert.ok(approach.move[0]*fx+approach.move[1]*fy<0);
+    [r.x,r.y]=dock;
     assert.equal(step(25).assembly,1);
     f.teams[team].completed_difficulties=[1];
     core.stage='complete';

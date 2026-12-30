@@ -392,7 +392,7 @@ impl View<'_> {
         // The old staging point is down the bevel. Stay on the plinth
         // with the next unit and let the arm retract without backing off.
         if matches!(level, 2 | 3) && remaining > 3. && dist(p, work) < 0.4 {
-            return brake(n(&r["heading"]));
+            return brake(if self.dual { n(&r["heading"]) } else { h });
         }
         if !matches!(level, 2 | 3) && remaining > 3. {
             let wait = plus(work, 0.85, self.x);
@@ -434,7 +434,7 @@ impl View<'_> {
             && self.core["difficulty"] == 2 && dist(self.p, self.center) < 1.4
         {
             if n(&self.core["repeat_cooldown_s"]) > 1. {
-                let mut out = brake(angle(scale(self.y, -1.)));
+                let mut out = brake(angle(self.x));
                 out["_busy"] = json!(true);
                 return out;
             }
@@ -478,7 +478,7 @@ impl View<'_> {
         if self.dual {
             0.10
         } else {
-            0.04
+            0.01
         }
     }
     fn paired_stop(&self, offset: f64) -> P {
@@ -499,16 +499,9 @@ impl View<'_> {
                 wrap(h + PI / 4.),
             );
         }
-        if self.done.contains(&json!(2)) && !self.done.contains(&json!(3)) {
-            return (
-                plus(self.center, -0.03, self.y),
-                wrap(h - angle(point(&self.model["arm"]["base_m"]))),
-            );
-        }
-        (
-            plus(plus(self.center, -0.05, self.x), -0.08, self.y),
-            angle(scale(self.y, -1.)),
-        )
+        // Back past the card centre so the side-mounted
+        // shoulder has room to reach the pin without touching the wall.
+        (plus(self.center, -0.10, self.x), angle(self.x))
     }
     fn approach_core(&mut self, goal: P, h: f64) -> V {
         let d = dist(self.p, goal);
@@ -526,6 +519,7 @@ impl View<'_> {
         }
         if d < 1.2 {
             out["_busy"] = json!(true);
+            if !self.dual { out["heading"] = json!(h); }
         }
         out
     }
@@ -540,7 +534,7 @@ impl View<'_> {
             (n(&c["rotation"]) * 10.).round(),
             (n(&c["confirm_progress_s"]) * 100.).round()
         ]);
-        let tol = if self.dual { 0.10 } else { 0.018 };
+        let tol = self.tolerance();
         let s = &mut self.state;
         if progress != s.progress {
             s.since = self.t;
@@ -604,7 +598,7 @@ impl View<'_> {
     }
     fn dual_flip(&mut self, h: f64) -> V {
         let c = self.core;
-        let (grip, _) = self.grip();
+        let grip = self.grip();
         let work = self.paired_stop(dot(sub(grip, self.origin), self.y));
         let margin = n(&c["requirements"]["tip_tolerance_m"]);
         let mut heading = h;
@@ -635,7 +629,7 @@ impl View<'_> {
         self.assemble(heading)
     }
     // Transform the two core pivots into the world-space wrist target.
-    fn grip(&self) -> (P, V) {
+    fn grip(&self) -> P {
         let c = self.core;
         let pose = &c["current_pose"];
         let (sa, ca) = (angle(self.x) + n(&pose[3]).to_radians()).sin_cos();
@@ -652,59 +646,15 @@ impl View<'_> {
         let tx = 0.169 - n(&c["inserted"]) + 0.075;
         let ty = -0.208 + n(&c["lifted"]);
         let lever = sp * tx + cp * ty - 0.015;
-        let [dx, dy, dz] = rotate(
+        let [dx, dy, _] = rotate(
             cp * tx - sp * ty - 0.169,
             0.015 + cq * lever + 0.208,
             sq * lever,
         );
-        let tip = plus(
+        plus(
             plus(plus(self.origin, n(&pose[0]), self.x), n(&pose[1]), self.y),
             1.,
             [dx, dy],
-        );
-        if self.dual {
-            return (tip, V::Null);
-        }
-        let ground = self.origin[1].min(n(&self.a["height"]) - self.origin[1])
-            * n(&self.a["floor_slope_deg"]).to_radians().tan();
-        let z = ground + n(&self.frame["z0_m"]) + n(&pose[2]) + dz;
-        let mut feed = rotate(0., -sq, cq);
-        let axis = rotate(cp, cq * sp, sq * sp);
-        let cross = |[x, y, z]: [f64; 3], [a, b, c]: [f64; 3]| {
-            [y * c - z * b, z * a - x * c, x * b - y * a]
-        };
-        let q = &self.r["quaternion"];
-        let [u, v, w, k] = [0, 1, 2, 3].map(|i: usize| n(&q[i]));
-        let side = cross(
-            [
-                2. * (u * w + k * v),
-                2. * (v * w - k * u),
-                1. - 2. * (u * u + v * v),
-            ],
-            feed,
-        );
-        let project = |v: [f64; 3]| -axis.iter().zip(v).map(|(x, y)| x * y).sum::<f64>();
-        let roll = project(cross(feed, side)).atan2(project(side));
-        let arm = &self.model["arm"];
-        let [bx, by] = point(&arm["base_m"]);
-        let (s, c0) = n(&self.r["heading"]).sin_cos();
-        let delta = sub(sub(tip, self.p), [bx * c0 - by * s, bx * s + by * c0]);
-        let reach = len(delta);
-        let length = n(&arm["tool_length_m"]);
-        let dir = [feed[0], feed[1]];
-        let tool = len(dir) * length;
-        let boom = n(&arm["limits"][2][1]) - n(&c["requirements"]["tip_tolerance_m"]);
-        if reach * tool > 1e-8 && len(plus(delta, -length, dir)) > boom {
-            let turn = ((reach * reach + tool * tool - boom * boom) / (2. * reach * tool))
-                .clamp(-1., 1.)
-                .acos();
-            let bearing = angle(delta);
-            let (s, c) = (bearing + turn.copysign(wrap(angle(dir) - bearing))).sin_cos();
-            feed = [c * len(dir), s * len(dir), feed[2]];
-        }
-        (
-            tip,
-            json!({"tip":[tip[0],tip[1],z],"dir":feed,"frame":"world","roll":roll}),
         )
     }
     fn assemble(&self, h: f64) -> V {
@@ -726,16 +676,6 @@ impl View<'_> {
                     })
         {
             out["assembly_confirm"] = json!(true);
-        }
-        if !self.dual
-            && c["difficulty"] == 3
-            && matches!(
-                c["operation"].as_str(),
-                Some("flipping" | "rotating" | "verifying")
-            )
-        {
-            out["heading"] = json!(wrap(h - 10_f64.to_radians()));
-            out["arm"] = self.grip().1;
         }
         out["assembly_rotate"] = json!(n(&cores.first().unwrap_or(&c)["target_rotation"]));
         out
@@ -868,6 +808,9 @@ fn third_load_leaves_the_rack_on_the_measured_schedule() {
             .find(|f| f["team"] == team && f["kind"] == "resource").unwrap();
         let home = plus(point(&rack["pick_point"]), -0.6, point(&rack["pick_dir"]));
         let center = zone(&a, &format!("{team}_assembly"));
+        let frame = &a["assembly_frames"][team];
+        let axis = point(&frame["x_axis"]);
+        let work = plus(center, -0.10, axis);
         let mut ai = Heavy::default();
         let mut r = json!({"team":team,"slot":1,"model_slot":2711,"role":"heavy","arm_count":1,
             "alive":true,"carried_units":2,"speed_reference_mps":model["speed_reference_mps"]});
@@ -885,7 +828,10 @@ fn third_load_leaves_the_rack_on_the_measured_schedule() {
                 &rmuc_sim::uc_command::Order{job:"support",points:&[[14.9,5.]],focus:None,watch:None,visible:vec![]})
         };
         step(15., home, 1, false);
-        step(25., center, 1, false);
+        let approach = step(25., plus(work, 0.3, axis), 1, false);
+        assert!(dot(point(&approach["move"]), axis) < 0.);
+        assert_eq!(approach["heading"], json!(angle(axis)));
+        assert_eq!(step(26., work, 1, false)["assembly"], 1);
         for hand in [false, true] {
             let hold = step(35., center, 2, hand);
             assert_eq!(point(&hold["move"]), [0., 0.]);
@@ -893,7 +839,7 @@ fn third_load_leaves_the_rack_on_the_measured_schedule() {
         }
         assert_eq!(point(&step(unlock - 11., home, 3, false)["move"]), [0.,0.]);
         assert!(len(point(&step(unlock - 10., home, 3, false)["move"])) > 0.);
-        assert!(step(unlock - 1., center, 3, false).get("assembly").is_none());
-        assert_eq!(step(unlock, center, 3, false)["assembly"], 3);
+        assert!(step(unlock - 1., work, 3, false).get("assembly").is_none());
+        assert_eq!(step(unlock, work, 3, false)["assembly"], 3);
     }
 }

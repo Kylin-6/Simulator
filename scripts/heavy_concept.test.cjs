@@ -29,6 +29,22 @@ test('free arm travel accelerates, brakes and holds on pause across frame rates'
     assert.equal(drive(home,0,true)[0],0);
   }
 });
+test('pin acquisition and reversal respect joint limits at every display rate',()=>{
+  for(const dual of [false,true])for(const fps of [30,60,120]){
+    const drive=modules['./heavyConcept'].armServo(dual);
+    const q=Array(dual?7:6).fill(0);
+    drive(q,0,false);
+    let last=0,v=0;
+    for(let i=1;i<=2*fps;i++){
+      q[0]=i<fps/4?1.4:-1.2;
+      const x=drive(q,i/fps,true,true)[0],next=(x-last)*fps;
+      assert.ok(Math.abs(next)<=.75*Math.PI/.32+1e-6);
+      assert.ok(Math.abs(next-v)*fps<=3*Math.PI/.32**2+1e-6);
+      last=x;v=next;
+    }
+    assert.ok(Math.abs(last+1.2)<1e-6);
+  }
+});
 async function load(url){
   const b=fs.readFileSync(path.join(__dirname,'../frontend/public',url));
   return (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'')).scene;
@@ -289,6 +305,88 @@ test('the legacy approach stops at the joint limit and the unit stays rigid in t
   close(rig.held.localToWorld(v()),rig.cargo[0].localToWorld(v()));
   pose(rig,{...unload,unit_pickup:null,carried_units:0},{stage:'inserting'});
   assert.equal(visibleUnits(rig),0);
+});
+
+test('both saddles and the parked launcher fit inside all four tabletops',async()=>{
+  for(const map of [require('../config/rules.json').maps.rmuc2027,require('../config/rmul2027.json')]){
+    for(const team of ['red','blue']){
+      const rig=await makeRig(team),bench=[...map.obstacles,...map.terrain].find(o=>o.id===team+'_workbench');
+      const saddles=rig.root.children.filter(c=>c.children.some(x=>x.material?.name==='HeavySaddle'));
+      assert.equal(saddles.length,2);
+      const r={team,model_slot:2711,alive:true,launcher:'locked',arm_mode:'stow',carried_units:0,ammo:0};
+      rig.root.parent.rotation.y=.63;
+      for(const progress of [0,.5,1]){
+        r.launcher=progress===1?'installed':progress?'installing':'locked';
+        r.launcher_progress=progress;
+        poseHeavyFrame(rig,{court:map,time:progress*9},null,r,r,1,0,0,false);
+        rig.root.updateWorldMatrix(true,true);
+        for(const part of progress===1?saddles:[...saddles,rig.launcher]){
+          const box=new T.Box3().setFromObject(part,true);
+          for(const a of [box.min,box.max])for(const b of [box.min,box.max]){
+            const x=a.x+map.width/2-bench.x,y=b.z+map.height/2-bench.y;
+            assert.ok(x>=0&&x<=bench.w&&y>=0&&y<=bench.h);
+            if(bench.polygon)assert.ok(Math.min(x,bench.w-x)+Math.min(y,bench.h-y)>=.05);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('H01 holds both interfaces stationary through lock travel on a rocking chassis',async()=>{
+  for(const team of ['red','blue']){
+    const rig=await makeRig(team),body=rig.root.parent,qc=rig.root.getObjectByName('HCConnector');
+    const seats=rig.root.children.filter(c=>c.children.some(x=>x.material?.name==='HeavySaddle'));
+    const sign=team==='red'?1:-1;
+    body.position.set(-12.78*sign,.04,5.325*sign);
+    const robot=p=>({team,model_slot:2711,alive:true,arm_mode:'stow',carried_units:0,ammo:0,
+      launcher:'installing',launcher_progress:p});
+    for(const [start,end,index,part] of [[250,340,0,rig.forearm],[680,770,1,rig.launcher]]){
+      let fixed;
+      for(let i=start-10;i<=end;i++){
+        body.rotation.set(.1*Math.cos(i/13),team==='red'?Math.PI:0,.03*Math.sin(i/8));
+        const time=i*.009;
+        poseHeavyFrame(rig,{court,time},{court,time:time-.009},robot(i/1000),robot((i-1)/1000),1,0,0,false);
+        if(i<start)continue;
+        fixed??=seats[index].getWorldPosition(v());
+        for(const node of [part,qc]){
+          close(node.getWorldPosition(v()),fixed);
+          assert.ok(node.getWorldQuaternion(new T.Quaternion()).angleTo(seats[index].getWorldQuaternion(new T.Quaternion()))<1e-5);
+        }
+      }
+    }
+  }
+});
+
+test('H01 refuses release and pickup when the coupling is off its seat',async()=>{
+  const rig=await makeRig(),qc=rig.root.getObjectByName('HCConnector'),lock=rig.root.getObjectByName('HCLock0');
+  for(const p of [.32,.75]){
+    for(const fault of [qc.position,qc.rotation]){
+      const x=fault.x;
+      fault.x+=.002;
+      pose(rig,{launcher:'installing',launcher_progress:p});
+      assert.ok(Math.abs(lock.position.length()-(p===.32?.046:.056))<1e-6);
+      close(rig.forearm.getWorldPosition(v()),p===.32?qc.getWorldPosition(v()):v(-13.24,.54,5.4375));
+      close(rig.launcher.getWorldPosition(v()),v(-13.24,.54,5.2125));
+      fault.x=x;
+    }
+  }
+});
+
+test('single arm slides continuously between 10 Hz workbench updates',async()=>{
+  const rig=await makeRig(),rules=require('../config/rules.json');
+  const frame=tick=>({court:rules.maps.rmuc2027,time:tick*.05,dt:.05,tick,robot_models:rules.robot_designs});
+  const robot=tick=>({team:'red',model_slot:2711,alive:true,arm_mode:'stow',carried_units:0,ammo:0,
+    launcher:'installing',launcher_progress:Math.ceil(tick/2)/90});
+  rig.root.parent.position.set(-12.78,.04,5.325);
+  rig.root.parent.rotation.y=Math.PI;
+  let last;
+  for(let tick=86;tick<=95;tick++)for(let j=1;j<=3;j++){
+    poseHeavyFrame(rig,frame(tick),frame(tick-1),robot(tick),robot(tick-1),j/3,0,0,false);
+    const point=rig.root.getWorldPosition(v());
+    if(last)assert.ok(point.distanceTo(last)>.002&&point.distanceTo(last)<.006);
+    last=point;
+  }
 });
 
 test('red and blue workbenches retain the detached module across cancellation and replay seeks',async()=>{

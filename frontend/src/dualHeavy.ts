@@ -6,7 +6,7 @@ import {dualLights} from './dualLights';
 import {heavyRound} from './heavyFeed';
 import {blendArm,pitchTravel,feedPointAt,feedCapacity,feedStep,yawLinks,yawPin,jawAngle,shoulderRatio} from './dualKinematics';
 import {terrainHeight} from './terrain';
-import {bindHeavyPower,workbench,armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
+import {bindHeavyPower,workbench,BENCH_INSET,armServo,heavyUnit,stationOrientation,RACK_CLEARANCE,HEAVY_BREECH,HEAVY_DEMO_FLIGHT,heavyDemoShot,heavyFeedTravel} from './heavyConcept';
 import {axis,bay,bayCentre,bayFold,bayLift,deploy,dock,ease,flat,forwardPitch,gripFrame,gripOrientation,hub,mix,mount,name,openPose,relaxed,seat,sides,solve,V,tucked,reachPitch} from './dualKinematics';
 
 const {lerp,clamp,degToRad}=T.MathUtils;
@@ -275,10 +275,10 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     parked.visible=unit.visible=false;
     const grip=gripFrame(s);
     const follow=armServo(true);
-    function set(q:number[],gap:number,constrained=false){
-      // A closed grip is constrained by the pin. Filtering it again after
-      // IK separates the pads from the mineral during a fast flip.
-      q=follow(q,sampleTime,continuousSample,constrained);
+    function set(q:number[],gap:number,constrained=false,rack=false){
+      // Track the pin within the servo envelope even on the first
+      // constrained sample after a free transfer.
+      q=follow(q,sampleTime,continuousSample,constrained,false,rack);
       joints.forEach((j,k)=>j.quaternion.setFromAxisAngle(axis[k],q[k]));
       pinion.rotation.z=-q[5];
       shoulderInput.rotation.y=-shoulderRatio*q[0];
@@ -314,7 +314,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     const top=terrainHeight(court,x,y)+top_m;
     const rotation=new T.Quaternion().setFromAxisAngle(UP,Math.PI-yaw);
     const point=V(x-court.width/2,top+stand,y-court.height/2)
-      .addScaledVector(X.clone().applyQuaternion(rotation),-length/2-.067);
+      .addScaledVector(X.clone().applyQuaternion(rotation),-length/2+BENCH_INSET);
     return {point,rotation};
   }
   function park(node:T.Object3D,bench:{point:T.Vector3;rotation:T.Quaternion}){
@@ -665,7 +665,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
         else if(m.working!==!!goal){m.start=m.time;m.from=m.q;}
         m.working=!!goal;m.time=time;
         m.q=blendArm(m.from,q,ease(time-m.start,0,picking?.stage==='approaching' ? .48 : .32));
-        a.set(m.q,gap,!!goal?.contact||picking?.stage==='gripping'&&picking.arm===a.k);
+        a.set(m.q,gap,!!goal?.contact||picking?.stage==='gripping'&&picking.arm===a.k,!!picking);
       };
       if(!goal?.contact||!continuous)lastGrip[i]=undefined;
       m.grip=undefined;

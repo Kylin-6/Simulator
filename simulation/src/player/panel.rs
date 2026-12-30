@@ -111,11 +111,15 @@ pub(super) fn rule(r: &mut Room, q: &V) -> Result<V, String> {
 pub async fn start(app: Shared, root: &str, addr: std::net::SocketAddr) -> std::io::Result<String> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", addr.port())).await?;
     let local = listener.local_addr()?;
-    let router = Router::new()
-        .route_service(
+    let router = if browser::enabled() {
+        browser::pages(Router::new(), root, "host.html")
+    } else {
+        Router::new().route_service(
             "/",
             tower_http::services::ServeFile::new(FilePath::new(root).join("host.html")),
         )
+    };
+    let router = router
         .route(
             "/api/host/state",
             get(

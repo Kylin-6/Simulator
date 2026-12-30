@@ -35,7 +35,7 @@ static class Play {
 
     static void Run(string[] args, EventWaitHandle reopen) {
         string root = AppDomain.CurrentDomain.BaseDirectory;
-        var info = new ProcessStartInfo(Path.Combine(root, "artinx-player.exe"), "--desktop --open") {
+        var info = new ProcessStartInfo(Path.Combine(root, "artinx-player.exe"), "--desktop --open --exit-with-browser") {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true
         };
@@ -69,7 +69,7 @@ static class Play {
             });
             bool failed = false;
             timer.Tick += delegate {
-                if (engine.HasExited) { failed = true; Application.ExitThread(); }
+                if (engine.HasExited) { failed = engine.ExitCode != 0; Application.ExitThread(); }
                 else if (home != null && reopen.WaitOne(0)) Open();
             };
             engine.Start();

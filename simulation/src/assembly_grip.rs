@@ -64,6 +64,7 @@ pub(crate) fn wrist_feed(
     arm: &Value,
     point: [f64; 3],
     nominal: [f64; 3],
+    rotating: bool,
 ) -> [f64; 3] {
     use super::{arm_limit, n, p3};
     use std::f64::consts::{PI, TAU};
@@ -103,6 +104,31 @@ pub(crate) fn wrist_feed(
     let (s, c) = (bearing + delta.clamp(-turn, turn)).sin_cos();
     let adjusted = Vector3::new(horizontal * c, horizontal * s, pitch);
     let adjusted_error = miss(adjusted);
+    if rotating && r.design_slot() == 2711 && adjusted_error > 1e-12 {
+        // The triangle above assumes free mast rotation. At a slew stop
+        // the tool must span the entire transverse offset. Solve the
+        // remaining boom length along that ray instead of clamping the
+        // mast after IK, which moves the tip off the pin as Q turns.
+        let wrist = offset - adjusted * length;
+        let slew = wrist.y.atan2(wrist.x);
+        let (min, max) = arm_limit(arm, 0);
+        if slew < min || slew > max {
+            let (sin, cos) = slew.clamp(min, max).sin_cos();
+            let along = offset.x * cos + offset.y * sin;
+            let across = offset.y * cos - offset.x * sin;
+            if across.abs() <= tool {
+                let forward = (tool * tool - across * across).sqrt();
+                let feed = Vector3::new(
+                    (forward * cos - across * sin) / length,
+                    (forward * sin + across * cos) / length,
+                    pitch,
+                );
+                if along > forward && miss(feed) < adjusted_error.min(error) {
+                    return (chassis * feed).into();
+                }
+            }
+        }
+    }
     if matches!(r.design_slot(), 2711 | 2712) && adjusted_error > 1e-12 {
         // At the near stop the wrist must bend farther to leave the
         // minimum boom length. Solve the inner radius of the same annulus.

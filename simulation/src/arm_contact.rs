@@ -118,9 +118,9 @@ impl PhysicsWorld {
                 if blocked(sample(mid)) { high = mid; } else { low = mid; }
             }
             let mut safe=sample(low);
-            // Dual-arm robots may still slide along an external obstacle
-            // within a servo substep. The other hand belongs to this body.
-            if self.designs[i]["arm2"].is_object() && steps==1 {
+            // A blocked sweep must still allow the lift or reach to clear
+            // the wall. Check each remaining joint against the same links.
+            if steps==1 && (self.designs[i]["arm2"].is_object() || self.designs[i]["slot"] == 2711) {
                 for k in [0,2,1,3,4,5,6]{
                     let mut slide=safe;
                     slide.joints[k]=to[k];

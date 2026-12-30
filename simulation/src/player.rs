@@ -2,6 +2,8 @@
 //! scheduler. Socket writers only retain the most recent published state.
 #[path = "player/cloud.rs"]
 mod cloud;
+#[path = "player/browser.rs"]
+mod browser;
 #[path = "player/history.rs"]
 mod history;
 #[path = "player/intel.rs"]
@@ -1539,6 +1541,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut router = Router::new();
     if !lan {
         net::discover();
+        router = browser::pages(router, root, "index.html");
         router = router.route("/api/local/{*path}", get(net::status).post(net::local))
     } else if !secure {
         net::advertise(app.clone(), host, addr.port())

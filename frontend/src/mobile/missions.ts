@@ -207,7 +207,7 @@ export class Mission{
     this.grabbing=false;
     this.job='assembly';
     const [x,y]=zone(a,team+'_assembly'),{x_axis:[fx,fy],y_axis:[sx,sy]}=a.assembly_frames![team];
-    let work:Point=[x-.05*fx-.08*sx,y-.05*fy-.08*sy],heading=Math.atan2(-sy,-sx);
+    let work:Point=[x-.10*fx,y-.10*fy],heading=Math.atan2(fy,fx);
     if(r.model_slot===2712){
       const {origin,initial_pose}=a.assembly_frames![team],front=dist(origin as Point,[x,y]);
       work=[origin[0]+front*fx+initial_pose[1]*sx,origin[1]+front*fy+initial_pose[1]*sy];
@@ -233,10 +233,6 @@ export class Mission{
         work=!within&&(core.blocked_reason==='arm_out_of_reach'||core.operation==='flipping')&&
           dist(xy(r),aligned)>margin?aligned:xy(r);
       }
-    }else if(level===3){
-      const [bx,by]=f.robot_models![2711].arm!.base_m;
-      work=[x-.03*sx,y-.03*sy];
-      heading=Math.atan2(-fy,-fx)-Math.atan2(by,bx);
     }
     if(core.stage==='inserting'){
       const progress=[core.difficulty,core.attempt,core.operation,core.operation_progress.toFixed(2),core.rotation.toFixed(1),core.confirm_progress_s.toFixed(2)].join('/');
@@ -262,7 +258,7 @@ export class Mission{
     if(!active&&(level===2||level===3)&&remaining>3&&dist(xy(r),work)<.4){
       this.job='staging';
       this.goal=xy(r);
-      return {...stop,heading:r.heading};
+      return {...stop,heading:r.model_slot===2711?heading:r.heading};
     }
     if(!active&&level===1&&remaining>3){
       this.job='staging';
@@ -272,8 +268,11 @@ export class Mission{
     }
     const gap=dist(xy(r),work);
     this.goal=work;
-    if(gap>.4||this.nav.crossing)return travel(work,.1);
-    const tolerance=this.centering&&r.model_slot===2711?.018:active&&now>this.retreat+1&&!(r.model_slot===2712&&level===3)?.1:.04;
+    if(gap>.4||this.nav.crossing){
+      const drive=travel(work,.1);
+      return r.model_slot===2711&&gap<1.2&&!this.nav.crossing?{...drive,heading}:drive;
+    }
+    const tolerance=r.model_slot===2711&&(!active||this.centering)?.01:active&&now>this.retreat+1&&!(r.model_slot===2712&&level===3)?.1:.04;
     if(gap>tolerance){
       const scale=Math.min(.6/gap,4)/r.speed_reference_mps!;
       return {move:[(work[0]-r.x)*scale,(work[1]-r.y)*scale] as Point,heading};

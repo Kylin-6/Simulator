@@ -332,7 +332,7 @@ async fn connect(q: V, endpoint: Endpoint, home: String) -> ResultNet<u16> {
     let public = dest.config["health"]["cloud"] == true && !matches!(endpoint, Endpoint::Lan);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let addr = listener.local_addr()?;
-    let mut r = Router::new();
+    let mut r = browser::pages(Router::new(), &dest.dist, "index.html");
     for path in ["drive/ws", "drive/input", "lan/watch", "lan/ping"] {
         r = r.route(
             &format!("/api/{path}"),
@@ -495,11 +495,12 @@ pub async fn local(
         let Ok(exe) = std::env::current_exe() else {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
-        if std::process::Command::new(exe)
-            .args(["--dedicated", "--host", &ip.to_string()])
-            .spawn()
-            .is_ok()
-        {
+        let mut host = std::process::Command::new(exe);
+        host.args(["--dedicated", "--host", &ip.to_string()]);
+        if browser::enabled() {
+            host.arg("--exit-with-browser");
+        }
+        if host.spawn().is_ok() {
             for _ in 0..40 {
                 if tokio::net::TcpStream::connect(("127.0.0.1", 62717))
                     .await

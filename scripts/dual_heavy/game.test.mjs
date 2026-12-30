@@ -689,6 +689,13 @@ test('both team benches support the same launcher through FPV pickup, seek and c
     };
     const parked=frame(0,'locked');
     near(parked.y,top+.165);
+    rig.module.updateWorldMatrix(true,true);
+    const bounds=new Box3().setFromObject(rig.module,true);
+    for(const a of [bounds.min,bounds.max])for(const b of [bounds.min,bounds.max]){
+      const x=a.x+court.width/2-bench.x,y=b.z+court.height/2-bench.y;
+      assert.ok(x>=0&&x<=bench.w&&y>=0&&y<=bench.h);
+      if(bench.polygon)assert.ok(Math.min(x,bench.w-x)+Math.min(y,bench.h-y)>=.05);
+    }
     for(const side of sides){
       const foot=rig.module.localToWorld(V(.143,-.165,.142*side));
       const x=foot.x+court.width/2,y=foot.z+court.height/2;

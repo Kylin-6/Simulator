@@ -160,6 +160,8 @@ pub(crate) mod folding_infantry;
 mod passive_balance;
 #[path="arm_contact.rs"]
 mod arm_contact;
+#[path = "arm_path.rs"]
+mod arm_path;
 use arm_contact::ArmState;
 fn n(v: &Value, key: &str) -> f64 {
     v[key].as_f64().unwrap_or(0.0)
@@ -387,6 +389,7 @@ pub struct PhysicsWorld {
     drive_last: Vec<Vector<f64>>,
     last_alive: Vec<bool>,
     impacts: BTreeMap<usize, Value>,
+    arm_paths: Vec<[arm_path::Path; 2]>,
     grasps: Vec<Option<(usize, Point<f64>)>>,
     /// Robot each engineer has gripped since it was last righted.
     rescuing: Vec<Option<usize>>,
@@ -595,6 +598,7 @@ impl PhysicsWorld {
             drive_last: Vec::new(),
             last_alive: Vec::new(),
             impacts: BTreeMap::new(),
+            arm_paths: vec![Default::default(); robots.len()],
             grasps: Vec::new(),
             rescuing: Vec::new(),
             arm_events: Vec::new(),
@@ -929,10 +933,30 @@ impl PhysicsWorld {
         // The chassis box's underside sits the design's ground clearance above the ground at
         // static ride; the body origin rides the static sag below it.
         let clearance = n(d, "ground_clearance_m") + n(d, "suspension_static_compression_m") + 0.012;
-        shapes.push((
-            Isometry::translation(0.0, 0.0, clearance + size.z / 2.0),
-            SharedShape::round_cuboid(size.x * 0.42, size.y * 0.42, size.z / 2.0, 0.012),
-        ));
+        let nose = match d["slot"].as_u64() {
+            Some(2711) => Some(H01_PLATES[0][0]),
+            Some(2712) => Some(dual_plates()[0][0]),
+            _ => None,
+        };
+        if let Some(front) = nose {
+            // Separate corner probes can straddle the short plinth and hook
+            // behind it when turning. Keep one convex perimeter at the same
+            // rear docking plane, side width, ground clearance and front skin.
+            let radius = 0.018;
+            let rear = -size.x * 0.42 - 0.012 + radius;
+            let tilt = (90. - n(d, "armor_normal_to_up_deg")).to_radians();
+            let skin = if d["slot"] == 2712 { front - 0.5 * n(d, "armor_height_m") * tilt.sin() } else { front };
+            let half = (skin - radius - rear) / 2.;
+            shapes.push((
+                Isometry::translation(rear + half, 0., clearance + size.z / 2.),
+                SharedShape::round_cuboid(half, size.y / 2., size.z / 2. - (radius - 0.012), radius),
+            ));
+        } else {
+            shapes.push((
+                Isometry::translation(0.0, 0.0, clearance + size.z / 2.0),
+                SharedShape::round_cuboid(size.x * 0.42, size.y * 0.42, size.z / 2.0, 0.012),
+            ));
+        }
         if d["role"] == "aerial" {
             let count=d["rotor_count"].as_u64().unwrap_or(4);
             let centers=if count==6 {(0..6).map(|k| {let a=k as f64*std::f64::consts::TAU/6.0;[0.46*a.cos(),0.46*a.sin()]}).collect::<Vec<_>>()} else {vec![[-0.33,-0.33],[-0.33,0.33],[0.33,-0.33],[0.33,0.33]]};
@@ -968,9 +992,11 @@ impl PhysicsWorld {
                     SharedShape::cuboid(0.09, 0.10, 0.06),
                 ));
             }
-            for x in [-size.x / 2.0, size.x / 2.0] {
-                for y in [-size.y / 2.0, size.y / 2.0] {
-                    shapes.push((Isometry::translation(x, y, clearance + 0.03), SharedShape::ball(0.018)));
+            if nose.is_none() {
+                for x in [-size.x / 2.0, size.x / 2.0] {
+                    for y in [-size.y / 2.0, size.y / 2.0] {
+                        shapes.push((Isometry::translation(x, y, clearance + 0.03), SharedShape::ball(0.018)));
+                    }
                 }
             }
         }
@@ -1604,8 +1630,12 @@ impl PhysicsWorld {
                 }
                 let from=ArmState::from_robot(r,0,goal.mode!="rescue");
                 if r.arm_count==2 {arm_contact::park(arm,from,&mut target,r,0);}
-                let next=std::array::from_fn(|k|approach(from.joints[k],target[k],rates[k]*rate_scale*PHYSICS_DT));
-                r.arm_joints=self.arm_motion(i,arm,from,next);
+                let path = &mut self.arm_paths[i][0];
+                let target = path.waypoint(arm, from, &r.arm_mode, &goal.mode, target);
+                let next = path.step(from.joints, target, &rates, rate_scale, &goal.mode);
+                let next = path.bounded(arm, next);
+                r.arm_joints = self.arm_motion(i, arm, from, next);
+                self.arm_paths[i][0].observe(from.joints, r.arm_joints);
                 if let (true, Some((j, world, tip))) =
                     (contact && r.arm_joints[6] < 0.35, grasp_world)
                 {
@@ -1662,8 +1692,13 @@ impl PhysicsWorld {
                 let rates=arm_vec(arm,"rates");
                 let from=ArmState::from_robot(r,1,true);
                 arm_contact::park(arm,from,&mut target,r,1);
-                let next=std::array::from_fn(|k|approach(from.joints[k],target[k],rates[k]*rate_scale*PHYSICS_DT));
-                r.arm2_joints=self.arm_motion(i,arm,from,next);
+                let path = &mut self.arm_paths[i][1];
+                let mode = goal.map_or("stow", |g| g.mode.as_str());
+                let target = path.waypoint(arm, from, &r.arm2_mode, mode, target);
+                let next = path.step(from.joints, target, &rates, rate_scale, mode);
+                let next = path.bounded(arm, next);
+                r.arm2_joints = self.arm_motion(i, arm, from, next);
+                self.arm_paths[i][1].observe(from.joints, r.arm2_joints);
                 let second=arm_points(arm,&r.arm2_joints);let first=arm_points(&d["arm"],&r.arm_joints);
                 let tip=pose*second[3];r.arm2_tip=[tip.x,tip.y,tip.z];r.arm2_mode=if r.alive {goal.map(|g|g.mode.clone()).unwrap_or_else(||"stow".into())} else {"stow".into()};
                 let held=r.unit_pickup.as_ref().filter(|s|s.held);
@@ -3560,7 +3595,7 @@ impl PhysicsWorld {
         let recessed = |h| {
             let r = &robots[self.hulls.iter().position(|&id| id == h)?];
             let model = r.design_slot();
-            (r.armor_hit_centers_m.is_some() && (model == 2711
+            (r.armor_hit_centers_m.is_some() && (matches!(model, 2711 | 2712)
                 || r.rmul.is_some() && (model == 2771 || folding_infantry::sampled(model)))).then_some(r)
         };
         if recessed(handle).is_none() {
@@ -3588,7 +3623,8 @@ impl PhysicsWorld {
 
 fn recessed_contact(r: &Robot, hull: &Collider, ray: &Ray, mut hit: RayIntersection, radius: f64) -> Option<RayIntersection> {
     let local = ray.inverse_transform_by(hull.position());
-    let faces = if r.design_slot() == 2711 { 2..3 } else { 0..4 };
+    // The continuous H01 hull surrounds both side plates and the rear plate.
+    let faces = if r.design_slot() == 2711 { 1..4 } else { 0..4 };
     let Some((t, face)) = local_armor_hit(r, local.origin.coords, local.dir, radius, f64::INFINITY, faces)
         else { return Some(hit) };
     if t < hit.time_of_impact { return Some(hit); }
@@ -3600,7 +3636,7 @@ fn recessed_contact(r: &Robot, hull: &Collider, ray: &Ray, mut hit: RayIntersect
     hit.normal = hull.position() * normal;
     let mut best = (hit.time_of_impact <= 1.).then_some(hit);
     // On sampled rigs only the last four driving spheres stand in for
-    // plates. On H01 and the dogleg only the first (coarse trunk) overlaps.
+    // plates. On heavies and the dogleg only the first (coarse trunk) overlaps.
     // Keep all other solids, including wheels, turret and arm links.
     let Some(compound) = hull.shape().as_compound() else { return best };
     let parts = compound.shapes();

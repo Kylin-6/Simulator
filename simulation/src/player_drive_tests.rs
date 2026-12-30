@@ -1407,3 +1407,77 @@ fn spin_then_drive_all_ground_models() {
         assert!(peak <= limit + 1e-6 && r.power_cutoff_until == 0., "{model}");
     }
 }
+
+#[test]
+fn heavy_reverses_from_core_wall() {
+    for model in [2711, 2712] {
+        for angle in [0_f64, -15., 15.] {
+            let list = vec![Deployment { slot: 1, model }];
+            let teams = [("red".into(), list.clone()), ("blue".into(), list)].into();
+            let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+            // Approach the short face under the red core, between the old corner probes.
+            let wall = m.court.terrain.iter().find(|t| t.id == "assembly_plinth_43655").unwrap();
+            let [a, b] = [wall.polygon[2], wall.polygon[3]];
+            let (x, y) = ((a[0] + b[0]) / 2., (a[1] + b[1]) / 2.);
+            let normal = (a[0] - b[0]).atan2(b[1] - a[1]);
+            let (ny, nx) = normal.sin_cos();
+            let yaw = normal + angle.to_radians();
+            let (s, c) = yaw.sin_cos();
+            let r = &mut m.robots[0];
+            r.x = x - c * 0.85;
+            r.y = y - s * 0.85;
+            r.z = height_at(&m.court, r.x, r.y);
+            r.heading = yaw;
+            r.aim = yaw;
+            r.quaternion = [0., 0., (yaw / 2.).sin(), (yaw / 2.).cos()];
+            let front = r.chassis_size_m[0] / 2.;
+            m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+            m.advance(&json!({"player_drive":true,"player_field":true}));
+            let mut nearest = f64::INFINITY;
+            let mut gap = 0.;
+            for tick in 0..55 {
+                let throttle = if tick < 8 { 0. } else if tick < 32 { 1. } else { -1. };
+                let r = drive_heavy(&mut m, yaw, throttle, 0.);
+                gap = (x - r.x) * nx + (y - r.y) * ny - front * (r.heading - normal).cos();
+                nearest = nearest.min(gap);
+                if tick >= 32 && gap > 0.45 { break; }
+            }
+            eprintln!("{model} at {angle} deg: closest {nearest:.4} m, reversed to {gap:.4} m");
+            assert!((0.0..0.12).contains(&nearest), "{model} {angle}: {nearest}");
+            assert!(gap > 0.45, "{model} {angle}: stuck at {gap}");
+        }
+    }
+}
+
+#[test]
+fn heavy_turns_out_of_rear_dock() {
+    for model in [2711, 2712] {
+        let list = vec![Deployment { slot: 1, model }];
+        let teams = [("red".into(), list.clone()), ("blue".into(), list)].into();
+        let mut m = Engine::new_with_terrain(42, 420., "rmuc2027", Some(teams), None, true).unwrap();
+        // Rear dock after grade three, then turn the chassis before backing away.
+        let r = &mut m.robots[0];
+        r.x = 13.447743753535457;
+        r.y = 6.891612619840716;
+        r.z = 0.5782456701599646;
+        r.heading = -2.3550836912084083;
+        r.quaternion = [-0.008231948678016804, -0.0003937985983787965,
+            0.9236437722062449, -0.3831634925305969];
+        let start = r.x + r.y;
+        m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+        m.advance(&json!({"player_drive":true,"player_field":true}));
+        for yaw in [3.9269908169872414, 4.12837230801556, 4.128374967003694,
+            4.221100629777656, 4.323256649768666, 4.824513014391634,
+            5.617467725179019, 6.103304228125207] {
+            for _ in 0..5 { drive_heavy(&mut m, yaw, 0., 0.); }
+        }
+        let mut gap = 0.;
+        for _ in 0..20 {
+            let r = drive_heavy(&mut m, 0.6776257414200009, -1., 0.);
+            gap = (start - r.x - r.y) / std::f64::consts::SQRT_2;
+            if gap > 0.5 { break; }
+        }
+        eprintln!("{model} rear exit {gap}");
+        assert!(gap > 0.5, "{model} stuck after turning at the rear dock: {gap}");
+    }
+}

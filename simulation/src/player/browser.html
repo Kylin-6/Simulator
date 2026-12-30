@@ -1,0 +1,28 @@
+<script>
+(() => {
+  let socket, retry, leaving = false;
+  function connect() {
+    const current = socket = new WebSocket('ws://' + location.host + '/api/browser/tab');
+    current.onclose = () => {
+      if (!leaving && socket === current) retry = setTimeout(connect, 350);
+    };
+  }
+  addEventListener('beforeunload', event => {
+    event.preventDefault();
+    event.returnValue = true;
+  });
+  addEventListener('pagehide', () => {
+    leaving = true;
+    clearTimeout(retry);
+    socket.close();
+  });
+  addEventListener('pageshow', event => {
+    if (event.persisted) {
+      leaving = false;
+      connect();
+    }
+  });
+  connect();
+})();
+</script>
+</head>

@@ -32,7 +32,7 @@ npm install --prefix build/setup-tools --ignore-scripts --no-audit --no-fund inn
 curl.exe -fL https://raw.githubusercontent.com/jrsoftware/issrc/refs/heads/main/Files/Languages/ChineseSimplified.isl -o build/setup-tools/ChineseSimplified.isl
 ```
 
-只传入本次构建的公开完整版 ZIP。安装程序输出到 ZIP 同目录，保留原包内容，增加带图标的 ARTINX-Soul.exe。按当前 Windows 用户安装，可选桌面快捷方式。启动器打开默认浏览器，重复启动可重新打开同一个服务。右击系统托盘图标退出。安装版沿用旧桌面版的 %APPDATA%\ARTINX-Soul\Game，免安装版仍使用自己的 .soul_data。两者不会自动合并回放。安装或卸载前先退出游戏。
+只传入本次构建的公开完整版 ZIP。安装程序输出到 ZIP 同目录，保留原包内容，增加带图标的 ARTINX-Soul.exe。按当前 Windows 用户安装，可选桌面快捷方式。启动器打开默认浏览器，重复启动可重新打开同一个服务。关闭最后一个游戏页约 4 秒后自动退出，也可以右击系统托盘图标退出。操作过页面后，关闭、刷新或离开时由浏览器提示确认。切换标签页和最小化不会触发退出。安装版沿用旧桌面版的 %APPDATA%\ARTINX-Soul\Game，免安装版仍使用自己的 .soul_data。两者不会自动合并回放。安装或卸载前先退出游戏。
 
 ## 旧版升级
 
