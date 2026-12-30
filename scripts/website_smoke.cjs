@@ -163,6 +163,10 @@ async function guides(page,fit,width,snap){
         assert.equal(await button.evaluate(el=>el===document.activeElement),true);
       }
       await page.locator('.secondary[href="#download"]').click();
+      const downloads=await page.locator('#download .get').evaluateAll(links=>links.map(a=>a.download));
+      assert.deepEqual(downloads.slice(0,3),['ARTINX-Soul.zip','ARTINX-Soul-Setup.exe','ARTINX-Soul-Online.app.zip']);
+      assert.equal(downloads.length,4);
+      assert.match(downloads[3],/^ARTINX-Soul-mobile\.\d+\.apk$/);
       await snap('download');
       await page.locator('article summary').first().click();
       await page.locator('.help summary').first().click();

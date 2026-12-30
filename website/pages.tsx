@@ -75,8 +75,8 @@ if(tag!=='v0.8.3'||mobile.apk){
   assert.equal(mobile.apk.digest,'sha256:'+apk.hash);
 }
 const packages = [
-  ['Windows 完整版', 'Windows x64', tag==='v0.8.3'?'单人游戏、局域网联机':'单人游戏、局域网和云房间', 'ARTINX-Soul.zip', desktop.version, 'ZIP'],
-  ['Windows 线上版', 'Windows x64', '云房间专用，需要房间密码', 'ARTINX-Soul-Online.exe', desktop.version, 'EXE'],
+  ['Windows 完整版 ZIP', 'Windows x64', '完整解压，双击 Play-ARTINX-Soul.cmd', 'ARTINX-Soul.zip', desktop.version, 'ZIP'],
+  ['Windows 安装版', 'Windows x64', '安装后双击桌面图标启动', 'ARTINX-Soul-Setup.exe', desktop.version, 'EXE'],
   ['macOS 线上版', 'Apple 芯片与 Intel', '云房间专用，未签名、未公证', 'ARTINX-Soul-Online.app.zip', desktop.version, 'ZIP'],
   ['Android', 'Android 8.0 及以上', '离线训练、局域网和云房间', apkName, mobile.versionName, 'APK'],
 ];
@@ -145,7 +145,7 @@ function Page(){return <html lang="zh-CN"><head>
     <section id="download"><div className="wrap">
       <div className="eyebrow"><i/>DOWNLOAD</div>
       <div className="title-row"><h2>下载游戏</h2><a href={repo+'/releases'}>版本记录<ArrowUpRight size={16}/></a></div>
-      <p>Windows 完整版内含游戏资源。解压整个 ZIP，双击 <strong>Play-ARTINX-Soul.cmd</strong> 开始游戏。</p><div className="downloads">{packages.map(([name,os,note,file,version,type],i)=>{
+      <p>Windows 两种格式都包含完整游戏，支持单人训练、局域网和云房间。任选一个下载即可。</p><div className="downloads">{packages.map(([name,os,note,file,version,type],i)=>{
         const {size,hash,href}=assets[i];
         return <article key={file}>
           <div className="platform">{type==='APK'?<Smartphone/>:<Monitor/>}<h3>{name}</h3></div>
@@ -154,7 +154,7 @@ function Page(){return <html lang="zh-CN"><head>
           <details><summary>SHA-256 校验值</summary><code>{hash}</code></details>
         </article>
       })}</div>
-      <div id="online"><div><h3>云房间联机</h3><p>用房间密码登录。空房时，选机位点「创建」，也可以当观众或裁判开房。<a href="./online.html">查看联机步骤</a></p><p>服务器使用自签发证书，浏览器会提示证书风险。也可使用上方线上版客户端。</p></div>
+      <div id="online"><div><h3>云房间联机</h3><p>用房间密码登录。空房时，选机位点「创建」，也可以当观众或裁判开房。<a href="./online.html">查看联机步骤</a></p><p>服务器使用自签发证书，浏览器会提示证书风险。也可使用上方的桌面或安卓客户端。</p></div>
         <a className="secondary" href={room} rel="noreferrer">打开云房间<ArrowUpRight size={18}/></a></div>
     </div></section>
     <section className="wrap help" id="guide"><div><div className="eyebrow"><i/>FAQ</div><h2>常见问题</h2></div><div>

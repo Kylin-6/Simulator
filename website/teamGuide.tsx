@@ -25,7 +25,7 @@ export function OnlineGuide() {
       <p>先选一台电脑专门主持。它负责运行比赛和 AI，可以观战或担任裁判，不能同时驾驶。两个人都想上场，又没有多余的电脑，可以用云房间。</p>
       <h3>主持电脑</h3>
       <ol>
-        <li>完整解压 <a href="./#download">Windows 完整版</a>，双击 <strong>Play-ARTINX-Soul.cmd</strong>，保留启动窗口。</li>
+        <li>下载 <a href="./#download">Windows 完整版</a>。安装版双击桌面图标启动，结束后从系统托盘退出。免安装版完整解压后双击 <strong>Play-ARTINX-Soul.cmd</strong>，保留启动窗口。</li>
         <li>进「多人联机」→「本机开房」，在「玩家所在的网卡」选队友能连到的局域网地址，点「开启房间并进入主持台」。</li>
         <li>在「其他电脑打开玩家地址」下点「复制」，把完整网址发给队友。保留主持窗口，等比赛结束、回放保存完再关闭。</li>
       </ol>
@@ -64,7 +64,7 @@ export function ReplayGuide() {
   return <>
     <section id="records">
       <h2>找到这场比赛</h2>
-      <p>打开<a href="./#download">Windows 完整版</a>所在目录，双击 <strong>Play-ARTINX-Soul.cmd</strong>，在主菜单点「比赛回放」。对照比赛时间、双方队伍和结果，找到要看的那一行，点「播放」。同一天连打几局，可以记下「比赛 / 时间」列里的八位编号。</p>
+      <p>用录制比赛时的启动方式打开<a href="./#download">Windows 完整版</a>，在主菜单点「比赛回放」。对照比赛时间、双方队伍和结果，找到要看的那一行，点「播放」。同一天连打几局，可以记下「比赛 / 时间」列里的八位编号。</p>
       <table>
         <thead><tr><th>在哪儿打的</th><th>去哪儿找</th></tr></thead>
         <tbody>
