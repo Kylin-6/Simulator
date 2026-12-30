@@ -12,16 +12,16 @@ import fs from 'node:fs';
 const repo=pkg.homepage;
 const groups=['认识比赛','上场与复盘','查阅与开发'];
 export function Video(){
-  return <figure className="film"><video controls playsInline preload="none" poster="./game0.png" src="./gameplay.mp4" aria-label="高校联盟赛 3V3 抢点、安卓哨兵姿态切换和交流群二维码"/>
-    <figcaption>v0.9.1 · 联盟赛抢点与安卓操作　12 秒　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
+  return <figure className="film"><video controls playsInline preload="none" poster="./ready.png" src="./gameplay.mp4" aria-label="安卓 0.9.1 从机库进入高校联盟赛，选择红方 3 号步兵并开出出生区"/>
+    <figcaption>v0.9.1 · 选赛制、选机位、倒计时与出车　12 秒　<a href="./gameplay.mp4" download>下载无声片段</a></figcaption></figure>
 }
 
 function Demo(){
   return <>
-    <section id="watch"><h2>12 秒看联盟赛和安卓操作</h2>
-      <p>先看全场的三处控制区，再跟着步兵靠近中路。切到手机画面时，留意右手边的姿态轮盘。</p>
+    <section id="watch"><h2>12 秒进入联盟赛</h2>
+      <p>在机库点「开始游戏」，选择「RMUL · 3V3」。选中红方 3 号步兵，确认底栏的机号后，点「开始比赛」。</p>
       <Video/>
-      <p>联盟赛由 AI 操作 7 号哨兵。要练片中的手动姿态切换，请进入超级对抗赛 5V5。</p>
+      <p>这段安卓实录略去加载和自检，倒计时与出车部分加速播放。倒计时结束后，用左下角的摇杆移动。</p>
     </section>
     <section id="hud"><h2>从一帧图传读懂战况</h2>
       <img src="./drive.png" loading="lazy" alt="网页版超级对抗赛驾驶视角"/>
@@ -82,7 +82,7 @@ function Dev(){
 export const chapters=[
   ['match','赛场与胜负','看地图找出两座前哨，算一算落后时还要守多久。',0,MatchGuide],
   ['roster','机位与机型','从 1 号重装到 7 号哨兵，按任务选车、换阵容。',0,RosterGuide],
-  ['demo','实战演示','看一段联盟赛抢点，读懂准星周围的数字和战术地图。',0,Demo],
+  ['demo','实战演示','看一段联盟赛出车实录，读懂准星周围的数字和战术地图。',0,Demo],
   ['start','新手第一局','从进入机库到完成自检，开出自己的第一台车。',1,StartGuide],
   ['controls','操作手册','查键鼠和手机操作，练习过洞、登阶和无人机指挥。',1,ControlsGuide],
   ['online','多人联机','创建云房间或局域网房间，和队友选边、准备、观战。',1,OnlineGuide],
@@ -122,9 +122,9 @@ export function HomeGuide(){
       const [id,title,intro]=chapters[i];
       return <a key={id} href={'./'+id+'.html'}><strong>{title}<ArrowUpRight size={19}/></strong><span>{intro}</span></a>
     })}</div>
-    <section className="wrap spotlight"><div><div className="eyebrow"><i/>RMUL 2027　/　3V3</div><h2>三台车，怎么抢三处点？</h2>
-      <p>1 号重装去工作台装发射机构，3 号步兵先抢中场，7 号哨兵自动行动。</p>
-      <p>一局 5 分钟。占住一个点，对手每秒少 1 点。出发前先看哪条路空着。</p>
+    <section className="wrap spotlight"><div><div className="eyebrow"><i/>RMUL 2027　/　3V3</div><h2>先看一局怎么开</h2>
+      <p>在机库点「开始游戏」，选「RMUL · 3V3」。点红方 3 号步兵，确认底栏的机号，再点「开始比赛」。</p>
+      <p>倒计时结束，左手推摇杆出发，右手滑动转向。片中省略了加载和自检，倒计时与出车已加速。</p>
       <a href="./demo.html">图传里的数字怎么看<ChevronRight size={18}/></a>
     </div><Video/></section>
     <section className="wrap arena"><div className="eyebrow"><i/>RMUC 2027　/　5V5</div><h2>从两端的基地认路</h2>
