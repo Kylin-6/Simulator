@@ -107,13 +107,15 @@ const internalParts=new Set(['OmniLinkHarness','OmniCrossHarness','OmniBaseHarne
   'A234DeckLoom','A234TrimLoom','A234ArmLoom','A234HeadLoom','TdtGimbalFeed',
   'HCChainPlates','HCChainRollers','HCFeedRounds','DualYawChain']);
 const hiddenByDetail=new WeakSet<THREE.Object3D>();
-export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>RobotDetail,desktopMatch=false){
+export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>RobotDetail,desktopMatch=false,fullRange=false){
   const parts:{mesh:THREE.Mesh;levels:THREE.BufferGeometry[]}[]=[];
   const internals:THREE.Object3D[]=[];
   if(detail)asset.traverse(o=>{if((o.visible||hiddenByDetail.has(o))&&internalParts.has(o.name))internals.push(o);});
   let simplified:boolean|undefined;
   let tier=-1;
-  void preloadRobotLod().then(levels=>{
+  // RMUL keeps the original geometry at every range, including spectator
+  // and replay cameras. Only the player's explicit detail setting applies.
+  if(!fullRange)void preloadRobotLod().then(levels=>{
     if(!levels.length)return;
     asset.traverse(n=>{
       if(!(n instanceof THREE.Mesh)||n instanceof THREE.SkinnedMesh||Array.isArray(n.material)||n.geometry.hasAttribute('aJoint'))return;
@@ -134,7 +136,7 @@ export function bindRobotLod(asset:THREE.Object3D,handset=false,detail?:()=>Robo
     });
   });
   function select(camera:THREE.Camera,position:THREE.Vector3,height:number,own:boolean,radius=0,driverFar=false){
-    const distant=desktopMatch&&!own&&driverFar;
+    const distant=!fullRange&&desktopMatch&&!own&&driverFar;
     const low=detail?.()==='low'||distant;
     if(detail&&low!==simplified){
       for(const part of internals){

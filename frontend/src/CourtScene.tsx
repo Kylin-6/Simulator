@@ -270,7 +270,7 @@ function RobotModel({groundView,mobile,lens,id,role,team,url,feed,selected,onSel
   const handsetLens=!!mobile&&!!lens;
   const finals=!!feed.current.frame&&!isLeague(feed.current.frame);
   const maxVertexUniforms=useThree(s=>mobile?0:s.gl.capabilities.maxVertexUniforms);
-  const updateDetail=useMemo(()=>bindRobotLod(asset,handsetLens,isCustomAsset(url)?undefined:()=>options.robotDetail,!touch),[asset,handsetLens,url]);
+  const updateDetail=useMemo(()=>bindRobotLod(asset,handsetLens,isCustomAsset(url)?undefined:()=>options.robotDetail,!touch,!finals),[asset,handsetLens,url,finals]);
   useLayoutEffect(()=>{
     if(isCustomAsset(url))return;
     const unbatch=batchMatchJoints(asset,url===HEAVY_DUAL,lens,maxVertexUniforms);
@@ -306,7 +306,7 @@ function RobotModel({groundView,mobile,lens,id,role,team,url,feed,selected,onSel
     group.current.position.copy(posePos);
     // R3F's viewport.dpr stays fixed when the feed or frame budget changes.
     // Select the mesh for the real drawing buffer, keeping our own rig intact.
-    const driverFar=!touch&&groundView&&!hidden&&!lobScope.active&&lobScope.optic===0&&beyondDriverRange(camera,posePos);
+    const driverFar=finals&&!touch&&groundView&&!hidden&&!lobScope.active&&lobScope.optic===0&&beyondDriverRange(camera,posePos);
     updateDetail(camera,posePos,gl.domElement.height,!!hidden,0,driverFar);
     if(r.quaternion)group.current.quaternion.copy(chassisOrientation(r.quaternion,old.quaternion,alpha,poseOld,poseNow));
     else group.current.rotation.y=-r.heading;

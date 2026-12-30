@@ -72,6 +72,26 @@ test('first-person reduction starts beyond 15 metres and preserves the driver an
   draw(false);assert.ok(loom.visible);
 });
 
+test('RMUL preserves complete meshes and visible harnesses at all camera ranges',async()=>{
+  const previous=globalThis.fetch;
+  globalThis.fetch=async url=>new Response(await readFile(url));
+  try{await preloadRobotLod();}finally{globalThis.fetch=previous;}
+  const camera=new T.PerspectiveCamera(64,16/9,.05,220);
+  for(const mobile of [false,true]){
+    const root=await load(OMNI_CAD);
+    bindFoldingOmni(root);
+    const full=count(root),loom=root.getObjectByName('OmniLinkHarness');
+    const select=bindRobotLod(root,mobile,()=>'high',!mobile,true);
+    await Promise.resolve();
+    for(const depth of [1,14,15.01,45,1]){
+      const pos=new T.Vector3(0,0,-depth);
+      select(camera,pos,mobile?540:1080,false,0,beyondDriverRange(camera,pos));
+      assert.ok(loom.visible);
+      assert.equal(count(root),full);
+    }
+  }
+});
+
 test('desktop match uses the distant index only at range and restores full driver and zoom detail',async()=>{
   const previous=globalThis.fetch;
   globalThis.fetch=async url=>new Response(await readFile(url));
