@@ -251,7 +251,8 @@ function tdt(root,b){
  // Independent frame-local mounting heights, provisional fit of F009/434/815/991.
  for(const s of sides){
   armor(b,blue,'rook',277*s,(s>0?105:106)-78,0,s*PI/2)
-  armor(b,blue,'rook',0,(s>0?108:123)-78,251*s,s===1?0:PI)
+  // Equal side seats keep the rear bay and LI01 clear during the full yaw sweep.
+  armor(b,blue,'rook',0,108-78,251*s,s===1?0:PI)
  }
  const tire=cream.clone()
  tire.name='TdtRoller';tire.color.setHex(0x817c73)
@@ -331,26 +332,34 @@ function tdt(root,b){
  // Cross sections are in X,Z; the lower storey straddles the bearing tunnel.
  const skin=group(back,'Hull')
  const roof=group(skin,'Roof')
- const outline=[[-225,-166],[-187,-208],[53,-208],[71,-190],[71,190],[53,208],[-187,208],[-225,166]]
+ // Recess the complete VT03 and its cable into the left front corner.
+ // The two shelf flanges meet the new vertical wall at Z = -183.5.
+ const leftWall=[[-225,-166],[-187,-208],[-65,-208],[-45,-183.5],[60,-183.5],[71,-172.5]]
+ const outline=[...leftWall,[71,190],[53,208],[-187,208],[-225,166]]
  const layer=(g,m,y,t,points)=>plate(g,m,0,y,0,points.map(([x,z])=>[x,-z]),t).rotation.x=-PI/2
  layer(roof,anodized,103,6,outline)
  // F434 / F885: smooth chamfered lid, captive screws and the two edge
  // seams. The diagonal vents belong to the side walls, below the rim.
  for(const k of sides){
-  deck(roof,edge,-65,106.25,k*198,226,.5,2,.4)
+  if(k<0){
+   deck(roof,edge,-125,106.25,-198,106,.5,2,.4)
+   deck(roof,edge,6,106.25,-173,84,.5,2,.4)
+  }else deck(roof,edge,-65,106.25,198,226,.5,2,.4)
   for(const u of [-158,27]){
-   deck(roof,black,u,106.5,k*184,29,1,8,3)
-   deck(roof,satin,u,107,k*184,21,1,2,.5)
+   const z=k<0&&u>0?-161:k*184
+   deck(roof,black,u,106.5,z,29,1,8,3)
+   deck(roof,satin,u,107,z,21,1,2,.5)
   }
   for(const [u,w] of [[-204,151],[-176,194],[-50,194],[43,194],[59,158],[59,68]]){
-   disc(roof,black,u,106.4,w*k,4,1,'y',12)
-   disc(roof,satin,u,107,w*k,2.7,1,'y',12)
-   disc(roof,rubber,u,107.6,w*k,1.4,.45,'y',6)
+   const z=k<0&&w===194&&u>-65?-172:w*k
+   disc(roof,black,u,106.4,z,4,1,'y',12)
+   disc(roof,satin,u,107,z,2.7,1,'y',12)
+   disc(roof,rubber,u,107.6,z,1.4,.45,'y',6)
   }
  }
  layer(skin,carbon,94,12,outline)
  // Open the left front corner under the roof for the transverse roll motor.
- layer(skin,black,74,29,[[-225,-166],[-187,-208],[53,-208],[71,-190],[71,-128],[18,-126],[18,-50],[-113,-50],[-113,50],[71,50],[71,190],[53,208],[-187,208],[-225,166]])
+ layer(skin,black,74,29,[...leftWall,[71,-128],[18,-126],[18,-50],[-113,-50],[-113,50],[71,50],[71,190],[53,208],[-187,208],[-225,166]])
  const belly=group(back,'ElectricalBay')
  deck(belly,black,-145,35,0,62,53,214,24)
  deck(belly,edge,-145,10,0,61,5,215,24)
@@ -368,16 +377,17 @@ function tdt(root,b){
   deck(belly,carbon,-20-relief/2,40,89*k,254-relief,43,73,15)
   deck(belly,black,-20-relief/2,22,89*k,254-relief,6,75,14)
   deck(belly,edge,-19-relief/2,58,89*k,259-relief,5,74,16)
-  const face=group(skin,'',-66,81,k*210)
-  const profile=new T.Shape(oct(118.5,19,4).map(p=>new T.Vector2(...p)))
-  for(let j=0;j<14;j++){
-   const cx=(j-6.5)*15
+  const half=k<0?58.5:118.5,vents=k<0?6:14
+  const face=group(skin,'',-184.5+half,81,k*210)
+  const profile=new T.Shape(oct(half,19,4).map(p=>new T.Vector2(...p)))
+  for(let j=0;j<vents;j++){
+   const cx=(j-(vents-1)/2)*15
    profile.holes.push(new T.Path(oct(4.2,15,2.5).map(([x,y])=>new T.Vector2(cx+x*cos(.62)+y*sin(.62),y*cos(.62)-x*sin(.62)))))
   }
   geo(face,anodized,new T.ExtrudeGeometry(profile,{depth:4,bevelEnabled:false}).translate(0,0,-2))
   for(const q of sides){
-   box(face,edge,0,q*18,k*2,229,1,1)
-   for(const r of sides)disc(face,silver,q*112,r*13,k*2.6,2.1,1.4,'z',8)
+   box(face,edge,0,q*18,k*2,2*half-8,1,1)
+   for(const r of sides)disc(face,silver,q*(half-6.5),r*13,k*2.6,2.1,1.4,'z',8)
   }
   // The side visible in F282/F992 has a rectangular socket and a loop
   // leaving the front of the cover, next to the radar.
@@ -442,11 +452,11 @@ function tdt(root,b){
    disc(cameraBody,satin,u,2.4,s*26,2.3,1.3,'y',12)
    disc(cameraBody,black,u,3.1,s*26,1.2,.4,'y',6)
   }
-  box(cameraBody,edge,u,-2,29,10,4,23)
-  box(cameraBody,anodized,u,7,37,10,20,5)
-  disc(cameraBody,silver,u,12,34,2.4,2,'z',8)
+  box(cameraBody,edge,u,-2,27,10,4,19)
+  box(cameraBody,anodized,u,7,35,10,20,3)
+  disc(cameraBody,silver,u,12,32.5,2.4,2,'z',8)
  }
- wire(cameraBody,rubber,[[1,13,0],[-10,13,0],[-15,10,13],[-17,14,36]],2.3)
+ wire(cameraBody,rubber,[[1,13,0],[-10,13,0],[-15,10,13],[-17,14,34]],2.3)
  disc(skin,white,-65,106.5,0,44,1,'y',40)
  ring(skin,edge,-65,107.5,0,37,4,1,'y')
  for(let j=-1;j<=1;j++)box(skin,edge,-65+j*11,108,0,6,1.5,31).rotation.y=-.36

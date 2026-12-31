@@ -134,7 +134,7 @@ export class SoulAudio {
   // Interface feedback stays available while playback is paused, and follows the same sound switch.
   private interfaceContext:AudioContext|null=null;private interfaceGain:GainNode|null=null;
   private interfaceLast=new Map<InterfaceCue,number>();private interfaceCount=0;private interfaceCue:InterfaceCue|null=null;
-  private menuEnabled=false;private menuCue:'home'|'pick'|null=null;private effectsVolume=1;private stageGain!:GainNode;
+  private menuEnabled=false;private menuCue:'guide'|'home'|'pick'|null=null;private effectsVolume=1;private stageGain!:GainNode;
   private fadingMenu=new Map<BgmCue,AudioBufferSourceNode>();
   private clips=new Map<InterfaceCue,AudioBuffer>();
   private activeClip:AudioBufferSourceNode|null=null;
@@ -232,7 +232,7 @@ export class SoulAudio {
       ...Object.keys(MATCH_CUES).map(cue=>this.loadMatchCue(cue as MatchCue)),
     ]);
   }
-  playMenuMusic(cue:'home'|'pick'){
+  playMenuMusic(cue:'guide'|'home'|'pick'){
     if(!this.menuEnabled||(!this.bgmVolume&&!this.menuCue)||typeof AudioContext==='undefined')return;
     try{
       if(this.menuCue!==cue){
@@ -265,11 +265,11 @@ export class SoulAudio {
     }
     return this.destination;
   }
-  async enable(){
-    if(this.menuCue==='home')this.stopMenuMusic();
+  async enable(guide=false){
+    if(this.menuCue==='home'||this.menuCue==='guide'&&!guide)this.stopMenuMusic();
     const c=this.musicOutput();
+    if(!touch&&!guide&&!this.destination)this.recordingOutput();
     if(!this.bus){
-      if(!touch)this.recordingOutput();
       const limiter=this.limitedBus(c,-9,8,6);
       this.bus=c.createGain();this.bus.gain.value=.58*this.effectsVolume;this.bus.connect(limiter);
       this.stageGain=c.createGain();this.stageGain.gain.value=this.effectsVolume;this.stageGain.connect(this.master);
@@ -288,6 +288,7 @@ export class SoulAudio {
     }
     this.enabled=true;
     if(this.paused)await c.suspend();else await c.resume();
+    if(guide)return;
     const cue=this.wanted?.cue;if(cue)await this.loadTrack(cue);
     this.prepareTransition();this.sync();
     for(const cue of Object.keys(KILL_CUES) as KillCue[])void this.loadAnnouncement(cue);
@@ -506,6 +507,7 @@ export class SoulAudio {
     const want=this.wanted?.cue;
     // Back and re-entry should swap the same two decoded menu buffers.
     // A direct entry into selection does not request home. Launch frees it.
+    if(want==='guide'&&(cue==='home'||cue==='pick'))return true;
     if(cue==='home'&&want==='pick'&&this.menuCue==='pick'&&!this.enabled)return true;
     return cue===want||cue===this.source?.cue||(!!want&&cue===this.nextTrack(want));
   }
@@ -643,7 +645,7 @@ export class SoulAudio {
     if(!this.context)return;
     const t=this.context.currentTime,gain=source.gain.gain;
     if(this.context.state!=='running'){source.node.stop(t);source.node.disconnect();return;}
-    if(source.cue==='pick'||source.cue==='home')this.fadingMenu.set(source.cue,source.node);
+    if(source.cue==='pick'||source.cue==='home'||source.cue==='guide')this.fadingMenu.set(source.cue,source.node);
     gain.cancelScheduledValues(t);gain.setValueAtTime(Math.max(.0001,gain.value),t);
     gain.exponentialRampToValueAtTime(.0001,t+seconds);
     try{source.node.stop(t+seconds+.02);}catch{}

@@ -25,6 +25,7 @@ const tactics=[
 ] as const;
 const modes=[['attack','进攻','分散接近建筑，识别装甲后俯冲撞击'],['scout','侦察','分散巡视敌方半场'],['intercept','反导','提前布防，撞上飞镖有 50% 概率报废']] as const;
 type Props={
+  guide?:boolean;
   feedback?:Pick<import('./media').SoulAudio,'ui'>;
   gimbal:HangarGimbal;mouseScale:number;
   frame:Frame;hangar:Robot;matchId:string;events:MatchEvent[];paused:boolean;
@@ -114,7 +115,7 @@ function useGimbalPointer(active:boolean){
   return {surface,request,locked,denied};
 }
 
-export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen,feedback}:Props){
+export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,paused,envelope,onPause,onFullscreen,feedback,guide}:Props){
   const {team}=hangar;
   const mast=hangar.model_slot===2764;
   const [panel,setPanel]=useState<Panel|null>(null);
@@ -480,7 +481,7 @@ export function CommanderStation({gimbal,mouseScale,frame,hangar,matchId,events,
       </div>
       <footer>{touch?'点选机号和任务，点右上角关闭':pointer.locked?'滚轮选择　左键确认　V / 右键收起':'按快捷键或点击选择　·　V 收起'}</footer>
     </section>}
-    {d&&!hangar.red_card&&<DartCommander {...common} feedback={feedback} station={{team,envelope,open:panel==='dart',
+    {d&&!hangar.red_card&&<DartCommander {...common} guide={guide} feedback={feedback} station={{team,envelope,open:panel==='dart',
       focusTarget:setFocus,toggle:()=>toggle('dart'),locked:pointer.locked,back:()=>toggle('orders'),
       watching:launcher,watch:()=>switchView('launcher')}}/>}
     <SentryCommander {...common} station={{team,envelope,open:panel==='sentry',close,destination}}/>

@@ -45,6 +45,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   }
   try{
     await page.goto(url);
+    await press('跳过教程');
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     await press('开始游戏');
     await press('RMUC · 5V5');

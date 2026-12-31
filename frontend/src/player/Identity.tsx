@@ -29,18 +29,20 @@ export function Mascot(){
 
 export function Wordmark(){
   const id=useId();
-  return <svg className="soul-word" viewBox="0 0 521 92" aria-hidden>
+  return <svg className="soul-word" viewBox="0 0 819 92" aria-hidden>
     <defs><linearGradient id={id} x2="0" y2="1">
       <stop stopColor="#fff"/><stop offset=".5" stopColor="#e3dbfc"/><stop offset="1" stopColor="#a884ff"/>
     </linearGradient></defs>
     <g transform="translate(17 2) skewX(-10)" fill={'url(#'+id+')'}>
       <path d="M0 88 44 0H64L108 88H82L54 29 25 88Z"/>
       <path fill="#afff00" d="M39 73 48 55H73L64 73Z"/>
-      <path d="M104 37H143V54H104Z"/>
-      <path d="M238 0H165L148 17V42L161 54H213V67H148V88H222L238 72V46L225 34H173V21H238Z"/>
-      <path fillRule="evenodd" d="M262 0H324L341 17V71L324 88H262L245 71V17ZM275 21 270 26V62L275 67H311L316 62V26L311 21Z"/>
-      <path d="M349 0H374V62L379 67H405L410 62V0H435V71L418 88H366L349 71Z"/>
-      <path d="M444 0H469V67H517V88H444Z"/>
+      <path fillRule="evenodd" d="M112 0H184L198 14V46L184 60H180L203 88H173L152 60H136V88H112ZM136 20V40H170L174 36V24L170 20Z"/>
+      <path d="M204 0H286V21H257V88H233V21H204ZM294 0H318V88H294Z"/>
+      <path d="M329 88V0H353L395 51V0H419V88H395L353 37V88Z"/>
+      <path d="M425 0H454L474 26L494 0H523L489 44L523 88H494L474 62L454 88H425L459 44Z"/>
+      <path d="M613 0H543L526 17V42L539 54H589V67H526V88H597L613 72V46L600 34H550V21H613Z"/>
+      <path fillRule="evenodd" d="M635 23H678L691 36V75L678 88H635L622 75V36ZM648 41L644 45V66L648 70H665L669 66V45L665 41Z"/>
+      <path d="M700 23H722V66L726 70H746V23H768V88H713L700 75ZM778 0H800V88H778Z"/>
     </g>
   </svg>;
 }

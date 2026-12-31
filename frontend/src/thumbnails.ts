@@ -8,6 +8,10 @@ import {isCustomAsset,prepareRobotScene} from './customModels';
 import {HEAVY_CONCEPT,bindHeavyConcept,heavyUnit,previewHeavy,robotAssetUrl} from './heavyConcept';
 import {applyArmorNumber} from './robotRig';
 import {attachRobotOcclusion,preloadRobotOcclusion} from './robotOcclusion';
+import atlas from './player/lineupArt.json';
+
+// The picker atlas is cropped. Keep the original framing for HUD and broadcast cards.
+const cards=import.meta.glob<string>('./player/cards/*.png',{eager:true,import:'default'});
 
 // Studio renders of the robot GLBs for broadcast cards and the MVP screen, from one shared offscreen renderer.
 const SIZES={card:[360,240],showcase:[1100,900]} as const;
@@ -32,7 +36,7 @@ function model(url:string){
   return m;
 }
 
-async function render(url:string,team:TeamId,size:ImageSize,slot?:number){
+export async function renderPortrait(url:string,team:TeamId,size:ImageSize,slot?:number){
   const [w,h]=SIZES[size],source=await model(url);
   if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.outputColorSpace=THREE.SRGBColorSpace;}
   renderer.setPixelRatio(1);renderer.setSize(w,h,false);renderer.setClearColor(0x000000,0);
@@ -85,9 +89,14 @@ async function render(url:string,team:TeamId,size:ImageSize,slot?:number){
 }
 
 export function robotImage(url:string,team:TeamId,size:ImageSize='card',slot?:number){
+  if(size==='card'&&slot!==undefined){
+    const index=atlas.keys.indexOf([team,slot,url].join('|'));
+    const card=cards['./player/cards/'+index+'.png'];
+    if(card)return Promise.resolve(card);
+  }
   const key=`${url}|${team}|${size}|${slot??''}`;let image=images.get(key);
   if(!image){
-    image=queue.then(()=>render(url,team,size,slot));queue=image.catch(()=>undefined);images.set(key,image);image.catch(()=>images.delete(key));
+    image=queue.then(()=>renderPortrait(url,team,size,slot));queue=image.catch(()=>undefined);images.set(key,image);image.catch(()=>images.delete(key));
   }
   return image;
 }

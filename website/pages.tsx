@@ -93,7 +93,7 @@ function Page(){return <html lang="zh-CN"><head>
   <meta name="theme-color" content="#0f091f"/><meta name="description" content={description}/>
   <meta property="og:title" content="ARTINX-Soul · 机器人对抗模拟器"/><meta property="og:description" content={description}/>
   <meta property="og:image" content={home+mediaFile('game0.png')}/><link rel="canonical" href={home}/>
-  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=0.9.3"/><script defer src="site.js"/>
+  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=1.2.0"/><script defer src="site.js"/>
 </head><body id="top">
   <Header/>
   <main>
@@ -145,6 +145,7 @@ function Page(){return <html lang="zh-CN"><head>
     <section id="download"><div className="wrap">
       <div className="eyebrow"><i/>DOWNLOAD</div>
       <div className="title-row"><h2>下载游戏</h2><a href={repo+'/releases'}>版本记录<ArrowUpRight size={16}/></a></div>
+      <p>V1.2.0 新增新手教程和私人机体。在主菜单选择「导入机体」，可从机体仓库选择模型，也可以点「AI 导入」复制说明，让 AI 帮你配置关节和动作。核对后保存到车库，即可试驾。</p>
       <p>Windows 两种格式都包含完整游戏，支持单人训练、局域网和云房间。任选一个下载即可。</p><div className="downloads">{packages.map(([name,os,note,file,version,type],i)=>{
         const {size,hash,href}=assets[i];
         return <article key={file}>

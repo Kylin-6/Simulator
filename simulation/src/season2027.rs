@@ -228,6 +228,54 @@ pub struct PositionState {
 }
 
 impl Engine {
+    // RMUC 2027 construction manual V1.1.0 §3.6.1. Positions in metres,
+    // axes +X forward, +Y right, +Z upward. Last column is roll in radians.
+    pub fn inspect_private_armor(data: &Value) -> Result<[[f64; 7]; 4], String> {
+        let plates: [[f64; 7]; 4] = serde_json::from_value(data.clone())
+            .map_err(|_| "S124 需要前、右、后、左四块固定装甲")?;
+        let mut low = f64::INFINITY;
+        let mut high = f64::NEG_INFINITY;
+        for (i, &[x,y,z,nx,ny,nz,roll]) in plates.iter().enumerate() {
+            let side = ["前","右","后","左"][i];
+            let (s,c) = (i as f64 * std::f64::consts::FRAC_PI_2).sin_cos();
+            if !plates[i].iter().all(|v| v.is_finite())
+                || (nx.hypot(ny).hypot(nz)-1.).abs()>1e-6
+                || (nz-15_f64.to_radians().sin()).abs()>1e-6
+                || (ny*c-nx*s).atan2(nx*c+ny*s).abs().to_degrees()>5.+1e-8
+                || roll.abs().to_degrees()>=5.-1e-9 {
+                return Err(format!("S124 {side}装甲法向、朝向或边缘倾角不符"));
+            }
+            if x*c+y*s<=0. || (x*s-y*c).abs()>0.050000001 || x.hypot(y)>1. {
+                return Err(format!("S125 {side}装甲位置或偏移超限"));
+            }
+            let edge = z - 0.065 * nx.hypot(ny) * roll.cos();
+            let dz = 0.0705 * nx.hypot(ny) * roll.sin().abs();
+            if edge-dz<=0. || edge+dz>0.400000001 {
+                return Err(format!("S129 {side}装甲下缘须离地且不高于 400 mm"));
+            }
+            low = low.min(edge-dz);
+            high = high.max(edge+dz);
+        }
+        if high-low>0.100000001 { return Err("S128 装甲下缘高度差超过 100 mm".into()); }
+        let line = |a: usize,b: usize| (plates[a][0]-plates[b][0], plates[a][1]-plates[b][1]);
+        let ((x,y),(u,v)) = (line(0,2),line(1,3));
+        // Allow 0.01° for the precision of the exported assembly transforms.
+        if (x*u+y*v).abs()>0.01_f64.to_radians().sin()*x.hypot(y)*u.hypot(v) {
+            return Err("S125 前后与左右装甲中心连线须垂直".into());
+        }
+        Ok(plates)
+    }
+
+    pub fn configure_private_armor(&mut self, layouts: &Value) -> Result<(), String> {
+        if layouts.is_null() { return Ok(()); }
+        for (id,data) in layouts.as_object().ok_or("装甲数据无效")? {
+            let r = self.robots.iter_mut().find(|r| r.id==*id && r.role!="aerial")
+                .ok_or("装甲机位无效")?;
+            r.private_armor=Some(Self::inspect_private_armor(data)?);
+        }
+        Ok(())
+    }
+
     // 305 and 2771 have interchangeable heads. Keep the shared design unchanged
     // when opposite teams field the same chassis with different gimbals.
     pub fn configure_gimbals(&mut self, skins: &Value) {

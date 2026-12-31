@@ -33,7 +33,6 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await game.locator('.bay-loading').waitFor({state:'hidden'});
     assert.equal(await game.locator('.soul-arrival').count(),0);
     await game.locator('.soul-mascot').evaluate(image=>image.decode());
-    await snap('home');
     // Address the physical touchscreen, independent of the frame's hit testing.
     const point=(x,y,id)=>({x:portrait.width-y,y:x,id});
     const centre=async(locator,id)=>{
@@ -49,6 +48,8 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
       const {x,y}=await centre(button);
       await page.touchscreen.tap(x,y);
     };
+    await tap('跳过教程');
+    await snap('home');
     const menuHeight=()=>game.locator('.bay-modes button').first().evaluate(el=>el.getBoundingClientRect().height);
     const standard=await menuHeight();
     await tap('游戏设置');

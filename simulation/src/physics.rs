@@ -4,6 +4,9 @@ use rapier3d::na as nalgebra;
 use rapier3d::na::{Quaternion, UnitQuaternion};
 use rapier3d::prelude::*;
 
+#[path = "private_mounts.rs"]
+pub(crate) mod private_mounts;
+
 pub const PHYSICS_DT: f64 = 1.0 / 120.0;
 
 impl Engine {
@@ -3617,7 +3620,7 @@ impl PhysicsWorld {
         let recessed = |h| {
             let r = &robots[self.hulls.iter().position(|&id| id == h)?];
             let model = r.design_slot();
-            (r.armor_hit_centers_m.is_some() && (matches!(model, 2711 | 2712)
+            (r.private_armor.is_some() || r.armor_hit_centers_m.is_some() && (matches!(model, 2711 | 2712)
                 || r.rmul.is_some() && (model == 2771 || folding_infantry::sampled(model)))).then_some(r)
         };
         if recessed(handle).is_none() {
@@ -3726,6 +3729,13 @@ fn triangulate(points: &[[f64; 2]]) -> Vec<[u32; 3]> {
 pub(super) const SMALL_ARMOR_MM: [f64; 2] = [135.0, 125.0];
 
 pub(super) fn armor_axes(r: &Robot, face: usize) -> (Vector<f64>, Vector<f64>, Vector<f64>, Vector<f64>) {
+    if let Some(plates) = &r.private_armor {
+        let [x,y,z,nx,ny,nz,roll] = plates[face];
+        let normal = vector![nx,ny,nz].normalize();
+        let horizontal = vector![-ny,nx,0.].normalize();
+        let right = horizontal*roll.cos() + normal.cross(&horizontal)*roll.sin();
+        return (vector![x,y,z],normal,right,normal.cross(&right));
+    }
     let model = r.design_slot();
     let mut tilt = 15.0_f64.to_radians();
     let mut a = face as f64 * std::f64::consts::FRAC_PI_2;
@@ -3784,7 +3794,9 @@ fn local_armor_hit(r: &Robot, p: Vector<f64>, v: Vector<f64>, radius: f64,
                    limit: f64, faces: std::ops::Range<usize>) -> Option<(f64, usize)> {
     let mut best = None;
     let width = if r.role == "hero" { 0.23 } else { SMALL_ARMOR_MM[0] / 1000.0 };
-    let (hw, hh) = (width / 2., SMALL_ARMOR_MM[1] / 2000.);
+    // Figure 3-16: 111 × 96 mm active octagon, 101 × 86 mm between chamfers.
+    let (hw, hh) = if r.private_armor.is_some() { (0.0555,0.048) }
+        else { (width / 2., SMALL_ARMOR_MM[1] / 2000.) };
     for face in faces {
         let (center, normal, right, up) = armor_axes(r, face);
         let approach = v.dot(&normal);
@@ -3799,7 +3811,8 @@ fn local_armor_hit(r: &Robot, p: Vector<f64>, v: Vector<f64>, radius: f64,
         let offset = p + v * t - center;
         let horizontal = offset.dot(&right);
         let vertical = offset.dot(&up);
-        if horizontal.abs() > hw || vertical.abs() > hh {
+        if r.private_armor.is_some() && horizontal.abs()+vertical.abs()>hw+hh-0.005
+            || horizontal.abs() > hw || vertical.abs() > hh {
             if radius == 0. { continue; }
             // Sweep the sphere against the finite rectangle. Only the rim
             // needs a rounded shape cast. Stop at the plane to exclude backs.
@@ -3808,12 +3821,23 @@ fn local_armor_hit(r: &Robot, p: Vector<f64>, v: Vector<f64>, radius: f64,
             let dv = v.dot(&up);
             if horizontal.abs() > hw + radius + du.abs() * (end - t)
                 || vertical.abs() > hh + radius + dv.abs() * (end - t) { continue; }
+            let ray = Ray::new(point![horizontal, vertical, offset.dot(&normal)], vector![du, dv, approach]);
+            if r.private_armor.is_some() {
+                // Sweep the sphere against each edge segment, including its endpoints.
+                let vertices = [(hw-0.005,hh),(hw,hh-0.005),(hw,-hh+0.005),(hw-0.005,-hh),
+                    (-hw+0.005,-hh),(-hw,-hh+0.005),(-hw,hh-0.005),(-hw+0.005,hh)];
+                let vertex = |i: usize| point![vertices[i%8].0,vertices[i%8].1,0.];
+                let Some(dt) = (0..8).filter_map(|i|
+                    Capsule::new(vertex(i),vertex(i+1),radius).cast_local_ray(&ray,end-t,true)
+                ).min_by(f64::total_cmp) else { continue };
+                t += dt;
+            } else {
             let rim = rapier3d::parry::shape::RoundCuboid {
                 inner_shape: Cuboid::new(vector![hw, hh, 0.]), border_radius: radius,
             };
-            let ray = Ray::new(point![horizontal, vertical, offset.dot(&normal)], vector![du, dv, approach]);
             let Some(dt) = rim.cast_local_ray(&ray, end - t, true) else { continue };
             t += dt;
+            }
         }
         if best.map(|(time, _)| t < time).unwrap_or(true) {
             best = Some((t, face));
@@ -3866,11 +3890,9 @@ fn tdt_yaw(r:&Robot, track:f64) -> (UnitQuaternion<f64>, f64) {
     (major, fine)
 }
 pub(super) fn tdt_eye(r:&Robot) -> [f64;3] {
-    // Match frontend/src/tdt.ts in field axes. The lens sits 20 mm above
-    // the neutral reference and moves with major yaw, before roll and pitch.
+    // Match frontend/src/tdt.ts in field axes. The VT03 is rigid on major yaw.
     let (major, _) = tdt_yaw(r, 1.-tdt_smooth(r.transform_progress/0.33));
-    let (s,c) = 15_f64.to_radians().sin_cos();
-    let offset = vector![0.0635-0.007, -0.251+0.0625*s-0.006*c, 0.123+0.0625*c+0.006*s+0.020];
+    let offset = vector![0.0565, -0.220, 0.207];
     (vector![r.x,r.y,r.z] + q(r)*major*offset).into()
 }
 fn tdt_head(r:&Robot) -> (Vector<f64>,UnitQuaternion<f64>) {
@@ -3895,6 +3917,8 @@ fn tdt_muzzle(r:&Robot) -> ([f64;3],[f64;3]) {
 // detection can be mounted on a different joint from the video transmitter.
 pub(super) fn assist_lens(r:&Robot)->Option<(Vector<f64>,UnitQuaternion<f64>)> {
     let slot=r.design_slot();
+    if matches!(slot,2711|2712)&&!matches!(r.launcher.as_str(),"installed"|"fitted"){return None;}
+    if let Some(pose)=r.private_mounts.as_ref().and_then(|m|m.aim(r)){return Some(pose);}
     if folding_infantry::sampled(slot) {return Some(folding_infantry::assist_lens(r));}
     let base=vector![r.x,r.y,r.z];
     let body=q(r);
@@ -3966,6 +3990,7 @@ pub fn h01_muzzle_offset(pitch: f64) -> (f64, f64) {
 }
 
 pub fn muzzle(r: &Robot) -> ([f64; 3], [f64; 3]) {
+    if let Some(out)=r.private_mounts.as_ref().and_then(|m|m.muzzle(r)){return out;}
     if folding_infantry::sampled(r.design_slot()) {return folding_infantry::muzzle(r);}
     if r.design_slot() == 2774 { return tdt_muzzle(r); }
     if let Some(mount) = &r.dual_launcher {

@@ -57,6 +57,7 @@ async function check(browser, mobile, portrait=false) {
       await game.locator('.bay-loading').waitFor({state:'hidden'});
     };
     await ready();
+    if(await game.locator('.pilot-guide').count())await press('跳过教程');
     assert.equal(await game.evaluate(()=>window.soulDiagnostics().mode), 'training');
     assert.doesNotMatch(await game.locator('.bay-modes').innerText(), /多人联机|比赛回放/);
     assert.ok(await game.getByRole('button',{name:'线上房间'}).isVisible());

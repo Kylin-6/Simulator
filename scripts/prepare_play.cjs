@@ -30,7 +30,8 @@ if (saved.deps !== deps || !fs.existsSync('node_modules/.bin/vite.exe') || !fs.e
 }
 const native = fingerprint(['simulation/src','simulation/Cargo.toml','simulation/Cargo.lock',
   'player/Cargo.toml','player/Cargo.lock','player/catalog.json','config','android/res/raw/artinx_room.crt','scripts/player_build.cjs','scripts/zig_tool.rs']);
-const web = fingerprint(['frontend/public','frontend/assets','frontend/src','frontend/index.html',
+const web = fingerprint(['android/engine/src','android/engine/Cargo.toml','android/engine/Cargo.lock','simulation/src','simulation/Cargo.toml',
+  'frontend/public','frontend/assets','frontend/src','frontend/index.html',
   'frontend/host.html','frontend/client.html','frontend/tsconfig.json','frontend/vite.config.ts',
   'scripts/compact_assets.cjs','scripts/check_display.cjs','scripts/player_build.cjs','config','player/catalog.json']);
 const exe = 'player/target/release/artinx-player.exe';

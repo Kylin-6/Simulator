@@ -1,3 +1,5 @@
+import {equip,equipped} from './garage';
+import type {Rig} from './privateRig';
 import {lineupNames} from './lineupNames';
 import {GimbalPicker} from './GimbalPicker';
 import {stageHint} from './StageControls';
@@ -5,7 +7,7 @@ import {touch} from '../mobile/device';
 import {tr} from './options';
 import {ArrowRight,Gamepad2,RotateCw,Bot,PauseCircle,CircleSlash,Plus} from 'lucide-react';
 import {ModelStrip,UnitArt,portraitAsset,type BrowseProps} from './ModelStrip';
-import {clock,playerSeat,canPilot,modelsFor,modes,sides,roleTitle,teamTitle,type Catalog,type Plan,type Squad} from './formation';
+import {shortName,clock,playerSeat,canPilot,modelsFor,modes,sides,roleTitle,teamTitle,type Catalog,type Plan,type Squad} from './formation';
 import {PLAYER_TEAM_NAMES,RMUL_MAP,type TeamId} from '../types';
 
 const icons={ai:Bot,idle:PauseCircle,off:CircleSlash};
@@ -23,7 +25,8 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
   const aiCount=(side:TeamId)=>rules.slots.filter(slot=>modeFor(side,slot)==='ai'&&!driver(side,slot)).length;
   const variants=modelsFor(catalog,season,focus);
   const appearances=model.slot===305||model.slot===2734||model.slot===2735||model.slot===2736||model.role==='heavy'||model.role==='sentry'?[]:catalog.skins.filter(skin=>skin.base_model===model.slot);
-  const shown=catalog.models[preview??model.slot];
+  const shown=catalog.models[preview?.id??model.slot];
+  const rig=preview?preview.rig:equipped(rules,team,focus,model.slot);
   const league=rules.map===RMUL_MAP,automatic=league&&focus===7;
   const stats=league?{hp:shown.role==='heavy'?100:shown.role==='sentry'?400:350}:shown.initial_stats_by_season?.[season];
   const driving=driver(team,focus),command=model.role==='aerial',title=roleTitle(model);
@@ -42,7 +45,10 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
     setEditing(side);
     update(side,{focus:slot});
   }
-  const choose=(id:number)=>update(team,{lineup:{...lineup,[focus]:id}});
+  const choose=(id:number,rig?:Rig)=>{
+    equip(rules,team,focus,rig);
+    update(team,{lineup:{...lineup,[focus]:id}});
+  };
   function stepSeat(step:number){
     const seats=rules.slots.filter(id=>!driving||canPilot(rules,id)&&squad.modes[id]!=='off');
     const id=seats[(seats.indexOf(focus)+step+seats.length)%seats.length];
@@ -68,7 +74,8 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
         <div className="bay-members">
           {rules.slots.map(slot=>{
             const item=catalog.models[roster.lineup[slot]],selected=side===team&&focus===slot;
-            const shortName=lineupNames.get(item.name);
+            const ownRig=equipped(rules,side,slot,item.slot);
+            const shortName=ownRig?['私人',ownRig.name]:lineupNames.get(item.name);
             const asset=portraitAsset(catalog,roster,item);
             const player=driver(side,slot),mode=modeFor(side,slot),canDrive=own&&canPilot(rules,slot)&&mode!=='off';
             const label=teamTitle(side)+' '+slot+' 号'+roleTitle(item);
@@ -77,7 +84,7 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
             const badge=<><Icon size={18}/>{player?tr('单人玩家','單人玩家','Pilot','操縦中'):labels[mode]}</>;
             return <div data-state={player?'player':mode} className="bay-row" key={slot} data-current={selected} data-player={player} data-off={mode==='off'}>
               <button className="bay-member" data-slot={slot} data-sound-model={item.slot} aria-pressed={selected}
-                data-control={player?'player':mode} title={(canDrive?tr('选用','選用','Play ','選択 ')+label:editLabel)+' · '+item.name}
+                data-control={player?'player':mode} title={(canDrive?tr('选用','選用','Play ','選択 ')+label:editLabel)+' · '+(ownRig?'私人 · '+ownRig.name:item.name)}
                 onClick={()=>canDrive?drive(side,slot):edit(side,slot)}>
                 <b>{slot}</b>{mode==='off'?<div className="bay-art"><Plus/></div>:<UnitArt asset={asset} team={side} slot={slot}/>}
                 <div key={item.slot}><strong>{mode==='off'?roleTitle(item):shortName?.[0]??roleTitle(item)}</strong><small data-wide={shortName?.[1]==="过洞大小 yaw 哨兵"}>{mode==='off'?tr('空位','空位','Empty','空き'):shortName?.[1]??item.name}</small></div>
@@ -95,7 +102,7 @@ export function Assembly({catalog,plan,setPlan,focus,pending,preview,setPreview,
     <div className="bay-unit-title" aria-live="polite">
       <div key={team+focus+status}>{teamTitle(team)} {focus} 号 · {title}
         {driving?<em><Gamepad2 size={17}/>{status}</em>:status}{preview!==undefined&&<em>{tr('预览','預覽','Preview','プレビュー')}</em>}</div>
-      <h2 key={team+focus+'-'+shown.slot}>{shown.name}</h2>
+      <h2 key={team+focus+'-'+shown.slot}>{rig?'私人 · '+rig.name:shown.name}</h2>
       <p>{spectate?'点机位调整车型和上场状态':league?shown.role==='heavy'?'工作台安装 42 mm 发射机构，首发后提升性能':shown.role==='sentry'?'750 发，局内不可补弹':'补给区兑换弹量，争夺中央和双方高地':skins[shown.slot]==='taurus-national'?'单大 Yaw 带动云台和后置电脑仓转动':shown.focus}</p>
     </div>
     <section className="bay-console" aria-label={teamTitle(team)+' '+focus+' 号'+title}>

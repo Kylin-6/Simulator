@@ -18,7 +18,7 @@ type Phase='victory'|'results'|'highlight'|'mvp'|null;
 // PlayerMatch is keyed by the room id. Keep the final score, MVP and cut list
 // independent of the replay feed: seeking a clip must never re-count a hit.
 export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:MatchEvent[],stats:MatchStats,
-                              images:Record<string,string>,audio:SoulAudio){
+                              images:Record<string,string>,audio:SoulAudio,explanation?:string){
   const [step,setStep]=useState<Phase>('victory');
   useEffect(preloadVerdicts,[]);
   const phase=completedMatch(live,ending)?step:null;
@@ -117,7 +117,7 @@ export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:M
   const {frame,metadata,clips,winner}=match;
   const all={...images,...showcase};
   const overlay=phase==='victory'?<Victory onNext={()=>setStep('results')} frame={frame} metadata={metadata} image={winner&&frame.winner?all[winner.robot.id]:undefined}/>:phase==='results'?
-    <Results frame={frame} metadata={metadata} stats={stats} images={all} auto={!viewed.current}
+    <Results frame={frame} metadata={metadata} stats={stats} images={all} auto={!viewed.current} explanation={explanation}
       onNext={highlights} onClose={close} closeLabel="返回个人结算"/>:phase==='mvp'&&winner?
     <MvpCard mvp={winner} metadata={metadata} image={showcase[winner.robot.id]} onBack={()=>setStep('results')}
       onClose={close} closeLabel="返回个人结算"/>:shot?

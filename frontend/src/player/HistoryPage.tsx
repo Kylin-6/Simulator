@@ -156,7 +156,7 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
   if(playback)return <ReplayView onHome={onHome} data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disableMatch();}}/>;
   return <section className="archive-page soul-archive">
     <Orbit/>
-    <div className="archive-heading"><div><div className="bay-overline"><i/>A-SOUL　/　MATCH JOURNAL</div><h1>{tr('比赛回放','比賽回放','Replays','リプレイ')}</h1></div>
+    <div className="archive-heading"><div><div className="bay-overline"><i/>ARTINXSoul　/　MATCH JOURNAL</div><h1>{tr('比赛回放','比賽回放','Replays','リプレイ')}</h1></div>
       {lan&&<button onClick={onBattle}>返回联机大厅</button>}
       <button data-sound="back" onClick={onHome}><ArrowLeft size={16}/>{tr('返回首页','返回首頁','Home','ホーム')}</button>
     </div>

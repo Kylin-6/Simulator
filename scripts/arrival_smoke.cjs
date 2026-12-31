@@ -25,6 +25,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     assert.equal(await page.locator('dialog[open]').count(),0);
     release();
     await page.locator('.soul-arrival').waitFor({state:'detached'});
+    await page.getByRole('button',{name:'跳过教程'}).click();
     assert.equal(await page.locator('.bay-loading,.bay-home[inert]').count(),0);
     await page.keyboard.press('Enter');
     await page.getByRole('dialog',{name:'选择比赛模式'}).waitFor();

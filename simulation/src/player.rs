@@ -16,6 +16,8 @@ mod navigation;
 use sha2::{Digest, Sha256};
 #[path = "player/net.rs"]
 mod net;
+#[path = "player/rig_import.rs"]
+mod rig_import;
 #[path = "player/panel.rs"]
 mod panel;
 #[path = "player/ping.rs"]
@@ -87,6 +89,9 @@ struct Seat {
     session: String,
     token: String,
     public: V,
+    private_rig: Option<String>,
+    rig_cache: Vec<String>,
+    rig_keys: u32,
     ready: bool,
     loaded: bool,
     skip: bool,
@@ -106,6 +111,9 @@ impl Seat {
             session: String::new(),
             token: uid(),
             public,
+            private_rig: None,
+            rig_cache: Vec::new(),
+            rig_keys: 0,
             ready: false,
             loaded: false,
             skip: false,
@@ -267,6 +275,9 @@ impl Room {
             {
                 return Err("驾驶画面已过期".into());
             }
+            if p.private_rig.is_some() {
+                p.rig_keys = q["action"]["rig_keys"].as_u64().unwrap_or(0) as u32;
+            }
             p.input.send(q, &p.public["model"]);
             p.pending_input = Some(seq);
         }
@@ -274,11 +285,16 @@ impl Room {
         p.seen = Instant::now();
         Ok(json!({"ok":true}))
     }
-    fn lobby(&self, i: Option<usize>) -> V {
+    fn rigs_synced(&self, driver: &Seat) -> bool {
+        self.players.iter().filter_map(|p| p.public["rig_id"].as_str())
+            .all(|id| driver.rig_cache.iter().any(|known| known == id))
+    }
+    fn lobby(&self, i: Option<usize>, download: bool) -> V {
         let mut result = json!({"busy":self.busy,"dedicated":self.dedicated,"you":i.map(|k|&self.players[k].public),"players":self.players.iter().enumerate().map(|(j,p)|{let mut v=p.public.clone();v["ready"]=json!(p.ready);v["host"]=json!(j==0);v}).collect::<Vec<_>>()});
         result["map"] = json!(self.map());
         for (row, seat) in result["players"].as_array_mut().unwrap().iter_mut().zip(&self.players) {
             row["ping"] = seat.ping.summary(Instant::now());
+            row["rigs_synced"] = json!(self.rigs_synced(seat));
         }
         if i.is_none() && self.busy {
             result["watch_match"] = json!(self.id);
@@ -286,12 +302,26 @@ impl Room {
         }
         if let Some(index) = i {
             if self.busy {
-                result["match"] = json!({"match_id":self.id,"sequence":self.players[index].sequence,"players":self.players_at_start})
+                result["match"] = json!({"match_id":self.id,"sequence":self.players[index].sequence,"players":self.players_at_start});
+            }
+            // Only a seated driver's state poll may fetch missing packages.
+            // Start responses contain IDs only. A fresh page can recover via state.
+            if download {
+                for p in &self.players {
+                    if let (Some(id), Some(blob)) = (p.public["rig_id"].as_str(), &p.private_rig) {
+                        if !self.players[index].rig_cache.iter().any(|known| known == id) {
+                            result["rig_downloads"][id] = json!(blob);
+                        }
+                    }
+                }
             }
         }
         result
     }
     fn begin(&mut self, app: &Shared, q: &V) -> Result<V, String> {
+        if self.lan && self.players.iter().any(|p| !self.rigs_synced(p)) {
+            return Err("请等待所有驾驶员接收私人机体".into());
+        }
         if self.busy {
             return Err("本局已开始，请等下一局".into());
         }
@@ -409,6 +439,22 @@ impl Room {
             }
         }
         e.configure_gimbals(&skins);
+        let mut layouts = json!({});
+        let mut mounts = json!({});
+        if self.lan {
+            for p in &self.players {
+                if p.private_rig.is_some() {
+                    let id=format!("{}-{}", p.team(), p.slot());
+                    layouts[&id] = p.public["private_armor"].clone();
+                    if !p.public["private_mounts"].is_null(){mounts[&id]=p.public["private_mounts"].clone();}
+                }
+            }
+        } else if !q["private_armor"].is_null() {
+            layouts = q["private_armor"].clone();
+            if !q["private_mounts"].is_null(){mounts=q["private_mounts"].clone();}
+        }
+        e.configure_private_armor(&layouts)?;
+        e.configure_private_mounts(&mounts)?;
         if self.lan {
             for robot in &mut e.robots {
                 if robot.design_slot() == 305 {
@@ -429,6 +475,8 @@ impl Room {
         let init = e.dynamic_snapshot();
         let meta = json!({"season":"2027","map":self.map(),"match_id":self.id,"dt":0.05,"seed":42,"duration":duration,"api_version":3,"engine":"rust","rules":e.rules_profile(),"teams":teams,"player_terrain":true,"lineups":deployments,"skins":skins,"driver":driver,"engine_hash":init["engine_hash"],"rules_hash":init["rules_hash"],"sentry_modes":sentry});
         let mut meta = meta;
+        if mounts != json!({}) { meta["private_mounts"] = mounts; }
+        if layouts != json!({}) { meta["private_armor"] = layouts; }
         meta["detailed_mechanisms"] = json!(detailed_mechanisms);
         if let Some(s) = series { meta["rmul_series"] = s.clone(); }
         let credentials = json!({"ok":true,"match_id":self.id,"player_id":user.token});
@@ -436,7 +484,12 @@ impl Room {
         self.orders.clear();
         self.sequence = 0;
         self.busy = true;
-        self.stage = 0;
+        if !self.lan && q["test_drive"] == true {
+            meta["test_drive"] = json!(true);
+            self.stage = 3;
+        } else {
+            self.stage = 0;
+        }
         self.tick = 0;
         self.stop = false;
         self.sample = 0;
@@ -473,9 +526,11 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             "infantry_weapon":{"burst":{"max_heat":230,"cooling":14},"cooling":{"max_heat":88,"cooling":24}}
         })
     } else { DATA["profiles"].clone() };
-    let mut log = Recording::new(&meta, &base, &frame)
-        .map_err(|e| eprintln!("Replay: {e}"))
-        .ok();
+    let mut log = if meta["test_drive"] == true { None } else {
+        Recording::new(&meta, &base, &frame)
+            .map_err(|e| eprintln!("Replay: {e}"))
+            .ok()
+    };
     let mut actions = vec![];
     let mut destinations = std::collections::BTreeMap::<String, (V, bool, Option<u64>)>::new();
     let mut countdown = vec![];
@@ -989,10 +1044,16 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
         Some(room.find(q)?)
     };
     if let Some(k) = i {
-        room.players[k].seen = Instant::now()
+        room.players[k].seen = Instant::now();
+        if let Some(cache) = q["rig_cache"].as_array() {
+            room.players[k].rig_cache = room.players.iter()
+                .filter_map(|p| p.public["rig_id"].as_str())
+                .filter(|id| cache.iter().take(32).any(|v| v.as_str() == Some(*id)))
+                .map(str::to_owned).collect();
+        }
     }
     if path == "lan/state" {
-        return Ok(room.lobby(i));
+        return Ok(room.lobby(i, !cloud));
     }
     if room.busy {
         return Err("本局已开始，请等下一局".into());
@@ -1022,6 +1083,48 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
                 return Err("机位已被占用".into());
             }
             let mut v = json!({"team":q["team"],"slot":q["slot"],"model":q["model"],"name":name});
+            let rig = match &q["private_rig"] {
+                V::Null if q.get("private_rig").is_none() => i.and_then(|k| {
+                    let p = &room.players[k];
+                    if p.public["model"] == q["model"] && p.public["team"] == q["team"] && p.public["slot"] == q["slot"] {
+                        p.private_rig.clone()
+                    } else { None }
+                }),
+                V::Null => None,
+                V::String(s) if (!room.dedicated || cloud)
+                    && rules()["roles"][q["slot"].to_string()] != "aerial"
+                    && s.starts_with("H4sI") && s.len() <= 2_800_000
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')) => {
+                    let used: usize = room.players.iter().enumerate().filter(|(j,_)| Some(*j) != i)
+                        .filter_map(|(_,p)| p.private_rig.as_ref().map(String::len)).sum();
+                    if used + s.len() > 6_000_000 {
+                        return Err("房间私人机体总量超过 6 MB，请简化网格".into());
+                    }
+
+                    Some(s.clone())
+                }
+                _ => return Err("私人机体数据无效或该机位不支持".into())
+            };
+            if let Some(blob) = &rig {
+                v["private_armor"] = match i {
+                    Some(k) if q.get("private_rig").is_none() => room.players[k].public["private_armor"].clone(),
+                    _ => json!(Engine::inspect_private_armor(&q["private_armor"])?),
+                };
+                let mounts=match i {
+                    Some(k) if q.get("private_rig").is_none()=>&room.players[k].public["private_mounts"],
+                    _=>&q["private_mounts"],
+                };
+                if !mounts.is_null(){
+                    Engine::inspect_private_mounts(mounts)?;
+                    v["private_mounts"]=mounts.clone();
+                }
+                v["has_rig"] = json!(true);
+                v["rig_bytes"] = json!(blob.len());
+                v["rig_id"] = match i {
+                    Some(k) if q.get("private_rig").is_none() => room.players[k].public["rig_id"].clone(),
+                    _ => json!(uid()),
+                };
+            }
             set_crew(&mut v, &q["crew"]);
             if (q["model"] == 2771 || q["model"] == 305) && q["friction_wheels"] == 3 {
                 v["friction_wheels"] = json!(3);
@@ -1038,13 +1141,19 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
                     room.players.len() - 1
                 }
             };
-            let mut result = room.lobby(Some(k));
+            room.players[k].private_rig = rig;
+            room.players[k].rig_keys = 0;
+            let mut result = room.lobby(Some(k), false);
             result["player_id"] = json!(room.players[k].token);
             return Ok(result);
         }
         "lan/ready" => {
-            room.players[i.ok_or("机位已释放")?].ready =
-                q["ready"].as_bool().ok_or("驾驶指令格式错误")?
+            let k = i.ok_or("机位已释放")?;
+            let ready = q["ready"].as_bool().ok_or("驾驶指令格式错误")?;
+            if ready && !room.rigs_synced(&room.players[k]) {
+                return Err("私人机体尚未接收完成，请稍后准备".into());
+            }
+            room.players[k].ready = ready;
         }
         "lan/leave" => {
             room.players.remove(i.ok_or("机位已释放")?);
@@ -1058,7 +1167,7 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
         }
         _ => return Err("仅房主可以开始比赛".into()),
     }
-    Ok(room.lobby(i))
+    Ok(room.lobby(i, false))
 }
 async fn api(State(app): State<Shared>, Path(path): Path<String>, Json(q): Json<V>) -> Response {
     reply(
@@ -1362,6 +1471,16 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                 if room.busy {
                     let Ok(i) = room.find(q) else { return };
                     room.players[i].seen = Instant::now();
+                    if room.stage == 3 && live.ends_with('}') && room.players.iter().any(|p| p.private_rig.is_some()) {
+                        let mut keys = json!({});
+                        for p in &room.players {
+                            if p.private_rig.is_some() {
+                                keys[format!("{}-{}",p.team(),p.slot())] = json!(p.rig_keys);
+                            }
+                        }
+                        live.pop();
+                        live.push_str(&format!(r#","rig_keys":{keys}}}"#));
+                    }
                     let seat = &room.players[i];
                     if room.stage < 3 {
                         let mut v: V = serde_json::from_str(&live).unwrap();
@@ -1560,6 +1679,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     };
     let mut router = Router::new();
     if !lan {
+        if addr.ip().is_loopback() { router = rig_import::routes(router); }
         net::discover();
         router = browser::pages(router, root, "index.html");
         router = router.route("/api/local/{*path}", get(net::status).post(net::local))
@@ -1642,6 +1762,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .route("/api/replays/{id}", get(replay))
         .route("/api/matches/{id}", get(history::detail).delete(remove))
         .route("/api/matches/{id}/video", get(history::video))
+        .route("/api/lan/join", axum::routing::post(
+            |app: State<Shared>, body: Json<V>| async move {
+                api(app, Path("lan/join".to_string()), body).await
+            },
+        ).layer(axum::extract::DefaultBodyLimit::max(2_850_000)))
         .route("/api/{*path}", get(info).post(api))
         .fallback_service(tower_http::services::ServeDir::new(root))
         .layer(axum::middleware::from_fn(
@@ -1659,7 +1784,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if dedicated {
         println!("Host {open}");
     }
-    println!("ARTINX-Soul (A-SOUL)  {url}");
+    println!("ARTINXSoul  {url}");
     announce("menu", addr.port());
     if (open_cloud || args.iter().any(|a| a == "--open")) && !args.iter().any(|a| a == "--no-open")
     {

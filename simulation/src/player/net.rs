@@ -362,6 +362,14 @@ async fn connect(q: V, endpoint: Endpoint, home: String) -> ResultNet<u16> {
             .post(forward),
         )
         .route(
+            "/api/lan/join",
+            axum::routing::post(
+                |d: State<Arc<Upstream>>, body: axum::body::Bytes| async move {
+                    forward(d, Path("lan/join".to_string()), body).await
+                },
+            ).layer(axum::extract::DefaultBodyLimit::max(2_850_000)),
+        )
+        .route(
             "/api/drive/input",
             axum::routing::post(
                 |State(d): State<Arc<Upstream>>, body: axum::body::Bytes| async move {

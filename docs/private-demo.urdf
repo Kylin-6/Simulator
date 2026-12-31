@@ -1,0 +1,101 @@
+<?xml version="1.0"?>
+<robot name="ARTINX Demo">
+  <link name="base">
+    <visual>
+      <origin xyz="0 0 0.11"/>
+      <geometry><box size="0.52 0.46 0.22"/></geometry>
+      <material name="body"><color rgba="0.1 0.05 0.32 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="-0.277 -0.247 0.055"/>
+      <geometry><box size="0.084 0.084 0.04"/></geometry>
+      <material name="guard"><color rgba="0.08 0.04 0.2 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="-0.277 0.247 0.055"/>
+      <geometry><box size="0.084 0.084 0.04"/></geometry>
+      <material name="guard"><color rgba="0.08 0.04 0.2 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="0.277 -0.247 0.055"/>
+      <geometry><box size="0.084 0.084 0.04"/></geometry>
+      <material name="guard"><color rgba="0.08 0.04 0.2 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="0.277 0.247 0.055"/>
+      <geometry><box size="0.084 0.084 0.04"/></geometry>
+      <material name="guard"><color rgba="0.08 0.04 0.2 1"/></material>
+    </visual>
+  </link>
+  <link name="head">
+    <visual>
+      <origin xyz="0 0 0.065"/>
+      <geometry><cylinder radius="0.145" length="0.13"/></geometry>
+      <material name="top"><color rgba="0.32 0.12 0.7 1"/></material>
+    </visual>
+  </link>
+  <link name="slide">
+    <visual>
+      <origin xyz="0.1 0 0"/>
+      <geometry><box size="0.2 0.06 0.06"/></geometry>
+      <material name="green"><color rgba="0.45 0.98 0.12 1"/></material>
+    </visual>
+  </link>
+  <joint name="yaw" type="continuous">
+    <parent link="base"/><child link="head"/>
+    <origin xyz="0 0 0.22"/><axis xyz="0 0 1"/>
+  </joint>
+  <joint name="slide_x" type="prismatic">
+    <parent link="head"/><child link="slide"/>
+    <origin xyz="0.13 0 0.065"/><axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.12" effort="10" velocity="0.4"/>
+  </joint>
+  <link name="panel_0">
+    <artinx_armor face="front" xyz="0 0 0" normal="1 0 0" up="0 0 1"/>
+    <visual>
+      <origin xyz="-0.009 0 0"/>
+      <geometry><box size="0.018 0.141 0.13"/></geometry>
+      <material name="plate"><color rgba="0.33 0.31 0.4 1"/></material>
+    </visual>
+  </link>
+  <joint name="mount_0" type="fixed">
+    <parent link="base"/><child link="panel_0"/>
+    <origin xyz="0.295 0 0.125" rpy="0 -0.2617993877991494 0"/>
+  </joint>
+  <link name="panel_1">
+    <artinx_armor face="right" xyz="0 0 0" normal="1 0 0" up="0 0 1"/>
+    <visual>
+      <origin xyz="-0.009 0 0"/>
+      <geometry><box size="0.018 0.141 0.13"/></geometry>
+      <material name="plate"><color rgba="0.33 0.31 0.4 1"/></material>
+    </visual>
+  </link>
+  <joint name="mount_1" type="fixed">
+    <parent link="base"/><child link="panel_1"/>
+    <origin xyz="0 -0.265 0.125" rpy="0 -0.2617993877991494 -1.5707963267948966"/>
+  </joint>
+  <link name="panel_2">
+    <artinx_armor face="rear" xyz="0 0 0" normal="1 0 0" up="0 0 1"/>
+    <visual>
+      <origin xyz="-0.009 0 0"/>
+      <geometry><box size="0.018 0.141 0.13"/></geometry>
+      <material name="plate"><color rgba="0.33 0.31 0.4 1"/></material>
+    </visual>
+  </link>
+  <joint name="mount_2" type="fixed">
+    <parent link="base"/><child link="panel_2"/>
+    <origin xyz="-0.295 0 0.125" rpy="0 -0.2617993877991494 3.141592653589793"/>
+  </joint>
+  <link name="panel_3">
+    <artinx_armor face="left" xyz="0 0 0" normal="1 0 0" up="0 0 1"/>
+    <visual>
+      <origin xyz="-0.009 0 0"/>
+      <geometry><box size="0.018 0.141 0.13"/></geometry>
+      <material name="plate"><color rgba="0.33 0.31 0.4 1"/></material>
+    </visual>
+  </link>
+  <joint name="mount_3" type="fixed">
+    <parent link="base"/><child link="panel_3"/>
+    <origin xyz="0 0.265 0.125" rpy="0 -0.2617993877991494 1.5707963267948966"/>
+  </joint>
+</robot>

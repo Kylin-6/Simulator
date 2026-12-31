@@ -3,6 +3,7 @@ import type {Catalog} from '../player/formation';
 import type {DriverConnection,Formation,PerformanceProfile} from '../player/transport';
 import type {PilotAction} from '../pilot';
 import {introSeconds} from '../intro';
+import {privateHardware} from '../player/privateArmor';
 import {trainingSetup} from './training';
 import {gameUrl,webBuild} from './device';
 import {TrainingClock} from './trainingClock';
@@ -33,7 +34,8 @@ export async function prepareTraining(){
 }
 
 export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverConnection>{
-  const {metadata,init}=trainingSetup(plan,catalog);
+  const {metadata,init:base}=trainingSetup(plan,catalog);
+  const init={...base,...privateHardware(plan)};
   const record:TrainingRecord={start:{...init,modes:plan.modes,driver:{team:plan.team,slot:plan.slot}},metadata,steps:[],duration:0};
   let pendingStep:Step|undefined;
   const league=init.map===RMUL_MAP;
@@ -65,7 +67,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
   const orders:Order[]=[];
   let profile:PerformanceProfile|undefined,outside=false;
   const intro=introSeconds(frame.robots.length);
-  let stage:Prematch|undefined={stage:'self_check',duration:intro,remaining:intro,lineup:true};
+  let stage:Prematch|undefined=plan.test_drive?undefined:{stage:'self_check',duration:intro,remaining:intro,lineup:true};
   const check=()=>{if(plan.spectate)return countdown();stage={stage:'self_check',duration:15,remaining:15,lineup:false,profiles};};
   const countdown=()=>{stage={stage:'countdown',duration:5,remaining:5,sample:0};};
   const clear=()=>{input=undefined;tap=false;jump=undefined;order=undefined;orders.length=0;};
@@ -141,7 +143,7 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
     if(data.error){close(data.error);return;}
     frame={...frame,...data};
     // Keep acknowledged inputs only. Retaining full world snapshots exhausts a phone's heap.
-    if(!webBuild&&pendingStep){
+    if(!plan.test_drive&&!webBuild&&pendingStep){
       record.steps.push(pendingStep);
       if(frame.tick>0){record.duration=frame.time;lastTraining=record;}
     }

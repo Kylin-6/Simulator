@@ -25,7 +25,7 @@ const assetRevisions=new Map([
   ['/assets/drone-2764-spec2027.glb','570feb3fa36e'],
   [HEAVY_DUAL,'7b84ea5a94ef'],
   ['/assets/rm27/A234.glb','bf9835066911'],
-  ['/assets/rm27/TDT.glb','34121c0cbef6'],
+  ['/assets/rm27/TDT.glb','d8ec99cf2f19'],
   [HEAVY_CONCEPT,'10529abfc18a'],
   ['/assets/rm27/balance.glb','c93413682b97'],
   ['/assets/rm27/balance-three.glb','d7a032ec484d'],

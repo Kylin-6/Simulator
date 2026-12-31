@@ -72,7 +72,8 @@ pub(super) fn target_point(r: &V, e: &V, origin: P, drone: bool, post: bool) -> 
                 },
             );
             let (s, k) = (PI / 12.).sin_cos();
-            score([x + a, y + b, z + c], rotate(q, [nx * k, ny * k, s]));
+            let n = &e["armor_hit_normals"][i];
+            score([x + a, y + b, z + c], rotate(q, if n.is_array() { xyz(n) } else { [nx * k, ny * k, s] }));
         }
     }
     let h = if post {

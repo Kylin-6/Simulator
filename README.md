@@ -1,4 +1,4 @@
-# ARTINX-Soul · A-SOUL
+# ARTINXSoul
 
 [**开始游戏**](https://snowstain.github.io/Simulator/play/)　·　[游戏官网](https://snowstain.github.io/Simulator/)　·　[下载客户端](https://snowstain.github.io/Simulator/#download)　·　[版本记录](https://github.com/SnowStain/Simulator/releases)　·　[问题反馈](https://github.com/SnowStain/Simulator/issues)
 

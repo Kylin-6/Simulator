@@ -150,7 +150,7 @@ function Diverge({label,red,blue,format=fmt}:{label:string;red?:number|null;blue
 }
 function Tile({icon,value,label}:{icon:string;value:string;label:string}){return <div className="res-tile"><span>{icon}</span><b>{value}</b><small>{label}</small></div>;}
 
-export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=false,closeLabel='继续查看战场'}:{paused?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;images:Record<string,string>;onNext:()=>void;onClose:()=>void;auto:boolean;closeLabel?:string}){
+export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=false,closeLabel='继续查看战场',explanation}:{paused?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;images:Record<string,string>;onNext:()=>void;onClose:()=>void;auto:boolean;closeLabel?:string;explanation?:string}){
   const league=isLeague(frame);
   const health=(team:TeamId)=>Math.ceil(frame.robots.reduce((n,r)=>r.team===team?n+Math.max(0,r.hp):n,0));
   const v=verdict(frame),w=frame.winner,hero=(t:TeamId)=>frame.robots.find(r=>r.team===t&&r.role==='hero')||frame.robots.find(r=>r.team===t);
@@ -176,7 +176,7 @@ export function Results({frame,metadata,stats,images,onNext,onClose,auto,paused=
           <div className="res-base"><small>基地</small><b>{Math.ceil(Math.max(0,b.hp))}</b><i style={{width:`${Math.max(0,b.hp)/b.max_hp*100}%`}}/></div></div>;})}
           <div className="res-reason"><b>{v.headline}</b><span>{v.detail}</span></div></div>
       </section>
-      <section className="res-detail"><h3>详细数据</h3>
+      <section className="res-detail"><h3>详细数据{explanation&&<span className="guide-reading">{explanation}</span>}</h3>
         {frameSeason(frame)==='2027'&&<Diverge label={league?'剩余控制度':'累计控制度'} red={frame.teams.red.control} blue={frame.teams.blue.control} format={formatControl}/>}
         {league?<Diverge label="总剩余血量" red={health('red')} blue={health('blue')}/>:<Diverge label="经济总量" red={stats.teams.red.economy} blue={stats.teams.blue.economy}/>}
         <Diverge label="总伤害量" red={dmg('red')} blue={dmg('blue')}/>

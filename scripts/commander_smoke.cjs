@@ -55,6 +55,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
      });
    });
    await page.goto(url);
+   await press('跳过教程');
    await press('开始游戏');
    await press('RMUC · 5V5');
    await page.locator('[data-team="red"] [data-slot="6"]').click();

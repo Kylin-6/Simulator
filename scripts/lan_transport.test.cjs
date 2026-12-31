@@ -25,7 +25,8 @@ function client(touch=false){
     vm.runInNewContext(code,context);
     return context.exports;
   }
-  const api=module('player/transport',{'../mobile/device':{touch},'../liveSnapshot':module('liveSnapshot'),'./network':module('player/network')});
+  const api=module('player/transport',{'../mobile/device':{touch},'../liveSnapshot':module('liveSnapshot'),'./network':module('player/network'),
+    './privateRig':{roomRigs:new WeakMap()}});
   const seat={team:'red',slot:4},credentials={player_id:'private',match_id:'room'};
   const conn=api.localConnection(credentials,seat,{sequence:1,expired:()=>assert.fail('unexpected release')});
   const states=[],wireModels=[];

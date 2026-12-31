@@ -1796,6 +1796,81 @@ fn rm26_folded_vehicles_clear_tunnel_and_recover() {
 }
 
 #[test]
+fn private_armor_geometry_and_hits() {
+    let mut m=Engine::new_with_lineups(42,60.0,"rmuc2027",lineup(&[(3,2733)])).unwrap();
+    let idx=robot(&m,"red-3");
+    let (s,c)=15_f64.to_radians().sin_cos();
+    let plates=[[0.245,0.,0.30,c,0.,s,0.],[0.,0.25,0.30,0.,c,s,0.],
+        [-0.255,0.,0.30,-c,0.,s,0.],[0.,-0.25,0.30,0.,-c,s,0.]];
+    assert!(Engine::inspect_private_armor(&json!(&plates[..3])).is_err());
+    for (column,value,rule) in [(1,0.051,"S125"),(1,0.01,"S125"),(2,0.46,"S128"),
+        (2,0.47,"S129"),(2,0.05,"S129"),(3,-c,"S124"),(6,5_f64.to_radians(),"S124")] {
+        let mut bad=plates;
+        bad[0][column]=value;
+        assert!(Engine::inspect_private_armor(&json!(bad)).unwrap_err().contains(rule));
+    }
+    let old=physics::armor_axes(&m.robots[idx],0).0;
+    m.configure_private_armor(&json!({"red-3":plates})).unwrap();
+    let mut r=m.robots[idx].clone();
+    r.quaternion=[0.,0.,0.,1.];
+    for i in 0..4 {
+        let (p,n,u,v)=physics::armor_axes(&r,i);
+        let hit=|x:f64,y:f64,radius:f64|{
+            let a=p+n*0.12+u*x+v*y;
+            physics::armor_hit(&r,[r.x+a.x,r.y+a.y,r.z+a.z],(-n*0.24).into(),radius).map(|(_,f)|f)
+        };
+        assert_eq!(hit(0.,0.,0.0085),Some(i));
+        assert_eq!(hit(0.055,0.042,0.),Some(i));
+        assert_eq!(hit(0.055,0.047,0.),None);
+        assert_eq!(hit(0.,0.049,0.),None);
+        assert_eq!(hit(0.056,0.,0.),None);
+        assert_eq!(hit(0.061,0.,0.0085),Some(i));
+        assert_eq!(hit(0.066,0.,0.0085),None);
+    }
+    assert_eq!(physics::armor_hit(&r,[r.x+old.x+0.1,r.y+old.y,r.z+old.z],[-0.2,0.,0.],0.),None);
+    let snapshot=m.dynamic_snapshot();
+    let row=snapshot["robots"].as_array().unwrap().iter().find(|row|row["id"]=="red-3").unwrap();
+    assert_eq!(row["armor_hit_centers_m"][0],json!([0.245,0.,0.30]));
+    assert_eq!(row["armor_hit_normals"][0],json!([c,0.,s]));
+}
+
+#[test]
+fn private_2733_pose_crosses_road_tunnel_and_restores() {
+    let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
+        lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2773)]), None, true).unwrap();
+    let i = robot(&m, "red-3");
+    let (x, yaw) = (9.32, std::f64::consts::FRAC_PI_2);
+    place(&mut m, i, x, 11.7);
+    let r = &mut m.robots[i];
+    r.heading = yaw;
+    r.quaternion = [0.,0.,(yaw/2.).sin(),(yaw/2.).cos()];
+    m.physics = Some(physics::PhysicsWorld::new(&m.court,&m.robots,&config().robot_designs));
+    // Exercise the two driver targets on the normal player terrain. No
+    // position writes after spawn and no direct changes to joint progress.
+    let step = |m: &mut Engine, low: bool, speed: f64| {
+        let steer = (x-m.robots[i].x)*1.5;
+        m.step(&json!({"player_drive":true,"red":{"3":{"heading":yaw,"transform":low,"move":[steer,speed],"power":120}}}));
+    };
+    for _ in 0..60 { step(&mut m,true,0.); }
+    assert!(m.robots[i].transform_progress > 0.999);
+    let mut roof=false;
+    for _ in 0..400 {
+        step(&mut m,true,0.6);
+        let r=&m.robots[i];
+        if (12.8..13.1).contains(&r.y) {
+            roof=true;
+            assert!(r.transform_progress>0.999 && r.upright>0.8);
+        }
+        if r.y>13.75 {break;}
+    }
+    let r=&m.robots[i];
+    println!("2733 exit x={} y={} z={} upright={} buffs={:?}",r.x,r.y,r.z,r.upright,r.crossing_buffs);
+    assert!(roof && r.y>13.7 && !r.tipped && r.crossing_buffs.contains_key("tunnel_through"));
+    for _ in 0..60 {step(&mut m,false,0.);}
+    assert!(m.robots[i].transform_progress<1e-7);
+}
+
+#[test]
 fn a234_folded_sentry_passes_the_player_road_tunnel_and_unfolds() {
     let mut m = Engine::new_with_terrain(42, 60.0, "rmuc2027",
         lineup(&[(1, 2711), (3, 2733), (4, 2734), (6, 2761), (7, 2773)]), None, true).unwrap();
@@ -1942,9 +2017,13 @@ fn tdt_upright_elevation_reaches_and_stops_at_35_degrees() {
     r.aim = 0.;
     r.tdt_major_yaw = Some(std::f64::consts::FRAC_PI_2);
     let eye = Engine::eye(&r);
-    assert!((eye[0]-r.x-0.24061936463882685).abs()<1e-9);
+    assert!((eye[0]-r.x-0.220).abs()<1e-9);
     assert!((eye[1]-r.y-0.0565).abs()<1e-9);
-    assert!((eye[2]-r.z-0.2049232784136819).abs()<1e-9);
+    assert!((eye[2]-r.z-0.207).abs()<1e-9);
+    for side in [1,3] {
+        let center=physics::armor_axes(&r,side).0;
+        assert!((center.z-0.108-0.009*15_f64.to_radians().sin()).abs()<1e-9);
+    }
     for degrees in [-10_f64, 0., 35.] {
         r.pitch = degrees.to_radians();
         assert_eq!(Engine::eye(&r),eye);
@@ -2074,4 +2153,60 @@ fn a234_muzzle_uses_offset_yaw_and_compensated_arm() {
         assert!((o[2]-r.z-r.muzzle_height_m+0.00005).abs()<1e-8);
         assert_eq!(d,[1.,0.,0.]);
     }
+}
+
+#[test]
+fn private_module_poses_and_speed_exit() {
+    use rapier3d::na::Vector3;
+    let mut m=Engine::new_with_lineups(42,60.0,"rmuc2027",lineup(&[(7,2774)])).unwrap();
+    let i=robot(&m,"red-7");
+    let mut r=m.robots[i].clone();
+    r.quaternion=[0.,0.,0.,1.];
+    r.heading=0.;
+    let step=|source:&str,xyz:[f64;3],axis:[f64;3]|json!({
+        "xyz":xyz,"axis":axis,"rotation":[0,0,0,1],"source":source,"min":-100,"max":100,
+        "slide":false,"gain":1,"bias":0
+    });
+    let x=[1.,0.,0.];let y=[0.,1.,0.];let z=[0.,0.,1.];
+    let mut adapter=step("fixed",[0.;3],x);
+    let h=std::f64::consts::FRAC_1_SQRT_2;
+    adapter["rotation"]=json!([h,0,0,h]);
+    let pan=step("Turret",[0.,0.134,0.],y);
+    let head=json!([adapter,pan,step("Roll",[-0.04,0.052,0.],x),step("TrimYaw",[0.176,0.076,0.],y),step("GunPitch",[0.,0.1,0.],z)]);
+    let layout=json!({"scale":1,"lift":0,"exit_offset":0.009,
+        "vt03":{"xyz":[0.0565,0.073,-0.22],"normal":x,"up":y,"path":[adapter,pan]},
+        "aim":{"xyz":[0.155,-0.029,0],"normal":x,"up":y,"path":head},
+        "speed":{"xyz":[0.150,0.010,0],"normal":x,"up":y,"path":head}});
+    let mut bad=layout.clone();
+    bad["speed"]["normal"]=json!([0,1,0]);
+    assert!(Engine::inspect_private_mounts(&bad).is_err());
+    m.robots[i].private_armor=Some([[0.;7];4]);
+    m.configure_private_mounts(&json!({"red-7":layout})).unwrap();
+    let close=|a:[f64;3],b:[f64;3]|assert!((Vector3::from(a)-Vector3::from(b)).norm()<1e-9,"{a:?} {b:?}");
+    for yaw in [-2.8,0.,1.3] {
+        r.aim=yaw;
+        r.tdt_major_yaw=Some(yaw-0.12);
+        for pitch in [-10_f64,0.,35.] {
+            r.pitch=pitch.to_radians();
+            for t in [0.,0.1,0.5,0.8,1.] {
+                r.transform_progress=t;
+                let mut custom=r.clone();
+                custom.private_mounts=m.robots[i].private_mounts.clone();
+                close(Engine::eye(&custom),Engine::eye(&r));
+                let (a,aq)=physics::assist_lens(&custom).unwrap();
+                let (b,bq)=physics::assist_lens(&r).unwrap();
+                close(a.into(),b.into());
+                assert!(aq.angle_to(&bq)<1e-9);
+                let (p,d)=physics::muzzle(&custom);
+                let (p0,d0)=physics::muzzle(&r);
+                close(p,p0);close(d,d0);
+            }
+        }
+    }
+    let mut shifted=layout;
+    shifted["speed"]["xyz"][0]=json!(0.152);
+    m.configure_private_mounts(&json!({"red-7":shifted})).unwrap();
+    let (p,d)=physics::muzzle(&r);
+    r.private_mounts=m.robots[i].private_mounts.clone();
+    close(physics::muzzle(&r).0,(Vector3::from(p)+Vector3::from(d)*0.002).into());
 }

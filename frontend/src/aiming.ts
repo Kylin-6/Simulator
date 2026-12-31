@@ -129,7 +129,7 @@ function robotFaces(robot:Robot,eye:Point){
     const side=face%2?robot.armor_side_hit_center_m:undefined;
     const reach=side?.[0]??(size[face%2]/2-(robot.armor_inset_m??.032)+(robot.armor_mount_offset_m??0));
     const height=side?.[1]??(face%2?robot.armor_side_center_z_m:undefined)??robot.armor_center_z_m??.3;
-    const axis:Point=[nx*Math.cos(Math.PI/12),ny*Math.cos(Math.PI/12),Math.sin(Math.PI/12)];
+    const axis:Point=robot.armor_hit_normals?.[face]??[nx*Math.cos(Math.PI/12),ny*Math.cos(Math.PI/12),Math.sin(Math.PI/12)];
     const shift=side?0:robot.armor_hit_face_offset_m??0;
     const offset=rotateVector(q,robot.armor_hit_centers_m?.[face]??
       [nx*reach+axis[0]*shift,ny*reach+axis[1]*shift,height+axis[2]*shift]);

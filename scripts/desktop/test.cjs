@@ -20,6 +20,7 @@ async function run() {
     page.on('pageerror',err=>errors.push(err.message));
     const press = name=>page.getByRole('button',{name}).first().click();
     await page.locator('.bay-modes').waitFor();
+    await press('跳过教程');
     await page.locator('.soul-arrival,.bay-loading').first().waitFor({state:'hidden'});
     origin=new URL(page.url()).origin;
     assert.equal(new URL(origin).hostname,'127.0.0.1');

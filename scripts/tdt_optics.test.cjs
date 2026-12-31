@@ -122,7 +122,23 @@ test('TDT annotated low lens, physical bore and self-occlusion before the pilot 
   lens.updateMatrixWorld(true);
   const marked=v().set(.0565,.123+.0625*Math.cos(Math.PI/12)+.006*Math.sin(Math.PI/12),
     -.251+.0625*Math.sin(Math.PI/12)-.006*Math.cos(Math.PI/12));
-  assert.ok(tdtEye.distanceTo(marked.clone().setY(marked.y+.020))<1e-9);
+  assert.ok(tdtEye.distanceTo(v().set(.0565,.207,-.220))<1e-9);
+  // The upper plane of Fig. 3-25 bounds the entire yaw sweep. At each
+  // vertex the worst horizontal projection is its distance to the yaw axis.
+  const normalY=Math.sin(Math.PI/12),normalR=Math.cos(Math.PI/12);
+  const upper=.123+.009*normalY-(.251+.009*normalR)+.048/(normalR-normalY*Math.tan(Math.PI/6));
+  let margin=Infinity,top=-Infinity;
+  scene.getObjectByName('VT03').traverse(o=>{
+    if(!o.isMesh)return;
+    const pos=o.geometry.attributes.position;
+    for(let i=0;i<pos.count;i++){
+      const a=v().fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+      margin=Math.min(margin,a.y-Math.hypot(a.x,a.z)-upper);
+      top=Math.max(top,a.y);
+    }
+  });
+  assert.ok(margin>.001, 'VT03 upper sector clearance '+margin);
+  assert.ok(top<.248487577, 'VT03 folded height '+top);
   const at=marked.clone().sub(center.setY(bounds.min.y)).multiplyScalar(1.09*1.8/Math.max(...size))
     .applyAxisAngle(v().set(0,1,0),-2.31).add(v().set(0,.006,0)).project(lens);
   assert.ok(Math.hypot((1+at.x)*426-487,(1-at.y)*266-306)<5);

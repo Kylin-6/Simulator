@@ -9,6 +9,7 @@ mod intel;
 
 struct Training {
     engine: Engine,
+    guide: bool,
     rune: rmuc_sim::RunePlanner,
     commander: rmuc_sim::uc_command::Commander,
     court: Value,
@@ -50,6 +51,8 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
             Some(lineups), None, true, request.get("rmul_series"),
         )?.with_player_mechanisms(request["detailed_mechanisms"] == true);
         engine.configure_gimbals(&request["skins"]);
+        engine.configure_private_armor(&request["private_armor"])?;
+        engine.configure_private_mounts(&request["private_mounts"])?;
         engine.configure_sentries_2027(request.get("sentry_modes"), None)?;
         let mut frame = engine.snapshot();
         let mut commander=Default::default();
@@ -57,18 +60,22 @@ fn run(state: &mut Option<Training>, mut request: Value) -> Result<Value, String
         orders(&engine,&request["modes"],&Value::Null,&rune,&mut commander,&mut frame);
         let seat = request["driver"]["team"].as_str().zip(request["driver"]["slot"].as_u64())
             .map(|(team, slot)| (team.to_owned(), slot as u32));
-        *state = Some(Training { engine, commander, rune, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
+        *state = Some(Training { engine, guide:request["guide"]==true, commander, rune, court: json!({"zones":frame["court"]["zones"]}), wave: Value::Null,
             seat, modes:request["modes"].take() });
         return Ok(frame);
     }
-    let Training { engine, commander, rune, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
+    let Training { engine, guide, commander, rune, court, wave, seat, modes } = state.as_mut().ok_or("engine not initialized")?;
     let busy = request["rune_busy"].take();
     match request["op"].as_str() {
+        #[cfg(target_arch = "wasm32")]
+        Some("checkpoint") if *guide => {
+            engine.guide_checkpoint(request["scene"].as_str().ok_or("Missing scene")?, &request["scenario"])?;
+        }
         Some("step") => {
             if engine.court.name == rmuc_sim::RMUL_MAP {
                 for robot in &engine.robots {
                     let slot = robot.slot.to_string();
-                    if modes[&robot.team][&slot] == "ai" || robot.slot == 7 {
+                    if modes[&robot.team][&slot] == "ai" || (robot.slot == 7 && !*guide) {
                         request["commands"][&robot.team][&slot] = engine.league_action(&robot.team, robot.slot);
                     }
                 }

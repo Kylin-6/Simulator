@@ -52,6 +52,7 @@ fs.mkdirSync(out,{recursive:true});
     });
     await page.goto(base+'/training.html');
     await page.locator('.bay-modes').waitFor();
+    await tap('跳过教程');
     await page.locator('.soul-arrival').waitFor({state:'hidden'});
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     const {models,seasons}=await page.evaluate(async()=>(await fetch('/api/drive/models')).json());

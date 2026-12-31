@@ -74,14 +74,15 @@ export function robotStrips(root:T.Object3D,url:string,armor?:ReturnType<typeof 
         for(let i=0;i<p.count;i++)inner=Math.min(inner,Math.abs(p.getZ(i)));
         windows.push({mesh,from:at(max.z),to:at(inner),half},{mesh,from:at(-inner),to:at(min.z),half});
       }
-    }else if(plateLamp(mesh,url)){
-      armor?.bind(mesh,'mount');
+    }else if(mesh.userData.rigArmor||plateLamp(mesh,url)){
       root.worldToLocal(mesh.getWorldPosition(tip));
-      const face=armorFace(tip.x,tip.z);
+      // URDF local Y points left. Three local Z points right.
+      const face=armorFace(tip.x,mesh.userData.rigArmor?-tip.y:tip.z);
+      armor?.bind(mesh,'mount',mesh.userData.rigArmor?face:undefined);
       plates[face]=mesh;
       const g=mesh.geometry;
       if(!g.boundingBox)g.computeBoundingBox();
-      const {min,max}=g.boundingBox!,z=frontOnZ(mesh);
+      const {min,max}=g.boundingBox!,z=mesh.userData.rigArmor||frontOnZ(mesh);
       for(const sign of [-1,1]){
         // The 12 mm CAD lens includes its buried flange. The exposed
         // stripe is centred on the front ridge at +/-65 mm.

@@ -111,6 +111,35 @@ export class CommandView{
   }
   private top=new THREE.OrthographicCamera(-1,1,1,-1,.1,160);
 
+  // The tutorial's camera can approach this lens before the first video exposure.
+  hangarLens(frame:Frame,hangar:Robot,gimbal?:HangarGimbal){
+    const bay=frame.court.hangars?.[hangar.team];
+    const eye=this.lens,side=gimbal?.side??0;
+    const mast=hangar.model_slot===2764;
+    const mount=bay?bay.yaw+(mast?0:(side-1)*Math.PI/2):(hangar.team==='red'?0:Math.PI);
+    const {pan,pitch}=mast?mastAngles(gimbal):bay?sideAngles(side,gimbal):{pan:gimbal?.yaw??0,pitch:gimbal?.pitch??-.24};
+    if(bay){
+      // Keep the deployed optical centre while the folding mast is parked.
+      if(mast){
+        eye.position.set(bay.x-frame.court.width/2-.0095*Math.cos(bay.yaw),bay.z+.287,
+          bay.y-frame.court.height/2-.0095*Math.sin(bay.yaw));
+      }else eye.position.set(bay.x-frame.court.width/2+.208*Math.cos(mount),bay.z+.156,
+        bay.y-frame.court.height/2+.208*Math.sin(mount));
+    }else{
+      eye.position.set(hangar.x-frame.court.width/2,Math.max(...hangar.drones!.map(d=>d.dock[2]))+hangar.radius,
+        hangar.y-frame.court.height/2);
+    }
+    gimbal?.indicator?.setAttribute('transform','rotate('+(-pan*180/Math.PI)+' 48 48)');
+    eye.rotation.set(pitch,-Math.PI/2-mount-pan,0,'YXZ');
+    eye.aspect=GIMBAL.width/GIMBAL.height;
+    eye.updateProjectionMatrix();
+    return eye;
+  }
+
+  outgoingLens(gimbal?:HangarGimbal){
+    return gimbal?.mode==='deck'?this.deck:gimbal?.mode==='launcher'?this.launcher:this.lens;
+  }
+
   draw(gl:THREE.WebGLRenderer,scene:THREE.Scene,frame:Frame,hangar:Robot,w:number,h:number,gimbal?:HangarGimbal){
     const now=performance.now();
     // All exposures see one physics instant. Only prepare the scene when
@@ -206,7 +235,9 @@ export class CommandView{
         // output, so compile its variants too once the match models are mounted.
         if(!video.warmed&&this.object(scene,'robot:'+hangar.id)){
           video.warmed=true;
-          void gl.compileAsync(scene,this.lens).catch(()=>undefined);
+          // Submit the linear variants without polling transient materials
+          // after a switch away from the command station.
+          gl.compile(scene,this.lens);
         }
       }
       this.render(gl,scene,frame,hangar,w,h,gimbal,map,wall,dt);
@@ -257,26 +288,7 @@ export class CommandView{
       return;
     }
     if(!wall){
-      const eye=this.lens,side=gimbal?.side??0;
-      const mast=hangar.model_slot===2764;
-      const mount=bay?bay.yaw+(mast?0:(side-1)*Math.PI/2):(hangar.team==='red'?0:Math.PI);
-      const {pan,pitch}=mast?mastAngles(gimbal):bay?sideAngles(side,gimbal):{pan:gimbal?.yaw??0,pitch:gimbal?.pitch??-.24};
-      if(bay){
-        // Keep the deployed optical centre while the folding mast is parked.
-        if(mast){
-          eye.position.set(bay.x-frame.court.width/2-.0095*Math.cos(bay.yaw),bay.z+.287,
-            bay.y-frame.court.height/2-.0095*Math.sin(bay.yaw));
-        }else eye.position.set(bay.x-frame.court.width/2+.208*Math.cos(mount),bay.z+.156,
-          bay.y-frame.court.height/2+.208*Math.sin(mount));
-      }else{
-        eye.position.set(hangar.x-frame.court.width/2,Math.max(...hangar.drones!.map(d=>d.dock[2]))+hangar.radius,
-          hangar.y-frame.court.height/2);
-      }
-      gimbal?.indicator?.setAttribute('transform','rotate('+(-pan*180/Math.PI)+' 48 48)');
-      eye.rotation.set(pitch,-Math.PI/2-mount-pan,0,'YXZ');
-      eye.aspect=GIMBAL.width/GIMBAL.height;
-      eye.updateProjectionMatrix();
-      gl.render(scene,eye);
+      gl.render(scene,this.hangarLens(frame,hangar,gimbal));
       return;
     }
     const target=this.video!.drones;

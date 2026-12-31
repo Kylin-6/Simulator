@@ -25,6 +25,11 @@ if (process.argv.includes('--rust')) {
   }
   execFileSync('cargo',args,{stdio:'inherit',env:{...process.env}});
 } else {
+  // Offline first-person tutorial uses the same simulator as browser and phone.
+  const target='wasm32-unknown-unknown';
+  execFileSync('cargo',['build','--locked','--release','--target',target,'--manifest-path','android/engine/Cargo.toml'],{stdio:'inherit'});
+  fs.mkdirSync(path.join(root,'assets/guide'),{recursive:true});
+  fs.copyFileSync(path.join('android/engine/target',target,'release/soul_mobile.wasm'),path.join(root,'assets/guide/engine.bin'));
   require('./compact_assets.cjs').compactAssets(root);
   const files = ['client.html','host.html','index.html'].filter(p=>fs.existsSync(path.join(root,p)));
   const queue = [...files], chunks = new Set();

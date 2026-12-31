@@ -212,6 +212,7 @@ export function snapshotDecoder(projected:boolean,binary:boolean,isolated=false)
     const state:ServerState=message.state;
     if(projected){
       state.wireChars=typeof wire==='string'?wire.length:wire.byteLength;
+      if(message.rig_keys)state.rig_keys=message.rig_keys;
       if(message.input_ack)state.input_ack=message.input_ack;
       if(state.base_revision!==undefined){
         // Older hosts may start sending deltas without advertising pose v1.

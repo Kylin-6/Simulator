@@ -8,7 +8,8 @@ const name = 'ARTINX-Soul Online';
 app.setName(name);
 app.setPath('userData', path.join(app.getPath('appData'), name));
 const types = {'.js':'text/javascript','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary',
-  '.bin':'application/octet-stream','.mp3':'audio/mpeg','.m4a':'audio/mp4','.wav':'audio/wav','.png':'image/png','.webp':'image/webp'};
+  '.bin':'application/octet-stream','.mp3':'audio/mpeg','.m4a':'audio/mp4','.wav':'audio/wav','.png':'image/png','.webp':'image/webp',
+  '.webm':'video/webm'};
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const files = new Map();
 async function scan(dir) {

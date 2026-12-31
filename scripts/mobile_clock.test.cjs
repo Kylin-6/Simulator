@@ -100,6 +100,7 @@ async function setup({finishAt,errorAt,map=types.SEASON_MAPS['2027']}={}){
   const api=local({...window,window,Worker,URL,document,meta:{url:'https://localhost/training.html'},
     performance:{now:()=>now},crypto:{getRandomValues:a=>a},fetch:async()=>({json:async()=>({})})
   },{'./trainingClock':clock,'./training':training,'./device':{gameUrl:s=>s},'../types':types,
+    '../player/privateArmor':{privateHardware:()=>({private_mounts:{},private_armor:{}})},
     '../pilotHud':{balanceInfantry:id=>id===305},'../intro':compile('../intro')()});
   const conn=await api.localMatch({...seat,modes:{red:{},blue:{3:'ai'}}},{});
   conn.watch(s=>states.push(s),v=>assert.equal(v,true));

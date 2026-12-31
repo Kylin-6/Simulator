@@ -23,7 +23,7 @@ export function BattleReport(props:Props&{onPin:(id:string|null)=>void}){
   useLayoutEffect(()=>{
     const close=()=>{if(showing.current){showing.current=false;setHeld(false);}};
     const down=(e:KeyboardEvent)=>{
-      if(document.querySelector('dialog[open]')||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||
+      if(document.querySelector('dialog[open]:not(.pilot-guide)')||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||
           (e.target as Element)?.closest?.(latest.current.spectate?'textarea,input:not([type=range]),[contenteditable=true]':editable))return;
       if(latest.current.spectate&&e.code!=='Tab')return;
       if(e.code!=='Tab'&&!(showing.current&&hotkeys[e.code]))return;

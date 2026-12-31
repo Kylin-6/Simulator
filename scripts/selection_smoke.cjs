@@ -28,6 +28,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   };
   try{
     await page.goto(url,{waitUntil:'domcontentloaded'});
+    await press('跳过教程');
     const modes=page.getByRole('dialog',{name:'选择比赛模式'});
     const start=page.getByRole('button',{name:'开始游戏',exact:true});
     const format=page.getByRole('combobox',{name:'联盟赛赛制'});

@@ -1,10 +1,13 @@
+import {isAimControl} from './privateOptics';
+import {groundSight,visionSight} from '../scope';
 import {tr} from './options';
+import {activeRigs,keyGroups,motionLabel,buttonLabel,roomKeys,roomRigs,bindKeys,seatKey,type Rig} from './privateRig';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {ArrowRight,RotateCw} from 'lucide-react';
 import {CommanderStation} from '../CommanderStation';
 import {SeriesRecap} from './SeriesRecap';
 import {liveRound} from './leagueSeries';
-import {ControlScore} from '../ControlScore';
+import {DriveRecap} from './DriveRecap';
 import {DriveMenu,SeatOptions} from '../DriveHud';
 import {useGimbalSensitivity} from '../GimbalSensitivity';
 import {CourtScene} from '../CourtScene';
@@ -26,7 +29,7 @@ import {GimbalInstruments} from '../CommanderStation';
 import {sideNames} from '../commandView';
 import {BattleReport} from './BattleReport';
 import {BroadcastDirector,BroadcastHud} from '../broadcast';
-import {MatchStats,verdict} from '../matchStats';
+import {MatchStats} from '../matchStats';
 import {assemblyExitLeft} from '../pilotHud';
 import {applySkins} from '../customModels';
 import {liveSnapshotFeed,mobileSnapshotView,type PaceMark} from '../liveSnapshot';
@@ -34,7 +37,7 @@ import {matchEventKey} from '../matchDiagnostics';
 import {audibleEvents,cockpitSound,ownDeaths,broadcastMusicCue} from '../audioPlaylist';
 import type {SoulAudio} from '../media';
 import {competitionTitle,isLeague,PLAYER_TEAM_NAMES,type MatchEvent,type PilotView,type RenderFeed,type ServerState} from '../types';
-import {clock,roleTitle,teamTitle,applyPlayerModels} from './formation';
+import {roleTitle,teamTitle,applyPlayerModels} from './formation';
 import {robotImage} from '../thumbnails';
 import type {DriverConnection,Formation,PerformanceProfile} from './transport';
 import stationSeats from '../../../config/resource_units_2027.json';
@@ -70,6 +73,27 @@ const zoom=()=>({panel:Math.max(.55,Math.min(1.25,innerWidth/1000,innerHeight/52
 
 export default function PlayerMatch({effects,setEffects,onMusic,connection,config,audio,sound,onSound,pending,error,mainMenu,onHome,onEdit,onRetry,onNext,hud}:Props){
   const lan=!!config.players;
+  const [rigs]=useState(()=>{
+    if(lan||config.test_drive)return roomRigs.get(config);
+    const map=new Map<string,Rig>();
+    for(const team of ['red','blue'] as const){
+      const lineup=team===config.team?config.lineup:config.opponent_lineup;
+      for(const [slot,model] of Object.entries(lineup)){
+        const r=activeRigs.get([config.map??'rmuc2027',team,slot,model].join('/'));
+        if(r)map.set(seatKey(team,Number(slot)),r);
+      }
+    }
+    return map;
+  });
+  const driverKey=config.spectate?'':seatKey(config.team,config.slot);
+  const controlled=rigs?.get(driverKey);
+  const nativeAim=useMemo(()=>controlled?new Set(controlled.links.filter(l=>isAimControl(controlled,l.joint)).map(l=>l.joint.name)):undefined,[controlled]);
+  const [trialView,setTrialView]=useState<'video'|'aim'|'exterior'>('video');
+  const [trialAngle,setTrialAngle]=useState(-Math.PI/3);
+  const inspectMounts=!!(config.test_drive&&controlled);
+  const [bank,setBank]=useState(0);
+  const groups=useMemo(()=>controlled?keyGroups(controlled):undefined,[controlled]);
+  useEffect(()=>bindKeys(controlled,setBank),[controlled]);
   const series=config.rmul_series;
   const round=series?liveRound(series):'Round 1/1';
   const [live,setLive]=useState<ServerState>(),[online,setOnline]=useState<boolean>(),[drawn,setDrawn]=useState(false);
@@ -77,6 +101,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
   const [images,setImages]=useState<Record<string,string>>({});
   const [pin,setPin]=useState<string|null>(null);
   const [watching,setWatching]=useState(!!config.spectate),[camera,setCamera]=useState<import('../types').CameraMode>(config.spectate?'ghost':'orbit');
+  const exterior=inspectMounts&&trialView==='exterior'&&!watching;
   const [focus,setFocus]=useState(''),[flash,setFlash]=useState(false);
   const [confirming,setConfirming]=useState(false);
   const canvas=useRef<HTMLCanvasElement|null>(null);
@@ -118,19 +143,20 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
   },[connection,report]);
   const stop=useCallback(()=>{
     setEnding(true);
-    void connection.control('stop').then(()=>{if(lan)onHome();}).catch(e=>{
-      if(lan&&e.status===409){onHome();return;}
+    void connection.control('stop').then(()=>{if(lan||config.test_drive)onHome();}).catch(e=>{
+      if((lan||config.test_drive)&&e.status===409){onHome();return;}
       setEnding(false);report(e);
     });
-  },[connection,report,lan,onHome]);
+  },[connection,report,lan,onHome,config.test_drive]);
   const leaveForHome=useCallback(()=>{
+    if(config.test_drive){stop();return;}
     if(!window.confirm(lan?'退出当前机位并回到主页？本局无法重新加入。':'结束本局并回到主页？本局无法继续。'))return;
     setEnding(true);
     void connection.control('stop').then(mainMenu).catch(e=>{
       if(e.status===409){mainMenu();return;}
       setEnding(false);report(e);
     });
-  },[connection,mainMenu,lan,report]);
+  },[connection,mainMenu,lan,report,config.test_drive,stop]);
   const toggle=useCallback(()=>{
     if(document.fullscreenElement)void document.exitFullscreen().catch(report);
     else void viewport.current?.requestFullscreen().catch(report);
@@ -145,9 +171,13 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
     let state:ServerState|undefined,connected=false;
     host.soulDiagnostics=()=>({page:'drive',mode:'player',connected,engine:state?.frame.engine,robots:state?.frame.robots.length,
       tick:state?.frame.tick,map:state?.frame.court.name,matchId:connection.matchId,team:config.team,slot:config.slot,paused:state?.paused,
-      status:state?.frame.status,prematch:state?.prematch?.stage,camera:watchRef.current??'fpv',audio:audio.diagnostics,
+      mounts:controlled?.mounts&&groundSight.id===driverKey?{vt03:groundSight.eye,muzzle:groundSight.muzzle,
+        aim:visionSight.id===driverKey?visionSight.eye:undefined,forward:visionSight.forward}:undefined,
+      armorNormals:state?.frame.robots.find(r=>r.team===config.team&&r.slot===config.slot)?.armor_hit_normals,
+      transformProgress:state?.frame.robots.find(r=>r.team===config.team&&r.slot===config.slot)?.transform_progress,status:state?.frame.status,prematch:state?.prematch?.stage,camera:watchRef.current??'fpv',audio:audio.diagnostics,
       network:connection.network?.read()});
     connection.watch(next=>{
+      if(lan&&rigs?.size)for(const key of rigs.keys())roomKeys[key]=next.rig_keys?.[key]??0;
       openingField(next.frame);
       applySkins(next.frame,next.metadata);
       applyPlayerModels(next.frame);
@@ -312,12 +342,17 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
   const switchSide=(i:number)=>{spectatorLens.current.side=i;setSide(i);};
   const dead=robot&&frame&&!robot.alive&&assemblyExitLeft(robot,frame.time)<=0;
   const result=live?.error?'对局中断':config.spectate?(frame?.winner==='red'||frame?.winner==='blue'?teamTitle(frame.winner)+'获胜':frame?.reason==='stopped'?'已结束观战':'平局'):frame?.reason==='stopped'?'已结束驾驶':!frame?.winner?'平局':frame.winner===config.team?'胜利':'落败';
-  return <div data-hide-map={!map} data-hide-aim={!aim} id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
+  return <div data-hide-map={!map} data-hide-aim={!aim||exterior} data-trial-exterior={exterior} id="viewport" ref={viewport} style={{'--hud-zoom':scale.panel*hud,'--operator-scale':scale.operator,'--instrument-scale':scale.operator*hud} as CSSProperties}
     className={'viewport drive-view '+(fpv?'pilot-active pilot-team-'+fpv.team+' ':'')+((fpv?air:commander)?'operator-air ':'operator-ground ')+(finished?'watch-active'+(post.phase==='highlight'?' highlight-reel':''):watching?'watch-active':stage&&countdown===null?'prematch intro-active':'pilot-active pilot-team-'+config.team)+(open||paused||finished?' pilot-panel-open':commander?'':' pilot-aiming')+( !commander&&!finished&&!watching&&!stage&&dead?' pilot-dead':'')}>
     {frame&&robot&&(!finished||post.phase)&&
-      <CourtScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} mode={(finished||walk?'orbit':watching?camera:'fpv')}
+      <CourtScene exteriorAngle={exterior?trialAngle:undefined} aimPreview={inspectMounts&&trialView==='aim'&&!watching} rigs={rigs} driverKey={driverKey} frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} mode={(finished||walk?'orbit':watching?camera:'fpv')}
         shot={post.camera??shot} selected={post.camera?'':selected} pilot={fpv?.id??(finished||watching||walk?null:robot.id)} jumpMarks={jumpMarks}
         audio={audio} onSelect={watching&&!finished&&camera!=='ghost'&&!fpv?setFocus:noop} onCanvas={mount} onRender={connection.network?.draw??noop} onReady={onReady}/>}
+    {groups&&(groups[bank].size>0||!!controlled?.motions?.length)&&!finished&&!watching&&!open&&<aside className="rig-controls" aria-live="polite">
+      <b>{controlled?.name}{groups[bank].size?' · 第 '+(bank+1)+' 组':''} {groups.filter(g=>g.size).length>1?' [ / ] 切组':''}</b>
+      {controlled?.motions?.map(m=><span key={m.key}>{motionLabel(m.key)}　{m.name} / 复位 {m.body?Math.round((robot?.transform_progress??0)*100)+'%':''}</span>)}
+      <span>{[...groups[bank]].map(([k,list])=>buttonLabel(k)+' '+list.join(' + ')).join('　')}</span>
+    </aside>}
     {post.overlay}
     {post.phase==='victory'&&<div className={'court-reveal verdict '+(frame?.winner??'draw')} aria-hidden><Sweep/></div>}
     {sawLineup&&!walk&&stage&&!finished&&<div className="court-reveal" aria-hidden><Sweep/></div>}
@@ -376,23 +411,29 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
       {drawn&&(!stage||countdown!==null)&&!watching&&!robot.red_card&&
         <BroadcastHud fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
           images={images} selected={robot.id} onSelect={noop} round={round} pilot={robot.team} player={robot.id} pin={pin} mapVisible={!touch||map}/>}
-      {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||(!isLeague(frame)&&stage?.sample!==undefined))&&<PlayerCockpit lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
+      {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||(!isLeague(frame)&&stage?.sample!==undefined))&&<PlayerCockpit nativeAim={nativeAim} motions={controlled?.motions} lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
         paused={paused} onError={setNotice} fullscreen={fullscreen} onFullscreen={toggle} countdown={countdown} countdownSample={stage?.sample} broadcastCountdown={!!stage} portrait={portrait}
         matchId={connection.matchId} onExit={stop} sound={sound} onSound={onSound} sensitivity={sensitivity} sendInput={connection.input} jumpMarks={jumpMarks} feedback={audio}/>}
     </SeatOptions.Provider>}
-    {finished&&frame&&!post.phase&&<div className="drive-recap"><div>
-      <div className="bay-caption">{competitionTitle(config.season,config.map)}　/　{config.spectate?'纯观战':PLAYER_TEAM_NAMES[config.team]+' '+config.slot+' 号'}</div>
-      <h2>{result}</h2>
-      <ControlScore frame={frame}/>
-      {isLeague(frame)&&!live?.error&&<p>{verdict(frame).detail}</p>}
-      {live?.error&&<p>{live.error}</p>}
-      <div className="drive-stats"><span>对局时间<strong>{clock(frame.time)}</strong></span>
-        <span>个人击毁<strong>{robot?.kills}</strong></span><span>个人伤害<strong>{robot&&Math.round(robot.damage)}</strong></span></div>
-      {lan?<><button disabled={live?.busy} onClick={mainMenu}>回到主页</button><button className="bay-action" disabled={live?.busy} onClick={onHome}>{live?.busy?'正在保存回放':'返回联机大厅'}<ArrowRight size={16}/></button></>:<>
+    {inspectMounts&&!finished&&!watching&&!open&&<>
+      {trialView==='aim'&&<div className="rig-aim-frame" aria-hidden="true"/>}
+      <div className="rig-lenses">
+        <button aria-pressed={trialView==='video'} onClick={()=>setTrialView('video')}>VT03 图传</button>
+        <button aria-pressed={trialView==='aim'} onClick={()=>setTrialView('aim')}>自瞄相机</button>
+        <button aria-pressed={exterior} onClick={()=>setTrialView('exterior')}>第三人称</button>
+        {exterior&&<div className="rig-exterior-turn">
+          <button aria-label="向左环绕机体" onClick={()=>setTrialAngle(a=>a-Math.PI/4)}>↶ 45°</button>
+          <button aria-label="向右环绕机体" onClick={()=>setTrialAngle(a=>a+Math.PI/4)}>45° ↷</button>
+        </div>}
+      </div>
+    </>}
+    {config.test_drive&&!finished&&<button className="rig-return" disabled={ending} onClick={stop}>结束试驾 · 返回车库</button>}
+    {finished&&frame&&!post.phase&&<DriveRecap frame={frame} robot={robot} config={config} error={live?.error} result={result}>
+      {config.test_drive?<button className="bay-action" onClick={onHome}>返回车库</button>:lan?<><button disabled={live?.busy} onClick={mainMenu}>回到主页</button><button className="bay-action" disabled={live?.busy} onClick={onHome}>{live?.busy?'正在保存回放':'返回联机大厅'}<ArrowRight size={16}/></button></>:<>
       {series?<SeriesRecap config={config} series={series} frame={frame}
         disabled={!!live?.busy||pending} launch={onNext}/>:<button className="bay-action" disabled={live?.busy||pending} onClick={onRetry}>{pending?'正在部署':live?.busy?'正在保存回放':'再来一局'}<RotateCw size={20}/></button>}
       <section><button disabled={live?.busy||pending} onClick={onEdit}>{tr('调整阵容','調整陣容','Edit lineup','編成変更')}</button><button disabled={pending} onClick={onHome}>返回首页 <ArrowRight size={16}/></button></section></>}
-    </div></div>}
+    </DriveRecap>}
     {!finished&&(!entered||ending||online===false||loading)&&<Loading
       message={ending?(config.spectate?'正在结束观战':'正在结束驾驶'):online===false?'连接中断，正在重连':drawn&&loading?`等待场地就绪　${loading.loaded} / ${loading.total}`:drawn?'场地就绪':!frame?'正在连接对局':'正在加载比赛场地'}
       step={ending||online===false?0:drawn?4:!frame?1:robot?3:2}

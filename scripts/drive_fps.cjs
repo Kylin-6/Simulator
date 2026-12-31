@@ -49,12 +49,13 @@ async function test(){
     await page.goto(url);
     const press=name=>page.getByRole('button',{name}).first().click();
     await page.waitForSelector('.bay-modes');
+    await press('跳过教程');
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     await press('开始游戏');
     await press('RMUC · 5V5');
     await page.locator('[data-team="red"] [data-slot="4"]').click();
     await press('开始比赛');
-    await page.locator('.cer-skip:enabled').click();
+    await press('跳过展示');
     await press('进入倒计时');
     await page.waitForFunction(()=>window.soulDiagnostics?.().tick>=1&&window.soulDebug?.gl);
     const opened=await page.evaluate(()=>{

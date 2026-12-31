@@ -401,6 +401,11 @@ pub struct Robot {
     /// Independent face centres in body coordinates, in hit-test face order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub armor_hit_centers_m: Option<[[f64; 3];4]>,
+    /// Private fixed detectors in chassis coordinates, ordered front/right/rear/left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_armor: Option<[[f64; 7]; 4]>,
+    #[serde(skip)]
+    pub(crate) private_mounts: Option<std::sync::Arc<physics::private_mounts::PrivateMounts>>,
     pub armor_inset_m: f64,
     pub armor_mount_offset_m: f64,
     pub armor_hit_face_offset_m: f64,
@@ -1439,6 +1444,8 @@ impl Engine {
                     muzzle_reach_m: d["muzzle_reach_m"].as_f64().unwrap(),
                     armor_center_z_m: d["armor_center_z_m"].as_f64().unwrap(),
                     armor_side_center_z_m: d["armor_side_center_z_m"].as_f64(),
+                    private_armor: None,
+                    private_mounts: None,
                     armor_hit_centers_m: if physics::folding_infantry::sampled(deployment.model) {
                         Some(physics::folding_infantry::plates(deployment.model,0.))
                     } else if deployment.model == 2773 && league {
@@ -1452,7 +1459,7 @@ impl Engine {
                         // TDT plate centres and the front surface of the 4 mm carbon panel.
                         let (s, c) = 15_f64.to_radians().sin_cos();
                         let (x, y, z) = (0.277 + c * 0.009, 0.251 + c * 0.009, s * 0.009);
-                        Some([[x,0.,0.105+z], [0.,y,0.123+z], [-x,0.,0.106+z], [0.,-y,0.108+z]])
+                        Some([[x,0.,0.105+z], [0.,y,0.108+z], [-x,0.,0.106+z], [0.,-y,0.108+z]])
                     } else if league {
                         physics::league_plates(deployment.model)
                     } else { None },
@@ -1802,7 +1809,15 @@ impl Engine {
             RULES_HASH.get_or_init(|| format!("{:x}",Sha256::digest(include_bytes!("../../config/rules.json"))))
         };
         let roster = self.roster();
-        let robots = match_samples(&self.robots, |r| json!(r));
+        let robots = match_samples(&self.robots, |r| {
+            let mut row=json!(r);
+            if let Some(plates)=r.private_armor {
+                row.as_object_mut().unwrap().remove("private_armor");
+                row["armor_hit_centers_m"]=json!(plates.map(|p| [p[0],p[1],p[2]]));
+                row["armor_hit_normals"]=json!(plates.map(|p| [p[3],p[4],p[5]]));
+            }
+            row
+        });
         let mut frame = json!({"api_version":3,"engine":"rust","rules":self.rules_profile(),"tick":self.tick,
         "rules_hash":rules_hash,
         "engine_hash":self.engine_hash(),
@@ -2002,6 +2017,7 @@ impl Engine {
             .collect()
     }
     fn eye(r: &Robot) -> [f64; 3] {
+        if let Some((eye,_))=r.private_mounts.as_ref().and_then(|m|m.video(r)){return eye.into();}
         if r.design_slot()==2774 { return physics::tdt_eye(r); }
         if let Some(eye)=physics::folding_infantry::eye(r) { return eye; }
         // FPV camera on the gimbal; the engineer's sits on its lift mast.
@@ -2113,7 +2129,10 @@ impl Engine {
                 if let Some(center) = r.armor_side_hit_center_m {
                     v["armor_side_hit_center_m"] = json!(center);
                 }
-                if let Some(centers) = r.armor_hit_centers_m {
+                if let Some(plates) = r.private_armor {
+                    v["armor_hit_centers_m"] = json!(plates.map(|p| [p[0],p[1],p[2]]));
+                    v["armor_hit_normals"] = json!(plates.map(|p| [p[3],p[4],p[5]]));
+                } else if let Some(centers) = r.armor_hit_centers_m {
                     v["armor_hit_centers_m"] = json!(centers);
                 }
                 if let Some(hip) = r.hip_angle {

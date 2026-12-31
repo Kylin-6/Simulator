@@ -1,3 +1,4 @@
+import {toggleMotion,pressed,type Motion} from './player/privateRig';
 import {driveCode,keyLabel,movement,tr} from './player/options';
 import {memo,useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Coins,Layers,Sword,ShieldCheck} from 'lucide-react';
@@ -528,13 +529,16 @@ export function SpectatorCockpit({frame,robot,portrait,thresholds}:{frame:Frame;
 
 
 type CockpitProps={
+  localPhysics?:boolean;
+  nativeAim?:ReadonlySet<string>;
+  motions?:Motion[];
   sensitivity:GimbalSetting;
   feedback?:Pick<import('./media').SoulAudio,'ui'>;
   frame:Frame;feed:MutableRefObject<RenderFeed>;active:string;view:MutableRefObject<PilotView|null>;
   jumpMarks:MutableRefObject<boolean>;
   open:boolean;onOpen:(open:boolean)=>void;paused:boolean;onError:(message:string)=>void;
   fullscreen:boolean;onFullscreen:()=>void;portrait?:string;countdown:number|null;countdownSample?:number;broadcastCountdown?:boolean;
-  lan?:boolean;matchId:string;onExit:()=>void;onWatch:()=>void;sound:boolean;onSound:()=>void;
+  lan?:boolean;matchId:string;onExit:()=>void;onWatch?:()=>void;sound:boolean;onSound:()=>void;
   sendInput:(body:{team:TeamId;slot:number;action:unknown;assist?:string},onOrdered?:()=>void,refresh?:boolean)=>Promise<unknown>;
 };
 
@@ -577,7 +581,7 @@ function pilotPrompt(text:string){
     .replace('按 I 操作科技核心','点「装配」继续操作').replace('I 选择装配等级','点「装配」选择等级');
 }
 
-function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscreen,onFullscreen,feedback:interfaceAudio,
+function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,view,open,onOpen,paused,onError,fullscreen,onFullscreen,feedback:interfaceAudio,
   portrait,countdown,countdownSample,broadcastCountdown,lan,matchId,onExit,onWatch,sound,onSound,sendInput,jumpMarks,sensitivity}:CockpitProps){
   const mouseScale=sensitivity.scale;
   const [seat]=useState(()=>active);
@@ -969,6 +973,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       frameRef.current=live;
     }
     let flushTimer=0,edge=false,lastSample=0;
+    const stages=new Map<number,{t:number;yaw:number;pitch:number}>();
     const cadence=steeringCadence();
     const flush=()=>{
       if(!dirty.current||inFlight.current||!isLive())return;
@@ -1068,6 +1073,28 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       dirty.current=false;
       // The aim itself is integrated by the cockpit's own animation frame (`steerAim` below), which
       // runs on every rendered frame instead of on this tick: the view must not wait for a send.
+      // The host owns optical joints. Drive its aim inputs so observers, sights and shots agree.
+      let holdHeading=false;
+      if(nativeAim?.size)motions?.forEach((m,i)=>{
+        if(m.body)return;
+        const on=!!(pressed&(1<<(26+i)));
+        if(!on&&!stages.has(i))return;
+        const stage=stages.get(i)??{t:0,yaw:wrap(pose.heading-current.yaw),pitch:current.pitch};
+        stage.t=Math.min(1,Math.max(0,stage.t+(on?1:-1)*elapsed/m.seconds));
+        if(stage.t)stages.set(i,stage);else stages.delete(i);
+        for(const t of m.targets){
+          if(!nativeAim.has(t.joint))continue;
+          const f=Math.min(1,Math.max(0,(stage.t-t.start)/(t.end-t.start)));
+          if(t.joint==='Turret'){
+            holdHeading=true;
+            sent.current=current.yaw=wrap(pose.heading-stage.yaw-f*wrap(t.value-stage.yaw));
+            if(view.current)view.current.yaw=current.yaw;
+          }else if(t.joint==='GunPitch'){
+            current.pitch=stage.pitch+f*(t.value-stage.pitch);
+            if(view.current)view.current.pitch=current.pitch;
+          }
+        }
+      });
       const pitch=Math.min(PITCH_MAX,Math.max(minPitch,view.current?.pitch??current.pitch));
       // The frame loop owns the commanded angle; a send that beats it starts from the raw input so
       // the first command of an engagement is never a stale one.
@@ -1179,6 +1206,7 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         action.rune_target=runeShot.current??target;
       }
       if(runePress.current.sample(now,live,pose))action.rune_start=true;
+      if(holdHeading)action.heading=pose.heading;
       if(openRef.current&&!assemblyOpen.current)delete action.heading;
       if(pose.transform_allowed&&foldWanted.current!==null)Object.assign(action,{transform:foldWanted.current});
       // With the head locked over a wheel, steer the chassis under it so W
@@ -1300,12 +1328,12 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
         else{lobShot.current=null;action.fire=false;}
       }
       if(keepRaised)action.track_launcher=true;
-      if(offline){
+      if(localPhysics){
         const point=action.aim_point??assisted?.plate?.point;
         if(point)Object.assign(action,trainingAim(live,robot,point));
         delete action.aim_point;
       }
-      if(!offline&&assisted?.plate)action.assist_face=assisted.plate.face;
+      if(!localPhysics&&assisted?.plate)action.assist_face=assisted.plate.face;
       return dispatch(action,assisted?.id);
     };
     const interactive=(target:EventTarget|null)=>!!(target as HTMLElement|null)?.closest?.('button,select,input,textarea,a,[role="button"]');
@@ -1473,6 +1501,25 @@ function DriveSession({frame,feed,active,view,open,onOpen,paused,onError,fullscr
       if(deadRef.current){
         if(code==='KeyY')pickFreeRevive();
         if(frozenRef.current||!EXIT_KEYS.has(code))return;
+      }
+      const customIndex=motions?.findIndex(m=>m.key===event.code)??-1;
+      if(motions&&customIndex>=0){
+        const live=feed.current.frame;
+        const robot=live?.robots.find(r=>r.id===activeId);
+        if(!live||!robot||!robot.alive||cardRef.current||pilotMask(robot,live.time))return;
+        event.preventDefault();
+        const motion=motions[customIndex];
+        let enabled:boolean;
+        if(motion.body){
+          if(!robot.transform_allowed){setNotice('当前机型无法收低');return;}
+          const next=nextFold(robot,foldWanted.current);
+          if(next===null){setNotice('等待机构到位或离开低矮区域');return;}
+          enabled=next;
+          foldWanted.current=enabled;
+        }else enabled=toggleMotion(customIndex);
+        setNotice(motion.name+(enabled?' · 执行':' · 复位'));
+        nudgeNow(performance.now());
+        return;
       }
       if(HELD_KEYS.includes(code))event.preventDefault();
       if((serialJump||code==='KeyX')&&robotRef.current&&!inBalanceStance(robotRef.current,foldWanted.current)){

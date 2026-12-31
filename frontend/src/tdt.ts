@@ -3,12 +3,9 @@ import type {Robot} from './types';
 import {tdtFine} from './sentryYaw';
 
 // Coordinates in metres in the approved rig (+X nose, +Y up, +Z right).
-// In the 852 x 532 hangar image the centre hits the bevel of the left armour.
-// At zero yaw the lens is 20 mm above the annotated point. The horizontal
-// offset stays fixed on the large yaw stage throughout a chassis spin.
-const tilt=Math.PI/12;
-export const tdtEye=new Vector3(.0635-.007,.123+.0625*Math.cos(tilt)+.006*Math.sin(tilt)+.020,
-  -.251+.0625*Math.sin(tilt)-.006*Math.cos(tilt));
+// Optical centre of the rigid VT03 on the major yaw stage. Keep the
+// complete shelf clear of the upper armor sector at every bearing angle.
+export const tdtEye=new Vector3(.0565,.207,-.220);
 
 const deg=Math.PI/180,knots=[0,.23,.44,.55,.67,.78,1];
 const smooth=(p:number)=>{const u=Math.min(1,Math.max(0,p));return u*u*(3-2*u);};

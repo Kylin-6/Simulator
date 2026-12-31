@@ -7,13 +7,14 @@ import {orderReceipt,postOrder} from './sentryOrders';
 const phases={closed:'已关闭',opening:'开启中',open:'完全开启',closing:'关闭中',cooldown:'冷却中',disabled:'已停用'};
 const choices=Object.entries(dartTargets) as [DartTarget,string][];
 type Props={matchId:string;frame:Frame;events:MatchEvent[];paused:boolean;piloting:boolean;
+  guide?:boolean;
   feedback?:Pick<import('./media').SoulAudio,'ui'>;
   station:{envelope:import('./sentryOrders').CommandEnvelope;team:TeamId;open:boolean;toggle:()=>void;locked:boolean;
     focusTarget:(i:number)=>void;back:()=>void;watching:boolean;watch:()=>void}};
 
-export function DartCommander({matchId,frame,events,paused,piloting,station,feedback}:Props){
+export function DartCommander({matchId,frame,events,paused,piloting,station,feedback,guide}:Props){
   const {team}=station;
-  const [target,setTarget]=useState<DartTarget>('outpost');
+  const [target,setTarget]=useState<DartTarget>(guide?'fixed':'outpost');
   const [change,setChange]=useState<DartTarget|null>(null);
   const [message,setMessage]=useState('');
   const [pending,setPending]=useState<{id:string;start:number}|null>(null);
@@ -62,7 +63,7 @@ export function DartCommander({matchId,frame,events,paused,piloting,station,feed
   const shown=d.phase==='closed'?target:d.target;
   const selected=draft??shown;
   const ready=!locked&&(openable||armed);
-  const canSelect=(id:DartTarget)=>!locked&&d.remaining>0&&
+  const canSelect=(id:DartTarget)=>(!guide||id==='fixed')&&!locked&&d.remaining>0&&
     (d.phase==='closed'||(switchable&&id!=='outpost'));
   function select(id:DartTarget){
     if(!canSelect(id))return;

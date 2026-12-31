@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title ARTINX-Soul (A-SOUL)
+title ARTINXSoul
 if exist "ARTINX-Soul.exe" goto packaged
 if not exist "scripts\prepare_play.cjs" goto legacy
 call bun scripts\prepare_play.cjs

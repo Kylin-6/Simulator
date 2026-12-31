@@ -1,5 +1,5 @@
 import type {Frame,MatchEvent,Robot} from './types';
-export type BgmCue='home'|'setup'|'lobby'|'hangar'|'self_check_free'|'pick'|'countdown'|'match'|'match_alt'|'victory'|'results'|'mvp'|'highlight';
+export type BgmCue='guide'|'home'|'setup'|'lobby'|'hangar'|'self_check_free'|'pick'|'countdown'|'match'|'match_alt'|'victory'|'results'|'mvp'|'highlight';
 // Use the existing MP3 master for dual-format themes. Local overrides still accept both formats.
 const themeMp3=(cue:string)=>`/assets/audio/${cue}-theme.mp3`;
 const custom=(cue:string)=>[`/assets/audio/${cue}-custom.m4a`,`/assets/audio/${cue}-custom.mp3`];
@@ -9,6 +9,7 @@ const LEVEL=1;
 // Loop the matching backing before the recorded pips. The referee owns the signals.
 export const MATCH_BODY={start:6.77,loopStart:8732258/44100,loopEnd:420};
 export const MUSIC:Record<BgmCue,{url:string;loop:boolean;gain:number;override?:string|string[];fallback?:string|string[];then?:BgmCue;once?:boolean}>={
+  guide:{url:'/assets/audio/guideMusic.mp3',loop:true,gain:LEVEL},
   home:{url:'/assets/audio/before-we-roll-out.mp3',loop:true,gain:LEVEL},
   setup:{url:'/assets/audio/home.mp3',loop:true,gain:LEVEL},
   lobby:{url:'/assets/audio/soul-theme.mp3',loop:true,gain:LEVEL},

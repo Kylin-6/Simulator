@@ -16,7 +16,7 @@ type ModuleAPI={
   execute:()=>number;
 };
 // Vite writes this worker into assets/ below the web player document.
-const engine=fetch(import.meta.env.MODE==='web'?'../soul_mobile.wasm':'/soul_mobile.wasm').then(async response=>{
+const engine=fetch(import.meta.env.MODE==='web'?'../soul_mobile.wasm':import.meta.env.MODE==='production'?'/assets/guide/engine.bin':'/soul_mobile.wasm').then(async response=>{
   if(!response.ok)throw new Error('无法读取本地仿真引擎');
   const {instance}=await WebAssembly.instantiate(await response.arrayBuffer());
   return instance.exports as unknown as ModuleAPI;

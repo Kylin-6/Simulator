@@ -71,20 +71,24 @@ impl Engine {
     }
     pub(super) fn camera_metadata(&self,r:&Robot)->Value{
         let (horizontal,vertical)=self.aperture(r);
-        json!({"origin":Self::eye(r),"direction":physics::sight_direction(r),
+        let direction=r.private_mounts.as_ref().and_then(|m|m.video(r))
+            .map(|(_,axis)| (axis*Vector3::x()).into()).unwrap_or_else(||physics::sight_direction(r));
+        json!({"origin":Self::eye(r),"direction":direction,
             "horizontal_fov_deg":horizontal,"vertical_fov_deg":vertical})
     }
     pub(super) fn point_in_camera(&self,r:&Robot,point:[f64;3])->bool{
         if r.role=="aerial" {return true;}
-        let forward=Vector3::from(physics::sight_direction(r)).normalize();
-        let body_up=Self::camera_rotation(r)*Vector3::z();
+        let (eye,forward,body_up)=match r.private_mounts.as_ref().and_then(|m|m.video(r)){
+            Some((eye,axis))=>(eye,axis*Vector3::x(),axis*Vector3::z()),
+            None=>(Vector3::from(Self::eye(r)),Vector3::from(physics::sight_direction(r)).normalize(),Self::camera_rotation(r)*Vector3::z()),
+        };
         let mut right=forward.cross(&body_up);
         if right.norm_squared()<1e-12 {
             let reference=if forward.z.abs()<0.9 {Vector3::z()}else{Vector3::y()};
             right=forward.cross(&reference);
         }
         let right=right.normalize();let up=right.cross(&forward);
-        let offset=Vector3::from(point)-Vector3::from(Self::eye(r));
+        let offset=Vector3::from(point)-eye;
         let depth=offset.dot(&forward);
         if depth<=1e-9 {return false;}
         let (horizontal,vertical)=self.aperture(r);

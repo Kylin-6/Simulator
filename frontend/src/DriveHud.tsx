@@ -150,7 +150,7 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
   league?:boolean;portrait?:string;sensitivity:GimbalSetting;
   lan?:boolean;robot:Robot;paused:boolean;canBuy:boolean;atSupply:boolean;masked:boolean;legs:boolean;climb:boolean;sentry:boolean;
   clearing:boolean;reviveCost:number;buyWait?:number;gold:number;fullscreen:boolean;onFullscreen:()=>void;
-  sound:boolean;onSound:()=>void;onResume:(revive:boolean)=>void;onWatch:()=>void;onExit:()=>void;confirming:boolean;onConfirm:(confirm:boolean)=>void;
+  sound:boolean;onSound:()=>void;onResume:(revive:boolean)=>void;onWatch?:()=>void;onExit:()=>void;confirming:boolean;onConfirm:(confirm:boolean)=>void;
 
 }){
   const options=useContext(SeatOptions);
@@ -173,7 +173,7 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
       {options&&!confirming?<SeatSettings {...{robot,league,portrait,lan,sound,onSound,fullscreen,onFullscreen,sensitivity,paused,masked,close,gold,atSupply,legs}}>
           {clearing&&!masked&&<button disabled={buyDisabled} onClick={()=>onResume(true)}>{buyLabel}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}>退出驾驶</button>
-          {!lan&&<button disabled={!paused} onClick={onWatch}>观战模式</button>}
+          {!lan&&onWatch&&<button disabled={!paused} onClick={onWatch}>观战模式</button>}
           <button className="pilot-act-resume" aria-label="继续比赛" onClick={()=>onResume(false)}>继续操控</button>
       </SeatSettings>:<>
       <div className="pilot-heading"><Gamepad2 size={14}/><span>{confirming?lan?tr('退出当前机位？','退出目前機位？','Leave seat?','退席しますか？'):tr('结束本局比赛？','結束本局比賽？','End match?','試合を終了しますか？'):robot.role==='aerial'?'指挥手':tr('第一视角驾驶','第一視角駕駛','Cockpit','操縦席')}</span>
@@ -203,7 +203,7 @@ export function DriveMenu({league,portrait,lan,robot,paused,canBuy,atSupply,mask
           {clearing&&!masked&&<button className="pilot-clear-revive" disabled={buyDisabled} onClick={()=>onResume(true)}><Coins size={13}/>{buyLabel}</button>}
           <button className="pilot-act-resume" aria-label={tr('继续比赛','繼續比賽','Resume','試合再開')} onClick={()=>onResume(false)}><RotateCcw size={13}/>{tr('继续操控','繼續操控','Resume','操作再開')}</button>
           {!touch&&<button className="pilot-act-fullscreen" onClick={onFullscreen}>{fullscreen?<Minimize2 size={13}/>:<Maximize2 size={13}/>}{fullscreen?tr('退出全屏','退出全螢幕','Exit fullscreen','全画面解除'):tr('全屏','全螢幕','Fullscreen','全画面')}</button>}
-          {!lan&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
+          {!lan&&onWatch&&<button className="pilot-act-pause" disabled={!paused} onClick={onWatch}>{tr('观战模式','觀戰模式','Spectate','観戦')}</button>}
           <button className="pilot-act-exit" onClick={()=>onConfirm(true)}><X size={13}/>{tr('退出驾驶','退出駕駛','Leave seat','操縦終了')}</button>
         </div>
         {touch?<TouchHelp mast={robot.model_slot===2764} league={league} air={robot.role==='aerial'} heavy={robot.role==='heavy'} sentry={sentry}/>:robot.role==='aerial'?<div className="pilot-keys">

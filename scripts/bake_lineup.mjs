@@ -1,6 +1,6 @@
 // Regenerate the roster and picker portraits from the same player catalogue and
 // renderer as the match cards. Run from the repo root with node and Playwright.
-import {readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {chromium} from 'playwright';
 import {createServer} from 'vite';
 
@@ -13,9 +13,9 @@ try{
   const page=await browser.newPage();
   await page.route('**/portraits.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Portraits</title>'}));
   await page.goto(server.resolvedUrls.local[0]+'portraits.html');
-  const {index,webp}=await page.evaluate(async hardware=>{
+  const {index,webp,cards}=await page.evaluate(async hardware=>{
     const {playerHardware,modelsFor,sides}=await import('/src/player/formation.ts');
-    const {robotImage}=await import('/src/thumbnails.ts');
+    const {renderPortrait}=await import('/src/thumbnails.ts');
     const catalog=playerHardware(hardware),season=catalog.default_season;
     const poses=[];
     for(const slot of catalog.seasons[season].slots)for(const model of modelsFor(catalog,season,slot)){
@@ -24,7 +24,7 @@ try{
         for(const team of sides)poses.push({team,asset,slot});
       }
     }
-    const columns=6,rows=Math.ceil(poses.length/columns),keys=[];
+    const columns=6,rows=Math.ceil(poses.length/columns),keys=[],cards=[];
     const canvas=document.createElement('canvas'),w=288,h=180;
     canvas.width=columns*w;canvas.height=rows*h;
     const ctx=canvas.getContext('2d'),tile=document.createElement('canvas');
@@ -32,7 +32,8 @@ try{
     const pixels=tile.getContext('2d',{willReadFrequently:true});
     for(const {team,asset,slot} of poses){
       const image=new Image();
-      image.src=await robotImage(asset,team,'card',slot);
+      image.src=await renderPortrait(asset,team,'card',slot);
+      cards.push(image.src.split(',')[1]);
       await image.decode();
       const {width,height}=image;
       pixels.clearRect(0,0,width,height);pixels.drawImage(image,0,0);
@@ -47,10 +48,17 @@ try{
       ctx.drawImage(image,l,t,r-l+1,b-t+1,k%columns*w+(w-dw)/2,Math.floor(k/columns)*h+(h-dh)/2,dw,dh);
       keys.push([team,slot,asset].join('|'));
     }
-    return {index:{columns,rows,keys},webp:canvas.toDataURL('image/webp',.92).split(',')[1]};
+    return {index:{columns,rows,keys},cards,webp:canvas.toDataURL('image/webp',.92).split(',')[1]};
   },hardware);
-  writeFileSync('frontend/src/player/lineupArt.webp',Buffer.from(webp,'base64'));
-  writeFileSync('frontend/src/player/lineupArt.json',JSON.stringify(index,null,2)+'\n');
+  if(process.argv.includes('--cards-only')){
+    const atlas=JSON.parse(readFileSync('frontend/src/player/lineupArt.json','utf8'));
+    if(JSON.stringify(atlas)!==JSON.stringify(index))throw Error('Roster changed. Regenerate the full lineup.');
+  }else{
+    writeFileSync('frontend/src/player/lineupArt.webp',Buffer.from(webp,'base64'));
+    writeFileSync('frontend/src/player/lineupArt.json',JSON.stringify(index,null,2)+'\n');
+  }
+  mkdirSync('frontend/src/player/cards',{recursive:true});
+  cards.forEach((png,i)=>writeFileSync('frontend/src/player/cards/'+i+'.png',Buffer.from(png,'base64')));
   console.log(index.keys.length,'lineup portraits');
 }finally{
   await browser?.close();

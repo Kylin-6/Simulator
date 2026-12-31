@@ -44,13 +44,14 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   try{
     await page.goto(new URL('/#strategy',url).href,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.bay-modes');
-    assert.match(await page.title(),/ARTINX-Soul \(A-SOUL\)/);
+    await press('跳过教程');
+    assert.match(await page.title(),/ARTINXSoul/);
     assert.equal(await page.getByText('策略仿真').count(),0);
     await page.waitForTimeout(2000);
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     await page.waitForTimeout(900);
     await snap('menu');
-    await press('机体档案');
+    await press('车库');
     await page.locator('.bay.atlas').waitFor();
     const stage=page.locator('.bay-stage canvas');
     await stage.waitFor();
@@ -77,7 +78,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Escape');
     await page.locator('.bay.atlas').waitFor({state:'hidden'});
-    assert.ok(await page.getByRole('button',{name:'机体档案'}).evaluate(el=>el===document.activeElement));
+    assert.ok(await page.getByRole('button',{name:'车库'}).evaluate(el=>el===document.activeElement));
     await page.evaluate(()=>{
       const plan=JSON.parse(localStorage.getItem('soul.player.plan.v3'));
       plan.squads['2027']=plan.squads['2027'][plan.team];

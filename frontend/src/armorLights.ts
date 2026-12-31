@@ -24,14 +24,14 @@ export const armorFace=(x:number,z:number)=>Math.abs(x)>Math.abs(z)?x>0?0:2:z>0?
 export function armorLights(root:THREE.Object3D){
   const mask={value:0};
   const materials=new Map<THREE.Material,THREE.MeshStandardMaterial>();
-  function bind(mesh:THREE.Mesh,layout:'mount'|'chassis'|'structure'|'crown'){
+  function bind(mesh:THREE.Mesh,layout:'mount'|'chassis'|'structure'|'crown',rigFace?:number){
     const source=mesh.material;
     if(!(source instanceof THREE.MeshStandardMaterial))return;
     let material=materials.get(source);
     if(!material){
       material=source.clone();
       materials.set(source,material);
-      material.customProgramCacheKey=()=>'armor-light-'+layout;
+      material.customProgramCacheKey=()=>'armor-light-'+layout+(rigFace??'');
       material.onBeforeCompile=shader=>{
         shader.uniforms.uArmorMask=mask;
         shader.uniforms.uArmorRoot={value:root.matrixWorld};
@@ -49,7 +49,7 @@ export function armorLights(root:THREE.Object3D){
           shader.vertexShader.replace('#include <begin_vertex>',`
             #include <begin_vertex>
             ${point}
-            int face=(${face})+${layout==='crown'?3:0};
+            int face=(${rigFace??face})+${layout==='crown'?3:0};
             vArmorOff=float((uArmorMask >> face) & 1);`);
         shader.fragmentShader=varying+shader.fragmentShader.replace('#include <opaque_fragment>',`
           if(vArmorOff>.5)outgoingLight=vec3(0.);

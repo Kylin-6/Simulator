@@ -111,6 +111,8 @@ fn initialize(request: &Value) -> Result<Engine, String> {
         next = next.with_player_mechanisms(enabled);
     }
     next.configure_gimbals(&request["skins"]);
+    next.configure_private_armor(&request["private_armor"])?;
+    next.configure_private_mounts(&request["private_mounts"])?;
     next.configure_sentries_2027(request.get("sentry_modes"), request.get("sentry_manual_confirmation"))?;
     if let Some(scenario) = request.get("training_scenario").filter(|v| !v.is_null()) {
         next.apply_training_scenario(scenario)?;

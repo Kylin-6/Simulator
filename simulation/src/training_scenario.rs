@@ -6,6 +6,53 @@ impl Engine {
         if self.tick != 0 {
             return Err("Training initial conditions require tick zero".into());
         }
+        self.place_training_robots(scenario)
+    }
+
+    // Only the clock and late-game objectives advance between drills. Keep
+    // the public training API restricted to tick zero on competition servers.
+    #[cfg(target_arch = "wasm32")]
+    pub fn guide_checkpoint(&mut self, scene: &str, scenario: &Value) -> Result<(), String> {
+        let second = match scene {
+            "drive" | "spin" => 0,
+            "climb" => 45,
+            "jump" => 60,
+            "rune" => 25,
+            "ore" => 75,
+            "exchange" => 100,
+            "command" => 130,
+            "sentry" => 155,
+            "duel" => 10,
+            "outpost" => 210,
+            "point" => 240,
+            "fortress" => 260,
+            "base" => 335,
+            "league" => 240,
+            "fit" => if self.is_rmul() { 65 } else { 305 },
+            "heavy" => if self.is_rmul() { 170 } else { 310 },
+            _ => return Err("Unknown guide checkpoint".into()),
+        };
+        if scene == "drive" {
+            self.apply_training_scenario(scenario)?;
+            if self.player_field {
+                self.physics.as_mut().unwrap().align_player_deck(&self.court);
+            }
+        }
+        self.tick = self.tick.max((second as f64 / DT).round() as u64);
+        self.events.clear();
+        self.projectiles.clear();
+        // Only set up the position at the start of an exercise. The regular
+        // ballistics, occupation timers, armor and winner logic settle it.
+        match scene {
+            "outpost" => self.outposts.get_mut("blue").ok_or("Missing blue outpost")?.hp = 40.,
+            "base" => self.bases.get_mut("blue").ok_or("Missing blue base")?.hp = 40.,
+            "league" => self.teams.get_mut("blue").unwrap().control = Some(3),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn place_training_robots(&mut self, scenario: &Value) -> Result<(), String> {
         let object = scenario.as_object().ok_or("Training scenario must be an object")?;
         if object.keys().any(|k| k != "robots") {
             return Err("Unknown training scenario field".into());

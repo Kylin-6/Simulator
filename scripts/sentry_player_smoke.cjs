@@ -67,6 +67,7 @@ assert.ok(Number.isInteger(model));
   try{
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('.bay-modes');
+    await press('跳过教程');
     await page.locator('.bay-loading').waitFor({state:'hidden'});
     // Keep the opposing seat idle so neither bot can hit the rune or move the player.
     await page.evaluate(model=>{

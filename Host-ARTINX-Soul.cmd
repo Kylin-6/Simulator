@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title ARTINX-Soul (A-SOUL)
+title ARTINXSoul
 set "PLAYER=artinx-player.exe"
 if exist "%PLAYER%" goto launch
 if not exist "package.json" goto failed

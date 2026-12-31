@@ -7,6 +7,7 @@ workspaces/
 submissions/
 .soul_host/
 *.webm
+!frontend/src/player/guide/*-hd.webm
 .DS_Store
 simulation/target/
 **/target/

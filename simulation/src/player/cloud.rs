@@ -442,7 +442,8 @@ async fn read_json(req: Request) -> Result<V, ()> {
     if field(&req, "content-type").split(';').next() != Some("application/json") {
         return Err(());
     }
-    let b = axum::body::to_bytes(req.into_body(), 8192)
+    let limit = if req.uri().path() == "/api/lan/join" { 2_850_000 } else { 8192 };
+    let b = axum::body::to_bytes(req.into_body(), limit)
         .await
         .map_err(|_| ())?;
     serde_json::from_slice(&b).map_err(|_| ())
@@ -761,7 +762,7 @@ fn lobby(app: &Shared, id: &str, path: &str, q: &V) -> Result<V, String> {
         r.cloud.finish()
     }
     r.cloud.tick(free);
-    let mut v = r.lobby(mine);
+    let mut v = r.lobby(mine, path == "lan/state");
     v["dedicated"] = json!(false);
     if let Some(k) = joined {
         v["player_id"] = k
