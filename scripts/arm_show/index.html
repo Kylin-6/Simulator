@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>单臂重装 2711 · ARTINX-Soul</title>
+<style>
+:root{color-scheme:dark;--lime:#afff00;--text:#f9f7ff;--soft:#c9bfe0;--line:#c2abff42;--pad:clamp(22px,4.6vw,100px);--mono:Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;overflow:hidden;display:grid;grid-template-rows:auto 1fr auto;padding:0 var(--pad);color:var(--text);background:radial-gradient(ellipse 49% 62% at 64% 46%,#6347aa 0%,#37216d 44%,#1a1037 77%,transparent),#0f091f;font:15px Arial,"Microsoft YaHei","PingFang SC",sans-serif;user-select:none}
+body:before{content:'';position:fixed;inset:0;pointer-events:none;background-image:linear-gradient(#dbceff0c 1px,transparent 1px),linear-gradient(90deg,#dbceff0c 1px,transparent 1px);background-size:64px 64px;mask-image:radial-gradient(ellipse 50% 55% at 64% 50%,black,transparent)}
+header,footer,main,.brand,.tools,.view,.time,.hint{display:flex;align-items:center}
+header,footer,main{position:relative}
+header,footer{justify-content:space-between;height:clamp(68px,10.8vh,116px);gap:20px}
+header{border-bottom:1px solid var(--line)}
+.brand{gap:12px}.bay-mark{width:30px}.soul-sign{width:122px;color:var(--lime)}
+.brand span{padding:2px 0 2px 20px;margin-left:8px;border-left:1px solid var(--line);color:var(--soft);font-size:13px;letter-spacing:2px}
+button{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;background:none;border:0;color:inherit;font:inherit;padding:0;touch-action:manipulation;border-radius:6px}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+.lucide{width:19px;height:19px;stroke-width:1.75}
+.tools{gap:8px}.tools button,#loop,#speed{height:40px;min-width:40px;color:var(--soft)}
+@media(hover:hover){button:hover{background:#c2abff1a;color:white}}
+#reset{padding:0 13px;font-size:14px}
+#stage{position:absolute;inset:-3% calc(-1 * var(--pad)) 0 22%;display:grid;place-items:center;pointer-events:none}
+canvas{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;touch-action:none;pointer-events:auto}
+canvas{mask-image:linear-gradient(90deg,transparent,#000 12%),linear-gradient(0deg,transparent,#000 8%,#000 96%,transparent);mask-composite:intersect}canvas:active{cursor:grabbing}
+#status{position:relative;color:var(--soft);letter-spacing:1px;max-width:80%;text-align:center;line-height:1.8}
+aside{position:relative;pointer-events:none;width:29%;padding-bottom:2vh}
+.eyebrow{display:flex;align-items:center;gap:12px;color:#d5c5ff;font:600 clamp(12px,1vw,17px) var(--mono);letter-spacing:2.4px}
+.eyebrow:before{content:'';width:34px;height:3px;background:var(--lime);transform:skew(-28deg)}
+h1{font-size:clamp(36px,min(5.1vw,8vh),100px);letter-spacing:-.04em;margin:1.7vh 0 1.1vh;line-height:1.18;white-space:nowrap}
+.subtitle{font-size:clamp(14px,1.22vw,22px);color:var(--soft);letter-spacing:2px}
+nav{display:flex;flex-direction:column;margin-top:clamp(20px,5.5vh,88px);width:fit-content;pointer-events:auto}
+nav button{position:relative;justify-content:flex-start;gap:18px;text-align:left;padding:0 12px 0 22px;height:clamp(56px,8.7vh,116px);border-radius:0}
+nav button:before{content:'';position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--line)}
+nav button[aria-current]:before{background:var(--lime);width:3px;top:12%;bottom:12%}
+nav i{font:16px var(--mono);color:#bca9e4}
+nav strong{font-size:clamp(18px,1.55vw,32px);letter-spacing:2px;color:#e3dbfc}
+nav small{display:block;color:var(--soft);font-size:clamp(12px,1vw,18px);margin-top:5px;white-space:nowrap}
+nav button[aria-current] :is(i,strong),#loop[aria-pressed=true]{color:var(--lime)}
+.view{position:absolute;right:0;bottom:2.5vh;gap:3px;background:#130b28cc;border:1px solid var(--line);padding:4px;border-radius:9px}
+.view button{font-size:13px;padding:9px 14px;color:var(--soft)}
+.view button[aria-pressed=true]{background:#784cf6;color:white}
+.view svg,.hint svg{width:16px;height:16px}
+.hint{position:absolute;bottom:calc(2.5vh + 15px);left:49%;color:#d8ceef;gap:7px;font-size:13px;pointer-events:none}
+footer{border-top:1px solid var(--line)}
+#play{border-radius:50%;background:var(--lime);color:#0f091f;width:48px;height:48px;flex-shrink:0}
+#play svg{fill:currentColor;width:20px;height:20px}
+#play[aria-pressed=true] .lucide-play,#play[aria-pressed=false] .lucide-pause,#full[aria-pressed=true] .lucide-maximize,#full[aria-pressed=false] .lucide-minimize,[hidden]{display:none}
+.time{font:15px var(--mono);gap:10px;color:#bbaed8}.time b{color:#fff}
+.track{flex:1;position:relative;height:34px;display:flex;align-items:center}
+input{appearance:none;cursor:pointer;position:relative;background:transparent;width:100%;height:100%;margin:0;touch-action:none}
+.track:before,.track:after{content:'';position:absolute;width:100%;height:4px;background:#ffffff36;border-radius:2px}
+.track:after{width:var(--progress,0%);background:var(--lime);pointer-events:none}
+.tick{position:absolute;height:12px;width:2px;background:#e3dbfc;pointer-events:none}
+input::-webkit-slider-thumb{appearance:none;background:#fff;border-radius:50%;width:14px;height:14px;box-shadow:0 0 0 4px #ffffff26}
+input::-moz-range-thumb{background:#fff;border:0;border-radius:50%;width:14px;height:14px}
+#speed{font:bold 16px var(--mono);min-width:55px}
+@media(max-width:1040px){.hint{display:none}nav button{gap:12px;padding-left:15px}.view button{padding:8px 10px}}
+@media(max-height:650px){
+header,footer{height:56px}nav{margin-top:3vh}nav button{height:10vh}nav small{margin-top:1px}#play{width:38px;height:38px}
+.view{bottom:1vh}.hint{display:none}
+}
+@media(max-height:500px) and (orientation:landscape){
+header,footer{height:46px}nav small,.subtitle,.brand span{display:none}h1{font-size:30px}nav button{height:10vh}
+nav strong{font-size:16px}.soul-sign{width:90px}.bay-mark{width:22px}.view button{padding:6px}.view svg{display:none}.view{padding:1px}
+}
+@media(max-aspect-ratio:1/1),(max-width:680px) and (orientation:portrait){
+:root{--pad:5vw}
+body{background:radial-gradient(ellipse 75% 45% at 50% 47%,#513598,#291654 58%,transparent),#0f091f}
+header,footer{height:clamp(52px,8.5dvh,80px);gap:6px}
+.brand span,.hint{display:none}.brand{gap:8px}.bay-mark{width:22px}.soul-sign{width:94px}
+.tools{gap:0}#reset{font-size:12px;padding:0 5px}
+main{align-items:stretch}aside{width:100%;padding:2vh 0 0}
+h1{font-size:clamp(28px,5vh,52px);margin:.8vh 0}.subtitle{position:absolute;top:2vh;right:0;font-size:13px;letter-spacing:0}
+canvas{mask-image:linear-gradient(0deg,transparent,#000 10%,#000 95%,transparent)}#stage{inset:10% calc(-1 * var(--pad)) 22%}
+nav{flex-direction:row;justify-content:space-between;position:absolute;width:100%;bottom:1.5vh;left:0}
+nav button{width:19%;padding:0;justify-content:center;gap:5px;height:6vh}
+nav button:before,nav button[aria-current]:before{top:0;bottom:auto;width:100%;height:2px}
+nav strong{letter-spacing:0;font-size:14px}nav small{display:none}nav i{font-size:12px}
+.view{bottom:10vh;right:50%;transform:translateX(50%);white-space:nowrap}
+.view button{padding:7px 12px}#play{width:38px;height:38px}.time{font-size:12px;gap:4px}#speed{font-size:14px;min-width:44px}#loop{min-width:32px}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">@icon(Mark)@icon(Signature)<span>ARTINX-Soul</span></div>
+ <div class="tools">
+  <button id="reset" title="恢复默认视角">@icon(RotateCcw)重置视角</button>
+  <button id="full" aria-label="全屏" title="全屏" aria-pressed="false">@icon(Maximize)@icon(Minimize)</button>
+ </div>
+</header>
+<main>
+ <section id="stage"><canvas tabindex="0" aria-label="单臂重装三维模型，拖动旋转，滚轮或双指缩放"></canvas><div id="status" role="status">正在加载三维模型…</div></section>
+ <aside>
+  <div class="eyebrow">RMUC 2027</div>
+  <h1>单臂重装</h1>
+  <div class="subtitle">2711 &nbsp;/&nbsp; 六轴快换重装</div>
+  <nav aria-label="演示章节"></nav>
+ </aside>
+ <div class="hint">@icon(Pointer) 拖动旋转 · 滚轮缩放</div>
+ <div class="view" role="group" aria-label="观察视角">
+  <button aria-pressed="true">@icon(Box)全景</button>
+  <button aria-pressed="false">@icon(Move3d)侧视</button>
+  <button aria-pressed="false">@icon(Scan)特写</button>
+ </div>
+</main>
+<footer>
+ <button id="play" aria-pressed="true" aria-label="暂停" title="播放或暂停（空格）">@icon(Play)@icon(Pause)</button>
+ <span class="time"><b id="elapsed">00:00</b> / <span id="total"></span></span>
+ <div class="track"><input type="range" min="0" step="0.01" value="0" aria-label="播放进度"></div>
+ <button id="speed" title="切换播放速度">1×</button>
+ <button id="loop" aria-pressed="true" title="循环播放" aria-label="循环播放">@icon(Repeat)</button>
+</footer>
+<script type="application/octet-stream" id="model">@model</script>
+<script type="module">@bundle</script>
+</body>
+</html>
+
+

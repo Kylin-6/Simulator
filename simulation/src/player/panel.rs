@@ -55,6 +55,13 @@ pub(super) fn summary(a: &Shared, r: &Room) -> V {
 pub(super) fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
     let mut r = a.room.lock().unwrap();
     match path {
+        "map" => {
+            if r.busy || !r.players.is_empty() {
+                return Err("请在房间无人入座时切换比赛模式".into());
+            }
+            r.league = requested_map(&q)?;
+            Ok(summary(a, &r))
+        }
         "role" => {
             r.grant = if q["role"] == "referee" {
                 Some(uid() + &uid())

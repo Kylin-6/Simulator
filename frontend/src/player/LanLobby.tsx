@@ -53,7 +53,7 @@ export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,set
   const token=useRef<string|null>(null),requestNo=useRef(0),locked=useRef(false);
   const label=(unit:Catalog['models'][string])=>unit.role==='aerial'?unit.name+' · '+unit.drone_count+' 架':shortName(unit);
   const [pickLeague,setPickLeague]=useState(false);
-  const empty=room&&!room.busy&&!room.players.length&&(!room.creation||room.creation.free);
+  const empty=room&&!room.dedicated&&!room.busy&&!room.players.length&&(!room.creation||room.creation.free);
   const league=empty?pickLeague:room?.map===RMUL_MAP;
   const field=league?leagueCatalog(catalog):catalog,rules=field.seasons['2027'];
   const map=league?{map:RMUL_MAP}:{};
@@ -254,7 +254,7 @@ export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,set
                 ]:[<option key={o.slot} value={o.slot}>{label(o)}</option>])}</select>
                 :<small>{shortName(unit)}{three?' · 三摩擦':''}</small>}
             </div>
-            {automatic?<span className="lan-owner">全自动 AI</span>:owner?<div className="lan-owner"><strong title={owner.name}>{owner.host&&<Crown size={14}/>}{owner.name}</strong>
+            {automatic?<span className="lan-owner">全自动 AI</span>:owner?<div className="lan-owner"><strong title={owner.name}>{owner.host&&!room?.dedicated&&<Crown size={14}/>}{owner.name}</strong>
               <small className={owner.ready?'ok':''}>{mine?'你 · ':''}{room?.busy?'比赛中':owner.ready?'已准备':'未准备'}</small></div>
               :<button data-sound-model={model} disabled={disabled||!!role||me?.ready||!!creation?.free&&!available}
                 aria-label={(creation?.free?(canHost?'创建房间并加入':'等待开房'):'加入')+title} onClick={()=>join(team,slot,model,three)}>
@@ -266,8 +266,8 @@ export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,set
     <footer className="lan-actions">
       <div aria-live="polite"><strong>{offline?'连接中断，正在重连':!room?'正在连接服务器':room.busy?
         room.watch_match?(room.watch_free?'比赛进行中 · 观战余位 '+room.watch_free:'观战席已满，请等待空位'):'比赛进行中，请等待下一局':
-        role?'裁判和观众不占玩家机位':me?(me.host?'房主 · ':'')+teamTitle(me.team)+' '+me.slot+' 号　 /　 '+ready+' 人已准备':'选择红方或蓝方机位'}</strong>
-        <p>{error?<span role="alert">{error}</span>:room?.watch_match?'观战不占机位。可在场内自由穿行，或跟随场上机器人。':me?.ready&&!me.host?
+        role?'裁判和观众不占玩家机位':me?(me.host&&!room?.dedicated?'房主 · ':'')+teamTitle(me.team)+' '+me.slot+' 号　 /　 '+ready+' 人已准备':'选择红方或蓝方机位'}</strong>
+        <p>{error?<span role="alert">{error}</span>:room?.watch_match?'观战不占机位。可在场内自由穿行，或跟随场上机器人。':me?.ready&&(!me.host||room?.dedicated)?
           (room?.dedicated?'等待主持人开始比赛。取消准备后可以换位。':'等待房主开始比赛。取消准备后可以换位。'):
           room?.dedicated?'本局由专职主持人开赛。全员准备后即可开赛，空位由 AI 接管。':cloud?'房主在全员准备后开赛。房主离开后自动顺延，空房自动释放。':'首位加入的玩家担任房主。全员准备后即可开赛，空位由 AI 接管。'}</p>
       </div>
@@ -276,7 +276,7 @@ export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,set
       {me&&<>
         <button data-sound="back" disabled={disabled} onClick={()=>void sync('leave')}><LogOut size={16}/>离开机位</button>
         <button data-sound={me.ready?'back':'confirm'} disabled={disabled} className={!me.ready?'primary':''} onClick={()=>void sync('ready',{ready:!me.ready})}><Check size={17}/>{me.ready?'取消准备':'准备'}</button>
-        {me.host&&<button disabled={disabled||!canStart} className="primary" onClick={()=>void sync('start',{detailed_mechanisms:playerOptions.detailedMechanisms})}>开始比赛<ArrowRight size={17}/></button>}
+        {me.host&&!room?.dedicated&&<button disabled={disabled||!canStart} className="primary" onClick={()=>void sync('start',{detailed_mechanisms:playerOptions.detailedMechanisms})}>开始比赛<ArrowRight size={17}/></button>}
       </>}
     </footer>
   </main></div>;

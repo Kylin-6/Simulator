@@ -496,7 +496,13 @@ pub async fn local(
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
         let mut host = std::process::Command::new(exe);
+        let Ok(league) = requested_map(&q) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
         host.args(["--dedicated", "--host", &ip.to_string()]);
+        if league {
+            host.args(["--map", RMUL_MAP]);
+        }
         if browser::enabled() {
             host.arg("--exit-with-browser");
         }
@@ -635,7 +641,7 @@ pub fn advertise(app: Shared, host: std::net::Ipv4Addr, port: u16) {
                 let r = app.room.lock().unwrap();
                 data.extend([
                     r.players.len() as u8,
-                    10,
+                    (SIDES.len() * r.slots().len()) as u8,
                     r.busy as u8 + 2 * r.dedicated as u8,
                 ]);
             }
@@ -647,7 +653,7 @@ pub fn advertise(app: Shared, host: std::net::Ipv4Addr, port: u16) {
 }
 pub fn presence(app: &Shared) -> V {
     let r = app.room.lock().unwrap();
-    json!({"game":PROTOCOL,"instance":format!("{:016x}",app.instance),"used":r.players.len(),"capacity":10,"busy":r.busy,"dedicated":r.dedicated})
+    json!({"game":PROTOCOL,"instance":format!("{:016x}",app.instance),"used":r.players.len(),"capacity":SIDES.len() * r.slots().len(),"map":r.map(),"busy":r.busy,"dedicated":r.dedicated})
 }
 pub fn client() -> V {
     let mut h = DATA["health"].clone();

@@ -996,7 +996,7 @@ fn lan_action(app: &Shared, room: &mut Room, path: &str, q: &V, cloud: bool) -> 
     match path {
         "lan/join" => {
             let league = requested_map(q)?;
-            if (!room.players.is_empty() || room.cloud.has_creator()) && league != room.league {
+            if ((room.dedicated && !cloud) || !room.players.is_empty() || room.cloud.has_creator()) && league != room.league {
                 return Err("房间赛制已更换，请刷新后重试".into());
             }
             let name = q["name"].as_str().unwrap_or("").trim();
@@ -1486,6 +1486,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let secure = args.iter().any(|a| a == "--room");
     let dedicated = secure || args.iter().any(|a| a == "--dedicated");
     let lan = dedicated || args.iter().any(|s| s == "--lan");
+    let league = if dedicated && !secure {
+        match opt("--map") {
+            Some(map) => requested_map(&json!({"map":map}))?,
+            None => false,
+        }
+    } else { false };
     let host: std::net::Ipv4Addr = if secure {
         std::env::var("ARTINX_ROOM_IP")?.parse()?
     } else if let Some(ip) = opt("--host") {
@@ -1527,6 +1533,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         room: Mutex::new(Room {
             lan,
             dedicated,
+            league,
             ..Room::default()
         }),
         tx: watch::channel(None).0,

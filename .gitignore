@@ -19,6 +19,7 @@ frontend/phone/
 
 # Desktop builds, documentation, local credentials
 build/
+/宣传/
 dist/
 site/.vitepress/cache/
 site/.vitepress/dist/

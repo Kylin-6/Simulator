@@ -6,7 +6,8 @@ import {Cpu,MemoryStick,Users,Eye} from 'lucide-react';
 import {Mark,Signature} from './player/Identity';
 import {clock,roleTitle,sides,teamTitle} from './player/formation';
 import {request} from './player/transport';
-import {PLAYER_TEAM_NAMES,competitionTitle,RMUL_MAP,formatControl,type TeamId} from './types';
+import {CompetitionPicker} from './player/CompetitionPicker';
+import {SEASON_MAPS,PLAYER_TEAM_NAMES,competitionTitle,RMUL_MAP,formatControl,type TeamId} from './types';
 import {secondsLeft,type Live,type Panel,type Unit} from './hostTypes';
 import {RefereeControls,RulingLog} from './RefereeControls';
 import './player/identity.css';
@@ -43,7 +44,7 @@ function Squad({state,team}:{state:Panel;team:TeamId}){
   const seats=state.seats.filter(p=>p.team===team);
   return <section className={'squad '+team}>
     <header><strong>{PLAYER_TEAM_NAMES[team]}</strong> {teamTitle(team)}
-      <small>{seats.filter(p=>p.name&&!p.left).length} / {state.map===RMUL_MAP?2:seats.length} 名玩家</small></header>
+      <small>{seats.filter(p=>p.name&&!p.left).length} / {seats.length} 名玩家</small></header>
     {live&&<Score live={live} team={team}/>}
     {seats.map(p=>{
       const r=live?.robots.find(r=>r.team===team&&r.slot===p.slot);
@@ -66,7 +67,7 @@ function Squad({state,team}:{state:Panel;team:TeamId}){
 
 function Occupancy({panel,offline}:{panel:Panel;offline:boolean}){
   const {usage,total,seats,watching,watch_limit}=panel;
-  const capacity=panel.map===RMUL_MAP?4:seats.length;
+  const capacity=seats.length;
   const gib=(n:number)=>(n/2**30).toFixed(2);
   const meters=[
     {Icon:Cpu,label:'服务器 CPU',value:usage?.cpu??null,max:100,text:usage?.cpu==null?'—':usage.cpu.toFixed(1)+'%'},
@@ -139,6 +140,12 @@ function Host(){
       return token;
     }finally{setBusy(false);}
   }
+  async function changeMap(league:boolean){
+    setBusy(true);setError('');
+    try{setPanel(await request<Panel>('/api/host/map',{map:league?RMUL_MAP:SEASON_MAPS['2027']}));poll();}
+    catch(e){setError((e as Error).message);}
+    finally{setBusy(false);}
+  }
   async function start(){
     setBusy(true);setError('');
     try{setPanel(await request<Panel>('/api/host/start',{detailed_mechanisms:mechanisms}));poll();}
@@ -158,7 +165,9 @@ function Host(){
   const canStart=!!panel&&panel.total>0&&panel.ready===panel.total&&!panel.busy&&!offline&&!busy;
   return <main className="bay host">
     <header className="mast"><Mark/><div><small>ARTINX-SOUL　 /　 {competitionTitle('2027',panel?.map)}</small><h1>{cloudDesk?'云房间管理':'局域网主持'}</h1></div>
-      <nav>{(['observer','referee'] as const).map(k=><button key={k} disabled={busy||offline} aria-pressed={role===k}
+      <nav>{!cloudDesk&&panel&&!panel.busy&&<CompetitionPicker league={panel.map===RMUL_MAP}
+        disabled={busy||offline||panel.total>0} onChange={changeMap}/>}
+        {(['observer','referee'] as const).map(k=><button key={k} disabled={busy||offline} aria-pressed={role===k}
         onClick={()=>void changeRole(k)}>{k==='observer'?'观众':'裁判'}</button>)}
         {panel?.browser&&<button disabled={busy} onClick={()=>void logout()}>退出登录</button>}</nav>
     </header>

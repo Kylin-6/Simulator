@@ -171,7 +171,7 @@ export function RoomFinder({discovery,parse,installed=false}:{discovery:boolean;
         return <button className="room-row" key={address+room.instance} onClick={()=>void enter(room)}
           disabled={!!checking||label==='已满'} aria-label={label+' '+address}>
           <span><strong>{room.dedicated?tr('专职主持','專職主持','Dedicated host','専用ホスト'):tr('玩家主持','玩家主持','Player host','プレイヤーホスト')}</strong><small>{address}</small></span>
-          <span>{room.used} / {room.capacity} 人</span>
+          <span>{room.capacity===6?'3V3 · ':room.capacity===10?'5V5 · ':''}{room.used} / {room.capacity} 人</span>
           <b>{checking==='http://'+address+'/'?'连接中':label}{label==='可加入'&&<ArrowRight size={17}/>}</b>
         </button>;
       })}

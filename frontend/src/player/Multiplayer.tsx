@@ -1,6 +1,8 @@
 import {tr} from './options';
 import {useEffect,useRef,useState} from 'react';
 import {offline,playerWindow} from '../mobile/device';
+import {CompetitionPicker} from './CompetitionPicker';
+import {RMUL_MAP,SEASON_MAPS} from '../types';
 import {RoomFinder} from './RoomFinder';
 import {ArrowRight,Check,X} from 'lucide-react';
 import {request} from './transport';
@@ -47,6 +49,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
   const tabs=[tr('加入房间','加入房間','Join room','参加'),offline?tr('创建房间','建立房間','Create room','部屋作成'):tr('本机开房','本機開房','Host room','部屋作成'),tr('Linux 部署','Linux 部署','Linux setup','Linux 設定')];
   const dialog=useRef<HTMLDialogElement>(null);
   const [tab,setTab]=useState(0),[error,setError]=useState('');
+  const [league,setLeague]=useState(false);
   const [busy,setBusy]=useState(false),[options,setOptions]=useState<Options>(),[ip,setIp]=useState('');
   useEffect(()=>{
     const el=dialog.current!,previous=document.activeElement;
@@ -65,7 +68,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
   async function host(){
     if(busy||!ip)return;
     setBusy(true);setError('');
-    try{const result=await request<{port?:number}>('/api/local/hosting',{ip});location.assign(panelUrl(result.port));}
+    try{const result=await request<{port?:number}>('/api/local/hosting',{ip,map:league?RMUL_MAP:SEASON_MAPS['2027']});location.assign(panelUrl(result.port));}
     catch(e){setError((e as Error).message);setBusy(false);}
   }
   return <dialog className="bay-dialog multiplayer" ref={dialog} aria-labelledby="room-title"
@@ -85,6 +88,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
         <strong>{tr('本机专职主持','本機專職主持','Dedicated host','専用ホスト')}</strong>
         <p>本机负责仿真和开赛，可选观众或裁判。其他电脑通过玩家地址入座，本机不能驾驶。仅在可信局域网开房，比赛期间请保留主持窗口。</p>
         {mode==='host'?options?.running?<a className="room-panel" href={panelUrl(options.port)}>返回正在运行的主持台 →</a>:<>
+          <CompetitionPicker league={league} disabled={busy} onChange={setLeague}/>
           <label htmlFor="room-ip">{tr('玩家所在的网卡','玩家所在的網卡','Network adapter','ネットワークアダプター')}</label>
           <select id="room-ip" value={ip} disabled={busy} onChange={e=>setIp(e.target.value)}>
             <option value="">{!options?'正在读取网卡':options.addresses.length?'选择本机局域网地址':'未找到局域网地址，请检查网络连接'}</option>
