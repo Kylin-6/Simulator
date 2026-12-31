@@ -1,4 +1,4 @@
-import sys,os,zipfile,struct,stat,hashlib,plistlib,json,subprocess
+import sys,os,zipfile,struct,stat,hashlib,plistlib,json,subprocess,shutil
 from pathlib import Path
 import fitz
 from PIL import Image
@@ -28,8 +28,9 @@ def put(name,data,mode=0o100644):
 def resources(prefix,source,base):
     put(prefix+'app/package.json',json.dumps(dict(name='artinx-soul',productName='ARTINX-Soul',version='0.9.2',main='main.cjs')))
     put(prefix+'app/icon.png',icon)
-    for name in ['main.cjs','start.html']:
-        put(prefix+'app/'+name,(src/name).read_bytes())
+    put(prefix+'app/main.cjs',(src/'main.cjs').read_bytes())
+    put(prefix+'app/2711.webp',(root/'website/media/2711.webp').read_bytes())
+    put(prefix+'app/start.html',subprocess.check_output([shutil.which('bun'),'scripts/desktop/splash.tsx'],cwd=root))
     game=prefix+'game/'
     with zipfile.ZipFile(source) as inp:
         for i in inp.infolist():

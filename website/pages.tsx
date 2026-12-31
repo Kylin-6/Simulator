@@ -75,7 +75,7 @@ if(tag!=='v0.8.3'||mobile.apk){
   assert.equal(mobile.apk.digest,'sha256:'+apk.hash);
 }
 const packages = [
-  ['Windows 完整版 ZIP', 'Windows x64', '完整解压，双击 Play-ARTINX-Soul.cmd', 'ARTINX-Soul.zip', desktop.version, 'ZIP'],
+  ['Windows 完整版 ZIP', 'Windows x64', '完整解压，双击 ARTINX-Soul.exe', 'ARTINX-Soul.zip', desktop.version, 'ZIP'],
   ['Windows 安装版', 'Windows x64', '安装后双击桌面图标启动', 'ARTINX-Soul-Setup.exe', desktop.version, 'EXE'],
   ['macOS 线上版', 'Apple 芯片与 Intel', '云房间专用，未签名、未公证', 'ARTINX-Soul-Online.app.zip', desktop.version, 'ZIP'],
   ['Android', 'Android 8.0 及以上', '离线训练、局域网和云房间', apkName, mobile.versionName, 'APK'],

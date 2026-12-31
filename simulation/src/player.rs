@@ -4,6 +4,8 @@
 mod cloud;
 #[path = "player/browser.rs"]
 mod browser;
+#[path = "player/desktop.rs"]
+mod desktop;
 #[path = "player/history.rs"]
 mod history;
 #[path = "player/intel.rs"]

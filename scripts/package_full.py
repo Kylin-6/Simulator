@@ -7,7 +7,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 
 
-def assemble(dist, engine, dest):
+def assemble(dist, engine, dest, *, desktop=False):
     if engine.name != "artinx-player.exe" or not engine.is_file():
         raise ValueError("Pass player/target/release/artinx-player.exe")
     for page in ("client.html", "index.html", "host.html", "build.txt"):
@@ -15,6 +15,8 @@ def assemble(dist, engine, dest):
             raise ValueError(f"Missing {page}, run bun run build")
     dest.mkdir(parents=True, exist_ok=False)
     for name in ("THIRD_PARTY_NOTICES.md", "Host-ARTINX-Soul.cmd", "Play-ARTINX-Soul.cmd"):
+        if desktop and name.endswith(".cmd"):
+            continue
         shutil.copyfile(root / name, dest / name)
     shutil.copyfile(engine, dest / engine.name)
     (dest / "docs").mkdir()
@@ -34,9 +36,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=root / "frontend/dist")
     parser.add_argument("--engine", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    output = parser.add_mutually_exclusive_group(required=True)
+    output.add_argument("--output", type=Path)
+    output.add_argument("--play", action="store_true")
     args = parser.parse_args()
-    assemble(args.dist.resolve(), args.engine.resolve(), args.output.resolve())
+    from desktop import windows
+    if args.play:
+        windows.play(args.dist.resolve(), args.engine.resolve(), assemble)
+        raise SystemExit
+    windows.build(args.output.resolve(), args.dist.resolve(), args.engine.resolve(), assemble)
     with zipfile.ZipFile(args.output.with_suffix(".zip"), "x", zipfile.ZIP_DEFLATED, compresslevel=7) as package:
         for path in sorted(args.output.rglob("*")):
             if path.is_file():

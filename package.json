@@ -10,7 +10,7 @@
     "test:js": "bun test ./scripts/*.test.cjs",
     "build:pages": "bun website/pages.tsx && bun scripts/build_web_play.cjs",
     "build:phone": "vite build --config frontend/vite.config.ts --mode phone",
-    "start": "player/target/release/artinx-player --open",
+    "start": "cmd.exe /c Play-ARTINX-Soul.cmd",
     "lan": "player/target/release/artinx-player --dedicated --open",
     "setup": "bun install --frozen-lockfile && bun run build:player && bun run build",
     "build:player": "bun scripts/player_build.cjs --rust",

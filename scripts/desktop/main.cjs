@@ -12,7 +12,8 @@ const running=new Map();
 const privatePrefs={nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false};
 let win,child,home,hosting=false,quitting=false,timeout,pending;
 app.setName(name);
-app.setPath('userData',path.join(app.getPath('appData'),name));
+if(!app.commandLine.hasSwitch('user-data-dir'))
+  app.setPath('userData',path.join(app.getPath('appData'),name));
 if(process.platform==='win32')app.setAppUserModelId('org.artinx.soul');
 function owned(address) {
   try {
@@ -29,7 +30,7 @@ function safeWindow(window) {
     if(owned(url))return;
     e.preventDefault();
     // IPC and HTTP can arrive in either order. Never navigate to an unannounced port.
-    if(window===win&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/$/.test(url)){
+    if(window===win&&/^http:\/\/127\.0\.0\.1:\d{1,5}\/(?:#home=\d{1,5})?$/.test(url)){
       pending={url,until:Date.now()+2000};
     }
   });
@@ -72,9 +73,10 @@ function receive(line) {
     navigate(home);
   }
   if(role==='host')hosting=true;
-  if(pending&&pending.url===url&&pending.until>Date.now()){
+  if(pending&&new URL(pending.url).origin===new URL(url).origin&&pending.until>Date.now()){
+    const target=pending.url;
     pending=null;
-    navigate(url);
+    navigate(target);
   }
 }
 function start() {
@@ -84,7 +86,9 @@ function start() {
   const exe=path.join(game,windows?'artinx-player.exe':'artinx-player');
   const env={...process.env,RMUC_USER_DATA:data};
   delete env.ELECTRON_RUN_AS_NODE;
-  child=spawn(exe,['--desktop','--port','0'],{
+  // Prefer the same origin on every launch so settings in localStorage survive.
+  // The engine falls back to a free loopback port if the default is occupied.
+  child=spawn(exe,['--desktop'],{
     env,cwd:game,windowsHide:true,stdio:['pipe','pipe','ignore']
   });
   child.stdin.on('error',()=>{});
@@ -98,9 +102,10 @@ function start() {
   timeout=setTimeout(()=>fail('本机游戏启动超时，请重新打开游戏。'),60000);
 }
 function confirmExit(){
-  if(!hosting||quitting)return true;
-  return dialog.showMessageBoxSync(win,{type:'question',title:name,message:'关闭游戏将结束本机主持的房间。',
-    buttons:['继续主持','关闭房间并退出'],defaultId:0,cancelId:0})===1;
+  if(quitting||!win||win.isDestroyed())return true;
+  return dialog.showMessageBoxSync(win,{type:'question',title:name,message:'确定退出 ARTINX-Soul？',
+    detail:hosting?'退出将关闭本机主持的房间，并断开所有玩家。':'退出将结束本机对局并断开联机连接。',
+    buttons:['取消','退出游戏'],defaultId:0,cancelId:0})===1;
 }
 if(!app.requestSingleInstanceLock())app.quit();
 else {
@@ -131,7 +136,10 @@ else {
     win.on('close',e=>{if(!confirmExit())e.preventDefault();else quitting=true;});
     win.webContents.on('before-input-event',(event,input)=>{
       if(input.type!=='keyDown'||input.isAutoRepeat)return;
-      if(input.key==='F11'){event.preventDefault();win.setFullScreen(!win.isFullScreen());}
+      if(input.key==='F11'||(input.alt&&input.key==='Enter')){
+        event.preventDefault();win.setFullScreen(!win.isFullScreen());
+      }
+      if(input.key==='F5'||((input.control||input.meta)&&input.code==='KeyR'))event.preventDefault();
       if((input.control||input.meta)&&input.code==='KeyM'&&home&&!hosting&&win.webContents.getURL()!==home){
         event.preventDefault();
         if(dialog.showMessageBoxSync(win,{message:'离开当前页面，返回游戏主菜单？',buttons:['取消','返回主菜单'],cancelId:0})===1)navigate(home);

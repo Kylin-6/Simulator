@@ -25,14 +25,16 @@ python -B android/build_apk.py --verify-release $apk --release-manifest "$out/an
 
 ## Windows 安装程序
 
-在 Windows x64 上准备 .NET Framework 4、Python 3.11、PyMuPDF 和 Pillow。首次打包前在项目根目录准备 Inno Setup 和中文翻译。
+在 Windows x64 上准备 Bun、Python 3.11、PyMuPDF 和 Pillow。首次打包或从源码启动桌面版前，在项目根目录准备 Electron、图标工具和安装程序工具。打包脚本会校验 Electron 的 SHA-256。
 
 ```powershell
-npm install --prefix build/setup-tools --ignore-scripts --no-audit --no-fund innosetup@6.4.1
+New-Item -ItemType Directory -Force build/desktop-team
+curl.exe -fL https://github.com/electron/electron/releases/download/v42.11.14/electron-v42.11.14-win32-x64.zip -o build/desktop-team/electron-v42.11.14-win32-x64.zip
+npm install --prefix build/setup-tools --ignore-scripts --no-audit --no-fund innosetup@6.4.1 rcedit@4.0.1
 curl.exe -fL https://raw.githubusercontent.com/jrsoftware/issrc/refs/heads/main/Files/Languages/ChineseSimplified.isl -o build/setup-tools/ChineseSimplified.isl
 ```
 
-只传入本次构建的公开完整版 ZIP。安装程序输出到 ZIP 同目录，保留原包内容，增加带图标的 ARTINX-Soul.exe。按当前 Windows 用户安装，可选桌面快捷方式。启动器打开默认浏览器，重复启动可重新打开同一个服务。关闭最后一个游戏页约 4 秒后自动退出，也可以右击系统托盘图标退出。操作过页面后，关闭、刷新或离开时由浏览器提示确认。切换标签页和最小化不会触发退出。安装版沿用旧桌面版的 %APPDATA%\ARTINX-Soul\Game，免安装版仍使用自己的 .soul_data。两者不会自动合并回放。安装或卸载前先退出游戏。
+只传入本次构建的公开完整版 ZIP。安装程序输出到 ZIP 同目录，按当前 Windows 用户安装，可选桌面快捷方式。免安装版完整解压后双击 ARTINX-Soul.exe。两个版本均在独立 Electron 窗口内运行，重复启动会聚焦已有窗口。按 F11 或 Alt+Enter 切换全屏，关闭窗口并确认退出后结束本机服务。两者共用 %APPDATA%\ARTINX-Soul\Game，旧免安装版的 .soul_data 不会自动迁移。安装或卸载前先退出游戏。
 
 ## 旧版升级
 

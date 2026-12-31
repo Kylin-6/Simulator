@@ -15,7 +15,8 @@ OutputDir={#Out}
 OutputBaseFilename=ARTINX-Soul-Setup
 Compression=lzma2/fast
 SolidCompression=yes
-CloseApplications=no
+CloseApplications=yes
+RestartApplications=no
 AppMutex=Local\ARTINX-Soul-Full-Running
 
 [Languages]

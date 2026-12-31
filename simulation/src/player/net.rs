@@ -503,6 +503,9 @@ pub async fn local(
         if league {
             host.args(["--map", RMUL_MAP]);
         }
+        if std::env::args().any(|arg| arg == "--desktop") {
+            return super::desktop::host(host).await;
+        }
         if browser::enabled() {
             host.arg("--exit-with-browser");
         }
