@@ -157,6 +157,7 @@ struct App {
 }
 struct Packet {
     id: String,
+    prematch: bool,
     revision: u64,
     base: Arc<String>,
     live: String,
@@ -606,6 +607,7 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
         };
         app.tx.send_replace(Some(Arc::new(Packet {
             id: room.id.clone(),
+            prematch: stage < 3 && !done,
             revision: room.rev,
             base: fixed.clone(),
             player_views,
@@ -1307,6 +1309,8 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
         None
     };
     let flow = auth.as_ref().is_some_and(|q| q["flow"] == true);
+    let local_driver = !app.lan && mode == 0;
+    let mut local_flow = false;
     let mobile = mode == 0 && flow && auth.as_ref().is_some_and(|q| q["mobile_delta"] == 1);
     let binary = mobile && auth.as_ref().is_some_and(|q| q["binary_delta"] == 1);
     let mut previous = None;
@@ -1395,8 +1399,12 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
             ) {
                 return;
             }
-            if flow {
+            // During scene creation the local renderer can stop draining TCP.
+            // Bound the queue only for clients that opted in. Keep every live tick.
+            if flow || (local_flow && p.prematch) {
                 pending.push_back((p.revision, Instant::now()));
+            } else if local_flow {
+                pending.clear();
             }
         }
         // A client acknowledges each snapshot. Consuming that acknowledgement
@@ -1440,8 +1448,11 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
                     }
                 }
                 msg = ws.recv() => match msg {
-                    Some(Ok(Message::Text(body))) if flow => {
+                    Some(Ok(Message::Text(body))) if flow || local_driver => {
                         if let Ok(ack) = serde_json::from_str::<V>(&body) {
+                            if local_driver && ack["flow"] == true {
+                                local_flow = true;
+                            }
                             if let Some(seen) = ack["seen"].as_u64().or_else(|| ack.as_u64()) {
                                 if let Some(i) = pending.iter().position(|&(rev, _)| rev == seen) {
                                     let age = pending[i].1.elapsed();

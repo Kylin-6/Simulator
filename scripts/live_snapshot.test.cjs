@@ -82,6 +82,30 @@ test('local worker reuses unchanged metadata without skipping ticks or crossing 
   stop();
 });
 
+test('local drive opts into flow control and acknowledges only pre-match frames',()=>{
+  const local={exports:{},require:scope.require,location:{protocol:'http:',host:'localhost'},
+    window:{clearTimeout(){},setTimeout(){}}};
+  const sent=[];
+  let socket;
+  local.WebSocket=class {
+    static OPEN=1;
+    readyState=1;
+    constructor(){socket=this;}
+    send(data){sent.push(JSON.parse(data));}
+    close(){}
+  };
+  vm.runInNewContext(code,local);
+  const stop=local.exports.subscribeSnapshots('/api/drive/ws',()=>{},()=>{});
+  socket.onopen();
+  for(const [revision,prematch] of [[1,{stage:'self_check'}],[2,{stage:'countdown'}],[3,null]]){
+    socket.onmessage({data:JSON.stringify({type:'snapshot',state:{
+      match_id:'local',busy:true,revision,prematch,frame:{court:{}}
+    }})});
+  }
+  assert.deepEqual(sent,[{flow:true},1,2]);
+  stop();
+});
+
 test('only passive handset updates enter the interruptible render path',()=>{
   let next;
   const commits=[];

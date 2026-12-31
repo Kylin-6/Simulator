@@ -303,6 +303,10 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
     // A legacy host ignores the capability. After a broken delta chain ask
     // for ordinary snapshots on reconnect instead of repeating the failure.
     function invalidDelta(){mobileDelta=false;stream.close();}
+    const localDrive=!subscription&&path==='/api/drive/ws';
+    if(localDrive)stream.onopen=()=>{
+      if(!disposed&&socket===stream)stream.send(JSON.stringify({flow:true}));
+    };
     if(subscription)stream.onopen=()=>{
       if(!disposed&&socket===stream)stream.send(JSON.stringify(mobileDelta?
         {...subscription.hello,mobile_delta:1,binary_delta:binary?1:undefined}:subscription.hello));
@@ -333,6 +337,9 @@ export function subscribeSnapshots(path:string,accept:(state:ServerState)=>void,
       }
       // The wire baseline is complete. Release the sender's slot before
       // React, audio or scene updates can occupy this WebView turn.
+      if(localDrive&&state.busy&&state.prematch&&stream.readyState===WebSocket.OPEN){
+        stream.send(JSON.stringify(state.revision));
+      }
       if(subscription&&state.busy&&stream.readyState===WebSocket.OPEN){
         stream.send(JSON.stringify(packed?state.revision:
           offered?{seen:state.revision,packed:true}:{seen:state.revision}));

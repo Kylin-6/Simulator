@@ -67,10 +67,12 @@ auth.push({player_id:data.player_id,match_id:data.match_id,team:'blue',slot:7,se
 }
 let latest;const ws=new WebSocket(url.replace('http:','ws:')+'api/drive/ws');
 if(lan)ws.onopen=()=>ws.send(JSON.stringify({player_id:auth[0].player_id,match_id:auth[0].match_id,compact:true,flow:true}));
-let acknowledged=0,duplicates=0,received=0,withhold=lan;
+const localFlow=!lan&&lineup===roster[0];
+if(localFlow)ws.onopen=()=>ws.send(JSON.stringify({flow:true}));
+let acknowledged=0,duplicates=0,received=0,withhold=lan||localFlow;
 function acknowledge(){
-  if(lan&&latest.busy&&ws.readyState===WebSocket.OPEN){
-    ws.send(JSON.stringify({seen:latest.revision}));
+  if((lan||localFlow&&latest.prematch)&&latest.busy&&ws.readyState===WebSocket.OPEN){
+    ws.send(JSON.stringify(lan?{seen:latest.revision}:latest.revision));
     acknowledged++;
   }
 }
@@ -86,6 +88,16 @@ const delay=()=>new Promise(resolve=>setTimeout(resolve,30));
 async function wait(fn){for(let i=0;i<520;i++){if(latest&&fn(latest))return;await delay()}throw Error('timeout '+JSON.stringify(latest?.prematch)+' '+latest?.error)}
 const control=async(command)=>{for(const a of auth){a.sequence++;await api('drive/control',{player_id:a.player_id,match_id:a.match_id,sequence:a.sequence,command})}};
 await wait(s=>s.prematch?.lineup);
+if(localFlow){
+  // Simulate a blocked renderer for longer than the engine's write timeout.
+  await new Promise(resolve=>setTimeout(resolve,3200));
+  assert.equal(ws.readyState,WebSocket.OPEN);
+  assert(received<=4,'At most one initial snapshot plus the three-frame window');
+  const revision=latest.revision;
+  withhold=false;
+  acknowledge();
+  await wait(s=>s.revision>revision+1);
+}
 if(lan){
   // Hold acknowledgements while the room advances, like a phone compiling its shaders.
   await new Promise(resolve=>setTimeout(resolve,1350));
