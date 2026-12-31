@@ -36,9 +36,8 @@ const local=start(['--port','0']);
 const url=await new Promise((resolve,reject)=>{local.once('exit',reject);local.stdout.once('data',d=>resolve(String(d).trim().split(' ').pop()))});
 console.log(url);
 const post=(url,data)=>fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
-const denied=await post(url+'api/local/cloud/connect',{code:'00000000'});assert.equal(denied.status,409);
 const status=await(await fetch(url+'api/local/cloud')).json();console.log(status);assert(status.online);
-const entry=await(await post(url+'api/local/cloud/connect',{code})).json();assert(entry.port);
+const entry=await(await post(url+'api/local/cloud/connect',{})).json();assert(entry.port);
 for (const link of ['/soul','/soul/','/soul/index.html']) {
  const redirect=await web(link);
  assert.equal(redirect.status,307);
@@ -52,9 +51,10 @@ for(const platform of ['android','desktop'])
  assert.equal((await web('/api/room/'+platform+'/release.json')).location,'https://github.com/SnowStain/Simulator/releases/latest/download/'+platform+'-release.json');
 assert.equal((await web('/api/lan/client')).status,401);
 assert.equal((await web('/api/health')).status,401);
-assert.equal((await web('/api/room/access',{form:{code:'bad'}})).status,403);
-const {cookie,status:login}=await web('/api/room/access',{form:{code}});
-assert.equal(login,303);
+const guest=await web('/');
+assert.equal(guest.status,200);assert(guest.value.includes('game-resources'));assert(guest.cookie);
+const cookie=guest.cookie;
+assert.equal((await web('/api/host/login',{form:{username:'test',password:'wrong'}})).status,403);
 assert((await web('/',{cookie})).value.includes('game-resources'));
 assert((await web('/',{cookie,headers:{'sec-ch-ua-mobile':'?1'}})).value.includes('/phone/assets/'));
 assert.equal(JSON.parse((await web('/api/health',{cookie})).value).cloud,true);
@@ -67,7 +67,7 @@ const manager=await web('/api/host/login',{form:{username:'test',password:code}}
 assert.equal(manager.status,303);
 assert.equal((await web('/api/host/state',{cookie:manager.cookie})).status,200);
 const state=(cookie,body={})=>web('/api/lan/state',{cookie,body});
-const users=await Promise.all(Array.from({length:11},async()=> (await web('/api/room/access',{form:{code}})).cookie));
+const users=await Promise.all(Array.from({length:11},async()=> (await web('/')).cookie));
 const created=await Promise.all(users.map((user,i)=>state(user,{directory:'create',name:'Room '+i,locked:true})));
 assert.equal(created.filter(r=>r.status===409).length,1);
 const owners=created.flatMap((r,i)=>r.status===200?[{user:users[i],...JSON.parse(r.value).channel}]:[]);

@@ -48,7 +48,6 @@ struct Gateway {
     room: Shared,
     router: Router<Shared>,
     sessions: Mutex<Sessions>,
-    password: String,
     host: Vec<String>,
     networks: Vec<(u32, u32)>,
     release: V,
@@ -63,17 +62,12 @@ fn denied(code: StatusCode) -> Response {
     )
         .into_response()
 }
-fn login_page(host: bool, status: StatusCode) -> Response {
-    let template = if host {
-        include_str!("host-login.html")
-    } else {
-        include_str!("login.html")
-    };
+fn login_page(status: StatusCode) -> Response {
+    let template = include_str!("host-login.html");
     let msg = match status {
         StatusCode::OK => "",
         StatusCode::TOO_MANY_REQUESTS => "尝试次数过多，请稍后再试",
-        _ if host => "账号或密码不正确",
-        _ => "房间密码不正确",
+        _ => "账号或密码不正确",
     };
     (status,[("content-security-policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")],
      Html(template.replace("@ERROR@",msg))).into_response()
@@ -137,11 +131,7 @@ impl Gateway {
             return denied(StatusCode::BAD_REQUEST);
         };
         let fields: Vec<_> = form_urlencoded::parse(&bytes).collect();
-        let expected = if host {
-            vec![("username", &self.host[0]), ("password", &self.host[1])]
-        } else {
-            vec![("code", &self.password)]
-        };
+        let expected = vec![("username", &self.host[0]), ("password", &self.host[1])];
         let mut state = self.sessions.lock().unwrap();
         let now = Instant::now();
         state
@@ -153,7 +143,7 @@ impl Gateway {
         let attempts = state.failures.entry((peer, host)).or_default();
         attempts.retain(|t| t.elapsed().as_secs() < 60);
         if attempts.len() >= 8 {
-            return login_page(host, StatusCode::TOO_MANY_REQUESTS);
+            return login_page(StatusCode::TOO_MANY_REQUESTS);
         }
         let mut ok = expected.len() == fields.len();
         for (k, v) in expected {
@@ -166,9 +156,15 @@ impl Gateway {
         }
         if !ok {
             attempts.push_back(now);
-            return login_page(host, StatusCode::FORBIDDEN);
+            return login_page(StatusCode::FORBIDDEN);
         }
         state.failures.remove(&(peer, host));
+        drop(state);
+        self.issue(scope, host)
+    }
+    fn issue(&self, scope: String, host: bool) -> Response {
+        let now=Instant::now();
+        let mut state=self.sessions.lock().unwrap();
         state.active.retain(|_, l| l.end > now);
         if state.active.len() >= 1024 {
             return denied(StatusCode::SERVICE_UNAVAILABLE);
@@ -271,6 +267,7 @@ impl Gateway {
             format!("__Host-artinx-{}", addr.port())
         };
         if post && matches!(path, "/api/host/login" | "/api/room/access") {
+            if !manager {return self.issue(scope, false);}
             return self.authenticate(req, peer, scope, manager).await;
         }
         if !web && get && path == "/api/lan/room" {
@@ -293,8 +290,17 @@ impl Gateway {
             })
         };
         let Some(mut user) = login else {
-            if web && get && matches!(path, "/" | "/host" | "/assets/referee.html") {
-                return login_page(manager, StatusCode::OK);
+            if web && get && path == "/" {
+                let issued=self.issue(scope, false);
+                let Some(cookie)=issued.headers().get(header::SET_COOKIE).cloned() else{return issued};
+                let mut page=if mobile(&req) {file("frontend/phone/index.html",req).await}
+                    else {Html(self.index.clone()).into_response()};
+                page.headers_mut().insert(header::SET_COOKIE,cookie);
+                page.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+                return page;
+            }
+            if web && get && manager {
+                return login_page(StatusCode::OK);
             }
             return denied(if web {
                 StatusCode::UNAUTHORIZED
@@ -464,12 +470,6 @@ pub(super) async fn serve(
     router: Router<Shared>,
 ) -> Result<(), Error> {
     let home = PathBuf::from(std::env::var("CREDENTIALS_DIRECTORY")?);
-    let password = fs::read_to_string(home.join("room"))?
-        .trim_end_matches(['\r', '\n'])
-        .to_string();
-    if password.is_empty() || password.chars().count() > 64 {
-        return Err("Invalid room credential".into());
-    }
     let mut host = vec![];
     let mut networks = vec![];
     let mut release = V::Null;
@@ -512,7 +512,6 @@ pub(super) async fn serve(
         room,
         router,
         sessions: Mutex::default(),
-        password,
         host,
         networks,
         release,

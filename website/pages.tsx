@@ -93,7 +93,7 @@ function Page(){return <html lang="zh-CN"><head>
   <meta name="theme-color" content="#0f091f"/><meta name="description" content={description}/>
   <meta property="og:title" content="ARTINX-Soul · 机器人对抗模拟器"/><meta property="og:description" content={description}/>
   <meta property="og:image" content={home+mediaFile('game0.png')}/><link rel="canonical" href={home}/>
-  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=1.3.0"/><script defer src="site.js"/>
+  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=1.3.1"/><script defer src="site.js"/>
 </head><body id="top">
   <Header/>
   <main>
@@ -145,7 +145,7 @@ function Page(){return <html lang="zh-CN"><head>
     <section id="download"><div className="wrap">
       <div className="eyebrow"><i/>DOWNLOAD</div>
       <div className="title-row"><h2>下载游戏</h2><a href={repo+'/releases'}>版本记录<ArrowUpRight size={16}/></a></div>
-      <p>V1.3.0 支持同时开放 10 间云房。登录后选择房间，或自定义房间名、赛制和加入方式。开启邀请后，把系统生成的六位邀请码分享给队友。</p>
+      <p>V1.3.1 支持同时开放 10 间云房。直接选择房间，或自定义房间名、赛制和加入方式。开启邀请后，把系统生成的六位邀请码分享给队友。</p>
       <p>Windows 两种格式都包含完整游戏，支持单人训练、局域网和云房间。任选一个下载即可。</p><div className="downloads">{packages.map(([name,os,note,file,version,type],i)=>{
         const {size,hash,href}=assets[i];
         return <article key={file}>
@@ -155,7 +155,7 @@ function Page(){return <html lang="zh-CN"><head>
           <details><summary>SHA-256 校验值</summary><code>{hash}</code></details>
         </article>
       })}</div>
-      <div id="online"><div><h3>云房间联机</h3><p>用房间密码登录。空房时，选机位点「创建」，也可以当观众或裁判开房。<a href="./online.html">查看联机步骤</a></p><p>服务器使用自签发证书，浏览器会提示证书风险。也可使用上方的桌面或安卓客户端。</p></div>
+      <div id="online"><div><h3>云房间联机</h3><p>直接进入列表，公开房点击即可加入，邀请房输入六位邀请码。<a href="./online.html">查看联机步骤</a></p><p>服务器使用自签发证书，浏览器会提示证书风险。也可使用上方的桌面或安卓客户端。</p></div>
         <a className="secondary" href={room} rel="noreferrer">打开云房间<ArrowUpRight size={18}/></a></div>
     </div></section>
     <section className="wrap help" id="guide"><div><div className="eyebrow"><i/>FAQ</div><h2>常见问题</h2></div><div>

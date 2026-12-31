@@ -180,13 +180,6 @@ impl Upstream {
     }
     async fn join(q: &V, endpoint: Endpoint) -> ResultNet<Self> {
         let public = matches!(endpoint, Endpoint::Public);
-        let code = q["code"].as_str().unwrap_or("");
-        if !matches!(endpoint, Endpoint::Lan)
-            && (!q.is_null() || public)
-            && (code.is_empty() || code.chars().count() > 64)
-        {
-            return Err(Admission(StatusCode::BAD_REQUEST).into());
-        }
         let (addr, tls) = if let Endpoint::Team(root) = endpoint {
             let url = fs::read_to_string(root.join("scripts/cloud-address.txt"))?;
             let addr = url
@@ -232,11 +225,8 @@ impl Upstream {
             config: V::Null,
             dist: "frontend/dist".into(),
         };
-        if dest.tls.is_some() && !code.is_empty() {
-            let encoded = form_urlencoded::Serializer::new(String::new())
-                .append_pair("code", code)
-                .finish()
-                .into_bytes();
+        if dest.tls.is_some() && (public || !q.is_null()) {
+            let encoded = Vec::new();
             let (status, h, _) = dest.http("/api/room/access", Some(encoded)).await?;
             if public
                 && matches!(
@@ -299,7 +289,7 @@ impl Upstream {
             return Err(Admission(StatusCode::CONFLICT).into());
         }
         if use_browser {
-            // Reuse the password-only lobby's existing logout and expiry flow.
+            // Reuse the cloud lobby's existing logout and expiry flow.
             dest.config["health"]["cloud"] = json!(true);
             dest.config["health"]["cloud_client"] = json!(false);
         }
@@ -580,7 +570,7 @@ pub async fn status(Path(path): Path<String>) -> Response {
         "cloud" => {
             let endpoint = cloud_endpoint();
             if matches!(endpoint, Endpoint::Public) {
-                return Json(json!({"enabled":cfg!(windows),"password_only":true})).into_response();
+                return Json(json!({"enabled":cfg!(windows),"directory":true})).into_response();
             }
             let mut v = json!({"enabled":true,"online":false});
             if let Ok(Ok(d)) =

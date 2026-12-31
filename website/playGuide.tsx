@@ -14,7 +14,7 @@ export function StartGuide(){
       </ol>
       <img src={mediaFile('menu.png')} alt="电脑端机库与开始游戏入口" loading="lazy"/>
       <p>想先看车，可以从机库打开「机体档案」。这里能看全部 16 台机体，拖动进度条或切到半速，观察过洞、跳跃等动作。浏览不会改变阵容。比如挑好一台步兵后，点「选用至 3 号」或「选用至 4 号」才会把它带进备战。</p>
-      <aside><strong>和队友约好了？</strong>在机库点「线上房间」，页面会转到云房间登录页。输入房间密码，点「进入联机大厅」，再按<a href="./online.html">多人联机指南</a>选择机位。下面以 RMUC 5V5 单人训练为例，整局在当前浏览器里运行，结束后不保存回放。</aside>
+      <aside><strong>和队友约好了？</strong>在机库点「线上房间」，直接进入云房间列表，再按<a href="./online.html">多人联机指南</a>选择机位。下面以 RMUC 5V5 单人训练为例，整局在当前浏览器里运行，结束后不保存回放。</aside>
     </section>
     <section id="lineup">
       <h2>选边、换车和配队</h2>

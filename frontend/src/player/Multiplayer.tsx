@@ -81,7 +81,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
       <div className="room-body" key={tab}>
       {tab===0?<RoomFinder discovery={discovery} installed={discovery} parse={roomAddress}/>:tab===1&&offline?<section>
         <strong>创建云房间</strong>
-        <p>输入房间密码后，选择玩家机位、裁判席或观众席创建房间。服务器负责仿真和 AI。已有对局时可以排队。</p>
+        <p>直接进入房间列表，选择赛制并创建房间。只有邀请房需要六位邀请码。</p>
         <button className="bay-action" onClick={()=>location.assign('https://111.170.46.186:62719/')}>进入云房间<ArrowRight size={18}/></button>
         <p>局域网开房请在 Windows 电脑选择「本机开房」，手机连接同一 Wi-Fi 后在「加入房间」填写玩家地址。</p>
       </section>:tab===1?<section>

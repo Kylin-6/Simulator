@@ -220,7 +220,7 @@ public final class MainActivity extends Activity {
         probing = true;
         web.evaluateJavascript(HOME.equals(url)
             ? "!!document.querySelector('.bay-home .bay-modes') && !document.querySelector('.soul-arrival,.bay-loading,.bay-dialog')"
-            : "!!document.querySelector('form[action=\"/api/room/access\"] input[name=\"code\"]')", ready -> {
+            : "!!document.querySelector('.room-layout')", ready -> {
             probing = false;
             if (!resumed || web == null || isFinishing() || isDestroyed() || !url.equals(web.getUrl())) return;
             if (!"true".equals(ready)) {

@@ -32,8 +32,8 @@ function cloudClient(fetch){
 test('cloud room distinguishes seats, mid-match viewing, disabled and outdated services',()=>{
   const {cloudStatus}=cloudClient();
   const room={enabled:true,online:true,used:4,capacity:10};
-  assert.equal(cloudStatus({enabled:true,password_only:true}),'进入');
-  assert.equal(cloudStatus({enabled:true,password_only:true,online:false}),'离线');
+  assert.equal(cloudStatus({enabled:true,directory:true}),'进入');
+  assert.equal(cloudStatus({enabled:true,directory:true,online:false}),'离线');
   assert.equal(cloudStatus(room),'加入');
   assert.equal(cloudStatus({...room,used:10}),'已满');
   assert.equal(cloudStatus({...room,busy:true,used:10}),'观战');
@@ -41,7 +41,7 @@ test('cloud room distinguishes seats, mid-match viewing, disabled and outdated s
   assert.equal(cloudStatus({...room,online:false}),'离线');
 });
 
-test('cloud login requires an explicit password and preserves its exact value',async()=>{
+test('cloud directory connects without a password',async()=>{
   const calls=[],signal=new AbortController().signal;
   const {cloudAddress}=cloudClient(async(url,options)=>{
     assert.equal(url,'/api/local/cloud/connect');
@@ -52,18 +52,15 @@ test('cloud login requires an explicit password and preserves its exact value',a
     calls.push(JSON.parse(options.body));
     return {ok:true,json:async()=>({port:50001})};
   });
-  assert.equal(await cloudAddress(signal,'Case-Sensitive'),'http://127.0.0.1:50001/');
-  assert.equal(await cloudAddress(signal,'  00123456  '),'http://127.0.0.1:50001/');
-  for(const invalid of [undefined,'','a'.repeat(65)]){
-    await assert.rejects(cloudAddress(signal,invalid),/密码/);
-  }
-  assert.deepEqual(calls,[{code:'Case-Sensitive'},{code:'  00123456  '}]);
+  assert.equal(await cloudAddress(signal),'http://127.0.0.1:50001/');
+  assert.deepEqual(calls,[{}]);
+  assert.doesNotMatch(finder,/输入房间密码|输入云房间密码/);
   assert.throws(()=>roomAddress('00123456'));
   assert.throws(()=>roomAddress('https://111.170.46.186:62719/'));
 });
 
-test('cloud password errors keep login, throttling and unreachable service distinct',async()=>{
-  for(const [status,reason] of [[403,/密码不正确/],[429,/尝试次数过多/],[502,/无法连接/],[409,/版本/]]){
+test('cloud errors keep access, throttling and unreachable service distinct',async()=>{
+  for(const [status,reason] of [[403,/暂不可用/],[429,/尝试次数过多/],[502,/无法连接/],[409,/版本/]]){
     const {cloudAddress}=cloudClient(async()=>({ok:false,status,json:async()=>({})}));
     await assert.rejects(cloudAddress(undefined,'test-only'),reason);
   }
