@@ -100,6 +100,7 @@ export interface RadarStation {
   tracks:Record<string,{p?:number;point:[number,number]|null;marked:boolean;vulnerability:number}>;
 }
 export interface Frame {
+  player_seats?:[team:TeamId,slot:number,ping?:import('./player/Latency').LinkSample][];
   darts?:Record<TeamId,import('./dartScene').DartState>;
   radar?:Partial<Record<TeamId,RadarStation>>;
   adaptive_armor?:import('./player/armorState').ArmorState;

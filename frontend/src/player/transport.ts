@@ -166,6 +166,13 @@ function steeringStream(network?:ReturnType<typeof networkStats>,onAck?:()=>void
 
 export function localConnection(credentials:Credentials,seat:Formation,lan?:{sequence:number;expired:()=>void}):DriverConnection{
   const network=lan?networkStats():undefined;
+  let settlementTimer:number|undefined;
+  const retainSeat=()=>{
+    if(disposed||closed)return;
+    void request('/api/lan/state',{player_id:credentials.player_id}).catch(()=>{}).finally(()=>{
+      if(!disposed&&!closed)settlementTimer=window.setTimeout(retainSeat,10000);
+    });
+  };
   let seq=lan?.sequence??0,disposed=false,enabled=false,online=false,closed=false;
   let latest:Frame|null=null,held=true,unwatch:(()=>void)|undefined;
   let pending=new AbortController();
@@ -189,6 +196,7 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
       const unsubscribe=subscribeSnapshots('/api/drive/ws',state=>{
         if(disposed||state.match_id!==credentials.match_id)return;
         latest=state.frame;
+        if(lan&&!state.busy&&latest.status==='finished'&&latest.reason!=='stopped')retainSeat();
         network?.snapshot(state);
         if(state.input_ack)steering?.applied(state.input_ack.sequence);
         if(sample!==undefined&&(state.prematch?.sample===undefined||state.paused)){
@@ -286,6 +294,7 @@ export function localConnection(credentials:Credentials,seat:Formation,lan?:{seq
     },
     dispose(){
       disposed=true;
+      window.clearTimeout(settlementTimer);
       suspend();
       unwatch?.();
     },

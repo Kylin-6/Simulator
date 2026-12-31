@@ -32,6 +32,12 @@ def build(dest, dist, engine, assemble):
     version = json.loads((ROOT / "package.json").read_text("utf8"))["version"]
     (app / "package.json").write_text(json.dumps(dict(name="artinx-soul",
         productName="ARTINX-Soul", version=version, main="main.cjs")), encoding="utf8")
+    shared = ROOT / "scripts/online"
+    for file in ("delta.cjs", "public.pem", "update.cjs"):
+        shutil.copyfile(shared / file, app / file)
+    compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    subprocess.run([compiler, "/nologo", "/target:winexe", "/codepage:65001",
+                    "/out:" + str(app / "Apply.exe"), shared / "Apply.cs"], check=True)
     shutil.copyfile(SRC / "main.cjs", app / "main.cjs")
     shutil.copyfile(ROOT / "website/media/2711.webp", app / "2711.webp")
     with (app / "start.html").open("wb") as page:
@@ -60,6 +66,8 @@ def play(dist, engine, assemble):
               ROOT / "website/media/2711.webp", ROOT / "scripts/package_full.py",
               ROOT / "package.json", ROOT / "build/play-inputs.json"]:
         fingerprint.update(f.read_bytes())
+    for file in ("delta.cjs", "public.pem", "update.cjs", "Apply.cs"):
+        fingerprint.update((ROOT / "scripts/online" / file).read_bytes())
     stamp = fingerprint.hexdigest()[:20]
     dest = ROOT / "build/electron-play" / stamp
     if not (dest / "ready").is_file():

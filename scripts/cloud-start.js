@@ -1,8 +1,14 @@
 'use strict';
-// Runs only in the authenticated cloud player document.
+// Shared by authenticated cloud players and the static browser game.
 (async () => {
+  const web=document.currentScript.hasAttribute('data-web');
+  const base=new URL('./',location.href);
   const template = document.getElementById('game-resources');
+  const phone=!!template.content.querySelector('script[src^="/phone/"]');
+  let started=false;
   function start() {
+    if(started)return;
+    started=true;
     for (const tag of template.content.children) {
       const copy = document.createElement(tag.localName);
       for (const attr of tag.attributes) copy.setAttribute(attr.name, attr.value);
@@ -21,10 +27,18 @@
   bar.style.cssText = 'width:min(320px,80vw);height:10px;accent-color:#afff00';
   panel.append(label, bar);
   try {
-    const response = await fetch('/api/room/release', {cache:'no-store', redirect:'error'});
-    if (!response.ok) throw Error('release');
-    const {files} = await response.json();
-    await navigator.serviceWorker.register('/cloud-cache.js', {updateViaCache:'none'});
+    async function release(){
+      const response = await fetch(web?'./release.json':'/api/room/release', {cache:'no-store', redirect:'error',signal:AbortSignal.timeout(10000)});
+      if (!response.ok) throw Error('release');
+      const data=await response.json();
+      if(phone) {
+        for(const name of Object.keys(data.files))if(/^assets\/[^/]+\.(js|bin|css)$/.test(name))delete data.files[name];
+        Object.assign(data.files,data.phone);
+      }
+      return data;
+    }
+    const current=await release();
+    await navigator.serviceWorker.register('./cloud-cache.js', {updateViaCache:'none'});
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
       await new Promise((resolve, reject) => {
@@ -36,22 +50,27 @@
       });
     }
     const cache = await caches.open('artinx-files-v1');
+    async function prepare({files},background){
     const keys = new Set((await cache.keys()).map(k => new URL(k.url).pathname));
     const paths = {};
     const pending = new Map();
     for (const [name, [hash, size]] of Object.entries(files)) {
-      if (!name.startsWith('assets/')) continue;
-      const url = new URL('/' + name, location.origin).pathname;
+      if (!web&&!name.startsWith('assets/')&&!name.startsWith('phone/assets/'))continue;
+      if(name==='index.html'||name.endsWith('.html'))continue;
+      const url=new URL(name,base).pathname;
       const key = '/__artinx/' + hash;
       paths[url] = key;
+      if(background&&(web||phone)&&current.files[name]?.[0]===hash)continue;
       if (!keys.has(key)) pending.set(key, {url, hash, size});
     }
+    if(!background&&(web||phone))return paths;
     const queue = [...pending.entries()];
     const total = queue.reduce((n, [, file]) => n + file.size, 0);
     const mb = n => (n / 1000000).toFixed(1);
     let done = 0;
     bar.max = total || 1;
     function show() {
+      if(background)return;
       bar.value = done;
       label.textContent = '正在准备游戏资源  ' + mb(done) + ' / ' + mb(total) + ' MB';
     }
@@ -60,7 +79,7 @@
       while (queue.length) {
         const [key, {url, hash, size}] = queue.shift();
         const local = await window.artinxPack?.read(hash);
-        const result = local ? null : await fetch(url + '?download=' + hash, {cache:'no-store', redirect:'error'});
+        const result = local ? null : await fetch(url + '?download=' + hash, {cache:'no-store', redirect:'error',signal:AbortSignal.timeout(90000),priority:background?'low':'auto'});
         if (result && result.status !== 200) throw Error('download');
         const bytes = local?.bytes ?? await result.arrayBuffer();
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -77,6 +96,9 @@
     const results = await Promise.allSettled([fill(), fill(), fill()]);
     const failure = results.find(r => r.status === 'rejected');
     if (failure) throw failure.reason;
+    return paths;
+    }
+    const paths=await prepare(current,false);
     const channel = new MessageChannel();
     await new Promise((resolve, reject) => {
       const timer = setTimeout(reject, 10000);
@@ -89,8 +111,38 @@
     channel.port1.close();
     label.textContent = '正在进入云房间';
     start();
+    const state=document.documentElement.dataset;
+    let checking=false, prepared='', offered='';
+    async function check(){
+      if(checking)return;
+      checking=true;
+      state.soulChecking='1';
+      try{
+        const next=await release();
+        if(next.build===current.build){delete state.soulUpgrade;return;}
+        if(!next.version||offered===next.build)return;
+        if(prepared!==next.build){await prepare(next,true);prepared=next.build;}
+        state.soulUpgrade=next.version;
+      }catch{/* Keep playing with this document's resource map. */}
+      finally{checking=false;delete state.soulChecking;}
+    }
+    setInterval(check,30000);
+    let previous='';
+    setInterval(()=>{
+      if(previous!==state.soulRound){
+        previous=state.soulRound;
+        if(previous==='left'&&!state.soulUpgrade)void check();
+      }
+      if(document.hidden||state.soulRound!=='left'||!state.soulLobby||!state.soulUpgrade)return;
+      offered=prepared;
+      const version=state.soulUpgrade;
+      delete state.soulUpgrade;
+      state.soulRound='offered';
+      if(confirm((web?'网页游戏':'云房间')+'已准备好，是否更新到 '+version+'？\n更新后将重新加载页面，取消可继续游戏。'))location.reload();
+    },400);
   } catch (error) {
     console.warn('Cloud resources', error);
+    if(web||phone)return start();
     bar.remove();
     label.textContent = '资源准备失败，请检查网络和剩余空间';
     for (const [text, action] of [['重试', () => location.reload()], ['本次按需加载', start]]) {

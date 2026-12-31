@@ -373,18 +373,40 @@ test('H01 refuses release and pickup when the coupling is off its seat',async()=
   }
 });
 
+test('single arm stays on its saddle during a pause and the head travels during initialization',async()=>{
+  const rig=await makeRig(),body=rig.root.parent;
+  const frame={court,time:10,robot_models:require('../config/rules.json').robot_designs};
+  const show=(launcher,launcher_progress)=>{
+    const r={team:'red',model_slot:2711,alive:true,arm_mode:'stow',carried_units:0,ammo:0,launcher,launcher_progress};
+    poseHeavyFrame(rig,frame,null,r,r,1,0,0,false);
+  };
+  show('locked',1/3);
+  const parked=rig.forearm.getWorldPosition(v());
+  body.position.x+=2;
+  show('locked',1/3);
+  close(rig.forearm.getWorldPosition(v()),parked);
+  close(rig.root.position,v());
+  show('installing',2/3);
+  const mounted=rig.launcher.getWorldPosition(v());
+  body.position.x+=2;
+  show('installing',.8);
+  close(rig.launcher.getWorldPosition(v()),mounted.add(v(2,0,0)));
+  close(rig.forearm.getWorldPosition(v()),parked);
+});
+
 test('single arm slides continuously between 10 Hz workbench updates',async()=>{
   const rig=await makeRig(),rules=require('../config/rules.json');
   const frame=tick=>({court:rules.maps.rmuc2027,time:tick*.05,dt:.05,tick,robot_models:rules.robot_designs});
   const robot=tick=>({team:'red',model_slot:2711,alive:true,arm_mode:'stow',carried_units:0,ammo:0,
-    launcher:'installing',launcher_progress:Math.ceil(tick/2)/90});
+    launcher:'installing',launcher_progress:Math.ceil(tick/2)/150});
   rig.root.parent.position.set(-12.78,.04,5.325);
   rig.root.parent.rotation.y=Math.PI;
   let last;
-  for(let tick=86;tick<=95;tick++)for(let j=1;j<=3;j++){
+  for(let tick=123;tick<=130;tick++)for(let j=1;j<=3;j++){
     poseHeavyFrame(rig,frame(tick),frame(tick-1),robot(tick),robot(tick-1),j/3,0,0,false);
     const point=rig.root.getWorldPosition(v());
-    if(last)assert.ok(point.distanceTo(last)>.002&&point.distanceTo(last)<.006);
+    // The 225 mm slide now occupies 5 * .14 / .68 seconds of the head stage.
+    if(last)assert.ok(point.distanceTo(last)>.002&&point.distanceTo(last)<.007,String(point.distanceTo(last)));
     last=point;
   }
 });

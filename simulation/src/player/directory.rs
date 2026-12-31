@@ -36,7 +36,12 @@ impl Entry {
     fn refresh(&mut self) -> bool {
         let mut r = self.app.room.lock().unwrap();
         if !r.busy {
-            r.players.retain(|s| s.seen.elapsed().as_secs() < 45);
+            // Drivers switch from directory polling to the match socket until settlement.
+            r.players.retain(|s| {
+                let Some(member) = self.members.get_mut(&s.session) else { return false };
+                member.seen = member.seen.max(s.seen);
+                s.seen.elapsed().as_secs() < 45
+            });
             r.cloud.desks.retain(|_, d| d.seen.elapsed().as_secs() < 45);
             self.members.retain(|_, m| m.seen.elapsed().as_secs() < 45);
         }

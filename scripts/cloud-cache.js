@@ -1,10 +1,12 @@
 'use strict';
 // Pin each document to its own verified files, even after a worker restart.
+const base = new URL(self.registration.scope).pathname;
 const maps = new Map();
 const mapKey = id => '/__artinx_client/' + id;
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('message', event => {
-  if (!event.source || new URL(event.source.url).pathname !== '/' || !event.ports[0]) return;
+  if (!event.source || new URL(event.source.url).pathname !== base && new URL(event.source.url).pathname !== base+'index.html' || !event.ports[0]) return;
   event.waitUntil((async () => {
     const id = event.source.id;
     const paths = event.data.paths;
@@ -36,7 +38,15 @@ async function serve(event, path) {
   }
   const key = maps.get(id)[path];
   const file = key && await caches.match(key, {cacheName:'artinx-files-v1'});
-  if (!file) return fetch(event.request);
+  if (!file) {
+    const response=await fetch(event.request);
+    if(key&&response.status===200){
+      const bytes=await response.clone().arrayBuffer();
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+      if(key==='/__artinx/'+hash)await (await caches.open('artinx-files-v1')).put(key,response.clone()).catch(()=>{});
+    }
+    return response;
+  }
   const range = event.request.headers.get('range');
   if (!range) return file;
   const parts = /^bytes=(\d+)-(\d*)$/.exec(range);
@@ -52,6 +62,6 @@ async function serve(event, path) {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.clientId && event.request.method === 'GET' && url.origin === location.origin &&
-      url.pathname.startsWith('/assets/') && !url.pathname.endsWith('.html') && !url.searchParams.has('download'))
+      (base==='/' ? url.pathname.startsWith('/assets/')||url.pathname.startsWith('/phone/assets/') : url.pathname.startsWith(base)) && event.request.mode!=='navigate' && !url.pathname.endsWith('.html') && !url.searchParams.has('download'))
     event.respondWith(serve(event, url.pathname));
 });

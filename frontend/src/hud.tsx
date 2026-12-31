@@ -1,4 +1,5 @@
 import {runeWindow} from './pilotRune';
+import {launcherStage} from './pilotHud';
 import {pickupGaugeTicks} from './matchBatches';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type MutableRefObject} from 'react';
 import {useFrame} from '@react-three/fiber';
@@ -168,7 +169,8 @@ function ammoLabel(r:Robot,shown:{kind:string;value:number;total:number;at:numbe
     value=unitsOnBoard(r);
     if(value)kind='units';
     else if(r.role==='heavy'&&r.launcher==='installing'){
-      kind='install';value=Math.round((r.launcher_progress||0)*100);
+      const stage=launcherStage(r);
+      kind=stage?.text??'install';value=stage?0:Math.round((r.launcher_progress||0)*100);
     }else kind='empty';
   }else if(r.drones){
     kind='drones';value=0;
@@ -179,7 +181,7 @@ function ammoLabel(r:Robot,shown:{kind:string;value:number;total:number;at:numbe
   }
   if(kind===shown.kind&&value===shown.value&&total===shown.total)return;
   shown.kind=kind;shown.value=value;shown.total=total;shown.at=now;
-  return kind==='units'?`◆ ${value}`:kind==='install'?`装配 ${value}%`:kind==='drones'?`✈ ${value}/${total}`:kind==='ammo'?`≡ ${value}`:'';
+  return kind==='units'?`◆ ${value}`:kind==='install'?`装配 ${value}%`:kind==='drones'?`✈ ${value}/${total}`:kind==='ammo'?`≡ ${value}`:kind==='empty'?'':kind;
 }
 
 export function RobotHud({id,team,feed,focus,onSelect}:{id:string;team:TeamId;feed:MutableRefObject<RenderFeed>;focus:boolean;onSelect:(id:string)=>void}){

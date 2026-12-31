@@ -149,5 +149,7 @@ else {
     win.maximize();
     win.show();
     start();
+    if(!fs.existsSync(path.join(path.dirname(process.execPath),'ready')))
+      require('./delta.cjs').install(win,'full',()=>{quitting=true;app.quit();},url=>!hosting&&owned(url));
   }).catch(()=>fail('无法初始化游戏窗口，请检查当前账户的应用数据目录。'));
 }

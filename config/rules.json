@@ -2093,7 +2093,7 @@
       ],
       "launcher_module_voltage_v": 24,
       "launcher_capacitance_mf": 40,
-      "launcher_install_s": 9.0,
+      "launcher_install_s": 15.0,
       "muzzle_speed_mps": 15.6,
       "carried_units_max": 2,
       "referee_modules": [
@@ -2490,7 +2490,7 @@
       ],
       "launcher_module_voltage_v": 24,
       "launcher_capacitance_mf": 40,
-      "launcher_install_s": 9.0,
+      "launcher_install_s": 11.0,
       "muzzle_speed_mps": 15.6,
       "carried_units_max": 2,
       "referee_modules": [

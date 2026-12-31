@@ -1,12 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.artinx.soul" android:versionCode="53" android:versionName="1.3.2-mobile.53">
+    package="org.artinx.soul" android:versionCode="54" android:versionName="1.3.3-mobile.54">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:glEsVersion="0x00030000" android:required="true"/>
     <application android:label="ARTINX-Soul" android:icon="@drawable/soul"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:hardwareAccelerated="true"
         android:networkSecurityConfig="@xml/network_security_config" android:enableOnBackInvokedCallback="false">
+        <provider android:name=".MainActivity$UpdateProvider" android:authorities="org.artinx.soul.update"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".MainActivity" android:exported="true"
             android:screenOrientation="sensorLandscape" android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode">

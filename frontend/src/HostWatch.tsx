@@ -16,12 +16,24 @@ import {request} from './player/transport';
 import './operatorHud.css';
 import './watch.css';
 
+import {MatchStats} from './matchStats';
+import {matchEventKey} from './matchDiagnostics';
+import {usePlayerPost} from './player/PlayerPost';
+import {SoulAudio} from './media';
+import type {ServerState,MatchEvent} from './types';
+
 const noop=()=>{};
-export default function HostWatch({match,onExit,onHome,thresholds}:{onHome?:()=>void;match:string;onExit?:()=>void;thresholds?:number[]}){
+export default function HostWatch({audio,match,onExit,onHome,thresholds}:{audio?:SoulAudio;onHome?:()=>void;match:string;onExit?:()=>void;thresholds?:number[]}){
   const [mode,setMode]=useState<CameraMode>('ghost'),[focus,setFocus]=useState('');
   const [frame,setFrame]=useState<Frame>(),[online,setOnline]=useState(false),[ready,setReady]=useState(false);
   const [ended,setEnded]=useState('');
   const remote=!!onExit;
+  const [sound]=useState(()=>audio??new SoulAudio());
+  const [stats]=useState(()=>new MatchStats());
+  const events=useRef<MatchEvent[]>([]);
+  const [final,setFinal]=useState<ServerState>();
+  const post=usePlayerPost(final,false,events.current,stats,{},sound,undefined,onExit);
+  useEffect(()=>()=>{if(!audio)sound.dispose();},[sound,audio]);
   const canvas=useRef<HTMLCanvasElement|null>(null);
   const mount=useCallback((node:HTMLCanvasElement)=>{canvas.current=node;},[]);
 
@@ -49,7 +61,7 @@ export default function HostWatch({match,onExit,onHome,thresholds}:{onHome?:()=>
   },[remote]);
   const feed=useRef<RenderFeed>({frame:null,previous:null,received:0,speed:1,paused:true,events:[],generation:'initial',replay:false});
   useEffect(()=>{
-    const marks:PaceMark[]=[];
+    const marks:PaceMark[]=[],seen=new Set<string>();
     return subscribeSnapshots(remote?'/api/lan/watch':'/api/host/watch',next=>{
       if(next.match_id!==match)return;
       applySkins(next.frame,next.metadata);
@@ -58,13 +70,25 @@ export default function HostWatch({match,onExit,onHome,thresholds}:{onHome?:()=>
       feed.current.prematch=next.prematch;
       feed.current.hangarGimbal=gimbal.current;
       setFrame(next.frame);
+      if(remote){
+        const fresh=next.events.filter(event=>{
+          const key=matchEventKey(event);
+          if(seen.has(key))return false;
+          seen.add(key);return true;
+        });
+        stats.frame(next.frame);
+        stats.events(fresh);
+        if(events.current.length<40000)events.current.push(...fresh);
+        // Spectator metadata omits team cards. Use the public team labels.
+        if(!next.busy)setFinal({...next,metadata:null});
+      }
       if(!next.busy)setEnded('本局已结束');
     },setOnline,remote?{hello:{match_id:match},expired:()=>setEnded('观战席已满或比赛已结束，请返回房间查看')} : undefined);
-  },[match,remote]);
+  },[match,remote,stats]);
   const onReady=useCallback(()=>setReady(true),[]);
   const target=frame?.robots.find(r=>r.id===focus)??frame?.robots[0];
   const selected=target?.id??'';
-  const fpv=mode==='fpv'?target:undefined;
+  const fpv=!ended&&mode==='fpv'?target:undefined;
   const air=fpv?.role==='aerial';
   useEffect(()=>{
     setPortrait(undefined);
@@ -96,16 +120,17 @@ export default function HostWatch({match,onExit,onHome,thresholds}:{onHome?:()=>
     </nav>
     <div ref={viewport} className={'viewport'+(fpv?' pilot-active pilot-team-'+fpv.team+(air?' operator-air':' operator-ground')+(!fpv.alive&&!air?' pilot-dead':''):'')} id="viewport"
       style={{'--operator-scale':scale,'--instrument-scale':scale,'--hud-zoom':scale} as CSSProperties}>
-      {frame&&<CourtScene frame={frame} feed={feed} mode={mode} selected={selected} pilot={fpv?.id}
+      {frame&&<CourtScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} shot={post.camera} mode={post.phase?'orbit':mode} selected={post.phase?'':selected} pilot={fpv?.id}
         onSelect={mode==='ghost'||fpv?noop:setFocus} onCanvas={mount} onRender={noop} onReady={onReady}/>}
-      {frame&&!stage&&<WatchScore frame={frame}/>}
+      {post.overlay}
+      {frame&&!stage&&!post.phase&&<WatchScore frame={frame}/>}
       {frame&&fpv&&ready&&online&&!ended&&(air?
         <div className={'command-station is-hangar '+fpv.team}><div className="command-gimbal">
           <GimbalInstruments frame={frame} hangar={fpv} side={side} gimbal={gimbal.current}
             maxHP={frame.robot_models?.[fpv.model_slot??fpv.slot]?.drone?.impact_integrity??Math.max(0,...(fpv.drones??[]).map(d=>d.integrity))}/>
         </div></div>:
         <SpectatorCockpit frame={frame} robot={fpv} thresholds={thresholds??levels} portrait={portrait}/>)}
-      {frame&&ready&&!stage&&<WatchControls {...{canvas,frame,mode,setMode,focus,setFocus,side}} setSide={i=>{gimbal.current.side=i;setSide(i);}}/>}
+      {frame&&ready&&!stage&&!ended&&<WatchControls {...{canvas,frame,mode,setMode,focus,setFocus,side}} setSide={i=>{gimbal.current.side=i;setSide(i);}}/>}
     </div>
   </section>;
 }

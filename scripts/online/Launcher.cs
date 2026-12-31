@@ -11,7 +11,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ARTINX-Soul")]
 [assembly: AssemblyProduct("ARTINX-Soul")]
 [assembly: AssemblyDescription("ARTINX-Soul 桌面版")]
-[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.3.3.0")]
 
 static class Launcher {
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -85,6 +85,7 @@ static class Launcher {
             }
             var app = new ProcessStartInfo(Game) {UseShellExecute=false, WorkingDirectory=Destination};
             app.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+            app.EnvironmentVariables["ARTINX_ONLINE_LAUNCHER"] = Application.ExecutablePath;
             Process.Start(app);
         } catch (Exception err) {
             MessageBox.Show("无法启动游戏，请检查磁盘空间和目录权限。\n" + err.Message,

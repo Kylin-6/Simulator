@@ -50,6 +50,10 @@ const current=(p?:LinkSample)=>!p?'待测':p.stale?'超时':p.ms+' ms';
 const tone=(p?:LinkSample)=>!p?'':p.stale||p.ms>=240?'bad':p.ms>=150?'slow':'good';
 const ms=(value?:number|null)=>value==null?'—':Math.round(value)+' ms';
 
+export function PlayerPing({sample}:{sample?:LinkSample}){
+  return <span className="br-ping" aria-label={`Ping ${current(sample)}`} data-link={tone(sample)}>{current(sample)}</span>;
+}
+
 export function RoomLatency({token,links=[],offline,hidden}:{token:RefObject<string|null>;links?:Link[];offline?:boolean;hidden?:boolean}){
   const ping=usePing(token);
   if(hidden)return null;

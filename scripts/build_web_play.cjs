@@ -53,6 +53,21 @@ async function buildGame() {
   fs.copyFileSync(path.join('android/engine/target',target,'release/soul_mobile.wasm'), wasm);
   assert.ok(WebAssembly.validate(fs.readFileSync(wasm)), 'Invalid simulation module');
   fs.copyFileSync('THIRD_PARTY_NOTICES.md', path.join(out,'THIRD_PARTY_NOTICES.md'));
+  const files={};
+  const hash=bytes=>require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  for(const name of fs.readdirSync(out,{recursive:true}).sort()){
+    const file=path.join(out,name);
+    if(!fs.statSync(file).isFile())continue;
+    const data=fs.readFileSync(file);
+    files[name.split(path.sep).join('/')]=[hash(data),data.length];
+  }
+  fs.writeFileSync(path.join(out,'release.json'),JSON.stringify({
+    version:catalog.health.version,build:hash(JSON.stringify(files)),files
+  }));
+  for(const name of ['cloud-cache.js','cloud-start.js'])fs.copyFileSync('scripts/'+name,path.join(out,name));
+  assert.ok(html.includes('<script type="module"'));
+  fs.writeFileSync(path.join(out,'index.html'),html.replace('<script type="module"','<template id="game-resources"><script type="module"')
+    .replace('</head>','</template><script defer data-web src="./cloud-start.js"></script></head>'));
   const bytes = fs.readdirSync(out, {recursive:true}).reduce((sum,name) => {
     const stat = fs.statSync(path.join(out,name));
     return sum + (stat.isFile() ? stat.size : 0);

@@ -350,6 +350,7 @@ type Pose={
   sightDriven?:boolean;
   continuous?:boolean;
   tracking?:boolean;
+  armParked?:boolean;powerProgress?:number;
   angles:number[];opening:number;held:boolean;bays:number;dock:Dock|null;seat?:THREE.Quaternion;measured?:boolean;reverse?:boolean;
   install:number;powered?:boolean;preview?:boolean;aim:number;pitch:number;height:number;reach:number;ammo:number;age:number;time:number;alive:boolean;
 };
@@ -527,9 +528,10 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     const seek=!dock||!state.continuous||state.time<lastPoseTime||state.time-lastPoseTime>.15||
       install<previousInstall||(previousInstall<.25&&install>.34)||(previousInstall<.68&&install>.77);
     if(seek){
-      detached=install>.34;attached=install>.77;
+      detached=install>.34||state.powerProgress!==undefined&&install>=.32;attached=install>.77;
       seatedSince=undefined;
     }
+    if(state.armParked){detached=true;attached=false;}
     previousInstall=install;
     // Raise the VT03 while both tools are parked. The deck pivots back
     // by the same angle so the lens stays parallel to the connector.
@@ -623,10 +625,10 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
     advanceFeed(live,alive?state.ammo-Number(round.visible):0,state.age);
     const open=lerp(state.opening,.4,phase.align);
     jaws.forEach((jaw,i)=>jaw.position.y=(i?1:-1)*(.002+.058*clamp(open,0,1)));
-    let unlocked=phase.release-phase.secure;
+    let unlocked=state.armParked?1:phase.release-phase.secure;
     qc.updateWorldMatrix(true,false);
     qcMatrix.copy(root.matrixWorld).invert().multiply(qc.matrixWorld).decompose(connectorPosition,connectorRotation,scale);
-    forearm.visible=!!dock||phase.release<1;
+    forearm.visible=!!dock||(!state.armParked&&phase.release<1);
     launcher.visible=!!dock||phase.approach===1;
     forearm.position.copy(connectorPosition);forearm.quaternion.copy(connectorRotation);
     launcher.position.copy(connectorPosition);launcher.quaternion.copy(connectorRotation);
@@ -675,7 +677,7 @@ export function bindHeavyConcept(asset:THREE.Object3D,unit:THREE.Object3D,batchS
       if(state.measured)item.quaternion.multiply(AT_STATION);
     });
     round.position.x=HEAVY_BREECH-(fired?.048*(1-heavyFeedTravel(state.age)):0);
-    power(install,state.time,alive&&state.powered!==false,state.preview);
+    power(state.powerProgress??install,state.time,alive&&state.powered!==false,state.preview);
   }
   const suspension=bindHeavySuspension(get,wheels);
   return {root,mount,yaw,shoulder,forearm,launcher,tool,held,cargo,wheels,jaws,pose,suspension};
@@ -1049,9 +1051,15 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   const contact=coreContact(rig.root,frame,previous,r,old,t,seats);
   if(contact)Object.assign(state,contact,{reverse:false});
   // The hardware still allows a later arm order after fitting. Give that operation the
-  // tool, then restore the launcher. A cancelled installation returns immediately to idle.
+  // tool, then restore the launcher. Older recordings use the original 9 s timeline.
   const progress=fitting(r,frame);
-  const install=(work||state.held||contact)&&fitted(r)?0:progress>0?lerp(fitting(old,previous??frame),progress,t):0;
+  const staged=model?.launcher_install_s===15;
+  const paused=staged&&!fitted(r)&&r.launcher!=='installing'&&(r.launcher_progress??0)>=1/3;
+  const prior=staged&&old.launcher!=='installing'&&!fitted(old)?old.launcher_progress??0:fitting(old,previous??frame);
+  const timeline=(work||state.held||contact)&&fitted(r)?0:progress>0?lerp(prior,progress,t):0;
+  // Finish the physical exchange at 10 s. The detector and wheels then run independently.
+  const install=!staged?timeline:timeline<1/3?.32*timeline*3:Math.min(1,.32+.68*(timeline*3-1));
+  const powerProgress=staged?clamp(.77+.23*(timeline*3-2),0,1):undefined;
   // After the lift the third unit stays in the jaws. Keeping CARRY's fixed
   // 28 degree yaw here would make a chassis following the VT03 turn forever.
   const transfer=handoffs.get(rig);
@@ -1082,7 +1090,7 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
     const wrist=carried?CARRY[4]:HOME[1]+HOME[2]+HOME[4];
     state.angles=[aim,shoulder,pitch-shoulder,HOME[3],wrist,state.reverse?PI:HOME[5]];
   }
-  rig.pose({...state,lobLift,sightDriven:freeSight||install===1&&r.alive,continuous:!!previous&&frame.time>previous.time,tracking:!!contact||pickup?.stage==='gripping'||install>0,dock:localDock(frame,r,rig.root),install,aim,pitch,
+  rig.pose({...state,lobLift,armParked:paused,powerProgress,sightDriven:freeSight||install===1&&r.alive,continuous:!!previous&&frame.time>previous.time,tracking:!!contact||pickup?.stage==='gripping'||install>0,dock:localDock(frame,r,rig.root),install,aim,pitch,
     height:r.muzzle_height_m??model?.muzzle_z_m??.64,reach:r.muzzle_reach_m??.3,
     ammo:r.ammo,age:time-(r.last_shot_time??-Infinity),time,alive:r.alive,powered:r.powered});
   const elapsed=clamp(time-(rig.root.userData.wheelTime??time),0,.2);

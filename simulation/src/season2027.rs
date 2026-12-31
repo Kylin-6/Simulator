@@ -227,6 +227,16 @@ pub struct PositionState {
     pub active: Vec<String>,
 }
 
+impl Robot {
+    pub(super) fn initializing_launcher(&self) -> bool {
+        self.launcher == "installing" && match self.design_slot() {
+            2711 => self.launcher_progress >= 2.0 / 3.0,
+            2712 => self.launcher_progress >= 6.0 / 11.0,
+            _ => false,
+        }
+    }
+}
+
 impl Engine {
     // RMUC 2027 construction manual V1.1.0 §3.6.1. Positions in metres,
     // axes +X forward, +Y right, +Z upward. Last column is roll in radians.
@@ -1123,11 +1133,10 @@ impl Engine {
         if r.role == "sentry" {
             self.posture_rpc(i, rpc);
         }
-        if r.role == "heavy" && rpc.get("install_launcher").and_then(Value::as_bool) == Some(true) {
+        if r.role == "heavy" && (r.initializing_launcher() || rpc["install_launcher"] == true) {
             self.install_launcher(i);
         } else if r.role == "heavy" && self.robots[i].launcher == "installing" {
-            self.robots[i].launcher = self.launcher_idle_state(i);
-            self.robots[i].launcher_progress = 0.0;
+            self.pause_launcher_install(i);
         }
         self.request_pickup(i, rpc);
         self.assembly_rpc_2027(i, rpc);
@@ -1207,6 +1216,18 @@ impl Engine {
             })
             .unwrap_or(true)
     }
+    pub(super) fn pause_launcher_install(&mut self, i: usize) {
+        const ARM_RELEASED: f64 = 1.0 / 3.0;
+        if self.robots[i].initializing_launcher() { return; }
+        let idle = if self.is_rmul() { "unlocked".into() } else { self.launcher_idle_state(i) };
+        let r = &mut self.robots[i];
+        r.launcher = idle;
+        r.launcher_progress = if r.design_slot() == 2711 && r.launcher_progress >= ARM_RELEASED {
+            ARM_RELEASED
+        } else {
+            0.0
+        };
+    }
     pub(super) fn install_launcher(&mut self, i: usize) {
         let r = self.robots[i].clone();
         // Bolting the module on is allowed at any point in the match; whether it may *shoot* is what
@@ -1214,10 +1235,9 @@ impl Engine {
         if !r.alive || r.weak || !["locked", "unlocked", "installing"].contains(&r.launcher.as_str()) {
             return;
         }
-        if !self.workbench_docked(i) {
+        if !r.initializing_launcher() && !self.workbench_docked(i) {
             if r.launcher == "installing" {
-                self.robots[i].launcher = self.launcher_idle_state(i);
-                self.robots[i].launcher_progress = 0.0;
+                self.pause_launcher_install(i);
             }
             return;
         }
@@ -1232,6 +1252,17 @@ impl Engine {
         actor.launcher = "installing".into();
         let sample = if actor.rmul.is_some() { DT } else { 0.1 };
         actor.launcher_progress = (actor.launcher_progress + sample / duration).min(1.0);
+        // Snap the last sample of each installation stage to its exact boundary.
+        if actor.design_slot() == 2711 {
+            for boundary in [1.0 / 3.0, 2.0 / 3.0] {
+                if (actor.launcher_progress - boundary).abs() < 1e-9 {
+                    actor.launcher_progress = boundary;
+                }
+            }
+        }
+        if actor.design_slot() == 2712 && (actor.launcher_progress - 6.0 / 11.0).abs() < 1e-9 {
+            actor.launcher_progress = 6.0 / 11.0;
+        }
         if actor.launcher_progress >= 1.0 - 1e-9 {
             actor.launcher = "fitted".into();
             actor.launcher_progress = 1.0;
@@ -3092,8 +3123,7 @@ impl Engine {
                 self.robots[i].assembly_clear_until = None;
             }
             if self.robots[i].launcher == "installing" && !self.workbench_docked(i) {
-                self.robots[i].launcher = self.launcher_idle_state(i);
-                self.robots[i].launcher_progress = 0.0;
+                self.pause_launcher_install(i);
             }
         }
     }

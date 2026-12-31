@@ -178,6 +178,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
       network:connection.network?.read()});
     connection.watch(next=>{
       if(lan&&rigs?.size)for(const key of rigs.keys())roomKeys[key]=next.rig_keys?.[key]??0;
+      if(lan&&!next.frame.player_seats)next.frame.player_seats=config.players?.map(p=>[p.team,p.slot]);
       openingField(next.frame);
       applySkins(next.frame,next.metadata);
       applyPlayerModels(next.frame);
@@ -429,7 +430,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
     </>}
     {config.test_drive&&!finished&&<button className="rig-return" disabled={ending} onClick={stop}>结束试驾 · 返回车库</button>}
     {finished&&frame&&!post.phase&&<DriveRecap frame={frame} robot={robot} config={config} error={live?.error} result={result}>
-      {config.test_drive?<button className="bay-action" onClick={onHome}>返回车库</button>:lan?<><button disabled={live?.busy} onClick={mainMenu}>回到主页</button><button className="bay-action" disabled={live?.busy} onClick={onHome}>{live?.busy?'正在保存回放':'返回联机大厅'}<ArrowRight size={16}/></button></>:<>
+      {config.test_drive?<button className="bay-action" onClick={onHome}>返回车库</button>:lan?<><button disabled={live?.busy} onClick={mainMenu}>回到主页</button><button className="bay-action" disabled={live?.busy} onClick={onHome}>{live?.busy?'正在保存回放':'返回房间'}<ArrowRight size={16}/></button></>:<>
       {series?<SeriesRecap config={config} series={series} frame={frame}
         disabled={!!live?.busy||pending} launch={onNext}/>:<button className="bay-action" disabled={live?.busy||pending} onClick={onRetry}>{pending?'正在部署':live?.busy?'正在保存回放':'再来一局'}<RotateCw size={20}/></button>}
       <section><button disabled={live?.busy||pending} onClick={onEdit}>{tr('调整阵容','調整陣容','Edit lineup','編成変更')}</button><button disabled={pending} onClick={onHome}>返回首页 <ArrowRight size={16}/></button></section></>}

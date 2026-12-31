@@ -2,7 +2,7 @@ import {keyLabel,tr} from './player/options';
 import {memo} from 'react';
 import {touch} from './mobile/device';
 import {cargoLabel,is42,isLeague,type Frame,type MatchEvent,type Robot,type TeamId} from './types';
-import {balanceInfantry,lowersChassis,directFold,inBalanceStance,postureWindow} from './pilotHud';
+import {balanceInfantry,lowersChassis,directFold,inBalanceStance,postureWindow,launcherStage} from './pilotHud';
 import {runeAvailability,runeOperator} from './pilotRune';
 import {clock} from './media';
 
@@ -116,6 +116,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
   const lift=folded?'云台已沉降':(r.transform_progress??0)>1e-8?'云台升降':'云台已升起';
   const suspension=folded?'低姿过洞':(r.transform_progress??0)>1e-8?'悬挂调整':'悬挂收紧';
   const launcher=r.launcher==='installed'||r.launcher==='fitted';
+  const stage=launcherStage(r);
   return <>
     {r.hp<r.max_hp*.25&&<div className="operator-critical" aria-hidden/>}
     {rune&&rune.status==='idle'&&<div className="operator-rune">{runeHint||<><kbd>{keyLabel('KeyF')}</kbd>{large?tr('长按开启大能量机关','長按啟動大能量機關','Hold for large rune','長押しで大ルーン起動'):tr('长按开启小能量机关','長按啟動小能量機關','Hold for small rune','長押しで小ルーン起動')} ({available})</>}</div>}
@@ -123,9 +124,9 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
     {fold&&<div className="operator-task fold"><span>{low?(r.model_slot===2735?stance:r.model_slot===2776?lift:suspension):'云台'+(folded?'已折叠':(r.transform_progress??0)>1e-8?'折叠量':'已展开')}</span>
       <meter aria-label={r.model_slot===2776?'云台沉降进度':low?'降姿进度':'云台折叠量'} min={0} max={1} value={r.transform_progress??0}/><b>{Math.round(100*(r.transform_progress??0))}%</b></div>}
     {heavy&&league&&<div className="operator-task heavy"><span>42 mm</span>
-      <b>{r.launcher==='installed'?'已定装':r.launcher==='fitted'?'等待首发':r.launcher==='installing'?'安装中':'等待安装'}</b></div>}
+      <b>{r.launcher==='installed'?'已定装':r.launcher==='fitted'?'等待首发':stage?.text??(r.launcher==='installing'?'安装中':'等待安装')}</b></div>}
     {heavy&&!league&&<div className="operator-task heavy"><span>能量单元</span>
-      <b>{units} / {r.dual_cargo?4:3}</b><i/>{r.dual_cargo?cargoLabel(r):r.arm_count===2?'双臂':'单臂'}<i/>{assembly?'科技核心装配中':launcher?'42 mm 已装配':r.launcher==='installing'?'发射机构装配中':'42 mm 待装配'}</div>}
+      <b>{units} / {r.dual_cargo?4:3}</b><i/>{r.dual_cargo?cargoLabel(r):r.arm_count===2?'双臂':'单臂'}<i/>{assembly?'科技核心装配中':launcher?'42 mm 已装配':stage?.text??(r.launcher==='installing'?'发射机构装配中':'42 mm 待装配')}</div>}
     {sentry&&!choosingPosture&&<div className="operator-task stance">
       {(['attack','defense','move'] as const).map((name,i)=>{
         const budget=postureWindow(r,name,frame.time);
@@ -143,7 +144,7 @@ export function RoleInstruments({robot:r,frame,legs,climb,spinning,boost,climbin
       {fold&&action(keyLabel('KeyE'),r.model_slot===2776?(folded?'升起云台':'降下云台'):low?(folded?'恢复常态':'降姿过洞'):(folded?'展开云台':'折叠云台'),folded)}
       {heavy&&league&&launcher&&action('I','工作台拆除')}
       {heavy&&!league&&action('I',assembly?'操作核心':'取矿 / 装配',!!r.unit_pickup||assembly)}
-      {heavy&&!launcher&&action('J','长按安装',r.launcher==='installing')}
+      {heavy&&!launcher&&!stage?.automatic&&action('J',stage&&r.launcher!=='installing'?'长按装头':'长按安装',r.launcher==='installing')}
       {heavy&&launcher&&action('R','吊射瞄具')}
       {r.dual_launcher&&launcher&&action(keyLabel('KeyE'),standing?'收起':'起身',standing)}
       {sentry&&!touch&&action('按住 Y','姿态轮盘',!!r.posture_enhanced)}

@@ -71,6 +71,14 @@ export function Launcher(){
   const [session,setSession]=useState<Session>(),[error,setError]=useState(''),[pending,setPending]=useState(false);
   const [reload,setReload]=useState(0),[showIndex,setShowIndex]=useState(0),[dialog,setDialog]=useState<MenuKind|'competition'|'guide'|undefined>(
     ()=>arrival&&needsGuide()?'guide':undefined);
+  useLayoutEffect(()=>{
+    const root=playerWindow().document.documentElement;
+    if(session)root.dataset.soulRound='playing';
+    else if(root.dataset.soulRound==='playing')root.dataset.soulRound='left';
+    if(!session&&!pending&&route==='home'&&!arrival&&!dialog&&!!catalog&&!lan&&!inspect&&!editing&&!preview)
+      root.dataset.soulLobby='1';
+    return()=>{delete root.dataset.soulLobby;};
+  },[session,pending,route,arrival,dialog,catalog,lan,inspect,editing,preview]);
   const startButton=useRef<HTMLButtonElement>(null);
   const galleryButton=useRef<HTMLButtonElement>(null);
   const wasInspecting=useRef(false);
@@ -291,7 +299,7 @@ export function Launcher(){
   }} choose={chooseMode}/>:dialog&&<MenuDialog onHome={()=>{setDialog(undefined);if(lobbyHome.current)lobbyHome.current();else void mainMenu();}} league={activeLeague} kind={dialog} model={wide?model:catalog.models[pilot.lineup[pilot.seat]]} close={()=>setDialog(undefined)}
     sound={sound} onSound={toggleSound} effects={effects} setEffects={setEffects} hud={hud} setHud={setHud} onMusic={adjustMusic} onLanguage={setLanguage}/>;
   if(lan)return <Suspense fallback={<Loading message="正在连接房间"/>}>
-    <LanLobby mainMenu={mainMenu} lobbyHome={lobbyHome} crew={crew} applyCrew={applyCrew} cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} settings={settingsButton} onHome={home} onHistory={()=>navigate('history')}
+    <LanLobby audio={audio} mainMenu={mainMenu} lobbyHome={lobbyHome} crew={crew} applyCrew={applyCrew} cloud={cloud} catalog={catalog} sound={sound} onSound={toggleSound} settings={settingsButton} onHome={home} onHistory={()=>navigate('history')}
       play={next=>{setDialog(undefined);if(sound)void audio.enable().catch(e=>setError(e.message));setSession(next);}}/>
     {menu}
   </Suspense>;

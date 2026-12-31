@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const https = require('node:https');
-const version = '1.3.2';
+const version = '1.3.3';
 const publicKey = fs.readFileSync(path.join(__dirname,'public.pem'));
 const product = 'ARTINX-Soul Online';
 const releases = 'https://github.com/SnowStain/Simulator/releases/latest';
@@ -40,7 +40,7 @@ function redirect(from, location) {
   return to;
 }
 
-async function latestVersion(get=https.get) {
+async function latestVersion(get=https.get,details=false) {
   const signal = AbortSignal.timeout(10000);
   let url = new URL(manifest);
   for (let hop=0;hop<=2;hop++) {
@@ -61,7 +61,12 @@ async function latestVersion(get=https.get) {
         if (size>maxBytes) throw Error('版本信息过长');
         parts.push(part);
       }
-      return verify(JSON.parse(Buffer.concat(parts).toString('utf8')));
+      const info=JSON.parse(Buffer.concat(parts).toString('utf8'));
+      const latest=verify(info);
+      if(!details)return latest;
+      if(info.delta&&!crypto.verify(null,Buffer.from(JSON.stringify([product,latest,info.delta])),publicKey,Buffer.from(info.deltaSignature,'base64')))
+        throw Error('增量清单签名不正确');
+      return info;
     } finally {
       response.destroy();
     }
@@ -69,7 +74,7 @@ async function latestVersion(get=https.get) {
   throw Error('版本地址有误');
 }
 
-function install(origin, getWindow, {dialog,shell}=require('electron'), read=latestVersion) {
+function install(origin, getWindow, {dialog,shell}=require('electron'), read=latestVersion,automatic=true) {
   let busy=false, checked=false;
   const say=message=>dialog.showMessageBox(getWindow(),{message,buttons:['知道了']});
   async function check(manual=false) {
@@ -95,7 +100,7 @@ function install(origin, getWindow, {dialog,shell}=require('electron'), read=lat
     } finally { busy=false; }
   }
   getWindow().webContents.on('did-finish-load',()=>{
-    if (!checked && getWindow().webContents.getURL()===origin+'/') void check();
+    if (automatic && !checked && getWindow().webContents.getURL()===origin+'/') void check();
   });
   return {label:'检查桌面更新 · '+version,click:()=>check(true)};
 }

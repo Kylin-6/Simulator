@@ -114,6 +114,55 @@ assert.equal((await fetch(panel+'state')).status,200);
 const st=await(await post(bridge+'lan/state',{player_id:join.player_id})).json();assert(st.match);
 const ws=new WebSocket(bridge.replace('http:','ws:')+'drive/ws');
 ws.onopen=()=>ws.send(JSON.stringify({player_id:join.player_id,match_id:st.match.match_id,compact:true,flow:true}));
-await new Promise((resolve,reject)=>{const t=setTimeout(()=>reject(Error('no snapshot')),5000);ws.onmessage=e=>{if(JSON.parse(e.data).type==='snapshot'){clearTimeout(t);resolve()}}});ws.close();assert.equal((await web('/api/room/logout',{cookie,body:{}})).status,200);assert.equal((await web('/api/health',{cookie})).status,401);console.log('mTLS, invitation, panel, lobby and WebSocket OK');
+let last,sequence=0;
+ws.onmessage=e=>{
+ const message=JSON.parse(e.data);
+ if(message.type!=='snapshot')return;
+ last=message.state;
+ if(last.busy)ws.send(JSON.stringify({seen:last.revision}));
+};
+async function waitFor(predicate,ms=8000){
+ const end=Date.now()+ms;
+ while(!last||!predicate(last)){
+   if(Date.now()>end)throw Error('snapshot timeout '+last?.frame?.status);
+   await new Promise(resolve=>setTimeout(resolve,50));
+ }
+}
+await waitFor(()=>true);
+assert.deepEqual(last.frame.player_seats,[['blue',7,null]]);
+if(process.argv.includes('--settlement')){
+ const match_id=st.match.match_id,player_id=join.player_id;
+ const control=async command=>assert.equal((await post(bridge+'drive/control',{command,player_id,match_id,sequence:++sequence})).status,200);
+ await control('ready');await control('skip_prematch');
+ await waitFor(s=>s.prematch?.lineup===false);
+ await control('confirm_profile');
+ await waitFor(s=>!s.prematch&&s.frame.tick>0,12000);
+ // The driver's socket stays active longer than the directory polling timeout.
+ for(let i=0;i<5;i++){
+   await new Promise(resolve=>setTimeout(resolve,9000));
+   assert.equal(JSON.parse((await state(cookie)).value).channel.id,room.id);
+ }
+ const {creation}=JSON.parse((await state(cookie)).value);
+ assert.equal((await web('/api/lan/ruling',{cookie,body:{grant:creation.grant,sequence:1,match_id,command:{kind:'forfeit',team:'blue'}}})).status,200);
+ await waitFor(s=>!s.busy);
+ assert.equal(last.frame.status,'finished');
+ assert.equal(last.frame.winner,'red');
+ const deskAfter=JSON.parse((await state(cookie)).value);
+ assert.equal(deskAfter.channel.id,room.id);
+ assert.equal(deskAfter.channel.code,room.code);
+ assert.equal(deskAfter.creation.role,'referee');
+ assert(deskAfter.creation.owner);
+ const after=await (await post(bridge+'lan/state',{player_id})).json();
+ assert.equal(after.channel.id,room.id);
+ assert.equal(after.you.name,'test');
+ assert.equal(after.players[0].ready,false);
+ assert.equal((await post(bridge+'lan/ready',{player_id,ready:true})).status,200);
+ assert.equal((await web('/api/lan/desk',{cookie,body:{role:'start',room_number:1,create:false}})).status,200);
+ const again=await (await post(bridge+'lan/state',{player_id})).json();
+ assert.notEqual(again.match.match_id,match_id);
+ console.log('Cloud settlement, retained invitation, host desk, driver and rematch OK');
+}
+ws.close();
+assert.equal((await web('/api/room/logout',{cookie,body:{}})).status,200);assert.equal((await web('/api/health',{cookie})).status,401);console.log('mTLS, invitation, panel, lobby and WebSocket OK');
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>kids.forEach(c=>c.kill()));

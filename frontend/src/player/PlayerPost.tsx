@@ -18,7 +18,7 @@ type Phase='victory'|'results'|'highlight'|'mvp'|null;
 // PlayerMatch is keyed by the room id. Keep the final score, MVP and cut list
 // independent of the replay feed: seeking a clip must never re-count a hit.
 export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:MatchEvent[],stats:MatchStats,
-                              images:Record<string,string>,audio:SoulAudio,explanation?:string){
+                              images:Record<string,string>,audio:SoulAudio,explanation?:string,returnRoom?:()=>void){
   const [step,setStep]=useState<Phase>('victory');
   useEffect(preloadVerdicts,[]);
   const phase=completedMatch(live,ending)?step:null;
@@ -35,7 +35,8 @@ export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:M
   const strip=useRef<HTMLDivElement>(null);
   const replay=useRef<RenderFeed>({frame:null,previous:null,events:[],received:0,speed:1,paused:true,generation:'',replay:true});
   const viewed=useRef(false);
-  const close=useCallback(()=>setStep(null),[]);
+  const close=useCallback(()=>{setStep(null);returnRoom?.();},[returnRoom]);
+  const closeLabel=returnRoom?'返回房间':'返回个人结算';
   const highlights=useCallback(()=>{viewed.current=true;setStep('highlight');},[]);
   const next=useCallback(()=>{setShot(undefined);audio.drones(null);setStep(match?.winner?'mvp':null);},[match,audio]);
   useEffect(()=>{
@@ -118,9 +119,9 @@ export function usePlayerPost(live:ServerState|undefined,ending:boolean,events:M
   const all={...images,...showcase};
   const overlay=phase==='victory'?<Victory onNext={()=>setStep('results')} frame={frame} metadata={metadata} image={winner&&frame.winner?all[winner.robot.id]:undefined}/>:phase==='results'?
     <Results frame={frame} metadata={metadata} stats={stats} images={all} auto={!viewed.current} explanation={explanation}
-      onNext={highlights} onClose={close} closeLabel="返回个人结算"/>:phase==='mvp'&&winner?
+      onNext={highlights} onClose={close} closeLabel={closeLabel}/>:phase==='mvp'&&winner?
     <MvpCard mvp={winner} metadata={metadata} image={showcase[winner.robot.id]} onBack={()=>setStep('results')}
-      onClose={close} closeLabel="返回个人结算"/>:shot?
+      onClose={close} closeLabel={closeLabel}/>:shot?
     <HighlightHud key={shot.index} clips={clips} index={shot.index} frame={shot.frame} strip={strip} onDone={next}/>:
     windows===null&&clips.length?<Highlights clips={clips} frame={frame} metadata={metadata} images={all} onDone={next}/>:
     <div className="hl-notice"><span className="hl-badge">HIGHLIGHT</span>

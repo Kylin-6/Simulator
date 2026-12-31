@@ -57,5 +57,5 @@ if (process.argv.includes('--rust')) {
   }
   const build=sha.digest('hex');
   fs.writeFileSync(path.join(root,'build.txt'),build+'\n');
-  fs.writeFileSync(path.join(root,'release.json'),JSON.stringify({build,files:entries})+'\n');
+  fs.writeFileSync(path.join(root,'release.json'),JSON.stringify({build,version:require('../package.json').version,files:entries})+'\n');
 }

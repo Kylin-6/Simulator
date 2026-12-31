@@ -26,10 +26,10 @@ def put(name,data,mode=0o100644):
     info.external_attr=mode<<16
     z.writestr(info,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=1)
 def resources(prefix):
-    put(prefix+'app/package.json',json.dumps(dict(name='artinx-online',productName='ARTINX-Soul Online',version='1.3.2',main='main.cjs')))
+    put(prefix+'app/package.json',json.dumps(dict(name='artinx-online',productName='ARTINX-Soul Online',version='1.3.3',main='main.cjs')))
     put(prefix+'app/icon.png',icon)
     put(prefix+'app/THIRD_PARTY_NOTICES.md',(root/'THIRD_PARTY_NOTICES.md').read_bytes())
-    for name in ['main.cjs','preload.cjs','update.cjs','public.pem']:
+    for name in ['main.cjs','preload.cjs','update.cjs','public.pem','delta.cjs']:
         put(prefix+'app/'+name,(src/name).read_bytes())
     put(prefix+'app/room.json',room.read_bytes())
 def fat(x,a):
@@ -47,6 +47,9 @@ if sys.argv[4]=='win':
         for i in e.infolist():
             if not i.is_dir() and i.filename!='resources/default_app.asar':
                 put('ARTINX-Soul.exe' if i.filename=='electron.exe' else i.filename,e.read(i))
+        compiler=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+        subprocess.run([str(compiler),'/nologo','/target:winexe','/codepage:65001','/out:Apply.exe',str(src/'Apply.cs')],cwd=out,check=True)
+        put('resources/app/Apply.exe',(out/'Apply.exe').read_bytes())
         resources('resources/')
     h=hashlib.sha256(archive.read_bytes()).hexdigest()
     (out/'Payload.cs').write_text('static class Payload {public const string Hash="'+h+'";}')
@@ -68,7 +71,7 @@ else:
             if name=='Info.plist':
                 p=plistlib.loads(b)
                 p.pop('ElectronAsarIntegrity',None)
-                p.update(CFBundleName='ARTINX-Soul Online',CFBundleDisplayName='ARTINX-Soul Online',CFBundleIdentifier='org.artinx.soul.online',CFBundleShortVersionString='1.3.2',CFBundleVersion='21',NSLocalNetworkUsageDescription='发现和加入本地 ARTINX-Soul 房间或主持对局。')
+                p.update(CFBundleName='ARTINX-Soul Online',CFBundleDisplayName='ARTINX-Soul Online',CFBundleIdentifier='org.artinx.soul.online',CFBundleShortVersionString='1.3.3',CFBundleVersion='22',NSLocalNetworkUsageDescription='发现和加入本地 ARTINX-Soul 房间或主持对局。')
                 b=plistlib.dumps(p)
             if name=='Resources/electron.icns':
                 Image.open(BytesIO(png(1024))).save(out/'app.icns')

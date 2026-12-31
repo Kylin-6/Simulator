@@ -193,8 +193,24 @@ export function fortressHint(frame:Frame,robot:Robot){
   return outpost&&outpost.controller!==team?'对方堡垒 · 须先控制对方前哨阵地':'已进入对方堡垒 · 等待裁判确认';
 }
 
+export function launcherStage(r:Robot){
+  const model=r.model_slot??r.slot;
+  if((model!==2711&&model!==2712)||r.launcher==='installed'||r.launcher==='fitted')return;
+  const p=r.launcher_progress??0;
+  if(model===2712&&r.launcher!=='installing')return;
+  const progress=model===2711?p*3:p<6/11?1+p*11/6:2+(p*11-6)/5;
+  if(r.launcher!=='installing'&&progress<1)return;
+  const stage=Math.min(2,Math.floor(progress));
+  const label=['拆臂','装头','初始化'][stage];
+  const percent=Math.min(99,Math.floor((progress-stage)*100+1e-7));
+  const text=r.launcher==='installing'?label+' '+percent+'%':'拆臂完成';
+  return {text,automatic:stage===2,hint:text+(stage===2?' · 可松开 J':stage===1?' · 按住 J 装头':' · 按住 J 拆臂')};
+}
+
 export function supplyHint(frame:Frame,robot:Robot){
   if(!robot.alive)return '';
+  const stage=launcherStage(robot);
+  if(stage&&(robot.launcher==='installing'||robot.last_raw_zones?.includes(robot.team+'_workbench')))return stage.hint;
   if(isLeague(frame)){
     if(robot.weak)return '虚弱 · 回到己方补给区后方可开火、占领';
     if(robot.role==='sentry')return '';

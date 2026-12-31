@@ -468,13 +468,37 @@ fn modules_locks_losses_cannot_be_sent_by_players() {
 }
 
 #[test]
+fn dual_launcher_six_seconds_then_five_automatic() {
+    let (mut m, _) = target_range(2712, 1);
+    let i = robot(&m, "red", 1);
+    let mut actions = vec![Action::default(); m.robots.len()];
+    actions[i].rpc = json!({"install_launcher":true});
+    for t in 0..11 * SECOND {
+        if t == 6 * SECOND {
+            assert!(m.robots[i].initializing_launcher());
+            actions[i].rpc = json!({});
+            m.robots[i].vx = 2.;
+        }
+        assert_ne!(m.robots[i].launcher, "fitted");
+        m.tick = t;
+        m.before_step_rmul(&mut actions);
+    }
+    assert_eq!(m.robots[i].launcher, "fitted");
+}
+
+#[test]
 fn installed_launcher_counts_the_confirmation_shot_and_can_be_removed() {
     let mut m = game();
     let i = robot(&m, "red", 1);
     assert!(m.robots[i].invulnerable);
     let mut actions = vec![Action::default(); m.robots.len()];
     actions[i].rpc = json!({"install_launcher":true});
-    for t in 0..9 * SECOND {
+    for t in 0..15 * SECOND {
+        if t == 5 * SECOND { assert_eq!(m.robots[i].launcher_progress, 1.0 / 3.0); }
+        if t == 10 * SECOND {
+            assert!(m.robots[i].initializing_launcher());
+            actions[i].rpc = json!({});
+        }
         assert_ne!(m.robots[i].launcher, "fitted");
         m.tick = t;
         m.before_step_rmul(&mut actions);

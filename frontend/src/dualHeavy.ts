@@ -416,7 +416,9 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     sampleTime=lerp(previous?.time??f.time,f.time,clamp(phase,0,1));
     continuousSample=!!previous;
     const bench=benchPose(f,r.team);
-    const seconds=6*lerp(install(old),install(r),clamp(phase,0,1));
+    const staged=f.robot_models?.['2712']?.launcher_install_s===11;
+    const elapsed=lerp(install(old),install(r),clamp(phase,0,1))*(staged?11:6);
+    const seconds=Math.min(6,elapsed);
     const swapping=r.launcher==='installing';
     const align=swapping&&bench?ease(seconds,0,.95)-ease(seconds,5.14,6):0;
     if(bench){
@@ -433,7 +435,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       // Keep the rear VT03 on the two grips during the automatic exchange.
       mastYaw.rotation.y=lerp(yaw,0,align);
       mastPitch.rotation.z=lerp(pitch,Math.atan2(pickup.y-mastYaw.position.y,pickup.x-mastYaw.position.x),align);
-      draw(f,previous,r,old,phase,seconds,align,!!bench,seats);
+      draw(f,previous,r,old,phase,seconds,align,!!bench,seats,staged?clamp((elapsed-6)/5,0,1):undefined);
       cradle.visible=!!bench;
       if(bench){
         park(cradle,bench);
@@ -442,7 +444,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
     }
     finally{continuousSample=false;}
   }
-  function draw(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,seconds:number,align:number,hasBench:boolean,seats?:Seats){
+  function draw(f:Frame,previous:Frame|null,r:Robot,old:Robot,phase:number,seconds:number,align:number,hasBench:boolean,seats?:Seats,initialization?:number){
     const t=clamp(phase,0,1),core=f.assemblies?.[r.team],pick=r.unit_pickup;
     const active=!!(r.alive&&core&&r.last_raw_zones?.includes(r.team+'_assembly')&&
       ['unloading','moving','inserting','buffered'].includes(core.stage));
@@ -467,7 +469,7 @@ export function bindDualHeavy(root:T.Object3D,studio=false){
       Number.isFinite(elapsedPickup)?ease(elapsedPickup,0,.8):0):deployed;
     const progress=fitted?1:installing?seconds/6:0;
     latch(progress*6);
-    power(progress,time,r.alive&&r.powered!==false);
+    power(initialization===undefined||!installing?progress:.77+.23*initialization,time,r.alive&&r.powered!==false);
     light(f.time,r.alive,progress);
     module.visible=fitted;
     module.position.set(dock,0,0);module.quaternion.identity();

@@ -6,7 +6,14 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Bundle;
-import android.provider.DocumentsContract;
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.os.ParcelFileDescriptor;
+import java.io.RandomAccessFile;
+import java.util.HashMap;
+import java.util.zip.GZIPInputStream;
+import org.json.JSONArray;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.*;
@@ -29,13 +36,14 @@ public final class MainActivity extends Activity {
     private static final String HOME = "https://appassets.androidplatform.net/";
     private static final String CLOUD = "https://111.170.46.186:62719/";
     private static final String RELEASES = "https://github.com/SnowStain/Simulator/releases/";
-    private static final int SAVE_APK = 1;
+    private static final Uri UPDATE = Uri.parse("content://org.artinx.soul.update/game.apk");
+    private boolean waitingPermission;
     private boolean checking, checked, resumed, probing;
     private String offer, updateDigest;
     private long updateSize;
     private int updateCode;
     private final AtomicBoolean cancelled = new AtomicBoolean();
-    private AlertDialog progress;
+
     private WebView web;
     private volatile String room;
 
@@ -136,6 +144,9 @@ public final class MainActivity extends Activity {
     }
 
     private static HttpsURLConnection releaseAsset(String file, int readTimeout) throws IOException {
+        return releaseAsset(file, readTimeout, 0, 0);
+    }
+    private static HttpsURLConnection releaseAsset(String file, int readTimeout, long start, long size) throws IOException {
         URL url = new URL(RELEASES + "latest/download/" + file);
         for (int hop = 0; hop <= 2; hop++) {
             HttpsURLConnection request = (HttpsURLConnection) url.openConnection();
@@ -144,10 +155,16 @@ public final class MainActivity extends Activity {
             request.setReadTimeout(readTimeout);
             request.setUseCaches(false);
             request.setRequestProperty("User-Agent", "ARTINX-Soul");
+            String range = start + "-" + (start + size - 1);
+            if (size > 0) {
+                request.setRequestProperty("Range", "bytes=" + range);
+                request.setRequestProperty("Accept-Encoding", "identity");
+            }
             boolean success = false;
             try {
                 int status = request.getResponseCode();
-                if (status == 200) {
+                if (size == 0 ? status == 200 : status == 206 &&
+                        String.valueOf(request.getHeaderField("Content-Range")).startsWith("bytes " + range + "/")) {
                     success = true;
                     return request;
                 }
@@ -189,7 +206,7 @@ public final class MainActivity extends Activity {
                 if (code <= 0 || code > Integer.MAX_VALUE) throw new IOException();
                 String name = data.getString("versionName");
                 if (code <= local.versionCode) {
-                    runOnUiThread(() -> { checking = false; checked = true; });
+                    runOnUiThread(() -> { checking = false; });
                     return;
                 }
                 JSONObject apk = data.getJSONObject("apk");
@@ -197,14 +214,26 @@ public final class MainActivity extends Activity {
                 String digest = apk.getString("digest");
                 if (!apkName((int) code).equals(apk.getString("name")) || size <= 0
                         || !digest.matches("sha256:[0-9a-f]{64}")) throw new IOException();
+                updateCode = (int) code;
+                updateSize = size;
+                updateDigest = digest;
+                File ready = new File(getCacheDir(), "game.apk");
+                if (!verified(ready)) {
+                    File temp = File.createTempFile("download-", ".apk", getCacheDir());
+                    try {
+                        JSONArray ref = data.optJSONArray("delta");
+                        if (ref != null) {
+                            try { patch(temp, ref); }
+                            catch (IOException failure) { if (cancelled.get()) throw failure; }
+                        }
+                        if (!verified(temp)) download(temp);
+                        if (!verified(temp) || !temp.renameTo(ready)) throw new IOException();
+                    } finally { temp.delete(); }
+                }
                 runOnUiThread(() -> {
                     checking = false;
                     checked = true;
-                    updateCode = (int) code;
-                    updateSize = size;
-                    updateDigest = digest;
-                    offer = "当前版本 " + local.versionName + "，可更新到 " + name
-                            + "。\n选择保存位置后从 GitHub 下载并校验 APK，安装需手动打开文件。";
+                    offer = "是否更新到 " + name + "？\\n更新包已校验，确认后将打开系统安装界面。";
                     offerUpdate();
                 });
             } catch (Exception unavailable) {
@@ -220,120 +249,159 @@ public final class MainActivity extends Activity {
     private void offerUpdate() {
         if (offer == null || probing || !resumed || web == null || isFinishing() || isDestroyed()) return;
         String url = web.getUrl();
-        if (!HOME.equals(url) && !CLOUD.equals(url)) return;
-        // Never interrupt selection, driving or an authenticated room. The launcher
-        // changes history without reloading the page when returning to the hangar.
         web.removeCallbacks(retryOffer);
         probing = true;
-        web.evaluateJavascript(HOME.equals(url)
-            ? "!!document.querySelector('.bay-home .bay-modes') && !document.querySelector('.soul-arrival,.bay-loading,.bay-dialog')"
-            : "!!document.querySelector('.room-layout')", ready -> {
+        web.evaluateJavascript("(()=>{const s=document.documentElement.dataset;return s.soulRound==='left'&&s.soulLobby==='1'&&!s.soulUpgrade&&!s.soulChecking&&!document.hidden})()", ready -> {
             probing = false;
-            if (!resumed || web == null || isFinishing() || isDestroyed() || !url.equals(web.getUrl())) return;
-            if (!"true".equals(ready)) {
-                if (HOME.equals(url)) web.postDelayed(retryOffer, 1000);
+            if (!resumed || web == null || isFinishing() || isDestroyed()) return;
+            if (!"true".equals(ready) || url == null || !url.equals(web.getUrl())) {
+                web.postDelayed(retryOffer, 1000);
                 return;
             }
-            new AlertDialog.Builder(this).setTitle("发现新版本").setMessage(offer)
-                .setNegativeButton("暂不更新", null)
-                .setPositiveButton("下载 APK", (d, i) -> {
-                    Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/vnd.android.package-archive").putExtra(Intent.EXTRA_TITLE, apkName(updateCode));
-                    try { startActivityForResult(save, SAVE_APK); }
-                    catch (android.content.ActivityNotFoundException | SecurityException e) {
-                        Toast.makeText(this, "无法打开系统文件选择器", Toast.LENGTH_LONG).show();
-                    }
-                }).show();
+            new AlertDialog.Builder(this).setTitle("游戏更新").setMessage(offer)
+                .setNegativeButton("稍后", null)
+                .setPositiveButton("立即更新", (d, i) -> install()).show();
             offer = null;
         });
     }
 
-    private void download(File temp) throws Exception {
-        if (cancelled.get()) throw new IOException();
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        HttpsURLConnection request = releaseAsset(apkName(updateCode), 15000);
+    private void install() {
         try {
-            long length = request.getContentLengthLong();
-            if (length >= 0 && length != updateSize) throw new IOException();
-            long total = 0;
-            try (InputStream input = request.getInputStream(); OutputStream output = new FileOutputStream(temp)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = input.read(buf)) != -1) {
-                    if (cancelled.get() || n > updateSize - total) throw new IOException();
-                    output.write(buf, 0, n);
-                    digest.update(buf, 0, n);
-                    total += n;
-                    if (total / 1000000 != (total - n) / 1000000) {
-                        String status = "已下载 " + total / 1000000 + " / " + updateSize / 1000000 + " MB";
-                        runOnUiThread(() -> { if (progress != null) progress.setMessage(status); });
-                    }
-                }
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                waitingPermission = true;
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())));
+                return;
             }
-            if (total != updateSize) throw new IOException();
-        } finally { request.disconnect(); }
-        StringBuilder actual = new StringBuilder("sha256:");
-        for (byte b : digest.digest()) actual.append(String.format("%02x", b & 255));
-        if (!actual.toString().equals(updateDigest)) throw new IOException();
-        PackageInfo apk = getPackageManager().getPackageArchiveInfo(temp.getPath(), 0);
-        if (apk == null || !getPackageName().equals(apk.packageName) || apk.versionCode != updateCode)
-            throw new IOException();
-    }
-
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != SAVE_APK || result != RESULT_OK || data == null) return;
-        Uri destination = data.getData();
-        if (destination == null || !DocumentsContract.isDocumentUri(this, destination)) {
-            Toast.makeText(this, "保存位置不可用，请选择系统文件管理器中的文件夹", Toast.LENGTH_LONG).show();
-            return;
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(UPDATE, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (RuntimeException failure) {
+            waitingPermission = false;
+            Toast.makeText(this, "无法打开安装界面，请检查安装权限", Toast.LENGTH_LONG).show();
         }
-        progress = new AlertDialog.Builder(this).setMessage("正在下载 " + apkName(updateCode))
-            .setNegativeButton("取消", (d, i) -> cancelled.set(true))
-            .setOnCancelListener(d -> cancelled.set(true)).show();
-        new Thread(() -> {
-            File temp = null;
-            boolean saved = false, removed = false;
-            try {
-                temp = File.createTempFile("soul-update-", ".apk", getCacheDir());
-                download(temp);
-                // Only verified bytes reach the user-selected document.
-                if (cancelled.get()) throw new IOException();
-                runOnUiThread(() -> { if (progress != null) progress.setMessage("校验通过，正在保存安装包"); });
-                try (InputStream input = new FileInputStream(temp);
-                     OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
-                    if (output == null) throw new IOException();
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = input.read(buf)) != -1) {
-                        if (cancelled.get()) throw new IOException();
-                        output.write(buf, 0, n);
-                    }
-                }
-                if (cancelled.get()) throw new IOException();
-                saved = true;
-            } catch (Exception failure) {
-                try { removed = DocumentsContract.deleteDocument(getContentResolver(), destination); }
-                catch (Exception ignored) { /* Some document providers cannot delete. */ }
-            } finally {
-                if (temp != null) temp.delete();
-                String notice = saved ? "APK 已校验并保存，请在文件管理器中打开安装"
-                    : !removed ? "未保存完整安装包，请在文件管理器中删除未完成的文件"
-                    : cancelled.get() ? null : "下载、校验或保存失败，请检查网络和存储空间后重新打开游戏";
-                runOnUiThread(() -> {
-                    if (progress != null) { progress.dismiss(); progress = null; }
-                    if (notice != null && !isDestroyed()) Toast.makeText(this, notice, Toast.LENGTH_LONG).show();
-                });
-            }
-        }, "artinx-download").start();
     }
 
-    @Override protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        state.putInt("apkVersion", updateCode);
-        state.putLong("apkSize", updateSize);
-        state.putString("apkDigest", updateDigest);
+    public static final class UpdateProvider extends ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        @Override public String getType(Uri uri) { return "application/vnd.android.package-archive"; }
+        @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
+            if (!UPDATE.equals(uri) || !"r".equals(mode)) throw new java.io.FileNotFoundException();
+            return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), "game.apk"), ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+        @Override public Cursor query(Uri uri, String[] fields, String selection, String[] args, String order) { return null; }
+        @Override public Uri insert(Uri uri, ContentValues values) { throw new UnsupportedOperationException(); }
+        @Override public int delete(Uri uri, String selection, String[] args) { throw new UnsupportedOperationException(); }
+        @Override public int update(Uri uri, ContentValues values, String selection, String[] args) { throw new UnsupportedOperationException(); }
     }
+
+    private static String hex(byte[] digest) {
+        StringBuilder result = new StringBuilder();
+        for (byte b : digest) result.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+        return result.toString();
+    }
+
+    private boolean verified(File file) throws Exception {
+        if (file.length() != updateSize) return false;
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[65536];
+            int n;
+            while ((n = in.read(buffer)) != -1) digest.update(buffer, 0, n);
+        }
+        if (!("sha256:" + hex(digest.digest())).equals(updateDigest)) return false;
+        PackageInfo apk = getPackageManager().getPackageArchiveInfo(file.getPath(), 0);
+        return apk != null && getPackageName().equals(apk.packageName) && apk.versionCode == updateCode;
+    }
+
+    private void copyRange(String name, long offset, long length, OutputStream out) throws IOException {
+        if (cancelled.get()) throw new IOException();
+        HttpsURLConnection request = releaseAsset(name, 30000, offset, length);
+        try (InputStream in = request.getInputStream()) {
+            byte[] bytes = new byte[65536];
+            int count;
+            while ((count = in.read(bytes)) != -1) {
+                if (cancelled.get() || count > length) throw new IOException();
+                out.write(bytes, 0, count);
+                length -= count;
+            }
+            if (length != 0) throw new IOException();
+        } finally { request.disconnect(); }
+    }
+
+    private void patch(File temp, JSONArray ref) throws Exception {
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        if (ref.getLong(1) <= 0 || ref.getLong(1) > 1048576) throw new IOException();
+        copyRange("ARTINX-Soul.zip", ref.getLong(0), ref.getLong(1), raw);
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        if (!hex(digest.digest(raw.toByteArray())).equals(ref.getString(2))) throw new IOException();
+        try (InputStream in = new GZIPInputStream(new java.io.ByteArrayInputStream(raw.toByteArray()))) {
+            raw.reset();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                if (raw.size() + n > 4194304) throw new IOException();
+                raw.write(buffer, 0, n);
+            }
+        }
+        JSONArray blocks = new JSONArray(raw.toString("UTF-8"));
+        try (RandomAccessFile old = new RandomAccessFile(getApplicationInfo().sourceDir, "r");
+             OutputStream out = new FileOutputStream(temp)) {
+            HashMap<String,Long> offsets = new HashMap<>();
+            byte[] buffer = new byte[524288];
+            long size = old.length();
+            for (long start = 0; start < size;) {
+                if (cancelled.get()) throw new IOException();
+                old.seek(start);
+                int length = (int) Math.min(buffer.length, size - start);
+                old.readFully(buffer, 0, length);
+                for (int i = 65536; i + 1 < length; i++) {
+                    if (buffer[i] == (byte)0xe3 && buffer[i+1] == (byte)0x93) { length = i + 2; break; }
+                }
+                digest.update(buffer, 0, length);
+                offsets.put(hex(digest.digest()), start);
+                start += length;
+            }
+            long pos = 0, missing = 0;
+            for (int i = 0; i < blocks.length(); i++) {
+                JSONArray block = blocks.getJSONArray(i);
+                int length = block.getInt(0);
+                if (length <= 0 || length > buffer.length || pos + length > updateSize) throw new IOException();
+                Long source = offsets.get(block.getString(1));
+                if (source == null) missing += length;
+                else {
+                    if (missing > 0) copyRange(apkName(updateCode), pos - missing, missing, out);
+                    missing = 0;
+                    old.seek(source);
+                    old.readFully(buffer, 0, length);
+                    out.write(buffer, 0, length);
+                }
+                pos += length;
+            }
+            if (missing > 0) copyRange(apkName(updateCode), pos - missing, missing, out);
+        }
+    }
+
+    private void download(File temp) throws IOException {
+        if (cancelled.get()) throw new IOException();
+        HttpsURLConnection request = releaseAsset(apkName(updateCode), 30000);
+        try (InputStream input = request.getInputStream(); OutputStream output = new FileOutputStream(temp)) {
+            byte[] buf = new byte[65536];
+            long total = 0;
+            int n;
+            while ((n = input.read(buf)) != -1) {
+                if (cancelled.get() || n > updateSize - total) throw new IOException();
+                output.write(buf, 0, n);
+                total += n;
+            }
+        } finally { request.disconnect(); }
+    }
+
+    private final Runnable pollVersion = new Runnable() {
+        @Override public void run() {
+            checkVersion();
+            if (web != null && resumed && !checked) web.postDelayed(this, 120000);
+        }
+    };
 
     private void showError(String message) {
         if (isFinishing() || isDestroyed()) return;
@@ -365,13 +433,6 @@ public final class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         setContentView(web);
         web.loadUrl(HOME);
-        if (saved != null) {
-            updateCode = saved.getInt("apkVersion");
-            updateSize = saved.getLong("apkSize");
-            updateDigest = saved.getString("apkDigest");
-        }
-        if (updateCode > 0 && updateSize > 0 && updateDigest != null) checked = true;
-        else checkVersion();
     }
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
@@ -394,12 +455,16 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
-        if (web != null) web.onResume();
+        if (web != null) { web.onResume(); web.removeCallbacks(pollVersion); pollVersion.run(); }
+        if (waitingPermission) {
+            waitingPermission = false;
+            if (getPackageManager().canRequestPackageInstalls()) install();
+        }
         offerUpdate();
     }
     @Override protected void onDestroy() {
         cancelled.set(true);
-        if (progress != null) { progress.dismiss(); progress = null; }
+        if (web != null) web.removeCallbacks(pollVersion);
         if (web != null) { web.removeCallbacks(retryOffer); web.destroy(); }
         super.onDestroy();
     }

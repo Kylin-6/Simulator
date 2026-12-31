@@ -84,7 +84,7 @@ async function open() {
         void shell.openExternal(url).then(()=>win.close(),()=>dialog.showErrorBox(name,url));
     });
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'云房间',submenu:[
-    require('./update.cjs').install(origin,()=>win),
+    require('./update.cjs').install(origin,()=>win,undefined,undefined,false),
     {label:'读取已有完整版资源…',click:async()=>{
       const result=await dialog.showOpenDialog(win,{title:'选择完整版的 frontend/dist/assets 文件夹',properties:['openDirectory']});
       if(result.canceled)return;
@@ -95,6 +95,8 @@ async function open() {
     }},
     {role:'reload'}, {role:'togglefullscreen'}, {role:'quit'}
   ]}]));
+  if(require('node:fs').existsSync(path.join(__dirname,'delta.cjs')))
+    require('./delta.cjs').install(win,process.platform==='darwin'?'mac':'online',()=>app.quit(),url=>url===origin+'/');
   await win.loadURL(origin+'/');
 }
 app.on('window-all-closed',()=>app.quit());

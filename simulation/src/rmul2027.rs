@@ -195,11 +195,10 @@ impl Engine {
                         self.apply_performance_2027(i, false);
                         self.event("launcher_removed", json!({"robot":self.robots[i].id}));
                     }
-                } else if a.rpc["install_launcher"] == true {
+                } else if r.initializing_launcher() || a.rpc["install_launcher"] == true {
                     self.install_launcher(i);
                 } else if r.launcher == "installing" {
-                    self.robots[i].launcher = "unlocked".into();
-                    self.robots[i].launcher_progress = 0.;
+                    self.pause_launcher_install(i);
                 }
             }
             if let Some(order) = a.rpc.get("buy_ammo") {

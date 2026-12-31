@@ -52,6 +52,7 @@ struct Gateway {
     networks: Vec<(u32, u32)>,
     release: V,
     index: String,
+    phone: String,
 }
 fn denied(code: StatusCode) -> Response {
     (
@@ -293,7 +294,7 @@ impl Gateway {
             if web && get && path == "/" {
                 let issued=self.issue(scope, false);
                 let Some(cookie)=issued.headers().get(header::SET_COOKIE).cloned() else{return issued};
-                let mut page=if mobile(&req) {file("frontend/phone/index.html",req).await}
+                let mut page=if mobile(&req) {Html(self.phone.clone()).into_response()}
                     else {Html(self.index.clone()).into_response()};
                 page.headers_mut().insert(header::SET_COOKIE,cookie);
                 page.headers_mut().insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
@@ -375,7 +376,7 @@ impl Gateway {
         }
         if web && get {
             match path {
-                "/" if mobile(&req) => return file("frontend/phone/index.html", req).await,
+                "/" if mobile(&req) => return Html(self.phone.clone()).into_response(),
                 "/" => return Html(self.index.clone()).into_response(),
                 "/api/room/release" => return Json(self.release.clone()).into_response(),
                 "/cloud-start.js" | "/cloud-cache.js" => {
@@ -474,6 +475,7 @@ pub(super) async fn serve(
     let mut networks = vec![];
     let mut release = V::Null;
     let mut index = String::new();
+    let mut phone = String::new();
     let mut web_listener = None;
     if home.join("host").exists() {
         host = fs::read_to_string(home.join("host"))?
@@ -494,7 +496,8 @@ pub(super) async fn serve(
         if release["build"] != net::build()? {
             return Err("Mismatched frontend".into());
         }
-        index = fs::read_to_string("frontend/dist/index.html")?
+        release["phone"] = serde_json::from_slice(&fs::read("frontend/phone/release.json")?)?;
+        let bootstrap = |html: String| html
             .replacen(
                 "<script type=\"module\"",
                 "<template id=\"game-resources\"><script type=\"module\"",
@@ -505,6 +508,8 @@ pub(super) async fn serve(
                 "</template><script defer src=\"/cloud-start.js\"></script></head>",
                 1,
             );
+        index = bootstrap(fs::read_to_string("frontend/dist/index.html")?);
+        phone = bootstrap(fs::read_to_string("frontend/phone/index.html")?);
         web_listener =
             Some(tokio::net::TcpListener::bind((listener.local_addr()?.ip(), 62719)).await?);
     }
@@ -516,6 +521,7 @@ pub(super) async fn serve(
         networks,
         release,
         index,
+        phone,
     });
     let run = |listener: tokio::net::TcpListener, web: bool| {
         let gate = gate.clone();

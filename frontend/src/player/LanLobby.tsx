@@ -2,7 +2,7 @@ import {useGarage} from './garage';
 import {mountLayout,matchesMounts} from './privateOptics';
 import {inspectArmor} from './privateArmor';
 import {decode,encode,seatKey,roomRigs,type Rig} from './privateRig';
-import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
+import {lazy,Suspense,useLayoutEffect,useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowRight,Check,Crown,History,Home,LogOut,Network,Volume2,VolumeX} from 'lucide-react';
 import {PLAYER_TEAM_NAMES,RMUL_MAP,type TeamId} from '../types';
 import {playerWindow,touch} from '../mobile/device';
@@ -30,7 +30,7 @@ type Lobby={rooms?:Channel[];channel?:Channel;rig_downloads?:Record<string,strin
     watching:number;limit:number;live?:Live;grant?:string;sequence?:number};
   watch_match?:string;watch_free?:number;
   match?:{match_id:string;sequence:number;players:LanPlayer[]}};
-type Props={mainMenu:()=>Promise<void>;lobbyHome:{current:(()=>void)|null};crew:Crew;applyCrew:(next:Crew)=>void;catalog:Catalog;cloud?:'browser'|'client';sound:boolean;onSound:()=>void;settings:ReactNode;onHistory:()=>void;onHome:()=>void;
+type Props={audio:import('../media').SoulAudio;mainMenu:()=>Promise<void>;lobbyHome:{current:(()=>void)|null};crew:Crew;applyCrew:(next:Crew)=>void;catalog:Catalog;cloud?:'browser'|'client';sound:boolean;onSound:()=>void;settings:ReactNode;onHistory:()=>void;onHome:()=>void;
   play:(session:{config:Formation;connection:DriverConnection})=>void};
 const same=(a:LanPlayer|null,b:LanPlayer)=>a?.team===b.team&&a.slot===b.slot;
 
@@ -48,7 +48,7 @@ function Portrait({url,team,slot}:{url:string;team:TeamId;slot:number}){
   return <span className="lan-unit">{src&&<img src={src} alt=""/>}</span>;
 }
 
-export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,cloud,sound,onSound,settings,onHistory,onHome,play}:Props){
+export default function LanLobby({audio,mainMenu,lobbyHome,crew,applyCrew,catalog,cloud,sound,onSound,settings,onHistory,onHome,play}:Props){
   const {location}=playerWindow();
   const [room,setRoom]=useState<Lobby>(),[name,setName]=useState(''),[error,setError]=useState(''),[offline,setOffline]=useState(false);
   const [pending,setPending]=useState(false);
@@ -74,6 +74,13 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
   const upload=useRef<HTMLInputElement>(null);
   const [sending,setSending]=useState(false);
   const disabled=!room||pending||room.busy||offline||sending;
+  useLayoutEffect(()=>{
+    const root=playerWindow().document.documentElement;
+    if(watch)root.dataset.soulRound='playing';
+    else if(root.dataset.soulRound==='playing')root.dataset.soulRound='left';
+    if(!watch&&!disabled&&!room?.match&&!me?.ready)root.dataset.soulLobby='1';
+    return()=>{delete root.dataset.soulLobby;};
+  },[watch,disabled,room?.match,me?.ready]);
   const shareable=me&&!room?.busy&&!room?.dedicated&&!me.ready&&rules.roles[me.slot]!=='aerial';
   const creation=room?.creation;
   const role=creation?.role;
@@ -247,7 +254,7 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
   }
   useEffect(()=>{lobbyHome.current=goHome;return()=>{lobbyHome.current=null;};});
   if(watch)return <><RoomLatency token={token} hidden/><Suspense fallback={<p>正在加载战场…</p>}>
-    <Watch onHome={goHome} match={watch} onExit={()=>{setRoom(undefined);setWatch('');}}/>
+    <Watch key={watch} audio={audio} onHome={goHome} match={watch} onExit={()=>{setRoom(undefined);setWatch('');}}/>
   </Suspense></>;
   return <div className="bay lan"><Backdrop/><main>
     <header className="lan-head">

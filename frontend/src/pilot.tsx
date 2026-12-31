@@ -10,7 +10,7 @@ import {OMNI_TUNNEL_YAW} from './rmCad';
 import type {GimbalSetting} from './GimbalSensitivity';
 import {RunePress,runeAvailability,runeHitReport,runeOperator} from './pilotRune';
 import {assemblyActive,canExtractCore,coreInput,jobActive,onAssemblyCard,pairDeadlines,coreName,type AssemblySnapshot,type CoreJob} from './pilotHud';
-import {assistTracking,balanceInfantry,directFold,fortressHint,fortressReserve,inBalanceStance,nextFold} from './pilotHud';
+import {assistTracking,balanceInfantry,directFold,fortressHint,fortressReserve,inBalanceStance,nextFold,launcherStage} from './pilotHud';
 import {gameUrl,touch,offline} from './mobile/device';
 import {TouchControls,type TouchPilot} from './mobile/TouchControls';
 import {trainingAim} from './mobile/training';
@@ -340,7 +340,7 @@ function AimRing({league,robot,heatBlocked,lob,launcherUnlocked,time,reserve,chi
   const lock=robot.heat_permanent_lock?'永久热锁':robot.overheated?'过热冷却'
     :robot.overspeed_permanent_lock?'永久超速锁定':robot.overspeed_locked?'超速锁定'
     :robot.weak?'虚弱禁发':robot.launcher_fault?'发射机构故障':robot.role==='heavy'&&robot.launcher!=='installed'
-    ?(robot.launcher==='fitted'?(launcherUnlocked?(league?'首发定装':'等待测速'):'未解锁'):robot.launcher==='installing'?'安装中':'未安装')
+    ?(robot.launcher==='fitted'?(launcherUnlocked?(league?'首发定装':'等待测速'):'未解锁'):launcherStage(robot)?.text??(robot.launcher==='installing'?'安装中':'未安装'))
     :robot.ammo<=0&&!reserve?'弹量耗尽':'';
   const tone=robot.overheated||robot.heat_permanent_lock?'#ff7161':heatBlocked?'#ffbc52':'#f9e195';
   return <>
@@ -1621,8 +1621,11 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
         if(robot.dual_cargo&&(robot.unit_pickup||unitsOnBoard(robot)>2)){
           setNotice('安装需要双手空闲 · 先兑矿或在资源站按 Shift + I 归还');return;
         }
+        const stage=launcherStage(robot);
+        if(stage?.automatic){setNotice('发射机构自动初始化中');return;}
         heavyHold.current.install=true;
-        setNotice(isLeague(frameRef.current)?'请在己方工作台前停稳，按住 J 安装 42 mm 发射机构':
+        setNotice((robot.model_slot??robot.slot)===2711?(stage?'工作台停稳 · 按住 J 装头':'工作台停稳 · 按住 J 拆臂'):
+          isLeague(frameRef.current)?'请在己方工作台前停稳，按住 J 安装 42 mm 发射机构':
           (robot.last_raw_zones??[]).includes(`${robot.team}_workbench`)
           ?'安装 42 mm 发射机构：留在工位内按住 J'
           :'需停在己方工位（workbench）内按住 J 才能安装发射机构');
@@ -2018,9 +2021,9 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
   const launcherNote=piloted&&piloted.role==='heavy'
     ?(piloted.launcher==='installed'?'42 mm 发射机构已安装 · H 是远程补给'
       :piloted.launcher==='fitted'?(league?'42 mm 首发后完成安装':teamLauncherUnlocked?'42 mm 等待测速模块上线':'42 mm 已装好 · 等待解锁')
-      :piloted.launcher==='installing'?'正在安装 42 mm 发射机构：留在工位内按住 J'
+      :launcherStage(piloted)?.hint??(piloted.launcher==='installing'?'正在安装 42 mm 发射机构：留在工位内按住 J'
       :piloted.launcher==='unlocked'?'42 mm 已解锁：开到己方工位按住 J 安装'
-      :'42 mm 可随时提前安装 · 解锁后才能发射')
+      :'42 mm 可随时提前安装 · 解锁后才能发射'))
     :'';
 
   function closeAssembly(){

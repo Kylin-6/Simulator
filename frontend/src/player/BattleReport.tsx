@@ -8,6 +8,7 @@ import {readRadar,type RadarFeed} from '../radarIntel';
 import {LeagueProgress} from '../ControlScore';
 import {TeamCrest} from '../broadcast';
 import {touch} from '../mobile/device';
+import {PlayerPing} from './Latency';
 import './battleReport.css';
 
 type Props={spectate?:boolean;frame:Frame;robot:Robot;images:Record<string,string>;pin:string|null};
@@ -84,6 +85,12 @@ for(const side of ['red','blue']){
 }
 function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;radar:RadarFeed}){
   const own=spectate||team===robot.team,league=isLeague(frame);
+  const player=(r:Robot)=>frame.player_seats?.find(([side,slot])=>side===r.team&&slot===r.slot);
+  const number=(r:Robot)=>{
+    const seat=player(r);
+    return <span className="br-number"><b>{r.slot}</b>{seat&&<PlayerPing sample={seat[2]}/>}</span>;
+  };
+  const badge=(r:Robot)=>player(r)&&<strong className="br-player">玩家</strong>;
   const lambda=!league&&frameSeason(frame)==='2027'?logisticsOf(frame,team):null;
   const {wave}=radar;
   const list=frame.robots.filter(r=>r.team===team).sort((a,b)=>a.slot-b.slot);
@@ -100,7 +107,7 @@ function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;ra
       <span>前哨 <b>{Math.ceil(frame.outposts[team].hp)}</b></span></>}
       <span>金币 <b>{cash==null?'—':Math.floor(cash)}</b>{!own&&wave&&<> / 总计 {Math.floor(wave.total)}</>}</span>
     </div>
-    <div className="br-grid br-columns"><span>机位</span><span>生命值</span><span>允许发弹</span><span>场地坐标 / m</span><span>状态与增益</span></div>
+    <div className="br-grid br-columns"><span>机位{frame.player_seats&&' / Ping'}</span><span>生命值</span><span>允许发弹</span><span>场地坐标 / m</span><span>状态与增益</span></div>
     {list.filter(r=>r.role!=='aerial').map(r=>{
       const row=own?ally(frame,r):radar.contact(r.id,r.slot);
       const exposure=own?0:radar.exposure(r.id);
@@ -110,8 +117,8 @@ function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;ra
       })[row.state]:'—';
       const image=images[r.id]??images[r.model_asset+'|'+team];
       return <div key={r.id} className="br-grid br-row" data-you={!spectate&&robot.id===r.id} data-focus={focused}>
-        <div className="br-id"><b>{r.slot}</b>{image&&<img src={image} alt=""/>}
-          <span>{ROLE_NAMES[r.role]}<small>{spectate?'':robot.id===r.id?'当前机位':own?(league?r.role==='sentry'?'全自动':'我方':'Lv. '+r.level):focused?'已关注':row?.point?'按 '+r.slot+' 关注':'—'}</small></span>
+        <div className="br-id">{number(r)}{image&&<img src={image} alt=""/>}
+          <span>{ROLE_NAMES[r.role]}{badge(r)}<small>{spectate?'':robot.id===r.id?'当前机位':own?(league?r.role==='sentry'?'全自动':'我方':'Lv. '+r.level):focused?'已关注':row?.point?'按 '+r.slot+' 关注':'—'}</small></span>
         </div>
         <div><b>{row?Math.max(0,Math.ceil(row.hp)):'—'}</b>{own&&<small> / {r.max_hp}</small>}</div>
         <div><b>{row?.ammo??'—'}</b></div>
@@ -124,7 +131,7 @@ function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;ra
       </div>;
     })}
     {league&&<LeagueProgress frame={frame} team={team}/>}
-    {hangar&&<div className="br-air" data-you={!spectate&&hangar.id===robot.id}><b>6　指挥手</b>
+    {hangar&&<div className="br-air" data-you={!spectate&&hangar.id===robot.id}>{number(hangar)}<b>指挥手{badge(hangar)}</b>
       {own?<>{hangar.red_card?'红牌':fleet?<><span>在空 {fleet.filter(d=>d.state==='flying').length} / {fleet.length}</span>
         {fleet.map(d=><span key={d.index}>{d.index} 号　{d.state==='disabled'?'停用':d.battery_wh.toFixed(1)+' Wh'}</span>)}</>:'—'}</>
         :<span>信息波不包含机库和无人机数据</span>}</div>}

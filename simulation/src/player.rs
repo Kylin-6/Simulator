@@ -286,6 +286,19 @@ impl Room {
         p.seen = Instant::now();
         Ok(json!({"ok":true}))
     }
+    fn end_round(&mut self, completed: bool) {
+        self.busy = false;
+        if !self.lan || !completed {
+            self.players.clear();
+            self.cloud.finish();
+            return;
+        }
+        // Keep identity, rig cache and host order. begin() resets the driving state.
+        for seat in &mut self.players {
+            seat.ready = false;
+            seat.seen = Instant::now();
+        }
+    }
     fn rigs_synced(&self, driver: &Seat) -> bool {
         self.players.iter().filter_map(|p| p.public["rig_id"].as_str())
             .all(|id| driver.rig_cache.iter().any(|known| known == id))
@@ -609,6 +622,12 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
                 }
             }
         }
+        if room.lan {
+            // Share the lobby's server-measured samples without session keys or rig data.
+            let sampled_at = Instant::now();
+            frame["player_seats"] = json!(room.players.iter().map(|p|
+                (&p.public["team"], &p.public["slot"], p.ping.summary(sampled_at))).collect::<Vec<_>>());
+        }
         room.tick = e.tick;
         room.rev += 1;
         room.sample = elapsed;
@@ -676,9 +695,8 @@ fn play(app: Shared, mut e: Engine, mut scheduler: navigation::Scheduler, meta: 
             },
         })));
         if done {
-            room.busy = false;
-            room.players.clear();
-            room.cloud.finish();
+            let completed = !room.stop && error.is_none();
+            room.end_round(completed);
             drop(room);
             return;
         }
@@ -1411,7 +1429,8 @@ async fn stream_user(mut ws: WebSocket, app: Shared, mode: u8, session: Option<S
         {
             return;
         }
-        if !room.busy || mode == 0 && room.find(&q).is_err() || q["match_id"] != room.id {
+        // A reconnecting seated player may still need the terminal snapshot.
+        if (!room.busy && mode != 0) || mode == 0 && room.find(&q).is_err() || q["match_id"] != room.id {
             return;
         }
         Some(q)

@@ -325,7 +325,7 @@ fn the_heavy_launcher_installs_online_before_its_first_shot() {
     let dock = m.court.zones.iter().find(|z| z.id == "red_workbench").map(|z| [z.x, z.y]).unwrap();
     place(&mut m, h, dock[0], dock[1]);
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
-    for _ in 0..200 {
+    for _ in 0..300 {
         m.step(&json!({"red":{"1":{"install_launcher":true,"brake":true}}}));
         if m.robots[h].launcher == "installed" { break; }
     }
@@ -364,7 +364,7 @@ fn a_locked_heavy_fits_early_but_cannot_fire_until_the_unlock() {
     place(&mut m, h, dock[0], dock[1]);
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     // Installing is allowed at any time in the match, before the rules' unlock.
-    for _ in 0..200 {
+    for _ in 0..300 {
         m.step(&json!({"red":{"1":{"install_launcher":true,"brake":true}}}));
         if m.robots[h].launcher == "fitted" {
             break;
@@ -938,6 +938,38 @@ fn launcher_fitting_restarts_when_the_heavy_robot_stops_asking_or_leaves_the_wor
         m.step(&json!({"red":{"1":{"brake":true}}}));
     }
     assert_eq!((m.robots[h].launcher.as_str(), m.robots[h].launcher_progress), ("unlocked", 0.0));
+}
+
+#[test]
+fn launcher_single_arm_keeps_release_across_interruptions() {
+    let mut m = match_();
+    let h = robot(&m, "red-1");
+    assert_eq!(m.robots[h].design_slot(), 2711);
+    let [x, y] = zone_center(&m, "red_workbench");
+    place(&mut m, h, x, y);
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+    let hold = json!({"red":{"1":{"install_launcher":true,"brake":true}}});
+    let release = json!({"red":{"1":{"brake":true}}});
+    for _ in 0..100 { m.step(&hold); }
+    assert_eq!(m.robots[h].launcher_progress, 1.0 / 3.0);
+    for _ in 0..4 { m.step(&release); }
+    assert_eq!(m.robots[h].launcher_progress, 1.0 / 3.0);
+    assert_eq!(m.robots[h].launcher, "locked");
+    for _ in 0..24 { m.step(&hold); }
+    assert!(m.robots[h].launcher_progress > 1.0 / 3.0);
+    place(&mut m, h, x + 3.0, y);
+    m.install_launcher(h);
+    assert_eq!(m.robots[h].launcher_progress, 1.0 / 3.0);
+    place(&mut m, h, x, y);
+    for _ in 0..100 { m.step(&hold); }
+    assert!(m.robots[h].initializing_launcher());
+    place(&mut m, h, x + 3.0, y);
+    m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
+    for _ in 0..98 { m.step(&release); }
+    assert!(m.robots[h].initializing_launcher());
+    for _ in 0..2 { m.step(&release); }
+    assert_eq!(m.robots[h].launcher, "fitted");
+    assert_eq!(m.robots[h].launcher_progress, 1.0);
 }
 
 #[test]
