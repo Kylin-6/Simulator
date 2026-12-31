@@ -67,6 +67,17 @@
 .walk-spec small{color:var(--glow);font:700 1.14vw var(--mono)}
 .walk-on .walk-cut{isolation:isolate}
 .walk-on .match-sweep{inset:-12.5% 0}
+/* Cover the camera change inside the viewport, above both HUDs and the clock. */
+.court-reveal{position:absolute;inset:0;overflow:hidden;z-index:60;pointer-events:none}
+.court-reveal .match-sweep{inset:0}
+.court-reveal .match-sweep>div{border-color:#c2aaff;background:linear-gradient(115deg,#0f091f 32%,#402580)}
+.court-reveal.closing .match-sweep,.court-reveal.closing .match-sweep>div{animation:none}
+.court-reveal.closing .match-sweep>div{translate:calc(-1 * var(--gap)) 0;transition:translate 50ms linear}
+.court-reveal.closing .match-sweep>div+div{translate:var(--gap) 0}
+.court-reveal.closing svg,.court-reveal.verdict svg{display:none}
+.court-reveal.verdict.red{--rim:#ff9983;--ink:#76091b}
+.court-reveal.verdict.blue{--rim:#7cdcff;--ink:#072975}
+.court-reveal.verdict .match-sweep>div{border-color:var(--rim,#ceb8ff);background:linear-gradient(115deg,#0f091f 25%,var(--ink,#342453))}
 .walk-versus.compare{gap:31vw}
 .walk-versus.compare>div{width:31%}
 .walk-versus.compare strong{font-size:min(5.9vw,12vh)}

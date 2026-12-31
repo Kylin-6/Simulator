@@ -3,6 +3,7 @@ import {createStage,orbitCamera,type Stage} from './hangarView';
 import {StageControls,stageHint} from './StageControls';
 import {HangarLights} from './HangarLights';
 import {HangarShadow} from './HangarShadow';
+import {Backdrop} from './Identity';
 import './hangarLights.css';
 import {clipsFor,legMotion} from './showMotion';
 import {bindStagePointer,partPicker} from './partDrag';
@@ -15,14 +16,16 @@ import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.j
 import * as THREE from 'three';
 import type {RobotHardware,TeamId} from '../types';
 import {PreviewBoundary,PreviewModel,useReducedMotion} from '../RobotPreview';
-import {HEAVY_CONCEPT} from '../heavyConcept';
+import {HEAVY_CONCEPT,robotAssetUrl} from '../heavyConcept';
 import {HeavyPreview} from '../HeavyPreview';
 
 // Keep a single camera when moving between the menu and the seat picker.
-function Lens({wide,reduced,model,gallery,stage}:{
+function Lens({wide,reduced,model,gallery,stage,opening}:{
+  opening?:boolean;
   wide:boolean;reduced:boolean;model:RobotHardware;gallery:boolean;stage:Stage;
 }){
   const {camera,size,invalidate,gl}=useThree();
+  const flyIn=useRef(0);
   const space=useRef({center:.44,height:.46});
   useLayoutEffect(()=>{
     if(wide)return;
@@ -36,7 +39,7 @@ function Lens({wide,reduced,model,gallery,stage}:{
       const top=title.offsetHeight?title.offsetTop+title.offsetHeight:picker.getBoundingClientRect().bottom;
       const bottom=controls.offsetTop-quick.offsetHeight-5;
       quick.style.top=bottom+'px';
-      const stageBox=gl.domElement.closest<HTMLElement>('.bay-stage');
+      const stageBox=gl.domElement.closest<HTMLElement>('.bay-prepare');
       stageBox?.style.setProperty('--display-y',(top+bottom)/2+'px');
       stageBox?.style.setProperty('--display-size',Math.max(0,bottom-top)+'px');
       space.current={center:(top+bottom)/(2*size.height),height:Math.max(.12,(bottom-top)/size.height)};
@@ -95,7 +98,7 @@ function Lens({wide,reduced,model,gallery,stage}:{
     const home=Math.max(tall?5.15:4.45,(tall?6.9:6.35)/aspect);
     const ready=Math.max(6.5,(model.slot===305?3.34:3.02)/space.current.height,(portrait?5.3:10.3)/aspect);
     const distance=gallery?Math.max(tall?5:4.25,5.12/aspect)
-      :THREE.MathUtils.lerp(ready,portrait?Math.max(8.2,5.3/aspect):home,w);
+      :THREE.MathUtils.lerp(ready,portrait?Math.max(8.2,6.2/aspect):home,w);
     const height=model.leg_type?.85:model.drone_count?.59:.69;
     // Keep the floor in the shot as the wheels leave it. Orbit still pivots
     // around the same point for any given pose, regardless of drag direction.
@@ -114,10 +117,12 @@ function Lens({wide,reduced,model,gallery,stage}:{
     eye.yaw=stage.preset?ease(eye.yaw,stage.yaw):stage.yaw;
     eye.pitch=stage.preset?ease(eye.pitch,stage.pitch):stage.pitch;
     eye.zoom=ease(eye.zoom,stage.zoom);
-    orbitCamera(cam,target,distance+(stage.detail?0:rise*2),eye.yaw,eye.pitch);
+    if(opening)flyIn.current=Math.min(1,flyIn.current+dt/2.65);
+    const arc=opening?(1-flyIn.current)**2:0;
+    orbitCamera(cam,target,distance+(stage.detail?0:rise*2)+arc*.82,eye.yaw-arc*1.35,eye.pitch+arc*.21);
     cam.zoom=eye.zoom;
     if(gallery)cam.clearViewOffset();
-    else cam.setViewOffset(size.width,size.height,portrait?0:-size.width*.185*w,
+    else cam.setViewOffset(size.width,size.height,-size.width*(portrait?.12:.185)*w,
       size.height*THREE.MathUtils.lerp(.5-space.current.center,portrait?.22:.045,w),size.width,size.height);
   });
   return null;
@@ -204,7 +209,53 @@ function Machine({model,team,slot,reduced,onInspect,stage}:{
   </group><HangarShadow rig={rig} model={model}/></>;
 }
 
-export function Hangar({model,slot,team,wide,onInspect,gallery=false,children}:{
+function FirstFrame({onDraw}:{onDraw:()=>void}){
+  const frames=useRef(0);
+  useFrame(({gl,invalidate})=>{
+    if(gl.getContext().isContextLost())return;
+    if(++frames.current===1)invalidate();
+    else if(frames.current===2)onDraw();
+  });
+  return null;
+}
+
+function FlightLines({exitDuration}:{exitDuration:number}){
+  const exit=useRef(0);
+  const rig=useRef<THREE.Group>(null),age=useRef(0);
+  useFrame(({invalidate},delta)=>{
+    const t=age.current+=Math.min(delta,.06),root=rig.current!;
+    const rise=1-(1-Math.min(1,t/1.45))**3;
+    if(exitDuration)exit.current=Math.min(1,exit.current+delta*1000/exitDuration);
+    const fold=exit.current**2;
+    root.scale.setScalar((.48+.52*rise)*(1-.91*fold));
+    root.position.y=.68*(1-fold);
+    root.rotation.y=t*.32;
+    root.children.forEach((axis,i)=>{
+      axis.rotation.x=((i-1)*(.48+.14*Math.sin(t*1.3))+.1)*(1-fold);
+      axis.children[0].rotation.z=(i===1?-1:1)*(t*(1.15+i*.38)+i*2.1);
+    });
+    invalidate();
+  });
+  return <group ref={rig} position={[0,.68,0]}>
+    {[1.03,1.16,1.31].map((radius,i)=><group key={radius}>
+      <group rotation={[Math.PI/2,0,0]}>
+        <mesh><ringGeometry args={[radius-.002,radius,160]}/>
+          <meshBasicMaterial color="#c4b0ff" transparent opacity={.55} side={THREE.DoubleSide} depthWrite={false} toneMapped={false}/>
+        </mesh>
+        <mesh><ringGeometry args={[radius-.009,radius,80,1,-1.3,1.3]}/>
+          <meshBasicMaterial color={i===1?'#afff00':'#eadfff'} side={THREE.DoubleSide} toneMapped={false}/>
+        </mesh>
+        <mesh position={[radius,0,0]}><octahedronGeometry args={[.034]}/>
+          <meshBasicMaterial color="#eaffc8" toneMapped={false}/>
+        </mesh>
+      </group>
+    </group>)}
+  </group>;
+}
+
+export function Hangar({model,slot,team,wide,onInspect,gallery=false,children,onDraw,opening,onFailure,exitDuration=0}:{
+  exitDuration?:number;
+  onDraw?:()=>void;opening?:boolean;onFailure?:()=>void;
   model:RobotHardware;slot:number;team:TeamId;wide:boolean;onInspect:()=>void;gallery?:boolean;children?:ReactNode;
 }){
   const reduced=useReducedMotion();
@@ -217,15 +268,17 @@ export function Hangar({model,slot,team,wide,onInspect,gallery=false,children}:{
     if(stage.detail){stage.detail=undefined;stage.magnify(1);}
   },[model.asset,stage]);
   const scene=<div className="bay-stage" aria-label={model.name+' · '+stageHint(!!stage.clips.length&&(!touch||!wide||gallery))}>
-    <div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>
-    <PreviewBoundary key={attempt} onRetry={()=>{useGLTF.clear(model.asset);setAttempt(a=>a+1);}}>
+    {gallery?<Backdrop/>:wide&&<div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>}
+    <PreviewBoundary key={attempt} onFailure={onFailure} onRetry={()=>{useGLTF.clear(robotAssetUrl(model.asset));setAttempt(a=>a+1);}}>
       <Canvas frameloop="demand" shadows dpr={touch?1:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch,alpha:true}}>
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>
           <Machine stage={stage} reduced={reduced} key={chassis+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>
+          {onDraw&&<FirstFrame onDraw={onDraw}/>}
+          {opening&&<FlightLines exitDuration={exitDuration}/>}
           <HangarLights stage={stage} reduced={reduced}/>
         </Suspense>
-        <Lens stage={stage} wide={wide} gallery={gallery} reduced={reduced} model={model}/>
+        <Lens opening={opening} stage={stage} wide={wide} gallery={gallery} reduced={reduced} model={model}/>
       </Canvas>
     </PreviewBoundary>
   </div>;

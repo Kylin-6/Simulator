@@ -23,8 +23,8 @@ export function BattleReport(props:Props&{onPin:(id:string|null)=>void}){
   useLayoutEffect(()=>{
     const close=()=>{if(showing.current){showing.current=false;setHeld(false);}};
     const down=(e:KeyboardEvent)=>{
-      if(e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||
-          (e.target as Element)?.closest?.(editable))return;
+      if(document.querySelector('dialog[open]')||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||
+          (e.target as Element)?.closest?.(latest.current.spectate?'textarea,input:not([type=range]),[contenteditable=true]':editable))return;
       if(latest.current.spectate&&e.code!=='Tab')return;
       if(e.code!=='Tab'&&!(showing.current&&hotkeys[e.code]))return;
       if(document.hidden){close();return;}
@@ -91,7 +91,7 @@ function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;ra
   const fleet=own?hangar?.drones:undefined;
   const cash=own?frame.teams[team].resources:wave?.coins;
   return <section className={'br-side '+team} aria-label={PLAYER_TEAM_NAMES[team]}>
-    <div className="br-team">{!touch&&<TeamCrest team={team} size={44}/>}<strong>{PLAYER_TEAM_NAMES[team]}</strong><em>{own?'我方':'对方'}</em>
+    <div className="br-team">{!touch&&<TeamCrest team={team} size={44}/>}<strong>{PLAYER_TEAM_NAMES[team]}</strong>{!spectate&&<em>{own?'我方':'对方'}</em>}
       {frameSeason(frame)==='2027'&&<span className="br-control">控制度 <b>{formatControl(frame.teams[team].control)}</b></span>}
       {league?<span>击毁 <b>{frame.teams[team].kills}</b></span>:<><span>基地 <b>{Math.ceil(frame.bases[team].hp)}</b>
         {lambda!==null&&<small className="br-logistics" title={`基地后勤系数 λ = ${Number(lambda.toFixed(5))} · 复活读条 ×${Number((1/lambda).toFixed(3))} · 补给回血、远程回血和交互带宽 ×${Number(lambda.toFixed(5))} · 图传像素 ${Number((lambda*lambda*100).toFixed(2))}%`}>
@@ -111,7 +111,7 @@ function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;ra
       const image=images[r.id]??images[r.model_asset+'|'+team];
       return <div key={r.id} className="br-grid br-row" data-you={!spectate&&robot.id===r.id} data-focus={focused}>
         <div className="br-id"><b>{r.slot}</b>{image&&<img src={image} alt=""/>}
-          <span>{ROLE_NAMES[r.role]}<small>{spectate?'AI':robot.id===r.id?'当前机位':own?(league?r.role==='sentry'?'全自动':'我方':'Lv. '+r.level):focused?'已关注':row?.point?'按 '+r.slot+' 关注':'—'}</small></span>
+          <span>{ROLE_NAMES[r.role]}<small>{spectate?'':robot.id===r.id?'当前机位':own?(league?r.role==='sentry'?'全自动':'我方':'Lv. '+r.level):focused?'已关注':row?.point?'按 '+r.slot+' 关注':'—'}</small></span>
         </div>
         <div><b>{row?Math.max(0,Math.ceil(row.hp)):'—'}</b>{own&&<small> / {r.max_hp}</small>}</div>
         <div><b>{row?.ammo??'—'}</b></div>
@@ -124,7 +124,7 @@ function Side({spectate,team,radar,frame,robot,images,pin}:Props&{team:TeamId;ra
       </div>;
     })}
     {league&&<LeagueProgress frame={frame} team={team}/>}
-    {hangar&&<div className="br-air" data-you={!spectate&&hangar.id===robot.id}><b>6　{spectate?'AI':'指挥手'}</b>
+    {hangar&&<div className="br-air" data-you={!spectate&&hangar.id===robot.id}><b>6　指挥手</b>
       {own?<>{hangar.red_card?'红牌':fleet?<><span>在空 {fleet.filter(d=>d.state==='flying').length} / {fleet.length}</span>
         {fleet.map(d=><span key={d.index}>{d.index} 号　{d.state==='disabled'?'停用':d.battery_wh.toFixed(1)+' Wh'}</span>)}</>:'—'}</>
         :<span>信息波不包含机库和无人机数据</span>}</div>}

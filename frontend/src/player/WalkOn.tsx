@@ -38,8 +38,8 @@ function Roster({robots,config,images,team,portraits=false}:{team:TeamId;portrai
   </section>;
 }
 
-type Props=Crew&{stage:Prematch;cut:IntroCut;paused:boolean;onSkip:()=>void;onCut:(cut:IntroCut)=>void};
-export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
+type Props=Crew&{stage:Prematch;cut:IntroCut;paused:boolean;onHome?:()=>void;onSkip:()=>void;onCut:(cut:IntroCut)=>void};
+export function WalkOn({stage,cut,paused,onHome,onSkip,onCut,...crew}:Props){
   const {robots,config}=crew;
   const last=useRef('');
   useEffect(()=>{
@@ -51,6 +51,8 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
   const comparison=segment.kind==='open'&&cut.end-cut.start>=4&&elapsed<(cut.end-cut.start)*.52;
   const unit=segment.kind==='robot'?robots.find(r=>r.id===segment.id):null;
   return <div className={'walk-on'+(unit?' walk-robot':'')+(paused?' paused':'')}>
+    {stage.remaining<=.4&&<div className="court-reveal closing" aria-hidden
+      style={{'--gap':Math.max(0,(stage.remaining-.08)/.32)*105+'%'} as CSSProperties}><Sweep/></div>}
     {segment.kind!=='robot'&&<div className="walk-backdrop"/>}
     <header><Mark/><span>{competitionTitle(config.season,config.map)}</span><i/>阵容展示</header>
     <div className="walk-cut" key={cut.key}>
@@ -92,6 +94,7 @@ export function WalkOn({stage,cut,paused,onSkip,onCut,...crew}:Props){
       {config.rmul_series&&<span className="league-break">
         {config.rmul_series.format==='bo2'?'小组 BO2':'淘汰 BO3'} · 第 {config.rmul_series.rounds.length+1} 局
       </span>}
+      {onHome&&<button className="cer-skip" onClick={onHome}>{tr('回到主页','回到主頁','Home','ホーム')}</button>}
       <button className="cer-skip" disabled={paused||stage.skipped} onClick={onSkip}>{stage.skipped?tr('等待其他玩家','等待其他玩家','Waiting for players','他のプレイヤーを待機中'):tr('跳过展示','跳過展示','Skip intro','スキップ')} <ChevronsRight size={18}/></button>
     </div>
   </div>;

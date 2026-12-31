@@ -93,7 +93,7 @@ function Page(){return <html lang="zh-CN"><head>
   <meta name="theme-color" content="#0f091f"/><meta name="description" content={description}/>
   <meta property="og:title" content="ARTINX-Soul · 机器人对抗模拟器"/><meta property="og:description" content={description}/>
   <meta property="og:image" content={home+mediaFile('game0.png')}/><link rel="canonical" href={home}/>
-  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=0.9.2"/><script defer src="site.js"/>
+  <link rel="icon" href="favicon.svg"/><link rel="stylesheet" href="site.css?v=0.9.3"/><script defer src="site.js"/>
 </head><body id="top">
   <Header/>
   <main>

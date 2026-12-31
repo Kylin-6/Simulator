@@ -1,13 +1,13 @@
 import {useCallback,useEffect,useRef,useState,type CSSProperties} from 'react';
 import {CourtScene} from './CourtScene';
-import {WatchScore} from './LeagueHud';
+import {WatchScore} from './broadcast';
 import {applySkins} from './customModels';
 import {liveSnapshotFeed,subscribeSnapshots,type PaceMark} from './liveSnapshot';
-import {applyPlayerModels,clock,roleTitle,teamTitle} from './player/formation';
+import {applyPlayerModels,roleTitle,teamTitle} from './player/formation';
 import {PLAYER_TEAM_NAMES,isLeague,formatControl,type CameraMode,type Frame,type RenderFeed} from './types';
-import {GhostCamera} from './ghostCamera';
+import {views,WatchControls} from './WatchControls';
 import {touch} from './mobile/device';
-import {Hold,LookPad,Stick} from './mobile/TouchControls';
+import {Hold} from './mobile/TouchControls';
 import {SpectatorCockpit} from './pilot';
 import {GimbalInstruments} from './CommanderStation';
 import {sideNames,type HangarGimbal} from './commandView';
@@ -17,34 +17,14 @@ import './operatorHud.css';
 import './watch.css';
 
 const noop=()=>{};
-export function GhostControls({ready,ghost}:{ready:boolean;ghost:()=>ReturnType<typeof GhostCamera.forCanvas>}){
-  return <>
-      {touch&&ready&&<div className="touch-controls">
-        <LookPad label="滑动转动视角" look={(x,y)=>ghost()?.turn(x,y)}/>
-        <Stick move={(x,y)=>ghost()?.move(x,y)}/>
-        <div className="touch-motion">
-          <Hold label="加速" action={down=>ghost()?.hold('ShiftLeft',down)}/>
-          <Hold label="复位" tap={()=>ghost()?.center()}/>
-        </div>
-        <div className="touch-tools">
-          <Hold label="上升" action={down=>ghost()?.hold('KeyF',down)}/>
-          <Hold label="下降" action={down=>ghost()?.hold('KeyC',down)}/>
-        </div>
-      </div>}
-      {!touch&&<div className="ghost-guide">
-        <b>点击画面</b> 鼠标转向　<b>WASD</b> 穿行　<b>F / C</b> 升降　<b>Shift</b> 加速　<b>R</b> 复位　<b>Esc</b> 释放鼠标
-      </div>}
-  </>;
-}
-export const views:[CameraMode,string][]=[['ghost','幽灵'],['orbit','环绕'],['top','俯视'],['follow','跟随'],['fpv','第一视角']];
-export default function HostWatch({match,onExit,thresholds}:{match:string;onExit?:()=>void;thresholds?:number[]}){
+export default function HostWatch({match,onExit,onHome,thresholds}:{onHome?:()=>void;match:string;onExit?:()=>void;thresholds?:number[]}){
   const [mode,setMode]=useState<CameraMode>('ghost'),[focus,setFocus]=useState('');
   const [frame,setFrame]=useState<Frame>(),[online,setOnline]=useState(false),[ready,setReady]=useState(false);
   const [ended,setEnded]=useState('');
   const remote=!!onExit;
   const canvas=useRef<HTMLCanvasElement|null>(null);
   const mount=useCallback((node:HTMLCanvasElement)=>{canvas.current=node;},[]);
-  const ghost=()=>GhostCamera.forCanvas(canvas.current);
+
   const section=useRef<HTMLElement>(null),viewport=useRef<HTMLDivElement>(null);
   const [scale,setScale]=useState(1),[full,setFull]=useState(false);
   const [levels,setLevels]=useState<number[]>([]),[portrait,setPortrait]=useState<string>();
@@ -97,19 +77,21 @@ export default function HostWatch({match,onExit,thresholds}:{match:string;onExit
   const stage=feed.current.prematch;
   return <section ref={section} className={'watch'+(remote?' watch-remote':'')}>
     <nav aria-label="观战视角">{views.map(([id,title])=><button key={id} aria-pressed={mode===id} onClick={()=>setMode(id)}>{title}</button>)}
-      <select aria-label="观战目标" value={selected} onChange={e=>setFocus(e.target.value)}>
+      <select aria-label="观战目标" value={selected} onChange={e=>{setFocus(e.target.value);setMode("fpv");e.currentTarget.blur();}}>
         {frame?.robots.map(r=><option key={r.id} value={r.id}>{teamTitle(r.team)} {r.slot} 号{roleTitle(r)}</option>)}
       </select>
       {air&&fpv.model_slot!==2764&&<select aria-label="机库云台" value={side} onChange={e=>{
-        const next=Number(e.target.value);gimbal.current.side=next;setSide(next);
+        const next=Number(e.target.value);gimbal.current.side=next;setSide(next);e.currentTarget.blur();
       }}>{sideNames.map((label,i)=><option key={label} value={i}>{label}</option>)}</select>}
       <small role="status">{ended||(!online?'正在连接战场':ready?'实况画面':'正在加载场地')}</small>
-      {frame&&(stage||!isLeague(frame))&&<div className="watch-score">
+      {frame&&stage&&<div className="watch-score">
         <b>{PLAYER_TEAM_NAMES.red}　{isLeague(frame)?formatControl(frame.teams.red.control):Math.round(frame.bases.red.hp)}</b>
-        <strong>{stage?(stage.stage==='countdown'?'倒计时 ':stage.lineup?'准备 ':'自检 ')+Math.ceil(stage.remaining):clock(Math.ceil(frame.remaining))}</strong>
+        <strong>{(stage.stage==='countdown'?'倒计时 ':stage.lineup?'准备 ':'自检 ')+Math.ceil(stage.remaining)}</strong>
         <b>{isLeague(frame)?formatControl(frame.teams.blue.control):Math.round(frame.bases.blue.hp)}　{PLAYER_TEAM_NAMES.blue}</b>
       </div>}
+      {touch&&frame&&!stage&&<Hold label="战况" code="Tab"/>}
       {document.fullscreenEnabled&&<button onClick={()=>void (full?document.exitFullscreen():section.current!.requestFullscreen()).catch(noop)}>{full?'退出全屏':'全屏'}</button>}
+      {onHome&&<button onClick={onHome}>回到主页</button>}
       {onExit&&<button className="watch-exit" onClick={onExit}>返回房间</button>}
     </nav>
     <div ref={viewport} className={'viewport'+(fpv?' pilot-active pilot-team-'+fpv.team+(air?' operator-air':' operator-ground')+(!fpv.alive&&!air?' pilot-dead':''):'')} id="viewport"
@@ -118,12 +100,12 @@ export default function HostWatch({match,onExit,thresholds}:{match:string;onExit
         onSelect={mode==='ghost'||fpv?noop:setFocus} onCanvas={mount} onRender={noop} onReady={onReady}/>}
       {frame&&!stage&&<WatchScore frame={frame}/>}
       {frame&&fpv&&ready&&online&&!ended&&(air?
-        <div className={'command-station '+fpv.team}><div className="command-gimbal">
+        <div className={'command-station is-hangar '+fpv.team}><div className="command-gimbal">
           <GimbalInstruments frame={frame} hangar={fpv} side={side} gimbal={gimbal.current}
             maxHP={frame.robot_models?.[fpv.model_slot??fpv.slot]?.drone?.impact_integrity??Math.max(0,...(fpv.drones??[]).map(d=>d.integrity))}/>
         </div></div>:
         <SpectatorCockpit frame={frame} robot={fpv} thresholds={thresholds??levels} portrait={portrait}/>)}
-      {mode==='ghost'&&<GhostControls ready={ready} ghost={ghost}/>}
+      {frame&&ready&&!stage&&<WatchControls {...{canvas,frame,mode,setMode,focus,setFocus,side}} setSide={i=>{gimbal.current.side=i;setSide(i);}}/>}
     </div>
   </section>;
 }

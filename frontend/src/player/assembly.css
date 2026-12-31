@@ -4,7 +4,10 @@
   --head:clamp(60px,9vh,100px);--foot:clamp(74px,11vh,128px);
   --space:2vh;--tray:15vh;--center:calc(100% - 2 * (var(--pad) + var(--rail) + 2vw));
 }
-.bay-prepare .soul-globe{width:min(83vh,61vw);opacity:.54}
+.bay-prepare>.soul-sky .soul-globe{
+  top:var(--display-y,45%);width:min(calc(var(--display-size,45vh) * 1.18),var(--center));opacity:.45;
+}
+.bay-prepare .soul-beams{display:none}
 .bay-prepare .bay-veil{background:linear-gradient(90deg,#090613de,transparent 39% 61%,#090613de),linear-gradient(#090613c9,transparent 32% 54%,#090613ef 90%)}
 .bay-prepare :is(button,select):focus-visible{outline-offset:-3px}
 .bay .competition-picker{border:1px solid var(--violet);border-left:3px solid var(--signal);background:var(--iris);padding:7px 10px;font:700 clamp(13px,1.1vw,18px) var(--display);cursor:pointer}
@@ -306,13 +309,8 @@
 .bay-models .bay-art i,.bay-models .bay-art img{width:min(100cqw,160cqh);transition:scale .2s}
 .bay-models :is([aria-pressed=true],[data-preview=true],button:hover,button:focus-visible) .bay-art :is(i,img){scale:1.13}
 .bay-models span{width:96%;display:block;overflow-wrap:anywhere;line-height:1.18;min-height:1.18em;flex:none;text-wrap:balance;font-size:clamp(11px,.84vw,18px);margin:.35vh 0 .8vh;zoom:var(--menu-scale,1)}
-.bay-prepare .soul-sky:after{
-  content:"";position:absolute;left:50%;top:41%;translate:-50% -50%;width:min(55vw,77vh);aspect-ratio:1;
-  border-radius:50%;background:repeating-conic-gradient(#f3ebff72 0 .25deg,transparent .25deg 2deg);
-  mask-image:radial-gradient(closest-side,transparent 74%,#000 74.2% 77%,transparent 77.2%);
-}
 .bay-prepare .soul-horizon:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 39% 7% at 50% 25%,#ba95ff66,transparent)}
-.bay-prepare .soul-globe{--cy:40%}
+
 .bay-prepare .soul-horizon{top:44%}
 .bay-prepare .bay-veil{background:linear-gradient(90deg,#090613df,transparent 37% 63%,#090613df),linear-gradient(#090613bd,transparent 34% 52%,#090613ef 81%)}
 .bay-prepare .bay-deploy kbd{background:#30196e}

@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef} from 'react';
-import {ArrowRight,X} from 'lucide-react';
+import {ArrowRight} from 'lucide-react';
 import {RMUL_MAP,SEASON_MAPS} from '../types';
 import {tr} from './options';
 import type {Catalog,Plan} from './formation';
@@ -41,7 +41,7 @@ export function CompetitionMenu({league,catalog,standard,leaguePlan,close,choose
       <div className="bay-dialog-head">
         <div><div className="bay-overline"><i/>ROBOMASTER 2027</div>
           <h2 id="competition-title">{tr('选择比赛模式','選擇比賽模式','Choose a mode','試合形式を選択')}</h2></div>
-        <button aria-label={tr('返回首页','返回首頁','Home','ホーム')} onClick={dismiss}><X size={19}/></button>
+        <button aria-label={tr('返回首页','返回首頁','Home','ホーム')} onClick={dismiss}>{tr('回到主页','回到主頁','Home','ホーム')}</button>
       </div>
       <div className="competition-options" onKeyDown={event=>{
         if(event.repeat&&event.key==='Enter')event.preventDefault();

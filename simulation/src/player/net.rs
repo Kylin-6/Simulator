@@ -326,9 +326,9 @@ async fn relay(mut ws: WebSocket, dest: Arc<Upstream>, path: String) -> ResultNe
     Ok(())
 }
 async fn connect(q: V, endpoint: Endpoint, home: String) -> ResultNet<u16> {
-    let dest = Arc::new(
-        tokio::time::timeout(Duration::from_secs(12), Upstream::join(&q, endpoint)).await??,
-    );
+    let mut upstream = tokio::time::timeout(Duration::from_secs(12), Upstream::join(&q, endpoint)).await??;
+    upstream.config["health"]["local_proxy"] = json!(true);
+    let dest = Arc::new(upstream);
     let public = dest.config["health"]["cloud"] == true && !matches!(endpoint, Endpoint::Lan);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let addr = listener.local_addr()?;
@@ -390,10 +390,13 @@ async fn connect(q: V, endpoint: Endpoint, home: String) -> ResultNet<u16> {
                             .into_response();
                     }
                     let logout = req.method() == "POST" && req.uri().path() == "/api/room/logout";
+                    if !public && logout {
+                        signed_out.send_replace(true);
+                        return Json(json!({"ok":true})).into_response();
+                    }
                     // The lobby reloads / after logout. A cached index would skip the
                     // redirect and try to load the previous, revoked room again.
-                    let session_page = public
-                        && (req.uri().path() == "/" || req.uri().path().starts_with("/api/"));
+                    let session_page = req.uri().path() == "/" || (public && req.uri().path().starts_with("/api/"));
                     let mut response = next.run(req).await;
                     if session_page {
                         response.headers_mut().insert(

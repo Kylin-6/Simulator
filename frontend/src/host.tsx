@@ -83,6 +83,11 @@ function Occupancy({panel,offline}:{panel:Panel;offline:boolean}){
   </section>;
 }
 
+function returnHome(){
+  const port=new URLSearchParams(location.hash.slice(1)).get('home');
+  location.replace(port&&/^\d{1,5}$/.test(port)&&+port>0&&+port<=65535&&location.hostname==='127.0.0.1'
+    ?'http://127.0.0.1:'+port+'/':'https://snowstain.github.io/Simulator/play/');
+}
 const cloudDesk=document.documentElement.dataset.panel==='referee';
 function Host(){
   const [panel,setPanel]=useState<Panel>(),[offline,setOffline]=useState(false),[error,setError]=useState('');
@@ -165,7 +170,7 @@ function Host(){
   const canStart=!!panel&&panel.total>0&&panel.ready===panel.total&&!panel.busy&&!offline&&!busy;
   return <main className="bay host">
     <header className="mast"><Mark/><div><small>ARTINX-SOUL　 /　 {competitionTitle('2027',panel?.map)}</small><h1>{cloudDesk?'云房间管理':'局域网主持'}</h1></div>
-      <nav>{!cloudDesk&&panel&&!panel.busy&&<CompetitionPicker league={panel.map===RMUL_MAP}
+      <nav><button onClick={returnHome} disabled={busy}>回到主页</button>{!cloudDesk&&panel&&!panel.busy&&<CompetitionPicker league={panel.map===RMUL_MAP}
         disabled={busy||offline||panel.total>0} onChange={changeMap}/>}
         {(['observer','referee'] as const).map(k=><button key={k} disabled={busy||offline} aria-pressed={role===k}
         onClick={()=>void changeRole(k)}>{k==='observer'?'观众':'裁判'}</button>)}
@@ -198,7 +203,7 @@ function Host(){
         PLAYER_TEAM_NAMES[live.winner]+' 获胜':panel.error?'比赛中断':'平局'}</strong>
         {sides.map(s=><span key={s}>{teamTitle(s)}{live.teams[s].control!=null&&'　控制度 '+formatControl(live.teams[s].control)}{live.map!==RMUL_MAP&&'　基地 '+int(live.teams[s].base)}　伤害 {int(live.teams[s].attack_damage)}　击杀 {live.teams[s].kills}</span>)}</section>}
       {live&&panel.busy&&watch&&!judging&&visible&&!offline&&<Suspense fallback={<p>正在加载战场…</p>}>
-        <Watch key={live.match_id} match={live.match_id} thresholds={panel.thresholds}/>
+        <Watch onHome={returnHome} key={live.match_id} match={live.match_id} thresholds={panel.thresholds}/>
       </Suspense>}
       {live&&panel.busy&&judging&&<RefereeControls key={live.match_id} live={live} grant={grant??claim}
         offline={offline||busy} refresh={poll} revoke={()=>{setDirect(false);setGrant(null);setError('裁判权限已失效，请重新选择裁判');}}/>}

@@ -11,8 +11,8 @@ import type {RobotHardware} from '../types';
 
 export type MenuKind='help'|'settings';
 
-export function MenuDialog({kind,model,close,league,...settings}:SettingsProps&{
-  league?:boolean;kind:MenuKind;model:RobotHardware;close:()=>void;
+export function MenuDialog({kind,model,close,onHome,league,...settings}:SettingsProps&{
+  onHome:()=>void;league?:boolean;kind:MenuKind;model:RobotHardware;close:()=>void;
 }){
   const ref=useRef<HTMLDialogElement>(null);
   const [full,setFull]=useState(!!document.fullscreenElement),[error,setError]=useState('');
@@ -40,7 +40,7 @@ export function MenuDialog({kind,model,close,league,...settings}:SettingsProps&{
     onCancel={event=>{event.preventDefault();close();}} onClick={e=>{if(e.target===ref.current)close();}}>
     <div>
       <div className="bay-dialog-head"><div><div className="bay-overline"><i/>{help?'CONTROLS':'SETTINGS'}</div>
-        <h2 id="bay-dialog-title">{help?(model.role==='aerial'?tr('指挥手操作','指揮手操作','Command controls','指揮操作'):tr('驾驶操作','駕駛操作','Driving controls','操縦方法')):tr('游戏设置','遊戲設定','Settings','設定')}</h2></div><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close}><X size={19}/></button></div>
+        <h2 id="bay-dialog-title">{help?(model.role==='aerial'?tr('指挥手操作','指揮手操作','Command controls','指揮操作'):tr('驾驶操作','駕駛操作','Driving controls','操縦方法')):tr('游戏设置','遊戲設定','Settings','設定')}</h2></div><button style={{marginLeft:'auto'}} onClick={onHome}>{tr('回到主页','回到主頁','Home','ホーム')}</button><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close}><X size={19}/></button></div>
       {help?<><div className="bay-caption">{model.name}　/　{roleTitle(model)}</div>
         {league&&<p>每方 600 点控制度，开局先在己方补给区购弹。独占中央或高地 5 秒完成占领，每控制一处，对方每秒扣 1 点。己方每阵亡一台扣 10 点。率先归零的一方落败，时间耗尽依次比较剩余控制度、攻击伤害、总剩余血量。</p>}
         {touch?<TouchHelp mast={model.slot===2764} league={league} air={model.role==='aerial'} heavy={model.role==='heavy'} sentry={model.role==='sentry'}/>:model.role==='aerial'?<>

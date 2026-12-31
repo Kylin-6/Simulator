@@ -1,7 +1,7 @@
-import {ControlScore,controls,heldPoints} from './ControlScore';
+import {controls,heldPoints} from './ControlScore';
 import {clock} from './media';
 import {Mark} from './player/Identity';
-import {PLAYER_TEAM_NAMES,formatControl,isLeague,type Frame,type TeamId} from './types';
+import {PLAYER_TEAM_NAMES,formatControl,type Frame,type TeamId} from './types';
 import './leagueHud.css';
 
 const teams=['red','blue'] as const;
@@ -55,8 +55,4 @@ export function LeagueHud({frame,round,pilot=null,names=PLAYER_TEAM_NAMES}:{fram
       </div>
     </div>
   </div>;
-}
-
-export function WatchScore({frame}:{frame:Frame}){
-  return isLeague(frame)?<LeagueHud frame={frame}/>:<ControlScore frame={frame}/>;
 }

@@ -427,3 +427,42 @@ fn balance_spawn_and_training_start_on_wheels() {
         }
     }
 }
+
+#[test]
+fn revive_305_at_rmul_deck() {
+    // Cloud replay at 158.00, 220.60 and 279.40 s before successive revivals.
+    for (x, y, z, yaw, upright, hip, rotation, velocity) in [
+        (4.2452186949059225, 1.6917205506034332, 0.0507982085937247, 1.9718224970265423,
+         0.9810511086342606, 1.1154311168915985,
+         [0.014272971790665891, 0.0962846195356899, 0.8277929715448487, 0.5525254298021764],
+         (0.0001785919291878313, -0.00013822030850371532, -2.118466672238006e-7)),
+        (4.247700696981222, 1.6867462185074735, 0.05087542050704153, 1.998338608655563,
+         0.9808866935604286, 1.1142614351331608,
+         [0.012958562910668658, 0.09689545328381495, 0.8349901391232268, 0.541511601304338],
+         (-6.805192652308838e-5, -0.0002846702056496223, 1.429782634950479e-6)),
+        (4.250710244955856, 1.6813949659582021, 0.05091292019587607, 2.0258260496018914,
+         0.9807211104959044, 1.113168800148974,
+         [0.011544567451024291, 0.09749957802173595, 0.8422965857386008, 0.5299971857482342],
+         (-0.00029131289365368274, -0.0008270324008269993, 3.637480881360947e-6)),
+    ] {
+        let mut m = approach_field("rmul2027", 305, x, y, yaw).with_player_mechanisms(false);
+        let r = &mut m.robots[0];
+        r.friction_wheels = Some(3);
+        r.alive = false;
+        r.z = z;
+        r.quaternion = rotation;
+        r.upright = upright;
+        r.legs = [0.35; 2];
+        r.hip_angle = Some(hip);
+        (r.vx, r.vy, r.vz) = velocity;
+        for t in 0..12 { drive(&mut m, t, [0., 0.], yaw, false); }
+        m.respawn_2027(0, false);
+        for t in 12..252 { drive(&mut m, t, [0., 0.], yaw, false); }
+        let r = &m.robots[0];
+        assert!((r.x - x).hypot(r.y - y) < 0.05);
+        assert_eq!(r.hip_angle, Some(0.), "{} {} {} {:?}", r.x, r.y, r.z, r.legs);
+        for t in 252..432 { drive(&mut m, t, [-1., 0.], yaw, false); }
+        let r = &m.robots[0];
+        assert!(r.grounded && r.upright > 0.9 && r.x < x - 0.5, "{} {} {}", r.x, r.y, r.z);
+    }
+}

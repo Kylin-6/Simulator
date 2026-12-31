@@ -4,7 +4,7 @@ import {offline,playerWindow} from '../mobile/device';
 import {CompetitionPicker} from './CompetitionPicker';
 import {RMUL_MAP,SEASON_MAPS} from '../types';
 import {RoomFinder} from './RoomFinder';
-import {ArrowRight,Check,X} from 'lucide-react';
+import {ArrowRight,Check} from 'lucide-react';
 import {request} from './transport';
 import './multiplayer.css';
 
@@ -14,9 +14,9 @@ const panel='http://127.0.0.1:62717/';
 
 type Options={addresses:string[];running:boolean;port?:number};
 function panelUrl(port?:number){
-  if(port===undefined)return panel;
+  if(port===undefined)return panel+'#home='+playerWindow().location.port;
   if(!Number.isInteger(port)||port<1||port>65535)throw new Error('本机主持台尚未就绪。');
-  return 'http://127.0.0.1:'+port+'/';
+  return 'http://127.0.0.1:'+port+'/#home='+playerWindow().location.port;
 }
 
 export function roomAddress(address:string){
@@ -75,7 +75,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
     onCancel={e=>{e.preventDefault();if(!busy)close();}} onClick={e=>{if(!busy&&e.target===dialog.current)close();}}>
     <div>
       <div className="bay-dialog-head"><div><div className="bay-overline"><i/>ARTINX　/　SOUL</div>
-        <h2 id="room-title">{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</h2></div><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close} disabled={busy}><X size={19}/></button></div>
+        <h2 id="room-title">{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</h2></div><button onClick={close} disabled={busy}>{tr('回到主页','回到主頁','Home','ホーム')}</button></div>
       <nav aria-label="联机方式">{tabs.map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
         onClick={()=>{setTab(i);setError('');}}>{label}</button>)}</nav>
       <div className="room-body" key={tab}>
@@ -97,7 +97,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
           <button className="bay-action" disabled={busy||!ip} onClick={host}>{busy?'正在启动主持台':tr('开启房间并进入主持台','開啟房間並進入主持台','Host and open console','部屋を作成')}<ArrowRight size={20}/></button>
         </>:<>
           <p>双击项目中的 Host-ARTINX-Soul.cmd，或在项目目录的 PowerShell 运行下方命令。选择网卡后，主持台会自动打开。</p>
-          <Command value={startWindows}/><a className="room-panel" href={panel}>已开房，打开本机主持台 →</a>
+          <Command value={startWindows}/><a className="room-panel" href={panelUrl()}>已开房，打开本机主持台 →</a>
         </>}
       </section>:<section>
         <strong>用 Linux 小电脑开房</strong>

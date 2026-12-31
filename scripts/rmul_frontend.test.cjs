@@ -7,7 +7,8 @@ const {trainingSetup}=require('../frontend/src/mobile/training.ts');
 const {verdict}=require('../frontend/src/matchStats.ts');
 const {inSupply,respawnClock,supplyHint}=require('../frontend/src/pilotHud.ts');
 const {ControlScore,LeagueProgress,heldPoints}=require('../frontend/src/ControlScore.tsx');
-const {LeagueHud,WatchScore}=require('../frontend/src/LeagueHud.tsx');
+const {WatchScore}=require('../frontend/src/broadcast.tsx');
+const {LeagueHud}=require('../frontend/src/LeagueHud.tsx');
 const {CompetitionPicker}=require('../frontend/src/player/CompetitionPicker.tsx');
 const {TouchControls}=require('../frontend/src/mobile/TouchControls.tsx');
 const {RespawnPanel}=require('../frontend/src/RespawnPanel.tsx');
@@ -205,8 +206,9 @@ test('league top strip keeps the owner while contested and reports both independ
   frame.remaining=0;
   frame.teams.red.control=0;
   assert.match(render(WatchScore,{frame}),/控制度 <b>0<\/b>.*00:00/);
-  frame.court={name:'rmuc2027'};
-  assert.match(render(WatchScore,{frame}),/累计控制度/);
+  frame.court={name:'rmuc2027',zones:[]};
+  frame.bases={red:{hp:3000,max_hp:5000},blue:{hp:4000,max_hp:5000}};
+  assert.match(render(WatchScore,{frame}),/bc-side red.*3000.*bc-side blue.*4000.*累计控制度/);
   assert.doesNotMatch(render(WatchScore,{frame}),/league-strip/);
 });
 

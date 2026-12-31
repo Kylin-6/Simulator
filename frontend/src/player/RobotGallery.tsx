@@ -2,7 +2,6 @@ import {GimbalPicker} from './GimbalPicker';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,ArrowUpRight,ChevronLeft,ChevronRight} from 'lucide-react';
 import type {TeamId} from '../types';
-import {Backdrop} from './Identity';
 import {Hangar} from './Hangar';
 import {roleTitle,type Catalog,type Squad} from './formation';
 import {robotNotes} from './robotNotes';
@@ -47,7 +46,6 @@ export function RobotGallery({catalog,squad,team,initial,close,choose,sound}:{
   });
   const specs=model.drone??model;
   return <div className="bay atlas">
-    <Backdrop/>
     <header><button className="bay-back" onClick={close}><ArrowLeft size={16}/>返回首页</button>
       <h1>机体档案</h1><small>{rules.label}</small><b>{String(index+1).padStart(2,'0')} / {ids.length}</b>
     </header>

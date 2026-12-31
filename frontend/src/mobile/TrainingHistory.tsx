@@ -1,6 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {CourtScene} from '../CourtScene';
-import {WatchScore} from '../LeagueHud';
+import {WatchScore} from '../broadcast';
+import {WatchControls,views,useReplayLens} from '../WatchControls';
+import {Hold} from '../mobile/TouchControls';
+import {touch} from '../mobile/device';
 import {applySkins} from '../customModels';
 import {applyPlayerModels} from '../player/formation';
 import {audibleEvents} from '../audioPlaylist';
@@ -13,8 +16,11 @@ import '../player/history.css';
 const noop=()=>{};
 type Props={onHome:()=>void;onBattle:()=>void;audio:SoulAudio;sound:boolean};
 
-function Playback({record,audio,close}:{record:TrainingRecord;audio:SoulAudio;close:()=>void}){
+function Playback({record,audio,close,onHome}:{onHome:()=>void;record:TrainingRecord;audio:SoulAudio;close:()=>void}){
   const [frame,show]=useState<Frame>(),[error,fail]=useState('');
+  const canvas=useRef<HTMLCanvasElement|null>(null);
+  const [ready,setReady]=useState(false);
+  const mount=useCallback((node:HTMLCanvasElement)=>{canvas.current=node;setReady(true);},[]);
   const [mode,setMode]=useState<CameraMode>('orbit'),[focus,select]=useState('');
   const [playing,play]=useState(true),[speed,rate]=useState(1),[round,restart]=useState(0);
   const [ended,end]=useState(false);
@@ -59,23 +65,27 @@ function Playback({record,audio,close}:{record:TrainingRecord;audio:SoulAudio;cl
     return()=>{window.clearTimeout(timer);worker.terminate();audio.cancelAnnouncements();audio.cancelFinish();};
   },[record,audio,round]);
   const replay=()=>{end(false);play(true);restart(n=>n+1);};
+  const lens=useReplayLens(feed,frame,mode,focus);
   return <div className="soul-replay training-replay">
     <div className="viewport" id="viewport">
       {error?<p role="alert">{error}</p>:!frame?<p>正在载入回放…</p>:<>
-        <CourtScene frame={frame} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={select} onCanvas={noop} onRender={noop}/>
+        <CourtScene frame={frame} feed={feed} mode={mode} selected={focus} audio={audio} pilot={lens.pilot} onSelect={mode==='ghost'||lens.pilot?noop:select} onCanvas={mount} onRender={noop}/>
         <WatchScore frame={frame}/>
+        {ready&&<WatchControls side={lens.side} setSide={lens.setSide} canvas={canvas} frame={frame} mode={mode} setMode={setMode} focus={focus} setFocus={select}/>}
       </>}
     </div>
     <div className="soul-transport">
-      <button onClick={close}>返回</button>
+      <button onClick={close}>返回</button><button onClick={onHome}>回到主页</button>
       <button disabled={!frame||ended} onClick={()=>play(!playing)}>{ended?'已结束':playing?'暂停':'播放'}</button>
       <button onClick={replay}>重播</button>
       <time>{(frame?.time??0).toFixed(1)} / {record.duration.toFixed(1)} s</time>
       <select aria-label="倍速" value={speed} onChange={e=>rate(Number(e.target.value))}>{[.5,1,2].map(s=><option key={s} value={s}>{s}×</option>)}</select>
-      <select aria-label="视角" value={mode} onChange={e=>setMode(e.target.value as CameraMode)}>
-        <option value="orbit">自由视角</option><option value="top">俯视</option><option value="follow">跟随</option><option value="fpv">第一人称</option>
+      {touch&&<Hold label="战况" code="Tab"/>}
+      <select aria-label="视角" value={mode} onChange={e=>{setMode(e.target.value as CameraMode);e.currentTarget.blur();}}>
+        {views.map(([id,title])=><option key={id} value={id}>{title}</option>)}
       </select>
-      <select aria-label="跟随对象" value={focus} onChange={e=>select(e.target.value)}>{frame?.robots.map(r=><option key={r.id} value={r.id}>{r.team==='red'?'红':'蓝'}方 {r.slot} 号</option>)}</select>
+      {lens.selector}
+      <select aria-label="跟随对象" value={focus} onChange={e=>{select(e.target.value);setMode('fpv');e.currentTarget.blur();}}>{frame?.robots.map(r=><option key={r.id} value={r.id}>{r.team==='red'?'红':'蓝'}方 {r.slot} 号</option>)}</select>
     </div>
   </div>;
 }
@@ -90,7 +100,7 @@ export default function TrainingHistory({onHome,onBattle,audio,sound}:Props){
     window.addEventListener('keydown',back);
     return()=>{window.removeEventListener('keydown',back);if(active)audio.disableMatch();};
   },[active,audio,onHome]);
-  if(active&&lastTraining)return <Playback record={lastTraining} audio={audio} close={()=>setActive(false)}/>;
+  if(active&&lastTraining)return <Playback onHome={onHome} record={lastTraining} audio={audio} close={()=>setActive(false)}/>;
   return <main className="training-history">
     <section>
       <h1>比赛回放</h1>

@@ -223,6 +223,15 @@ export class SoulAudio {
     this.master.gain.cancelScheduledValues(t);this.master.gain.setTargetAtTime(.8,t,.025);
     return this.context;
   }
+  async prepareMenu(){
+    if(typeof AudioContext==='undefined')return;
+    try{this.musicOutput();}catch{return;}
+    await Promise.all([
+      ...(this.bgmVolume?[this.loadTrack('home'),...(!webBuild?[this.loadTrack('pick')]:[])]:[]),
+      ...Object.keys(KILL_CUES).map(cue=>this.loadAnnouncement(cue as KillCue)),
+      ...Object.keys(MATCH_CUES).map(cue=>this.loadMatchCue(cue as MatchCue)),
+    ]);
+  }
   playMenuMusic(cue:'home'|'pick'){
     if(!this.menuEnabled||(!this.bgmVolume&&!this.menuCue)||typeof AudioContext==='undefined')return;
     try{

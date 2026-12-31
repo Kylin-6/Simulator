@@ -1,6 +1,7 @@
 import {postCamera,type PostShot} from './player/reelDirector';
 import {installFeedLight} from './feedLight';
 import {options} from './player/options';
+import {cachePortraitModel} from './thumbnails';
 import {touch,webBuild} from './mobile/device';
 import {handsetDpr,MobileFrames} from './mobile/frameBudget';
 import {bindBalanceDrive} from './balancePitch';
@@ -20,8 +21,8 @@ import {BROADCAST_FOV,GhostCamera} from './ghostCamera';
 import {DroneWake} from './droneWake';
 import {HangarDeck,belowDeck,droneEnvelope,droneSeatOffset} from './HangarDeck';
 import {FortressWarning} from './FortressWarning';
-import {Component,Suspense,memo,use,useEffect,useLayoutEffect,useMemo,useRef,type MutableRefObject,type ReactNode} from 'react';
-import {Canvas,useFrame,useThree,type ThreeEvent} from '@react-three/fiber';
+import {Component,Suspense,memo,use,useCallback,useState,useEffect,useLayoutEffect,useMemo,useRef,type MutableRefObject,type ReactNode} from 'react';
+import {Canvas,useFrame,useLoader,useThree,type ThreeEvent} from '@react-three/fiber';
 import {OrbitControls,useGLTF,useTexture} from '@react-three/drei';
 import * as THREE from 'three';
 import type {CameraMode,Drone,Frame,RenderFeed,Robot,TeamId} from './types';
@@ -1353,6 +1354,49 @@ function DriveBatches({lens,signature}:{lens:THREE.Frustum;signature:string}){
   useLayoutEffect(()=>batchMobileHardware(scene,lens,fieldDetailNodes,options.effects!=='low',maxVertexUniforms),[scene,lens,signature,maxVertexUniforms]);
   return null;
 }
+// Use the same loader keys (including the grouped launcher and stickers) as the live scene.
+const fieldAssets=[STEP_FIELD,STEP_OUTPOST,STEP_RUNE,BASE_RECEIVER,'/assets/base-ch4.glb',
+  '/assets/tech-core-ch4v2.glb','/assets/energy-unit-ch4.glb',DART_ASSET];
+function WarmItem({url,next}:{url?:string;next:()=>void}){
+  useEffect(()=>{
+    const frame=requestAnimationFrame(next);
+    return()=>cancelAnimationFrame(frame);
+  },[next]);
+  return url?<WarmModel url={url}/>:<WarmDetails/>;
+}
+function WarmModel({url}:{url:string}){
+  const source=useRobotScene(url);
+  useEffect(()=>{if(!touch&&!fieldAssets.includes(url))cachePortraitModel(url,source);},[url,source]);
+  return null;
+}
+function WarmDetails(){
+  useGLTF([STATION_ASSET,DART_ASSET]);
+  useLoader(THREE.TextureLoader,[BASE_STICKER,DETECTOR_STICKER]);
+  return null;
+}
+export function WarmCourt({robots,complete}:{robots:string[];complete:(ready:boolean)=>void}){
+  const urls=useMemo(()=>[...new Set([...robots,...fieldAssets])],[robots]);
+  const [index,setIndex]=useState(0),[textures,setTextures]=useState(false);
+  const next=useCallback(()=>setIndex(i=>i+1),[]);
+  useEffect(()=>{
+    let active=true;
+    Promise.all([preloadFieldBake(),preloadRobotLod(),preloadFieldGrain(options.effects!=='low')])
+      .then(()=>{if(active)setTextures(true);});
+    return()=>{active=false;};
+  },[]);
+  useEffect(()=>{
+    if(textures&&index>urls.length)complete(true);
+  },[textures,index,urls,complete]);
+  // Give the canvas a paint between CAD assemblies. Preload just the next GLB
+  // while the current assembly is being fitted, keeping peak decode work bounded.
+  useEffect(()=>{
+    if(index+1<urls.length)useGLTF.preload(robotAssetUrl(urls[index+1]));
+  },[index,urls]);
+  return index>urls.length?null:<Suspense key={index} fallback={null}>
+    <WarmItem url={urls[index]} next={next}/>
+  </Suspense>;
+}
+
 // Shader programs are built on the first frame that draws a material. With a full court and a
 // dozen robots that first frame is a long stall, and it used to land exactly when the match
 // started. `compileAsync` walks the tree and compiles every program through the parallel shader
@@ -1360,6 +1404,7 @@ function DriveBatches({lens,signature}:{lens:THREE.Frustum;signature:string}){
 // dropping a one-second frame on the first rendered tick.
 function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onReady?:()=>void;mobile:MobileFrames|null}){
   const {gl,scene,camera}=useThree(),done=useRef('');
+  const compiled=useRef('');
   useFrame(()=>{
     const generation=feed.current.generation;
     if(mobile)mobile.prepared=generation;
@@ -1370,7 +1415,7 @@ function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onRead
     if(touch)return;
     void gl.compileAsync(scene,camera).then(()=>{
       if(done.current===generation)sortMatchSurfaces(gl,scene);
-    }).catch(()=>undefined);
+    }).catch(()=>undefined).then(()=>{if(done.current===generation)compiled.current=generation;});
   });
   // Suspense mounts this component together with all the GLBs. Wait until the director
   // has actually drawn them (priority 1) before allowing the player clock to start.
@@ -1378,6 +1423,7 @@ function Prewarm({feed,onReady,mobile}:{feed:MutableRefObject<RenderFeed>;onRead
   useFrame(()=>{
     const {generation,frame}=feed.current;
     if(!onReady||!frame||!generation||shown.current===generation||gl.getContext().isContextLost())return;
+    if(!touch&&compiled.current!==generation)return;
     if(mobile&&mobile.completed!==generation)return;
     if(mobile)sortMatchSurfaces(gl,scene);
     shown.current=generation;

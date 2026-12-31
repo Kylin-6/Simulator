@@ -1,8 +1,11 @@
 import {tr} from './options';
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,Download} from 'lucide-react';
 import {CourtScene} from '../CourtScene';
-import {WatchScore} from '../LeagueHud';
+import {WatchScore} from '../broadcast';
+import {WatchControls,views,useReplayLens} from '../WatchControls';
+import {Hold} from '../mobile/TouchControls';
+import {touch} from '../mobile/device';
 import {MatchHistory} from '../MatchHistory';
 import {DeleteMatchDialog} from '../DeleteMatchDialog';
 import {deleteMatchRecords} from '../matchSelection';
@@ -23,10 +26,13 @@ const replayUrl=(id:string)=>'/api/replays/'+encodeURIComponent(id);
 type Playback={id:string;frames:Frame[]};
 type Props={lan?:boolean;onHome:()=>void;onBattle:()=>void;audio:SoulAudio;sound:boolean};
 
-function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>void}){
+function ReplayView({data,audio,close,onHome}:{onHome:()=>void;data:Playback;audio:SoulAudio;close:()=>void}){
   const {frames,id}=data;
   const calls=useMemo(()=>replayKillCalls(frames),[frames]);
   const [playing,setPlaying]=useState(true),[speed,setSpeed]=useState(1);
+  const canvas=useRef<HTMLCanvasElement|null>(null);
+  const [ready,setReady]=useState(false);
+  const mount=useCallback((node:HTMLCanvasElement)=>{canvas.current=node;setReady(true);},[]);
   const [mode,setMode]=useState<CameraMode>('orbit'),[focus,setFocus]=useState(frames[0].robots[0].id);
   const [index,setIndex]=useState(0);
   const position=useRef(0),generation=useRef(0);
@@ -58,7 +64,7 @@ function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>
         for(const event of audibleEvents(events,frames[previous],frames[i]))audio.play(event,frames[i]);
         for(let j=previous+1;j<=i;j++)for(const call of calls[j])audio.announce(call,noop);
       }
-      feed.current={frame:frames[i],previous:frames[Math.max(0,i-1)],received:now,speed,paused:i===end,
+      feed.current={hangarGimbal:feed.current.hangarGimbal,frame:frames[i],previous:frames[Math.max(0,i-1)],received:now,speed,paused:i===end,
         events:i===previous?feed.current.events:events,generation:feed.current.generation,replay:true,alpha:i===end?1:position.current-i};
       if(i!==previous)setIndex(i);
       if(i===end)setPlaying(false);
@@ -67,21 +73,26 @@ function ReplayView({data,audio,close}:{data:Playback;audio:SoulAudio;close:()=>
     handle=requestAnimationFrame(render);
     return()=>cancelAnimationFrame(handle);
   },[playing,speed,frames,end,audio,calls]);
+  const lens=useReplayLens(feed,frames[index],mode,focus);
   return <div className="soul-replay">
     <div className="viewport" id="viewport">
-      <CourtScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} onSelect={setFocus} onCanvas={noop} onRender={noop}/>
+      <CourtScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} pilot={lens.pilot} onSelect={mode==='ghost'||lens.pilot?noop:setFocus} onCanvas={mount} onRender={noop}/>
       <WatchScore frame={frames[index]}/>
+      {ready&&<WatchControls side={lens.side} setSide={lens.setSide} canvas={canvas} frame={frames[index]} mode={mode} setMode={setMode} focus={focus} setFocus={setFocus}/>}
     </div>
     <div className="soul-transport">
+      <button onClick={onHome}>{tr('回到主页','回到主頁','Home','ホーム')}</button>
       <button data-sound="back" onClick={close}><ArrowLeft size={15}/>{tr('比赛记录','比賽紀錄','Matches','試合記録')}</button>
       <button onClick={()=>{if(index===end)seek(0);setPlaying(!playing);}}>{playing?tr('暂停','暫停','Pause','一時停止'):index===end?tr('重播','重播','Restart','最初から'):tr('播放','播放','Play','再生')}</button>
       <time>{frames[index].time.toFixed(1)} / {frames[end].time.toFixed(1)} s</time>
       <input aria-label="回放进度" type="range" min="0" max={end} value={index} onChange={e=>seek(Number(e.target.value))}/>
       <select aria-label="倍速" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[.25,.5,1,2,4].map(s=><option key={s} value={s}>{s}×</option>)}</select>
-      <select aria-label="视角" value={mode} onChange={e=>setMode(e.target.value as CameraMode)}>
-        <option value="orbit">{tr('自由视角','自由視角','Free camera','自由視点')}</option><option value="top">{tr('俯视','俯視','Overhead','俯瞰')}</option><option value="follow">{tr('跟随','跟隨','Follow','追尾')}</option><option value="fpv">{tr('第一人称','第一人稱','First person','一人称')}</option>
+      {touch&&<Hold label="战况" code="Tab"/>}
+      <select aria-label="视角" value={mode} onChange={e=>{setMode(e.target.value as CameraMode);e.currentTarget.blur();}}>
+        {views.map(([id,title])=><option key={id} value={id}>{title}</option>)}
       </select>
-      <select aria-label="跟随对象" value={focus} onChange={e=>setFocus(e.target.value)}>{frames[0].robots.map(r=><option key={r.id} value={r.id}>{r.team==='red'?'红':'蓝'}方 {r.slot} 号</option>)}</select>
+      {lens.selector}
+      <select aria-label="跟随对象" value={focus} onChange={e=>{setFocus(e.target.value);setMode('fpv');e.currentTarget.blur();}}>{frames[0].robots.map(r=><option key={r.id} value={r.id}>{r.team==='red'?'红':'蓝'}方 {r.slot} 号</option>)}</select>
       <a href={replayUrl(id)} download><Download size={15}/>{tr('导出回放','匯出回放','Export replay','書き出す')}</a>
     </div>
   </div>;
@@ -96,11 +107,11 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
       if(event.key!=='Escape'||event.repeat||pending||loading||event.target instanceof HTMLSelectElement)return;
       if(event.isTrusted)audio.ui('back');
       if(playback){setPlayback(undefined);audio.disableMatch();}
-      else onHome();
+      else if(lan)onBattle();else onHome();
     };
     window.addEventListener('keydown',back);
     return()=>window.removeEventListener('keydown',back);
-  },[pending,loading,playback,audio,onHome]);
+  },[pending,loading,playback,audio,onHome,onBattle,lan]);
   useEffect(()=>{
     const abort=new AbortController();
     controller.current=abort;
@@ -142,10 +153,11 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
     }
     setPending(undefined);
   }
-  if(playback)return <ReplayView data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disableMatch();}}/>;
+  if(playback)return <ReplayView onHome={onHome} data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disableMatch();}}/>;
   return <section className="archive-page soul-archive">
     <Orbit/>
     <div className="archive-heading"><div><div className="bay-overline"><i/>A-SOUL　/　MATCH JOURNAL</div><h1>{tr('比赛回放','比賽回放','Replays','リプレイ')}</h1></div>
+      {lan&&<button onClick={onBattle}>返回联机大厅</button>}
       <button data-sound="back" onClick={onHome}><ArrowLeft size={16}/>{tr('返回首页','返回首頁','Home','ホーム')}</button>
     </div>
     {error&&<p role="alert">{error}</p>}

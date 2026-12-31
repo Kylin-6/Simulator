@@ -52,6 +52,7 @@ function execute(wasm:ModuleAPI,data:MessageEvent['data']){
 self.onmessage=async({data})=>{
   try{
     const wasm=await engine;
+    if(data.op==='warmup'){self.postMessage({ready:true});return;}
     const {extraSteps=0,held,...first}=data;
     let reply=execute(wasm,first);
     // Run delayed steps in sequence, including AI and physics. Only the final

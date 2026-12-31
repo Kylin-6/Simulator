@@ -49,8 +49,12 @@
 .atlas footer button{flex:1;background:var(--signal);color:#100922;padding:.75em .25em;clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
 .atlas footer button:enabled:hover{background:#d2ff70}
 .atlas footer button:disabled{opacity:.5;cursor:default}
-.atlas .soul-globe{opacity:.3}
-.atlas .soul-sky{--cx:48%;--cy:41%}
+.atlas .soul-globe{width:min(96cqw,116cqh);opacity:.43}
+.atlas .soul-sky{
+  container-type:size;--cy:47%;
+  background:radial-gradient(ellipse 62% 65% at 50% 48%,#6541bc,#372069 48%,transparent 83%);
+}
+.atlas .soul-beams,.atlas .soul-horizon{display:none}
 .atlas-view{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:space-between}
 .atlas-view .bay-stage{
   /* Fade the rendered scene alone. Picking and camera projection still use the full canvas. */

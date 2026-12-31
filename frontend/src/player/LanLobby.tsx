@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react';
-import {ArrowRight,Check,Crown,History,LogOut,Network,Volume2,VolumeX} from 'lucide-react';
+import {ArrowRight,Check,Crown,History,Home,LogOut,Network,Volume2,VolumeX} from 'lucide-react';
 import {PLAYER_TEAM_NAMES,RMUL_MAP,type TeamId} from '../types';
 import {playerWindow,touch} from '../mobile/device';
 import {options as playerOptions} from './options';
@@ -25,7 +25,7 @@ type Lobby={map?:string;busy:boolean;dedicated:boolean;players:Member[];you:LanP
     watching:number;limit:number;live?:Live;grant?:string;sequence?:number};
   watch_match?:string;watch_free?:number;
   match?:{match_id:string;sequence:number;players:LanPlayer[]}};
-type Props={crew:Crew;applyCrew:(next:Crew)=>void;catalog:Catalog;cloud?:'browser'|'client';sound:boolean;onSound:()=>void;settings:ReactNode;onHistory:()=>void;onHome:()=>void;
+type Props={mainMenu:()=>Promise<void>;lobbyHome:{current:(()=>void)|null};crew:Crew;applyCrew:(next:Crew)=>void;catalog:Catalog;cloud?:'browser'|'client';sound:boolean;onSound:()=>void;settings:ReactNode;onHistory:()=>void;onHome:()=>void;
   play:(session:{config:Formation;connection:DriverConnection})=>void};
 const same=(a:LanPlayer|null,b:LanPlayer)=>a?.team===b.team&&a.slot===b.slot;
 
@@ -43,7 +43,7 @@ function Portrait({url,team,slot}:{url:string;team:TeamId;slot:number}){
   return <span className="lan-unit">{src&&<img src={src} alt=""/>}</span>;
 }
 
-export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,settings,onHistory,onHome,play}:Props){
+export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,cloud,sound,onSound,settings,onHistory,onHome,play}:Props){
   const {location}=playerWindow();
   const [room,setRoom]=useState<Lobby>(),[name,setName]=useState(''),[error,setError]=useState(''),[offline,setOffline]=useState(false);
   const [pending,setPending]=useState(false);
@@ -153,14 +153,32 @@ export default function LanLobby({crew,applyCrew,catalog,cloud,sound,onSound,set
     void sync('join',{team,slot,model,crew:selection,...map,...(three?{friction_wheels:3}:{}),name:name.trim()||teamTitle(team)+slot+' 号',
       ...(creation?{create:creation.free,room_number:creation.number}:{})});
   }
+  async function goHome(){
+    if(locked.current)return;
+    if((me||role||queuing)&&!window.confirm('离开当前席位或排队，回到主页？'))return;
+    locked.current=true;requestNo.current++;setPending(true);
+    try{
+      if(me)await request('/api/lan/leave',{player_id:token.current});
+      if(role)await request('/api/lan/desk',{role:'leave',room_number:creation!.number,create:false,name:name.trim(),...map});
+      if(queuing)await request('/api/lan/state',{queue:false,player_id:token.current??undefined});
+    }catch{
+      if(!window.confirm('未能确认席位已释放，仍要回到主页吗？')){
+        locked.current=false;setPending(false);return;
+      }
+    }
+    remember(null);
+    try{await mainMenu();}finally{locked.current=false;setPending(false);}
+  }
+  useEffect(()=>{lobbyHome.current=goHome;return()=>{lobbyHome.current=null;};});
   if(watch)return <><RoomLatency token={token} hidden/><Suspense fallback={<p>正在加载战场…</p>}>
-    <Watch match={watch} onExit={()=>{setRoom(undefined);setWatch('');}}/>
+    <Watch onHome={goHome} match={watch} onExit={()=>{setRoom(undefined);setWatch('');}}/>
   </Suspense></>;
   return <div className="bay lan"><Backdrop/><main>
     <header className="lan-head">
       <TeamLogo/>
       <div className="lan-server"><Network size={15}/>{location.host}</div>
       <div className="bay-tools">
+        <button disabled={pending} onClick={goHome} aria-label="回到主页" title="回到主页"><Home size={18}/>{!touch&&'回到主页'}</button>
         {creation?.relay&&cloud==='client'&&<button disabled={pending||offline||creation.assigned}
           onClick={()=>void hosting()}>{creation.assigned?'本机托管中':creation.hosting?'关闭托管':'开启托管'}</button>}
         {!cloud&&<button onClick={onHistory} disabled={!!me||pending} title={me?'离开机位后可查看回放':'比赛回放'}><History size={18}/>比赛回放</button>}

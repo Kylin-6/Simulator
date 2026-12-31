@@ -15,6 +15,11 @@ export type ImageSize=keyof typeof SIZES;
 const images=new Map<string,Promise<string>>(),models=new Map<string,Promise<THREE.Object3D>>(),loader=new GLTFLoader();
 let renderer:THREE.WebGLRenderer|null=null,queue:Promise<unknown>=Promise.resolve();
 
+// The portrait renderer clones the fitted template, just like the live scene.
+export function cachePortraitModel(url:string,source:THREE.Object3D){
+  if(!models.has(url))models.set(url,Promise.resolve(source));
+}
+
 function model(url:string){
   let m=models.get(url);
   if(!m){

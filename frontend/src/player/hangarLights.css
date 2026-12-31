@@ -4,11 +4,10 @@
   width:min(calc(var(--display-size,45vh) * 1.21),var(--center));aspect-ratio:1;
   mask-image:linear-gradient(transparent 4%,#000 27% 73%,transparent 96%);
 }
-.bay-home .bay-orbit{left:68.5%;top:45.5%;width:min(87vh,59vw)}
+.bay-home .bay-orbit{left:var(--globe-x);top:43%;width:min(86vh,49vw)}
 @media(max-width:810px) and (max-aspect-ratio:23/20){
-  .bay-home .bay-orbit{left:50%;top:28%;width:min(49vh,92vw)}
+  .bay-home .bay-orbit{left:var(--globe-x);top:25%;width:min(40vh,66vw)}
 }
-.atlas .bay-orbit{width:min(93%,69vh)}
 .bay-orbit i{
   position:absolute;inset:0;border-radius:50%;color:var(--signal);
   filter:drop-shadow(0 0 5px #afff0099);

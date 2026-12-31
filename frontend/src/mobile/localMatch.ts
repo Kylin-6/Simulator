@@ -13,6 +13,25 @@ type Step={op:'countdown_drive'|'step';commands:object;extraSteps?:number;held?:
 export type TrainingRecord={start:object;metadata:ReturnType<typeof trainingSetup>['metadata'];steps:Step[];duration:number};
 export let lastTraining:TrainingRecord|undefined;
 
+const createEngine=()=>new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
+let prepared:Worker|undefined;
+let cachedProfiles:Prematch['profiles']|undefined;
+const readProfiles=()=>fetch(gameUrl('/profiles.json')).then(r=>r.json());
+
+export async function prepareTraining(){
+  if(prepared)return;
+  const worker=createEngine();
+  try{
+    const [profiles]=await Promise.all([readProfiles(),new Promise<void>((resolve,reject)=>{
+      worker.onerror=e=>reject(new Error(e.message));
+      worker.onmessage=({data})=>data.ready?resolve():reject(new Error(data.error));
+      worker.postMessage({op:'warmup'});
+    })]);
+    cachedProfiles=profiles;
+    prepared=worker;
+  }catch(error){worker.terminate();throw error;}
+}
+
 export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverConnection>{
   const {metadata,init}=trainingSetup(plan,catalog);
   const record:TrainingRecord={start:{...init,modes:plan.modes,driver:{team:plan.team,slot:plan.slot}},metadata,steps:[],duration:0};
@@ -22,8 +41,9 @@ export async function localMatch(plan:Formation,catalog:Catalog):Promise<DriverC
   const profiles:Prematch['profiles']=league?{
     infantry_chassis:{power:{hp:300,power_w:90},hp:{hp:350,power_w:75}},
     infantry_weapon:{burst:{max_heat:230,cooling:14},cooling:{max_heat:88,cooling:24}},
-  }:await fetch(gameUrl('/profiles.json')).then(r=>r.json());
-  const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
+  }:cachedProfiles??await readProfiles();
+  const worker=prepared??createEngine();
+  prepared=undefined;
   let frame:Frame;
   try{
     frame=await new Promise<Frame>((resolve,reject)=>{

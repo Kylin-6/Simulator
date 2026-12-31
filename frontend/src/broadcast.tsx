@@ -264,6 +264,41 @@ const ScoreSide=memo(function ScoreSide({team,metadata,pilot,outpost,holder,cont
 });
 
 // ---------------------------------------------------------------- HUD
+export function WatchScore({frame,metadata=null}:{frame:Frame;metadata?:Metadata|null}){
+  return <Stage compactable minHeight={840}>
+    <BroadcastTop frame={frame} metadata={metadata} round={isLeague(frame)?'Round 1/1':'RMUC '+frameSeason(frame)} pilot={null}/>
+  </Stage>;
+}
+
+function BroadcastTop({frame,metadata,round,pilot,stats}:{frame:Frame;metadata:Metadata|null;round:string;pilot:TeamId|null;stats?:MatchStats}){
+  const league=isLeague(frame),season=frameSeason(frame);
+  const damage=(t:TeamId)=>Math.floor((frame.teams[t] as {attack_damage?:number}).attack_damage??frame.teams[t].score),share=damage('red')+damage('blue')>0?damage('red')/(damage('red')+damage('blue'))*100:50;
+  const wins=(t:TeamId)=>frame.status==='finished'&&frame.winner===t?1:0;
+  return (
+    league?<LeagueHud frame={frame} round={round} pilot={pilot} names={pilot?PLAYER_TEAM_NAMES:{red:teamName(metadata,'red'),blue:teamName(metadata,'blue')}}/>:<div className="bc-top">
+      {TEAMS.map(team=>{
+        const base=frame.bases[team],op=frame.outposts?.[team],t=frame.teams[team] as {rebuild_credits?:number};
+        const position=season==='2027'?frame.positions?.[`${team}_outpost`]:undefined;
+        return <ScoreSide key={team} team={team} metadata={metadata} pilot={!!pilot}
+          outpost={op&&Math.ceil(Math.max(0,op.hp))} holder={outpostHolder(frame,team)}
+          controller={position?.controller} control={position?.control} rebuild={season==='2027'?undefined:t.rebuild_credits??0}
+          health={Math.ceil(Math.max(0,base.hp))} fill={pct(base.hp,base.max_hp)} shield={Math.ceil(base.shield_hp||0)}
+          protectedBase={baseProtected(frame,team)&&base.hp>0} open={base.armor_open} capture={fortressCapture(frame,team)}/>;
+      })}
+      <div className="bc-clock">
+        <small>{round}</small>
+        <div className="bc-clock-row"><span className="bc-wins red">{wins('red')}</span><strong>{clock(frame.remaining).replace(/^0/,'')}</strong><span className="bc-wins blue">{wins('blue')}</span></div>
+        <ControlScore frame={frame}/>
+        {pilot?<div className="bc-coins"><span>{Math.floor(frame.teams[pilot].resources)}</span><b aria-hidden>R</b><span>金币</span></div>:<>
+        <div className="bc-adv"><i style={{width:`${share}%`}}/><em style={{left:`${share}%`}}/></div>
+        <div className="bc-coins"><span className="red">{Math.floor(frame.teams.red.resources)}{stats&&<small>/{Math.floor(stats.teams.red.economy)}</small>}</span><b title="金币" aria-label="金币">¤</b><span className="blue">{Math.floor(frame.teams.blue.resources)}{stats&&<small>/{Math.floor(stats.teams.blue.economy)}</small>}</span></div>
+        <div className="bc-dmg"><span>{damage('red')}</span><small>DAMAGE</small><span>{damage('blue')}</span></div>
+        </>}
+      </div>
+    </div>
+  );
+}
+
 export function BroadcastHud({frame,metadata,stats,director,images,selected,onSelect,round,pilot=null,player=null,pin,mapVisible=true,fpv}:{fpv?:Robot;mapVisible?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;director:BroadcastDirector;images:Record<string,string>;selected:string;onSelect:(id:string)=>void;round:string;pilot?:TeamId|null;player?:string|null;pin?:string|null}){
   const now=performance.now(),[,tick]=useState(0);
   // A stopped or disconnected feed still needs one wake-up per callout boundary.
@@ -280,8 +315,6 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   },[wake]);
   const ghosts=useEnemyGhosts(frame,pilot);
   const compact=touch&&!!pilot&&frame.robots.some(r=>r.id===player&&r.role!=='aerial');
-  const damage=(t:TeamId)=>Math.floor((frame.teams[t] as {attack_damage?:number}).attack_damage??frame.teams[t].score),share=damage('red')+damage('blue')>0?damage('red')/(damage('red')+damage('blue'))*100:50;
-  const wins=(t:TeamId)=>frame.status==='finished'&&frame.winner===t?1:0;
   const banner=director.active('banner',now,fpv?.id).at(-1),toasts=director.active('toast',now,fpv?.id),kills=compact?[]:director.active('kill',now,fpv?.id).slice(-4);
   const cards=(pilot?toasts:toasts.slice(-1)).map(toast=><div key={toast.key} className={`bc-toast ${toast.team}`}>
     <span className="bc-toast-icon"><ToastIcon kind={toast.icon}/></span>
@@ -296,27 +329,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
   const notice=armor?.center_mm&&armor.selected_at!=null&&armor.fraction!=null&&frame.status==='running'&&
     <ArmorNotice key={armor.selected_at} x={armor.center_mm[0]} y={armor.center_mm[1]} fraction={armor.fraction} age={frame.time-armor.selected_at} level={pilot?frame.radar?.[pilot]?.level:undefined}/>;
   return <Stage className={pilot?'operator-board':''} compactable={!pilot} minHeight={pilot?1020:840}>
-    {league?<LeagueHud frame={frame} round={round} pilot={pilot} names={pilot?PLAYER_TEAM_NAMES:{red:teamName(metadata,'red'),blue:teamName(metadata,'blue')}}/>:<div className="bc-top">
-      {TEAMS.map(team=>{
-        const base=frame.bases[team],op=frame.outposts?.[team],t=frame.teams[team] as {rebuild_credits?:number};
-        const position=season==='2027'?frame.positions?.[`${team}_outpost`]:undefined;
-        return <ScoreSide key={team} team={team} metadata={metadata} pilot={!!pilot}
-          outpost={op&&Math.ceil(Math.max(0,op.hp))} holder={outpostHolder(frame,team)}
-          controller={position?.controller} control={position?.control} rebuild={season==='2027'?undefined:t.rebuild_credits??0}
-          health={Math.ceil(Math.max(0,base.hp))} fill={pct(base.hp,base.max_hp)} shield={Math.ceil(base.shield_hp||0)}
-          protectedBase={baseProtected(frame,team)&&base.hp>0} open={base.armor_open} capture={fortressCapture(frame,team)}/>;
-      })}
-      <div className="bc-clock">
-        <small>{round}</small>
-        <div className="bc-clock-row"><span className="bc-wins red">{wins('red')}</span><strong>{clock(frame.remaining).replace(/^0/,'')}</strong><span className="bc-wins blue">{wins('blue')}</span></div>
-        <ControlScore frame={frame}/>
-        {pilot?<div className="bc-coins"><span>{Math.floor(frame.teams[pilot].resources)}</span><b aria-hidden>R</b><span>金币</span></div>:<>
-        <div className="bc-adv"><i style={{width:`${share}%`}}/><em style={{left:`${share}%`}}/></div>
-        <div className="bc-coins"><span className="red">{Math.floor(frame.teams.red.resources)}<small>/{Math.floor(stats.teams.red.economy)}</small></span><b title="金币" aria-label="金币">¤</b><span className="blue">{Math.floor(frame.teams.blue.resources)}<small>/{Math.floor(stats.teams.blue.economy)}</small></span></div>
-        <div className="bc-dmg"><span>{damage('red')}</span><small>DAMAGE</small><span>{damage('blue')}</span></div>
-        </>}
-      </div>
-    </div>}
+    <BroadcastTop {...{frame,metadata,round,pilot,stats}}/>
     {TEAMS.map(team=>{
       const list=frame.robots.filter(r=>r.team===team).sort((a,b)=>team==='red'?b.slot-a.slot:a.slot-b.slot);
       // MatchStats increments these counters in place. Snapshot their

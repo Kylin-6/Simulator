@@ -11,7 +11,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("ARTINX-Soul")]
 [assembly: AssemblyProduct("ARTINX-Soul")]
 [assembly: AssemblyDescription("ARTINX-Soul 桌面版")]
-[assembly: AssemblyVersion("0.9.2.0")]
+[assembly: AssemblyVersion("0.9.3.0")]
 
 static class Launcher {
     static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

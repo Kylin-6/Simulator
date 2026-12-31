@@ -3,14 +3,20 @@
 .posture-wheel.watch-wheel{z-index:60;pointer-events:none}
 .posture-wheel.watch-wheel .name{font-size:18px}
 /* The spectator shares the cockpit HUD, but the wheel starts on the court canvas. */
-.drive-view.pilot-active:has(>.watch-hint) canvas{pointer-events:auto}
-.drive-view.pilot-active:has(>.watch-hint) :is(.command-station,.pilot-penalty,.watch-respawn){pointer-events:none}
-.drive-view:has(.watch-wheel) canvas{cursor:none!important}
-.drive-view:has(.watch-wheel) :is(.watch-hint,.ghost-guide){visibility:hidden}
+.viewport.pilot-active:has(>.watch-hint) canvas{pointer-events:auto}
+.viewport.pilot-active:has(>.watch-hint) :is(.command-station,.pilot-penalty,.watch-respawn){pointer-events:none}
+.viewport:has(.watch-wheel) canvas{cursor:none!important}
+.viewport:has(.watch-wheel) :is(.watch-hint,.ghost-guide){visibility:hidden}
 .watch-options button[aria-pressed=true]{background:#643ec3;border-color:#c0aaff}
 .watch-options{margin:auto;padding:20px;max-height:80vh;max-width:440px;background:#171126;color:white;border:1px solid #79629e;border-radius:14px;text-align:center;pointer-events:auto;cursor:default}
 .watch-options::backdrop{background:#08041285}
 .watch-options h3{margin:0 0 12px}
 .watch-options button{margin:4px;padding:10px 16px;background:#32254d;color:white;border:1px solid #756192;border-radius:7px;cursor:pointer}
 .watch-options button:hover{border-color:#ceff66}
-.drive-view:has(.watch-hint) .ghost-guide{bottom:9%;pointer-events:none}
+.viewport:has(.watch-hint) .ghost-guide{bottom:9%;pointer-events:none}
+
+.viewport.watch-active.pilot-active:has(.pilot-penalty) .bc-stage,.watch .viewport.pilot-active:has(.pilot-penalty) .bc-stage{visibility:visible;z-index:20}
+.viewport.watch-active.pilot-active .bc-cards button{pointer-events:auto}
+.soul-replay .viewport{container-type:size}
+.soul-replay .br-board{zoom:min(calc(100cqw / 1920px),calc(100cqh / 1020px))}
+.soul-replay .ghost-guide{display:none}

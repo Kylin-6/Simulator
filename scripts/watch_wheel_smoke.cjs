@@ -19,7 +19,18 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   });
   const press=name=>page.getByRole('button',{name}).first().click();
   const wheel=page.getByRole('dialog',{name:'观战轮盘'});
+  async function checkHud(){
+    for(const team of ['red','blue'])await page.locator('.bc-top .bc-side.'+team).waitFor({timeout:4000});
+    await page.keyboard.down('Tab');
+    const report=page.getByRole('region',{name:'双方战况'});
+    await report.waitFor({timeout:3000});
+    assert.equal(await report.locator('.br-side').count(),2);
+    assert.equal(await report.locator('.br-team em').count(),0);
+    await page.keyboard.up('Tab');
+    await report.waitFor({state:'hidden',timeout:3000});
+  }
   async function choose(label){
+    await checkHud();
     await page.mouse.move(720,450);
     await page.mouse.down();
     await wheel.waitFor({timeout:3000});
@@ -39,8 +50,12 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await press('RMUC · 5V5');
     await press('纯观战');
     await press('开始比赛');
-    await page.locator('.cer-skip:enabled').click();
+    await page.getByRole('button',{name:'跳过展示'}).click();
     await page.locator('.watch-hint').waitFor();
+    await choose('环绕');
+    await page.waitForFunction(()=>window.soulDiagnostics().camera==='orbit');
+    await choose('俯视');
+    await page.waitForFunction(()=>window.soulDiagnostics().camera==='top');
     await choose('第一视角');
     await page.locator('.watch-active.pilot-active.operator-ground').waitFor();
     await choose();
@@ -57,7 +72,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     await press('确认结束观战');
     await page.locator('.drive-recap').waitFor();
     assert.deepEqual(errors,[]);
-    console.log('Spectator wheel: first person, cancel, hangar, blue infantry, follow, exit passed');
+    console.log('Spectator HUD, Tab, all five cameras, cancel, hangar, blue infantry and exit passed');
   }catch(error){
     console.error(await page.evaluate(()=>({
       camera:window.soulDiagnostics?.().camera,viewport:document.getElementById('viewport')?.className,

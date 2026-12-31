@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState,type RefObject} from 'react';
 import type {CameraMode} from '../types';
-import {Ghost,Orbit,Map,Focus,Eye,Users,Video,Pause,Play,LogOut} from 'lucide-react';
+import {Ghost,Orbit,Map,Focus,Eye,Users,Video,Pause,Play,Home,LogOut} from 'lucide-react';
 import '../sentryPosture.css';
 import './watchWheel.css';
 
-const icons:Record<string,typeof Ghost>={'幽灵':Ghost,'环绕':Orbit,'俯视':Map,'跟随':Focus,'第一视角':Eye,'观战目标':Users,'机库云台':Video,'暂停':Pause,'继续比赛':Play,'结束观战':LogOut};
+const icons:Record<string,typeof Ghost>={'幽灵':Ghost,'环绕':Orbit,'俯视':Map,'跟随':Focus,'第一视角':Eye,'观战目标':Users,'机库云台':Video,'暂停':Pause,'继续比赛':Play,'回到主页':Home,'结束观战':LogOut};
 function wedge(count:number){
   const half=Math.PI/count;
   const point=(r:number,sign:number)=>{
@@ -18,7 +18,7 @@ function wedge(count:number){
 }
 
 type Item={label:string;current?:boolean;run:()=>void};
-type Action=Item|{label:string;options:Item[]};
+export type Action=Item|{label:string;options:Item[]};
 export function WatchWheel({canvas,mode,actions}:{canvas:RefObject<HTMLCanvasElement|null>;mode:CameraMode;actions:Action[]}){
   const dial=useRef<SVGSVGElement>(null),cursor=useRef<SVGGElement>(null);
   const paths=wedge(actions.length);

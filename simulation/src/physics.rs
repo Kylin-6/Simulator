@@ -1310,6 +1310,28 @@ impl PhysicsWorld {
                 // A 305 can settle astride the narrow central lip with its rollers
                 // embedded. Unfolding there pins both legs against the riser.
                 if r.model_slot == Some(305) && r.grounded && r.upright > 0.8 {
+                    // At a deck edge the released rollers can settle below the
+                    // top plane. With both knees at the stop the hips then
+                    // cannot swing upright. Reseat only on a clear, level deck.
+                    if court.name == RMUL_MAP && court.terrain.iter().any(|t|
+                        matches!(t.id.as_str(), "red_deck" | "blue_deck") && contains(r.x, r.y, t)) {
+                        let floor = height_at(court, r.x, r.y);
+                        let lift = floor - (r.z + 0.137);
+                        let (sin, cos) = r.heading.sin_cos();
+                        let half_track = n(d, "track_m") / 2.;
+                        let supported = [-half_track, half_track].into_iter().all(|side| {
+                            (height_at(court, r.x - side*sin, r.y + side*cos) - floor).abs() < 0.002
+                        });
+                        if (0.004..0.137).contains(&lift) && supported
+                            && self.queries.intersection_with_shape(&self.bodies, &self.colliders,
+                                &Isometry::translation(r.x, r.y, floor + 0.42),
+                                &Cuboid::new(vector![0.31, 0.31, 0.4]),
+                                field_contact::ordinary().exclude_rigid_body(h)).is_none() {
+                            r.z = floor - 0.137 + 0.004;
+                            r.quaternion = [0., 0., (r.heading/2.).sin(), (r.heading/2.).cos()];
+                            r.vz = 0.;
+                        }
+                    }
                     if let Some(rim) = court.terrain.iter().find(|t|
                         matches!(t.id.as_str(), "central_red_rim" | "central_blue_rim")
                         && contains(r.x,r.y,t)) {

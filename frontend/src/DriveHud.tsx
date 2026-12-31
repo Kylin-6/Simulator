@@ -60,7 +60,7 @@ export function FoldStatus({robot,wanted}:{robot:Robot;wanted:boolean|null}){
 }
 
 export const SeatOptions=createContext<{
-  season:Season;selection?:Prematch['selection'];
+  mainMenu?:()=>void;season:Season;selection?:Prematch['selection'];
   effects:number;setEffects:(n:number)=>void;music:number;setMusic:(n:number)=>void;
   aim:boolean;setAim:(v:boolean)=>void;map:boolean;setMap:(v:boolean)=>void;
 }|null>(null);
@@ -96,6 +96,7 @@ export function SeatSettings({robot,league,portrait,lan,sound,onSound,fullscreen
   const pre=status!==undefined;
   return <div className="seat-settings">
         <header><Settings/>设置面板
+          {options?.mainMenu&&<button onClick={options.mainMenu}>{tr('回到主页','回到主頁','Home','ホーム')}</button>}
           {touch&&<button data-sound="none" onClick={onSound} aria-pressed={sound}>{sound?'关闭声音':'开启声音'}</button>}
           <button onClick={close}>{!touch&&'P / Esc　'}{pre?'收起':'关闭'}</button></header>
         <div className="seat-columns">
