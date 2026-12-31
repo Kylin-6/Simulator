@@ -1,3 +1,4 @@
+import {options} from './options';
 import {touch} from '../mobile/device';
 import {createStage,orbitCamera,type Stage} from './hangarView';
 import {StageControls,stageHint} from './StageControls';
@@ -270,7 +271,7 @@ export function Hangar({model,slot,team,wide,onInspect,gallery=false,children,on
   const scene=<div className="bay-stage" aria-label={model.name+' · '+stageHint(!!stage.clips.length&&(!touch||!wide||gallery))}>
     {gallery?<Backdrop/>:wide&&<div className="bay-orbit" key={team+slot+model.asset} aria-hidden="true"><i/><i/></div>}
     <PreviewBoundary key={attempt} onFailure={onFailure} onRetry={()=>{useGLTF.clear(robotAssetUrl(model.asset));setAttempt(a=>a+1);}}>
-      <Canvas frameloop="demand" shadows dpr={touch?1:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch,alpha:true}}>
+      <Canvas frameloop="demand" shadows dpr={touch?window.devicePixelRatio:[1,1.5]} camera={{fov:33,near:.05,far:45}} gl={{antialias:!touch||options.quality==='high',alpha:true}}>
         <Studio team={team}/>
         <Suspense fallback={<Html center position={[0,.7,0]}><span className="bay-loading">装载机体…</span></Html>}>
           <Machine stage={stage} reduced={reduced} key={chassis+team+slot} model={model} slot={slot} team={team} onInspect={onInspect}/>

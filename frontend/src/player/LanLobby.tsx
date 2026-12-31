@@ -258,10 +258,7 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
         {creation?.relay&&cloud==='client'&&<button disabled={pending||offline||creation.assigned}
           onClick={()=>void hosting()}>{creation.assigned?'本机托管中':creation.hosting?'关闭托管':'开启托管'}</button>}
         {!cloud&&<button onClick={onHistory} disabled={!!me||pending} title={me?'离开机位后可查看回放':'比赛回放'}><History size={18}/>比赛回放</button>}
-        {cloud==='browser'&&<button disabled={!!me||!!role||pending} onClick={async()=>{
-          try{await request('/api/room/logout',{});remember(null);location.replace('/');}
-          catch{setError('退出失败，请重试');}
-        }}><LogOut size={18}/>退出云房间</button>}
+        {cloud==='browser'&&<button disabled={!!me||!!role||pending} onClick={goHome}><LogOut size={18}/>退出云房间</button>}
         <CrewPicker crew={readCrew(me?.crew)??crew} disabled={disabled||!!role||!!me?.ready}
           apply={next=>me?join(me.team,me.slot,me.model,me.friction_wheels===3,next):applyCrew(next)}/>
         {settings}

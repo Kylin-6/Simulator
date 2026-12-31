@@ -1,3 +1,4 @@
+import {touch} from '../mobile/device';
 import {Hangar} from './Hangar';
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Canvas,type ThreeEvent} from '@react-three/fiber';
@@ -72,7 +73,7 @@ function Preview({rig,values,pick,editing,modulePick,armor=false,view=0}:{rig:Ri
       c.target.set(0,0,0);c.update();
     }
   },[view,left]);
-  return <Canvas camera={{position:left?[1.55,.95,-2.8]:[2,1.2,2.4],fov:38}} dpr={[1,1.5]}>
+  return <Canvas camera={{position:left?[1.55,.95,-2.8]:[2,1.2,2.4],fov:38}} dpr={touch?window.devicePixelRatio:[1,1.5]}>
     <hemisphereLight intensity={3.2}/><directionalLight position={[3,5,4]} intensity={5}/>
     <directionalLight position={[-3,2,-4]} intensity={5} color="#cecaff"/>
     <group scale={fit.scale}><group position={fit.center}><primitive object={obj.root} onClick={select}/>

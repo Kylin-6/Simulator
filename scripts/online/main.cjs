@@ -1,5 +1,5 @@
 'use strict';
-const {app, BrowserWindow, Menu, session, ipcMain, dialog} = require('electron');
+const {app, BrowserWindow, Menu, session, ipcMain, dialog, shell} = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const {createHash, X509Certificate} = require('node:crypto');
@@ -77,7 +77,12 @@ async function open() {
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   for (const event of ['will-navigate','will-redirect'])
-    win.webContents.on(event,(e,url)=>{if(!owned(url))e.preventDefault()});
+    win.webContents.on(event,(e,url)=>{
+      if(owned(url))return;
+      e.preventDefault();
+      if(event==='will-navigate'&&url==='https://snowstain.github.io/Simulator/play/')
+        void shell.openExternal(url).then(()=>win.close(),()=>dialog.showErrorBox(name,url));
+    });
   Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'云房间',submenu:[
     require('./update.cjs').install(origin,()=>win),
     {label:'读取已有完整版资源…',click:async()=>{

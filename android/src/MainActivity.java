@@ -75,6 +75,13 @@ public final class MainActivity extends Activity {
             if (!req.isForMainFrame()) return true;
             Uri u = req.getUrl();
             String url = u.toString();
+            // Older cloud pages navigate to the web player or reopen the guest lobby after logout.
+            if (CLOUD.equals(room) && ("https://snowstain.github.io/Simulator/play/".equals(url)
+                    || (CLOUD.equals(url) && CLOUD.equals(view.getUrl()) && !req.isRedirect()))) {
+                room = null;
+                view.loadUrl(HOME);
+                return true;
+            }
             if (url.startsWith(HOME)) { room = null; return false; }
             if (!CLOUD.equals(url) && !privateRoom(u)) return true;
             String origin = u.getScheme() + "://" + u.getAuthority() + "/";

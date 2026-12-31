@@ -148,7 +148,9 @@ export function Launcher(){
     }catch{
       if(!window.confirm('未能确认房间已退出，仍要回到主页吗？'))return;
     }
-    location.replace(nativeHandset?'https://appassets.androidplatform.net/':proxy?'/':'https://snowstain.github.io/Simulator/play/');
+    const appHome='https://appassets.androidplatform.net/';
+    const fromApp=nativeHandset||playerWindow().document.referrer.startsWith(appHome);
+    location.replace(fromApp?appHome:proxy?'/':'https://snowstain.github.io/Simulator/play/');
   },[lan,home,proxy,cloud]);
   function openModes(){
     if(locked.current)return;
