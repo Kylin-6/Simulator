@@ -76,12 +76,24 @@ async function stage(kind,exe,folder,ref,read){
     await fs.writeFile(path.join(next,path.basename(exe)),bytes);
     plan.push(index.hash+' '+path.basename(exe));
   }else{
-    for(const [name,start,size,raw,key,mode] of index){
+    for(const [name,start,size,raw,key,mode,resource] of index){
       if(!name||name.includes('\\')||name.includes(':')||name.startsWith('/')||name.split('/').includes('..'))throw Error('path');
       const source=path.join(root,name),dest=path.join(next,name);
       const link=mac&&(mode&0o170000)===0o120000;
       let bytes;
       try{bytes=link?await fs.readlink(source,{encoding:'buffer'}):await fs.readFile(source);}catch(e){if(e.code!=='ENOENT')throw e;}
+      if(resource&&kind==='full'&&name==='ARTINX-Soul.exe'&&bytes?.length===raw){
+        const [offset,encoded]=resource;
+        const replacement=Buffer.from(encoded,'base64');
+        if(!bytes.subarray(offset,offset+replacement.length).equals(replacement)){
+          replacement.copy(bytes,offset);
+          if(hash(bytes)===key){
+            await fs.writeFile(dest,bytes);
+            plan.push(key+' '+name);
+            continue;
+          }
+        }
+      }
       if(!bytes||hash(bytes)!==key){
         bytes=inflateRawSync(await read(files[kind],start,size),{maxOutputLength:Math.max(raw,1)});
         if(bytes.length!==raw||hash(bytes)!==key)throw Error('file digest');

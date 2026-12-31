@@ -1,4 +1,5 @@
 """Append range indexes before signing. No extra release attachments."""
+import base64
 import gzip
 import hashlib
 import json
@@ -25,8 +26,22 @@ def entries(file, prefix):
                 continue
             if not entry.filename.startswith(prefix) or entry.compress_type != zipfile.ZIP_DEFLATED:
                 raise ValueError(entry.filename)
-            result.append([entry.filename[len(prefix):], offset(z, entry), entry.compress_size,
-                           entry.file_size, digest(z.read(entry)), entry.external_attr >> 16])
+            data = z.read(entry)
+            row = [entry.filename[len(prefix):], offset(z, entry), entry.compress_size,
+                   entry.file_size, digest(data), entry.external_attr >> 16]
+            if row[0] == "ARTINX-Soul.exe":
+                # Include the small Windows version resource, not the Electron binary.
+                marker = "VS_VERSION_INFO".encode("utf-16-le") + b"\0\0"
+                pos = data.find(marker)
+                while pos >= 6:
+                    start = pos - 6
+                    length = struct.unpack_from("<H", data, start)[0]
+                    signature = (pos + len(marker) + 3) & ~3
+                    if data[signature:signature + 4] == b"\xbd\x04\xef\xfe" and 52 < length <= 16384:
+                        row.append([start, base64.b64encode(data[start:start + length]).decode("ascii")])
+                        break
+                    pos = data.find(marker, pos + len(marker))
+            result.append(row)
         return result
 
 
