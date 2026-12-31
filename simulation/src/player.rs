@@ -155,6 +155,7 @@ struct Room {
     orders: Vec<V>,
 }
 struct App {
+    directory: Mutex<cloud::Directory>,
     url: String,
     instance: u64,
     watchers: Arc<tokio::sync::Semaphore>,
@@ -1659,6 +1660,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = listener.local_addr()?;
     let url = format!("{}://{addr}/", if secure { "https" } else { "http" });
     let app = Arc::new(App {
+        directory: Default::default(),
         url: url.clone(),
         instance: Uuid::new_v4().as_u128() as u64,
         watchers: Arc::new(tokio::sync::Semaphore::new(4)),
@@ -1776,11 +1778,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 }
                 next.run(req).await
             },
-        ))
-        .with_state(app.clone());
+        ));
     if secure {
         return cloud::serve(listener, app, router).await;
     }
+    let router = router.with_state(app.clone());
     if dedicated {
         println!("Host {open}");
     }

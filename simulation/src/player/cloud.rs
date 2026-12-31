@@ -1,6 +1,9 @@
 //! Public HTTPS entry and team mTLS entry for the same in-process Rust room.
 //! All files and routes on public listeners are allowlisted. No local APIs.
 use super::*;
+#[path="directory.rs"]
+mod directory;
+pub(super) use directory::Directory;
 use axum::{extract::Request, http::header, response::Html};
 use std::{
     collections::{HashMap, VecDeque},
@@ -18,6 +21,7 @@ pub(super) struct Login {
     scope: String,
     end: Instant,
     revoke: watch::Sender<bool>,
+    membership: Option<watch::Receiver<bool>>,
 }
 pub(super) async fn guarded<F: std::future::Future<Output = ()>>(login: Option<Login>, task: F) {
     if let Some(user) = login {
@@ -25,7 +29,12 @@ pub(super) async fn guarded<F: std::future::Future<Output = ()>>(login: Option<L
         if *cancel.borrow() {
             return;
         }
-        tokio::select! {_=task=>{},_=cancel.changed()=>{},_=tokio::time::sleep_until(user.end.into())=>{}}
+        let revoked=async move {
+            if let Some(mut m)=user.membership {
+                if !*m.borrow(){let _=m.changed().await;}
+            }else{std::future::pending::<()>().await}
+        };
+        tokio::select! {_=revoked=>{},_=task=>{},_=cancel.changed()=>{},_=tokio::time::sleep_until(user.end.into())=>{}}
     } else {
         task.await
     }
@@ -37,7 +46,7 @@ struct Sessions {
 }
 struct Gateway {
     room: Shared,
-    router: Router,
+    router: Router<Shared>,
     sessions: Mutex<Sessions>,
     password: String,
     host: Vec<String>,
@@ -172,6 +181,7 @@ impl Gateway {
                 key: key.clone(),
                 end: now + Duration::from_secs(8 * 3600),
                 revoke: watch::channel(false).0,
+                membership: None,
             },
         );
         (
@@ -282,7 +292,7 @@ impl Gateway {
                 }
             })
         };
-        let Some(user) = login else {
+        let Some(mut user) = login else {
             if web && get && matches!(path, "/" | "/host" | "/assets/referee.html") {
                 return login_page(manager, StatusCode::OK);
             }
@@ -314,11 +324,7 @@ impl Gateway {
         if post && matches!(path, "/api/host/logout" | "/api/room/logout") {
             self.sessions.lock().unwrap().active.remove(&user.key);
             user.revoke.send_replace(true);
-            let mut room = self.room.room.lock().unwrap();
-            room.cloud.leave(&user.key);
-            if !room.busy {
-                room.players.retain(|s| s.session != user.key)
-            }
+            self.room.directory.lock().unwrap().disconnect(&user.key);
             return (
                 [(
                     header::SET_COOKIE,
@@ -341,7 +347,7 @@ impl Gateway {
                 .await;
             }
             if get && path == "/api/host/state" {
-                let mut status = panel::summary(&self.room, &self.room.room.lock().unwrap());
+                let mut status = panel::status(&self.room);
                 status["url"] = json!(format!("https://{addr}/"));
                 status["browser"] = json!(true);
                 return Json(status).into_response();
@@ -401,7 +407,7 @@ impl Gateway {
             let Ok(q) = read_json(req).await else {
                 return no();
             };
-            return reply(lobby(&self.room, &user.key, &path[5..], &q));
+            return reply(self.room.directory.lock().unwrap().route(&self.room,&user.key,peer,&path[5..],&q));
         }
         if post
             && matches!(
@@ -412,9 +418,9 @@ impl Gateway {
             let Ok(q) = read_json(req).await else {
                 return no();
             };
+            let Some(app)=self.room.directory.lock().unwrap().access(&mut user) else{return no()};
             if path != "/api/highlights"
-                && !self
-                    .room
+                && !app
                     .room
                     .lock()
                     .unwrap()
@@ -424,7 +430,7 @@ impl Gateway {
             {
                 return no();
             }
-            return reply(process(&self.room, &path[5..], &q));
+            return reply(process(&app, &path[5..], &q));
         }
         if ws
             && matches!(
@@ -432,8 +438,12 @@ impl Gateway {
                 "/api/drive/ws" | "/api/drive/input" | "/api/lan/watch" | "/api/lan/ping" | "/api/host/watch"
             )
         {
+            let app=if manager {panel::target(&self.room)} else {
+                let Some(a)=self.room.directory.lock().unwrap().access(&mut user) else{return no()};
+                a
+            };
             req.extensions_mut().insert(user);
-            return self.router.clone().oneshot(req).await.unwrap();
+            return self.router.clone().with_state(app).oneshot(req).await.unwrap();
         }
         no()
     }
@@ -451,7 +461,7 @@ async fn read_json(req: Request) -> Result<V, ()> {
 pub(super) async fn serve(
     listener: tokio::net::TcpListener,
     room: Shared,
-    router: Router,
+    router: Router<Shared>,
 ) -> Result<(), Error> {
     let home = PathBuf::from(std::env::var("CREDENTIALS_DIRECTORY")?);
     let password = fs::read_to_string(home.join("room"))?

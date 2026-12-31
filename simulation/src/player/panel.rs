@@ -52,7 +52,22 @@ pub(super) fn summary(a: &Shared, r: &Room) -> V {
     };
     json!({"map":r.map(),"watching":(4-a.watchers.available_permits()+r.cloud.watching()).min(4),"watch_limit":4,"browser":a.url.starts_with("https://"),"thresholds":rmuc_sim::config().rulebook_2027["experience"]["thresholds"],"url":a.url,"stage":stage,"busy":r.busy,"seats":seats,"total":r.players.len(),"ready":r.players.iter().filter(|p|p.ready).count(),"remaining":remaining,"match":summary,"error":null})
 }
+pub(super) fn target(a:&Shared)->Shared {
+    a.directory.lock().unwrap().first().unwrap_or_else(||a.clone())
+}
+pub(super) fn status(a:&Shared)->V {
+    let rooms=a.directory.lock().unwrap().overview();
+    let room=target(a);
+    let mut v=summary(&room,&room.room.lock().unwrap());
+    v["rooms"]=json!(rooms);
+    v
+}
 pub(super) fn change(a: &Shared, path: &str, q: V) -> Result<V, String> {
+    if a.directory.lock().unwrap().overview().len()>1 {
+        return Err("多房间同时开放，请在目标房间使用房主或裁判席操作".into());
+    }
+    let selected=target(a);
+    let a=&selected;
     let mut r = a.room.lock().unwrap();
     match path {
         "map" => {
@@ -130,13 +145,13 @@ pub async fn start(app: Shared, root: &str, addr: std::net::SocketAddr) -> std::
         .route(
             "/api/host/state",
             get(
-                |State(a): State<Shared>| async move { Json(summary(&a, &a.room.lock().unwrap())) },
+                |State(a): State<Shared>| async move { Json(status(&a)) },
             ),
         )
         .route(
             "/api/host/watch",
             get(|State(a): State<Shared>, ws: WebSocketUpgrade| async move {
-                ws.on_upgrade(move |s| stream(s, a, 1))
+                ws.on_upgrade(move |s| stream(s, target(&a), 1))
             }),
         )
         .route(

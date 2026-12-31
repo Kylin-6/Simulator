@@ -17,12 +17,13 @@ import {readCrew,type Crew} from './crew';
 import {Backdrop,TeamLogo} from './Identity';
 import {localConnection,request,type DriverConnection,type Formation,type LanPlayer} from './transport';
 import './lan.css';
+import {Rooms,type Channel} from './Rooms';
 import {RoomLatency,type LinkSample} from './Latency';
 
 const KEY='court.lan.seat.v1';
 const Watch=lazy(()=>import('../HostWatch'));
 type Member=LanPlayer&{host:boolean;ready:boolean;ping?:LinkSample};
-type Lobby={rig_downloads?:Record<string,string>;map?:string;busy:boolean;dedicated:boolean;players:Member[];you:LanPlayer|null;player_id?:string;
+type Lobby={rooms?:Channel[];channel?:Channel;rig_downloads?:Record<string,string>;map?:string;busy:boolean;dedicated:boolean;players:Member[];you:LanPlayer|null;player_id?:string;
   desk_links?:{name:string;role:'referee'|'observer';host:boolean;ping:LinkSample}[];
   creation?:{relay?:boolean;phone?:boolean;available?:boolean;hosting?:boolean;assigned?:boolean;number:number;free:boolean;position:number;count:number;seconds:number;
     creator:string|null;owner:boolean;role:'referee'|'observer'|null;referee:string|null;referee_open:boolean;
@@ -60,7 +61,7 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
   const label=(unit:Catalog['models'][string])=>unit.role==='aerial'?unit.name+' · '+unit.drone_count+' 架':shortName(unit);
   const [pickLeague,setPickLeague]=useState(false);
   const empty=room&&!room.dedicated&&!room.busy&&!room.players.length&&(!room.creation||room.creation.free);
-  const league=empty?pickLeague:room?.map===RMUL_MAP;
+  const league=empty&&!room?.channel?pickLeague:room?.map===RMUL_MAP;
   const field=league?leagueCatalog(catalog):catalog,rules=field.seasons['2027'];
   const map=league?{map:RMUL_MAP}:{};
   const you=room?.you??null,me=room?.players.find(p=>same(you,p));
@@ -81,7 +82,7 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
   const canWatch=watching||!!room?.watch_free;
   const canHost=!creation?.relay||cloud==='client'||creation.phone;
   const needsComputer=creation?.relay&&creation.phone&&!creation.available;
-  const available=canHost&&!needsComputer&&creation?.free&&(!creation.count||creation.position===1);
+  const available=(!room?.channel||room.channel.mine)&&canHost&&!needsComputer&&creation?.free&&(!creation.count||creation.position===1);
   const queuing=!!creation?.position;
   function remember(value:string|null){
     token.current=value;
@@ -114,6 +115,7 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
       const data=await request<Lobby>('/api/lan/'+action,action==='desk'?body:{...body,rig_cache:[...cache.current.keys()],player_id:token.current??undefined},poll?.signal);
       if(id!==requestNo.current)return;
       if('private_rig' in body&&body.private_rig&&!data.you?.rig_id)throw Error('房间服务未启用私人机体，请更新房主客户端和服务端');
+      if(data.rooms){remember(null);setWatch('');}
       if(data.player_id)remember(data.player_id);
       if(action==='leave')remember(null);
       const joined=readCrew(data.you?.crew);
@@ -216,6 +218,17 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
         private_rig:payload,private_armor,private_mounts,...map,...(creation?{create:false,room_number:creation.number}:{})});
     }catch(e){setError((e as Error).message);}finally{setSending(false);}
   }
+  async function directory(body:object){
+    if(locked.current)return false;
+    locked.current=true;requestNo.current++;setPending(true);setError('');
+    try{
+      const next=await request<Lobby>('/api/lan/state',body);
+      if(!next.you)remember(null);
+      if(next.channel?.id!==room?.channel?.id){cache.current.clear();setChoices({});setRigError('');}
+      setRoom(next);setOffline(false);return true;
+    }catch(e){setError((e as Error).message);return false;}
+    finally{locked.current=false;setPending(false);}
+  }
   async function goHome(){
     if(locked.current)return;
     if((me||role||queuing)&&!window.confirm('离开当前席位或排队，回到主页？'))return;
@@ -255,8 +268,10 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
         <button data-sound="none" aria-label={sound?'关闭声音':'开启声音'} onClick={onSound}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
       </div>
     </header>
+    {(room?.rooms||room?.channel)&&<Rooms key={room.channel?.id??'list'} rooms={room.rooms} channel={room.channel} pending={pending} error={offline?'连接中断，正在重试':error} send={directory}/>}
+    {!room?.rooms&&<>
     <div className="lan-title"><div><small>{rules.label}</small><h1>{cloud?'云房间':'局域网联机'}</h1>
-      <CompetitionPicker league={league} disabled={!empty||disabled} onChange={setPickLeague}/></div>
+      <CompetitionPicker league={league} disabled={!!room?.channel||!empty||disabled} onChange={setPickLeague}/></div>
       {shareable&&<input hidden ref={upload} type="file" accept=".soulrig" onChange={e=>{
         const file=e.target.files?.[0];e.target.value='';
         if(file)void share(file);
@@ -268,7 +283,11 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
       ...(room?.players??[]).map(p=>({...p,label:teamTitle(p.team)+p.slot+' 号'})),
       ...(room?.desk_links??[]).map(p=>({...p,label:p.role==='referee'?'裁判':'观众'}))
     ]}/>
-    {creation&&!me&&!role&&<div className="lan-queue" role="status">
+    {room?.channel&&!me&&!role&&<div className="lan-queue">
+      <strong>{room.busy?'比赛进行中':room.channel.reserved?(room.channel.mine?'请选择机位、裁判席或观众席':'等待房主选席'):'选择机位加入比赛'}</strong>
+      {room.watch_match&&<button disabled={!room.watch_free||pending||offline} onClick={()=>setWatch(room.watch_match!)}>进入观战</button>}
+    </div>}
+    {!room?.channel&&creation&&!me&&!role&&<div className="lan-queue" role="status">
       <div><strong>{available?(queuing?'轮到你创建房间 · '+creation.seconds+' 秒':'可以创建房间'):
         creation.free?'等待队员创建房间':room?.busy?'比赛进行中':'房主 · '+(creation.creator??room?.players.find(p=>p.host)?.name)}</strong>
         <span>{!canHost?'用手机或桌面完整版创建房间。这里可以加入或观战。':
@@ -356,8 +375,8 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
             {automatic?<span className="lan-owner">全自动 AI</span>:owner?<div className="lan-owner"><strong title={owner.name}>{owner.host&&!room?.dedicated&&<Crown size={14}/>}{owner.name}</strong>
               <small className={owner.ready?'ok':''}>{mine?'你 · ':''}{room?.busy?'比赛中':owner.rigs_synced===false?'接收机体中':owner.ready?'已准备':'未准备'}</small></div>
               :<button data-sound-model={model} disabled={disabled||!!role||me?.ready||!!creation?.free&&!available}
-                aria-label={(creation?.free?(canHost?'创建房间并加入':'等待开房'):'加入')+title} onClick={()=>join(team,slot,model,three)}>
-                {room?.busy?'AI':me?'换位':creation?.free?(canHost?'创建':'待开房'):'加入'}{!room?.busy&&<ArrowRight size={14}/>}</button>}
+                aria-label={(creation?.free&&!room?.channel?(canHost?'创建房间并加入':'等待开房'):'加入')+title} onClick={()=>join(team,slot,model,three)}>
+                {room?.busy?'AI':me?'换位':creation?.free&&!room?.channel?(canHost?'创建':'待开房'):'加入'}{!room?.busy&&<ArrowRight size={14}/>}</button>}
           </div>;
         })}
       </section>)}
@@ -378,6 +397,6 @@ export default function LanLobby({mainMenu,lobbyHome,crew,applyCrew,catalog,clou
         <button data-sound={me.ready?'back':'confirm'} disabled={disabled||(!me.ready&&me.rigs_synced===false)} className={!me.ready?'primary':''} onClick={()=>void sync('ready',{ready:!me.ready})}><Check size={17}/>{me.ready?'取消准备':'准备'}</button>
         {me.host&&!room?.dedicated&&<button disabled={disabled||!canStart} className="primary" onClick={()=>void sync('start',{detailed_mechanisms:playerOptions.detailedMechanisms})}>开始比赛<ArrowRight size={17}/></button>}
       </>}
-    </footer>
+    </footer></>}
   </main></div>;
 }
