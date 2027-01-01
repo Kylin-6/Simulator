@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Check,Keyboard,Languages,Maximize2,Minimize2,Monitor,Users,Volume2,VolumeX} from 'lucide-react';
 import {touch} from '../mobile/device';
-import {actions,assign,choices,codeLabel,defaults,effectLevels,graphics,languages,motionLevels,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
+import {actions,assign,choices,codeLabel,defaults,effectLevels,graphics,languages,motionLevels,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language,type OptionsChange} from './options';
 
 export type SettingsProps={
   onSound:()=>void;sound:boolean;effects:number;setEffects:(value:number)=>void;
@@ -36,11 +36,10 @@ function Volume({name,value,change,disabled}:{name:string;value:number;change:(v
 export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,onLanguage,full,toggleFull}:SettingsProps&{full:boolean;toggleFull:()=>void}){
   const [tab,setTab]=useState(0),[music,setMusic]=useState(readMusic),[saved,setSaved]=useState(true);
   const [prefs,setPrefs]=useState(options);
-  function update(change:Partial<typeof prefs>){
-    const next={...prefs,...change};
-    setSaved(saveOptions(next));
-    setPrefs(next);
-    onLanguage(next.language);
+  function update(change:OptionsChange){
+    setSaved(saveOptions(change));
+    setPrefs(options);
+    onLanguage(options.language);
   }
   const tabs=[tr('画质','畫質','Graphics','画質'),tr('声音','聲音','Audio','サウンド'),tr('按键','按鍵','Controls','キー設定'),
     tr('语言','語言','Language','言語'),tr('鸣谢','鳴謝','Credits','謝辞')];
@@ -104,7 +103,7 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
       {tab===2&&<>
         <p>{tr('驾驶键位 · 选择已用按键会交换两个动作。','駕駛按鍵 · 選擇已用按鍵會交換兩個動作。','Driving controls · Choosing a key in use swaps the two actions.','操縦キー · 使用中のキーを選ぶと割り当てが入れ替わります。')}</p>
         <div className="prefs-keys">{actions.map(a=><label key={a}>{names[a]}
-          <select value={prefs.keys[a]} onChange={e=>update({keys:assign(prefs.keys,a,e.currentTarget.value)})}>
+          <select value={prefs.keys[a]} onChange={e=>update(latest=>({keys:assign(latest.keys,a,e.currentTarget.value)}))}>
             {choices.map(code=><option key={code} value={code}>{codeLabel(code)}</option>)}
           </select></label>)}</div>
         <button onClick={()=>update({keys:defaults})}>{tr('恢复默认键位','還原預設按鍵','Reset controls','初期設定に戻す')}</button>

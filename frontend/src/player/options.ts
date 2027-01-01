@@ -12,7 +12,7 @@ export type Keys=Record<Action,string>;
 export const choices:readonly string[]=[...actions,'KeyB','KeyG','KeyK','KeyL','KeyM','KeyN','KeyT','KeyV'];
 export const defaults=Object.fromEntries(actions.map(code=>[code,code])) as Keys;
 type Options={language:Language;quality:Quality;robotDetail:typeof robotDetails[number];effects:typeof effectLevels[number];motionBlur:typeof motionLevels[number];keys:Keys;detailedMechanisms:boolean};
-const storage='soul.player.options.v1';
+const storage='soul.player.options.v2';
 export function decodeOptions(value:Partial<Options>|null):Options{
   const language=value?.language,quality=value?.quality;
   // Fill new actions without discarding layouts saved by earlier versions.
@@ -29,13 +29,21 @@ export function decodeOptions(value:Partial<Options>|null):Options{
   };
 }
 function read(){
-  try{return decodeOptions(JSON.parse(localStorage.getItem(storage)??'null'));}
-  catch{return decodeOptions(null);}
+  try{
+    // Only import v1 until the first v2 save. Older tabs still write the 14-action layout.
+    const raw=localStorage.getItem(storage)??localStorage.getItem('soul.player.options.v1');
+    if(raw)return decodeOptions(JSON.parse(raw));
+  }catch{return undefined;}
 }
-export let options=read();
-export function saveOptions(next:Options){
-  options=next;
-  try{localStorage.setItem(storage,JSON.stringify(next));return true;}catch{return false;}
+export let options=read()??decodeOptions(null);
+let sessionOnly=false;
+export type OptionsChange=Partial<Options>|((latest:Options)=>Partial<Options>);
+export function saveOptions(change:OptionsChange){
+  const latest=sessionOnly?options:read()??options;
+  options={...latest,...(typeof change==='function'?change(latest):change)};
+  try{localStorage.setItem(storage,JSON.stringify(options));sessionOnly=false;}
+  catch{sessionOnly=true;}
+  return !sessionOnly;
 }
 export function assign(keys:Keys,action:Action,code:string){
   if(!choices.includes(code))return keys;
