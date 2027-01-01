@@ -1,11 +1,18 @@
 /* Shared ARTINX identity. Match instruments retain their own team palette. */
-.bay,.bay-wait,.bay-dialog,.drive-recap,.archive-page,.soul-replay,.delete-match-dialog,
+.bay,.bay-wait,.bay-dialog,.crew-dialog,.rig-bay,.pilot-guide,.watch-options,.drive-recap,.archive-page,.soul-replay,.delete-match-dialog,
 #viewport.drive-view,.cer-lineup,.cer-results,.cer-mvp {
   --violet:#784cf6;--iris:#402580;--night:#0f091f;--glow:#e3dbfc;--signal:#afff00;
   --edge:#c2abff42;--soft:#c9bfe0;--amber:#c2aaff;--mono:Consolas,monospace;
+  --menu-head:clamp(60px,8vh,86px);--menu-gutter:2vw;
+  --menu-bar:linear-gradient(108deg,#10091fee,#25164bee 54%,#100920ee);
+  --menu-surface:linear-gradient(125deg,#24193ff5,#130d25f7);
+  --menu-field:#120c24;--menu-control:#281d45;--menu-hover:#42287b;
+  --menu-selected:#50339d;--menu-border:#ad91ec73;
+  --menu-primary:linear-gradient(108deg,#6233db,var(--violet) 64%,#956bff);
+  --menu-cut:polygon(0 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%);
   --display:Roboto,"Source Han Sans SC","思源黑体","Noto Sans CJK SC","Microsoft YaHei UI",sans-serif;
 }
-.bay,.bay-wait,.bay-dialog,.drive-recap,.archive-page,.soul-replay,.delete-match-dialog,
+.bay,.bay-wait,.bay-dialog,.crew-dialog,.rig-bay,.pilot-guide,.watch-options,.drive-recap,.archive-page,.soul-replay,.delete-match-dialog,
 .drive-check,.drive-inspection,.drive-menu,.drive-watch,.cer-lineup,.cer-results,.cer-mvp{
   --gold:#c2aaff;--line:var(--edge);--raised:#231a39;--panel:#19132b;--muted:#c6bbdf;
   font-family:var(--display);
@@ -74,8 +81,8 @@
 .bay-action{
   position:relative;display:flex;justify-content:space-between;align-items:center;
   width:100%;padding:0 clamp(18px,1.8vw,38px);gap:1.2vw;border:0;border-radius:0;
-  background:linear-gradient(108deg,#6233db,var(--violet) 64%,#956bff);color:white;
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 15px),calc(100% - 15px) 100%,0 100%);
+  background:var(--menu-primary);color:white;
+  clip-path:var(--menu-cut);
   box-shadow:inset 4px 0 var(--signal);overflow:hidden;transition:filter .22s,translate .22s;
 }
 .bay-action:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(109deg,transparent 30%,#ffffff42 50%,transparent 70%);transform:translateX(-100%);transition:transform .55s}
@@ -119,11 +126,11 @@
 .archive-page .match-history th{background:#2c1c5a;color:var(--glow)}
 .archive-page .match-history tr:hover{background:#784cf620}
 .archive-page input,.soul-transport input{accent-color:var(--violet)}
-#viewport.drive-view .drive-recap>div,#viewport.drive-view .drive-watch,#viewport.drive-view .pilot-panel.drive-menu,.delete-match-dialog{background:linear-gradient(130deg,#24173ef7,#110b21fa);border:1px solid var(--edge);border-top:3px solid var(--violet)}
-#viewport.drive-view .drive-watch button,#viewport.drive-view .drive-menu .pilot-actions button{background:#2b2044;color:white;border-color:var(--edge)}
-#viewport.drive-view .drive-watch button[aria-pressed=true],#viewport.drive-view .drive-menu .pilot-actions .pilot-act-resume{background:#6942d7;color:white;border-color:#ba9fff}
+#viewport.drive-view .drive-recap>div,#viewport.drive-view .drive-watch,.delete-match-dialog{background:linear-gradient(130deg,#24173ef7,#110b21fa);border:1px solid var(--edge);border-top:3px solid var(--violet)}
+#viewport.drive-view .drive-watch button{background:#2b2044;color:white;border-color:var(--edge)}
+#viewport.drive-view .drive-watch button[aria-pressed=true]{background:#6942d7;color:white;border-color:#ba9fff}
 #viewport.drive-view .drive-menu .pilot-actions .pilot-act-exit{color:#ffacb8}
-#viewport.drive-view .drive-menu .pilot-heading{--hud-accent:#e3dbfc}
+#viewport.drive-view .drive-menu .pilot-heading{--hud-accent:#ededed}
 #viewport.drive-view .cer-results button,#viewport.drive-view .cer-mvp button{background:#170e2cea;border-color:#ae8bff;color:white}
 #viewport.drive-view .cer-results .res-actions button:first-child{background:#bda6ff;color:#190d36}
 #viewport.drive-view :is(.cer-results,.cer-mvp) .res-actions button:is(:hover,:focus-visible){background:#e3dbfc;color:#190d36}
@@ -134,7 +141,7 @@
 :is(.bay,.bay-dialog,.crew-dialog,.soul-archive) :is(button,select,input,a):focus-visible{
   outline:2px solid var(--signal,#afff00);outline-offset:-3px
 }
-.bay .bay-side-picker button[aria-pressed=true]:focus-visible,.bay.atlas footer button:focus-visible,
+.bay .bay-side-picker button[aria-pressed=true]:focus-visible,
 .bay.atlas .atlas-steps button[aria-current=step]:focus-visible{outline-color:var(--night)}
 :is(.bay,.bay-dialog,.crew-dialog,.soul-archive) button:enabled:active{
   filter:brightness(1.35);transition-duration:0s

@@ -8,7 +8,7 @@
 .rig-bay *{box-sizing:border-box}
 .rig-bay [hidden]{display:none}
 .rig-bay button,.rig-bay select,.rig-bay input,.rig-bay textarea{
-  font:inherit;line-height:1.4;background:#261d40;border:1px solid var(--edge);border-radius:7px;
+  font:inherit;line-height:1.4;background:#261d40;border:1px solid var(--edge);border-radius:0;
   color:#faf8ff;padding:9px 11px;min-width:0;max-width:100%;
 }
 .rig-bay button,.rig-bay summary,.rig-import{cursor:pointer}
@@ -22,11 +22,11 @@
 .rig-bar{padding:12px var(--pad);gap:18px;border-bottom:1px solid var(--edge);background:#110d21}
 .rig-example~.rig-scene-title{max-width:90%}
 .rig-bar h1{font-weight:750;font-size:clamp(19px,1.45vw,27px);letter-spacing:.04em}
-.rig-bar button.rig-back{padding-left:0;padding-right:21px;background:transparent;border:none;border-right:1px solid var(--edge);border-radius:0;color:var(--glow)}
+
 .rig-private{gap:5px;font-size:13px;color:var(--soft)}
 .rig-actions{gap:10px;margin-left:auto}
-.rig-actions .rig-use{background:var(--signal);color:var(--night);font-weight:750;border-color:transparent;padding-inline:20px}
-.rig-actions .rig-use:enabled:hover{background:#ceff64}
+.rig-actions .rig-use{font-weight:750;padding-inline:20px}
+
 .rig-bay .rig-workspace{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(420px,36vw,560px)}
 .rig-scene{position:relative;isolation:isolate;overflow:hidden;min-height:0;
   background:radial-gradient(ellipse at 50% 49%,#513586 0,#2b1b51 43%,#100c21 89%);}
@@ -61,17 +61,17 @@
 .rig-bay .rig-intro{padding:6px 0 18px}
 .rig-bay .rig-intro h2{font-size:clamp(24px,1.85vw,34px);line-height:1.3}
 .rig-bay p{font-size:14px;color:var(--soft);margin:6px 0 13px;overflow-wrap:anywhere}
-.rig-bay article{background:#211836;border:1px solid var(--edge);border-radius:9px;padding:14px;margin:13px 0;overflow-wrap:anywhere}
+.rig-bay article{background:#211836;border:1px solid var(--edge);border-radius:0;padding:14px;margin:13px 0;overflow-wrap:anywhere}
 .rig-bay label{display:block;font-size:14px;color:var(--glow)}
 .rig-bay input,.rig-bay select{display:block;width:100%;margin:6px 0 12px;accent-color:var(--signal);font-size:15px}
 .rig-bay select{cursor:pointer;overflow:hidden;text-overflow:ellipsis}
 .rig-bay input:not([type=range]),.rig-bay textarea{background:#120d23}
-.rig-bay .rig-import{position:relative;display:grid;place-items:center;border:1px dashed #ac97e8;background:#2a1d48;border-radius:10px;padding:21px 12px;gap:6px}
+.rig-bay .rig-import{position:relative;display:grid;place-items:center;border:1px dashed #ac97e8;background:#2a1d48;border-radius:0;padding:21px 12px;gap:6px}
 .rig-bay .rig-import strong{font-size:16px;color:#fff}
 .rig-bay .rig-import svg{width:30px;height:30px;color:#cbbaff}
 .rig-bay .rig-import input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
 .rig-drag:after{content:"松开文件即可导入";position:fixed;inset:12px;display:grid;place-items:center;z-index:20;pointer-events:none;background:#130c2ad9;border:2px dashed var(--signal);color:var(--signal);font-size:24px}
-.rig-bay .rig-help,.rig-bay .rig-ai{margin:12px 0;border:1px solid var(--edge);padding:13px 15px;border-radius:8px;background:#241a3c}
+.rig-bay .rig-help,.rig-bay .rig-ai{margin:12px 0;border:1px solid var(--edge);padding:13px 15px;border-radius:0;background:#241a3c}
 .rig-bay .rig-help{background:transparent;border-width:1px 0 0;border-radius:0;padding-inline:0}
 .rig-bay .rig-ai summary{font-size:16px}
 .rig-bay .rig-ai summary::marker,.rig-bay .rig-help summary::marker{color:#b99dff}
@@ -82,7 +82,7 @@
 .rig-bay .rig-dock footer p{margin:0;font-size:13px}
 .rig-bay .rig-dock .rig-next{width:100%;justify-content:space-between;background:#422978;border-color:#9269e880;margin-bottom:8px;font-weight:650}
 .rig-bay .rig-dock .rig-next:hover{background:#583593}
-.rig-bay [role=alert],.rig-bay .rig-dock footer [role=alert]{color:#ffab9d;background:#402238;border-radius:6px;padding:10px;margin-bottom:8px}
+.rig-bay [role=alert],.rig-bay .rig-dock footer [role=alert]{color:#ffab9d;background:#402238;border-radius:0;padding:10px;margin-bottom:8px}
 .rig-fields,.rig-plates{display:flex;gap:8px;align-items:center}
 .rig-plates{flex-wrap:wrap;margin:8px 0}
 .rig-fields{align-items:end;flex-wrap:wrap}
@@ -117,11 +117,11 @@
 .rig-controls b{color:#d3fd9d}
 .rig-controls span{max-height:5.8em;overflow:hidden}
 .bay-modes .bay-import{grid-column:1/-1}
-.rig-ai{margin:.6em 0;border:1px solid #776497;padding:.6em .75em;border-radius:6px;background:#211735}
+.rig-ai{margin:.6em 0;border:1px solid #776497;padding:.6em .75em;border-radius:0;background:#211735}
 .rig-ai summary{cursor:pointer;color:#e4d9ff;font-weight:650}
 .rig-ai[open]>summary{margin-bottom:.6em}
 .rig-ai button{margin:0 .45em .4em 0}
-.rig-ai textarea{box-sizing:border-box;width:100%;min-height:5em;margin:.45em 0;resize:vertical;background:#100922;color:#f8f6ff;border:1px solid #8a70ba;border-radius:5px;padding:.6em}
+.rig-ai textarea{box-sizing:border-box;width:100%;min-height:5em;margin:.45em 0;resize:vertical;background:#100922;color:#f8f6ff;border:1px solid #8a70ba;border-radius:0;padding:.6em}
 .rig-repository a{color:#d5bfff;font-size:.9em}
 .rig-ai p:empty{display:none}
 .atlas .rig-stage{background:radial-gradient(ellipse,#50368a,#160e32 70%)}
@@ -151,7 +151,7 @@
 .mount-calibration summary{cursor:pointer}
 .mount-calibration .rig-plates label{flex:1}
 .mount-editor .mount-poses{margin:10px 0;font-size:14px}
-.mount-pin{position:absolute;white-space:nowrap;background:#100922f0;padding:4px 7px;font:600 13px/1.3 system-ui;border:1px solid currentColor;border-radius:5px}
+.mount-pin{position:absolute;white-space:nowrap;background:#100922f0;padding:4px 7px;font:600 13px/1.3 system-ui;border:1px solid currentColor;border-radius:0}
 .mount-pin:after{content:"";position:absolute;width:1px;background:currentColor}
 .pin-aim{left:9px;top:18px}
 .pin-aim:after{left:0;bottom:100%;height:20px;transform:rotate(-26deg);transform-origin:bottom}
@@ -200,7 +200,7 @@
   .rig-bay .rig-workspace{grid-template-columns:1fr;grid-template-rows:35% minmax(0,1fr)}
   .rig-bay .rig-bar{gap:5px}
   .rig-bar h1{font-size:16px}
-  .rig-bar .rig-back{font-size:0;padding:4px;gap:0}
+  .rig-bar .menu-back{font-size:0;padding:4px;gap:0}
   .rig-actions button{font-size:12px;padding:7px}
   .rig-actions button svg{display:none}
   .rig-dock{border-left:none;border-top:1px solid var(--edge)}
@@ -235,7 +235,7 @@
 @media(max-width:660px) and (orientation:landscape){
   .rig-bay .rig-workspace{grid-template-columns:minmax(0,1fr) 52%}
   .rig-dock nav button{font-size:12px}
-  .rig-bar .rig-back{font-size:0;gap:0;padding-right:5px}
+  .rig-bar .menu-back{font-size:0;gap:0;padding-right:5px}
   .rig-bay .rig-fields>*{flex-basis:84px}
 }
 @media(prefers-reduced-motion:reduce){.rig-bay button{transition:none}}

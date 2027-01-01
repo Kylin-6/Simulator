@@ -5,10 +5,10 @@
 .soul-transport time{font:14px Consolas,monospace}
 .soul-transport a{display:flex;gap:6px;align-items:center;color:var(--gold)}
 .soul-transport select{padding:8px}
-.archive-page.soul-archive{position:relative;isolation:isolate;min-height:100dvh;overflow:hidden;--cx:81%;--cy:5%;padding:clamp(25px,5vh,64px) 4.5vw}
+.archive-page.soul-archive{position:relative;isolation:isolate;min-height:100dvh;overflow:hidden;--cx:81%;--cy:5%;padding:0 var(--menu-gutter) 4vh}
 .soul-archive>.soul-globe{width:min(75vw,850px);pointer-events:none;opacity:.26;z-index:-1}
 .soul-archive .archive-heading{gap:12px}
-.soul-archive .archive-heading h1{font:900 clamp(28px,3.3vw,64px) var(--display);margin-top:1vh}
+
 .soul-archive .archive-heading button{font-size:14px;white-space:nowrap}
 .soul-archive .archive-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1vw;border-color:var(--edge);padding:2.5vh 0}
 .soul-archive .archive-stats>div{background:linear-gradient(110deg,#43297b88,#24164655);display:grid;gap:8px;border-left:2px solid var(--violet);padding:1.5vh 1.5vw;border-radius:0}
@@ -40,7 +40,7 @@
   .soul-archive .match-history td{padding:12px}
 }
 @media(max-height:520px) and (orientation:landscape){
-  .archive-page.soul-archive{padding:8px 3vw}
+  .archive-page.soul-archive{padding:0 3vw 8px}
   .soul-archive .archive-heading,.soul-archive .archive-stats{margin-bottom:10px}
   .soul-archive .archive-heading h1{font-size:20px;margin:0}
   .soul-archive .bay-overline{display:none}

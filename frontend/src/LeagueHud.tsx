@@ -1,4 +1,4 @@
-import {controls,heldPoints} from './ControlScore';
+import {controls,heldPoints,teamDamage} from './ControlScore';
 import {clock} from './media';
 import {Mark} from './player/Identity';
 import {PLAYER_TEAM_NAMES,formatControl,type Frame,type TeamId} from './types';
@@ -17,8 +17,6 @@ function Side({frame,team,pilot,name}:{frame:Frame;team:TeamId;pilot:TeamId|null
         <div className="league-sub">
           <span>{pilot?(team===pilot?'我方':'对方'):labels[team]}</span>
           <span>占领 {heldPoints(frame,team)}</span>
-          {(!pilot||pilot===team)&&<span className="league-gold">金币 {Math.floor(state.resources)}</span>}
-          {!pilot&&<span className="league-damage">伤害 {state.attack_damage==null?'—':Math.floor(state.attack_damage)}</span>}
         </div>
       </div>
     </div>
@@ -50,6 +48,12 @@ export function LeagueHud({frame,round,pilot=null,names=PLAYER_TEAM_NAMES}:{fram
       <Side frame={frame} team="red" pilot={pilot} name={names.red}/>
       <div className="league-time"><span>{round&&round!=='Round 1/1'?round:'RMUL 2027 · 3V3'}</span><strong>{clock(frame.remaining)}</strong></div>
       <Side frame={frame} team="blue" pilot={pilot} name={names.blue}/>
+      <div className="league-readings">
+        {teams.map(team=>(!pilot||pilot===team)&&<div key={team} className={team} aria-label={labels[team]}>
+          <span className="league-gold">金币 {Math.floor(frame.teams[team].resources)}</span>
+          <span>DAMAGE {teamDamage(frame,team)??'—'}</span>
+        </div>)}
+      </div>
       <div className="league-zones">
         {controls.map(([id,name])=><Position key={id} frame={frame} id={id} name={name}/>)}
       </div>

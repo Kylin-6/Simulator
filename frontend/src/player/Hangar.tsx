@@ -1,6 +1,6 @@
 import {options} from './options';
 import {touch} from '../mobile/device';
-import {createStage,orbitCamera,type Stage} from './hangarView';
+import {createStage,displayScale,orbitCamera,type Stage} from './hangarView';
 import {StageControls,stageHint} from './StageControls';
 import {HangarLights} from './HangarLights';
 import {HangarShadow} from './HangarShadow';
@@ -95,12 +95,11 @@ function Lens({wide,reduced,model,gallery,stage,opening}:{
     const cam=camera as THREE.PerspectiveCamera;
     const aspect=size.width/size.height;
     const portrait=size.width<=810&&aspect<1.15;
-    const tall=model.leg_type||model.role==='aerial';
-    const home=Math.max(tall?5.15:4.45,(tall?6.9:6.35)/aspect);
-    const ready=Math.max(6.5,(model.slot===305?3.34:3.02)/space.current.height,(portrait?5.3:10.3)/aspect);
-    const distance=gallery?Math.max(tall?5:4.25,5.12/aspect)
+    const home=Math.max(4.45,6.35/aspect);
+    const ready=Math.max(6.5,3.34/space.current.height,(portrait?5.3:10.3)/aspect);
+    const distance=gallery?Math.max(4.45,5.12/aspect)
       :THREE.MathUtils.lerp(ready,portrait?Math.max(8.2,6.2/aspect):home,w);
-    const height=model.leg_type?.85:model.drone_count?.59:.69;
+    const height=model.arm_count?.92:model.leg_type?.85:model.drone_count?.45:.62;
     // Keep the floor in the shot as the wheels leave it. Orbit still pivots
     // around the same point for any given pose, regardless of drag direction.
     const clock=stage.pose.clock;
@@ -189,7 +188,6 @@ function Machine({model,team,slot,reduced,onInspect,stage}:{
   model:RobotHardware;team:TeamId;slot:number;reduced:boolean;onInspect:()=>void;stage:Stage;
 }){
   const rig=useRef<THREE.Group>(null),age=useRef(0);
-  const scale=model.role==='aerial'?.78:model.role==='sentry'?1.09:1;
   const clock=stage.pose.clock;
   useLayoutEffect(()=>{stage.inspect=onInspect;},[stage,onInspect]);
   useLayoutEffect(()=>{
@@ -200,11 +198,10 @@ function Machine({model,team,slot,reduced,onInspect,stage}:{
     if(!rig.current)return;
     age.current=reduced||!stage.preset?1:Math.min(1,age.current+Math.min(.06,dt)/.38);
     const enter=(1-age.current)**3;
-    rig.current.scale.setScalar(scale*(1-.07*enter));
     rig.current.rotation.y=stage.rotation-.18*enter;
     if(enter)invalidate();
   },-1);
-  return <><group ref={rig} rotation={[0,stage.rotation,0]} position={[0,.006,0]}>
+  return <><group ref={rig} scale={displayScale} rotation={[0,stage.rotation,0]} position={[0,.006,0]}>
     {model.asset===HEAVY_CONCEPT?<HeavyPreview team={team} demo playing={false} clock={clock} playhead={clock} onStage={()=>{}}/>:
       <PreviewModel model={model} team={team} slot={slot} clock={clock} stage={stage} reduced={reduced} demo/>}
   </group><HangarShadow rig={rig} model={model}/></>;

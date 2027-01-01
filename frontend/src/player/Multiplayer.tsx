@@ -1,3 +1,4 @@
+import {MenuHeading} from './MenuBar';
 import {tr} from './options';
 import {useEffect,useRef,useState} from 'react';
 import {offline,playerWindow} from '../mobile/device';
@@ -74,8 +75,7 @@ export function Multiplayer({mode,close,discovery}:{discovery:boolean;mode:'lega
   return <dialog className="bay-dialog multiplayer" ref={dialog} aria-labelledby="room-title"
     onCancel={e=>{e.preventDefault();if(!busy)close();}} onClick={e=>{if(!busy&&e.target===dialog.current)close();}}>
     <div>
-      <div className="bay-dialog-head"><div><div className="bay-overline"><i/>ARTINX　/　SOUL</div>
-        <h2 id="room-title">{tr('多人联机','多人連線','Multiplayer','マルチプレイ')}</h2></div><button onClick={close} disabled={busy}>{tr('回到主页','回到主頁','Home','ホーム')}</button></div>
+      <MenuHeading id="room-title" category="MULTIPLAYER" title={tr('多人联机','多人連線','Multiplayer','マルチプレイ')} home={close} busy={busy}/>
       <nav aria-label="联机方式">{tabs.map((label,i)=><button key={i} disabled={busy} aria-pressed={i===tab}
         onClick={()=>{setTab(i);setError('');}}>{label}</button>)}</nav>
       <div className="room-body" key={tab}>

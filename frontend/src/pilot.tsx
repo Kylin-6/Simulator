@@ -372,7 +372,7 @@ function DriveStrip({robot,capNominal,boost,headingRef,disengage,league}:{league
     <div className="pilot-drive" aria-label="底盘遥测">
     <svg viewBox="0 0 96 96" aria-label="车头方向">
       <g ref={headingRef} transform={headingRef?undefined:'rotate('+Math.round((robot.heading-robot.aim)*180/Math.PI)+' 48 48)'}>
-        <path d="M15 16V81H81V16" fill="none" stroke="#44ffeb" strokeWidth="4"/>
+        <path d="M15 16V81H81V16" fill="none" stroke="currentColor" strokeWidth="4"/>
         <path d="M48 2L42 18H46V55H50V18H54Z" fill="#ff587c"/>
       </g>
     </svg>
@@ -591,6 +591,7 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
   const activeId=piloted&&piloted.team===bound.current?.team&&piloted.slot===bound.current.slot?piloted.id:null;
   const [locked,setLocked]=useState(false);
   const [boostOn,setBoostOn]=useState(false);
+  const touchSpin=useRef(false);
   const [standing,setStanding]=useState(false);
   const minPitch=piloted?.dual_launcher?-25*Math.PI/180:PITCH_MIN;
   function needsStand(){
@@ -746,7 +747,7 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
     if(keepDrive){
       for(const key of keys.current)if(!assemblyDriveKey(key))keys.current.delete(key);
     }else{
-      setBoostOn(false);stick.current=undefined;keys.current.clear();held.current=0;
+      touchSpin.current=false;setBoostOn(false);stick.current=undefined;keys.current.clear();held.current=0;
     }
     setAssistOn(false);tapFire.current=false;
     jump.current={stage:'idle',at:0,seen:false};
@@ -1136,7 +1137,7 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
       // 小陀螺: Shift spins the chassis; A/D pick the direction, W/S keep driving. The gimbal keeps
       // the commanded world aim, so the crosshair stays on the target while the hull turns. The
       // supercap behind C lets the hull outrun the gimbal a little, which speeds the spin up.
-      const spinning=keys.current.has('ShiftLeft')||keys.current.has('ShiftRight');
+      const spinning=touchSpin.current||keys.current.has('ShiftLeft')||keys.current.has('ShiftRight');
       // C requests faster response. The referee still measures the actual battery draw.
       const boost=keys.current.has('KeyC')&&(robot.supercap_energy_j??0)>0;
       const spin=spinning?spinRateFor(frameRef.current,robot,boost)*(keys.current.has('KeyA')?1:keys.current.has('KeyD')?-1:1):0;
@@ -1444,7 +1445,7 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
       if(returning&&robot.dual_cargo){
         stand(false);
         // Shift belongs to the return chord until released. Keep the parked hull still.
-        keys.current.delete('ShiftLeft');keys.current.delete('ShiftRight');
+        touchSpin.current=false;keys.current.delete('ShiftLeft');keys.current.delete('ShiftRight');
         if(robot.unit_pickup){setNotice('请先松开 I，等待取矿停止');return;}
         const {hands,bays}=robot.dual_cargo;
         returnUnit.current=hands[1]??hands[0]??bays[1]??bays[0];
@@ -1864,6 +1865,10 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
         }
         mine(robot,order==='return');
       },
+      toggleSpin(){
+        touchSpin.current=!touchSpin.current;
+        nudgeNow(performance.now());
+      },
       toggleBoost(){
         const active=!keys.current.delete('KeyC');
         if(active)keys.current.add('KeyC');
@@ -1939,7 +1944,7 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
   // Read straight off the key set: the HUD already re-renders with every frame, so the badge
   // appears within one tick of the key being pressed.
   const spinKeys=keys.current;
-  const spinning=!!piloted&&!dead&&(spinKeys.has('ShiftLeft')||spinKeys.has('ShiftRight'));
+  const spinning=!!piloted&&!dead&&(touchSpin.current||spinKeys.has('ShiftLeft')||spinKeys.has('ShiftRight'));
   const spinDir=spinKeys.has('KeyA')?'逆时针':spinKeys.has('KeyD')?'顺时针':'逆时针';
   const boostActive=!!piloted&&!dead&&spinKeys.has('KeyC')&&(piloted.supercap_energy_j??0)>0;
   const jumping=!!piloted&&!dead&&jump.current.stage!=='idle';
@@ -2173,7 +2178,7 @@ function DriveSession({localPhysics=offline,motions,nativeAim,frame,feed,active,
   // reserve first. The on-board count is unchanged until the reserve runs out.
   const reserve=ammoKind(piloted)?Math.floor(fortressReserve(frame,piloted)/(is42(piloted.role)?10:1)):0;
   return <>
-    {touch&&(!modal||assembly&&!menu&&store===null)&&<TouchControls driveOnly={assembly} league={league} boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing} choosingPosture={!!posturePanel}/>}
+    {touch&&(!modal||assembly&&!menu&&store===null)&&<TouchControls driveOnly={assembly} league={league} spinOn={spinning} boostOn={boostOn} assistOn={assistOn} standing={standing} pilot={touchPilot} robot={piloted} legs={!!legsFor} climb={climbMode} dead={frozen} preparing={preparing} choosingPosture={!!posturePanel}/>}
     {preparing&&!broadcastCountdown&&!card&&<DriveStart robot={piloted} countdown={countdown} legs={!!legsFor} climb={climbMode}
       armed={!!ammoKind(piloted)&&(piloted.role!=='heavy'||piloted.launcher==='installed'||league&&piloted.launcher==='fitted'&&teamLauncherUnlocked)}/>}
     {card&&<div className="pilot-penalty red" role="status">

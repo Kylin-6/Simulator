@@ -1,8 +1,9 @@
+import {MenuBar} from './MenuBar';
 import {tr} from './options';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,Download} from 'lucide-react';
 import {CourtScene} from '../CourtScene';
-import {WatchScore} from '../broadcast';
+import {WatchScore,BroadcastDirector} from '../broadcast';
 import {WatchControls,views,useReplayLens} from '../WatchControls';
 import {Hold} from '../mobile/TouchControls';
 import {touch} from '../mobile/device';
@@ -29,6 +30,7 @@ type Props={lan?:boolean;onHome:()=>void;onBattle:()=>void;audio:SoulAudio;sound
 function ReplayView({data,audio,close,onHome}:{onHome:()=>void;data:Playback;audio:SoulAudio;close:()=>void}){
   const {frames,id}=data;
   const calls=useMemo(()=>replayKillCalls(frames),[frames]);
+  const director=useMemo(()=>new BroadcastDirector('match'),[frames]);
   const [playing,setPlaying]=useState(true),[speed,setSpeed]=useState(1);
   const canvas=useRef<HTMLCanvasElement|null>(null);
   const [ready,setReady]=useState(false);
@@ -40,6 +42,11 @@ function ReplayView({data,audio,close,onHome}:{onHome:()=>void;data:Playback;aud
   const end=frames.length-1;
   function seek(i:number){
     setPlaying(false);
+    director.reset();
+    // Only the most recent six seconds can still display a streak followed by a wipe.
+    let start=i;
+    while(start>0&&frames[i].time-frames[start-1].time<=6)start--;
+    for(let j=start;j<=i;j++)director.events(frames[j].events??[],frames[j],calls[j]);
     position.current=i;
     setIndex(i);
     feed.current={...feed.current,frame:frames[i],previous:null,alpha:1,paused:true,events:[],generation:id+':'+(++generation.current)};
@@ -60,6 +67,7 @@ function ReplayView({data,audio,close,onHome}:{onHome:()=>void;data:Playback;aud
       last=now;
       const i=Math.floor(position.current);
       const events=i===previous?[]:frames.slice(previous+1,i+1).flatMap(frame=>frame.events??[]);
+      for(let j=previous+1;j<=i;j++)director.events(frames[j].events??[],frames[j],calls[j]);
       if(audio.enabled&&i!==previous){
         for(const event of audibleEvents(events,frames[previous],frames[i]))audio.play(event,frames[i]);
         for(let j=previous+1;j<=i;j++)for(const call of calls[j])audio.announce(call,noop);
@@ -72,12 +80,12 @@ function ReplayView({data,audio,close,onHome}:{onHome:()=>void;data:Playback;aud
     };
     handle=requestAnimationFrame(render);
     return()=>cancelAnimationFrame(handle);
-  },[playing,speed,frames,end,audio,calls]);
+  },[playing,speed,frames,end,audio,calls,director]);
   const lens=useReplayLens(feed,frames[index],mode,focus);
   return <div className="soul-replay">
     <div className="viewport" id="viewport">
       <CourtScene frame={frames[index]} feed={feed} mode={mode} selected={focus} audio={audio} pilot={lens.pilot} onSelect={mode==='ghost'||lens.pilot?noop:setFocus} onCanvas={mount} onRender={noop}/>
-      <WatchScore frame={frames[index]}/>
+      <WatchScore frame={frames[index]} director={director} fpvId={lens.pilot}/>
       {ready&&<WatchControls side={lens.side} setSide={lens.setSide} canvas={canvas} frame={frames[index]} mode={mode} setMode={setMode} focus={focus} setFocus={setFocus}/>}
     </div>
     <div className="soul-transport">
@@ -156,10 +164,10 @@ export default function HistoryPage({lan,onHome,onBattle,audio,sound}:Props){
   if(playback)return <ReplayView onHome={onHome} data={playback} audio={audio} close={()=>{setPlayback(undefined);audio.disableMatch();}}/>;
   return <section className="archive-page soul-archive">
     <Orbit/>
-    <div className="archive-heading"><div><div className="bay-overline"><i/>ARTINXSoul　/　MATCH JOURNAL</div><h1>{tr('比赛回放','比賽回放','Replays','リプレイ')}</h1></div>
+    <MenuBar className="archive-heading" title={tr('比赛回放','比賽回放','Replays','リプレイ')} back={onHome}>
+      <div className="bay-overline"><i/>MATCH JOURNAL</div>
       {lan&&<button onClick={onBattle}>返回联机大厅</button>}
-      <button data-sound="back" onClick={onHome}><ArrowLeft size={16}/>{tr('返回首页','返回首頁','Home','ホーム')}</button>
-    </div>
+    </MenuBar>
     {error&&<p role="alert">{error}</p>}
     {(!matches&&!error||loading)&&<Loading message={loading?tr('正在加载回放','正在載入回放','Loading replay','リプレイを読込中'):tr('正在读取比赛记录','正在讀取比賽紀錄','Loading matches','試合記録を読込中')}/>}
     {matches&&<MatchHistory matches={matches} onReplay={open} onVideo={id=>window.open('/api/matches/'+encodeURIComponent(id)+'/video','_blank','noopener')} onDelete={lan?undefined:setPending} onBattle={onBattle}/>}

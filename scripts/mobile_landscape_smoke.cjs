@@ -29,10 +29,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     const game=await view.contentFrame();
     const horizontal=()=>game.waitForFunction(()=>innerWidth===844&&innerHeight===390);
     await horizontal();
-    await game.locator('.bay-modes').waitFor();
-    await game.locator('.bay-loading').waitFor({state:'hidden'});
+    // The tutorial owns its own view until dismissed. The menu is remounted afterwards.
+    await game.getByRole('button',{name:'跳过教程',exact:true}).waitFor();
     assert.equal(await game.locator('.soul-arrival').count(),0);
-    await game.locator('.soul-mascot').evaluate(image=>image.decode());
     // Address the physical touchscreen, independent of the frame's hit testing.
     const point=(x,y,id)=>({x:portrait.width-y,y:x,id});
     const centre=async(locator,id)=>{
@@ -49,6 +48,9 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
       await page.touchscreen.tap(x,y);
     };
     await tap('跳过教程');
+    await game.locator('.bay-modes').waitFor();
+    await game.locator('.bay-loading').waitFor({state:'hidden'});
+    await game.locator('.soul-mascot').evaluate(image=>image.decode());
     await snap('home');
     const menuHeight=()=>game.locator('.bay-modes button').first().evaluate(el=>el.getBoundingClientRect().height);
     const standard=await menuHeight();
@@ -64,7 +66,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     assert.equal(await game.getByRole('button',{name:'紧凑'}).getAttribute('aria-pressed'),'true');
     await tap('关闭');
     await tap('开始比赛');
-    await game.locator('.cer-skip').waitFor();
+    await game.getByRole('button',{name:'跳过展示',exact:true}).waitFor();
     await tap('跳过展示');
     await tap('进入倒计时');
     await game.waitForFunction(()=>window.soulDiagnostics?.().tick>=10);
@@ -72,6 +74,13 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
     const stick=await centre(game.locator('.touch-stick'),1),fire=await centre(game.locator('.touch-shoot'),2);
     const aim=point(440,172,3),move={...stick,x:stick.x+43};
     await snap('drive');
+    const spin=game.getByRole('button',{name:'自旋',exact:true});
+    for(const on of [true,false]){
+      await tap('自旋');
+      await page.waitForTimeout(500);
+      assert.equal(await spin.getAttribute('aria-pressed'),String(on));
+      assert.equal(!!actions.at(-1).yaw_rate,on,'spin command after finger release');
+    }
     const start=actions.length;
     await send('touchStart',[stick]);
     await send('touchStart',[stick,fire]);

@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type CSSProperties} from 'react';
 import {CourtScene} from './CourtScene';
-import {WatchScore} from './broadcast';
+import {WatchScore,BroadcastDirector} from './broadcast';
 import {applySkins} from './customModels';
 import {liveSnapshotFeed,subscribeSnapshots,type PaceMark} from './liveSnapshot';
 import {applyPlayerModels,roleTitle,teamTitle} from './player/formation';
@@ -29,6 +29,7 @@ export default function HostWatch({audio,match,onExit,onHome,thresholds}:{audio?
   const [ended,setEnded]=useState('');
   const remote=!!onExit;
   const [sound]=useState(()=>audio??new SoulAudio());
+  const [director]=useState(()=>new BroadcastDirector('match'));
   const [stats]=useState(()=>new MatchStats());
   const events=useRef<MatchEvent[]>([]);
   const [final,setFinal]=useState<ServerState>();
@@ -69,6 +70,7 @@ export default function HostWatch({audio,match,onExit,onHome,thresholds}:{audio?
       feed.current=liveSnapshotFeed(feed.current,next,next.events,marks,performance.now());
       feed.current.prematch=next.prematch;
       feed.current.hangarGimbal=gimbal.current;
+      director.events(next.events,next.frame);
       setFrame(next.frame);
       if(remote){
         const fresh=next.events.filter(event=>{
@@ -84,7 +86,7 @@ export default function HostWatch({audio,match,onExit,onHome,thresholds}:{audio?
       }
       if(!next.busy)setEnded('本局已结束');
     },setOnline,remote?{hello:{match_id:match},expired:()=>setEnded('观战席已满或比赛已结束，请返回房间查看')} : undefined);
-  },[match,remote,stats]);
+  },[match,remote,stats,director]);
   const onReady=useCallback(()=>setReady(true),[]);
   const target=frame?.robots.find(r=>r.id===focus)??frame?.robots[0];
   const selected=target?.id??'';
@@ -123,7 +125,7 @@ export default function HostWatch({audio,match,onExit,onHome,thresholds}:{audio?
       {frame&&<CourtScene frame={post.shot?.frame??frame} feed={post.shot?.feed??feed} shot={post.camera} mode={post.phase?'orbit':mode} selected={post.phase?'':selected} pilot={fpv?.id}
         onSelect={mode==='ghost'||fpv?noop:setFocus} onCanvas={mount} onRender={noop} onReady={onReady}/>}
       {post.overlay}
-      {frame&&!stage&&!post.phase&&<WatchScore frame={frame}/>}
+      {frame&&!stage&&!post.phase&&<WatchScore frame={frame} director={director} fpvId={fpv?.id}/>}
       {frame&&fpv&&ready&&online&&!ended&&(air?
         <div className={'command-station is-hangar '+fpv.team}><div className="command-gimbal">
           <GimbalInstruments frame={frame} hangar={fpv} side={side} gimbal={gimbal.current}

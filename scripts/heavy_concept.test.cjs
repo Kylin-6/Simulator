@@ -398,15 +398,15 @@ test('single arm slides continuously between 10 Hz workbench updates',async()=>{
   const rig=await makeRig(),rules=require('../config/rules.json');
   const frame=tick=>({court:rules.maps.rmuc2027,time:tick*.05,dt:.05,tick,robot_models:rules.robot_designs});
   const robot=tick=>({team:'red',model_slot:2711,alive:true,arm_mode:'stow',carried_units:0,ammo:0,
-    launcher:'installing',launcher_progress:Math.ceil(tick/2)/150});
+    launcher:'installing',launcher_progress:Math.ceil(tick/2)/120});
   rig.root.parent.position.set(-12.78,.04,5.325);
   rig.root.parent.rotation.y=Math.PI;
   let last;
-  for(let tick=123;tick<=130;tick++)for(let j=1;j<=3;j++){
+  for(let tick=99;tick<=104;tick++)for(let j=1;j<=3;j++){
     poseHeavyFrame(rig,frame(tick),frame(tick-1),robot(tick),robot(tick-1),j/3,0,0,false);
     const point=rig.root.getWorldPosition(v());
-    // The 225 mm slide now occupies 5 * .14 / .68 seconds of the head stage.
-    if(last)assert.ok(point.distanceTo(last)>.002&&point.distanceTo(last)<.007,String(point.distanceTo(last)));
+    // The 225 mm slide now occupies 4 * .14 / .68 seconds of the head stage.
+    if(last)assert.ok(point.distanceTo(last)>.002&&point.distanceTo(last)<.009,String(point.distanceTo(last)));
     last=point;
   }
 });

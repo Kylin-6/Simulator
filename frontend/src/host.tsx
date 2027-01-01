@@ -12,6 +12,7 @@ import {secondsLeft,type Live,type Panel,type Unit} from './hostTypes';
 import {RefereeControls,RulingLog} from './RefereeControls';
 import './player/identity.css';
 import './host.css';
+import './player/menu.css';
 
 const Watch=lazy(()=>import('./HostWatch'));
 const int=(v:number)=>Math.round(v);

@@ -13,7 +13,7 @@ export const KILL_CUES:Record<KillCue,{title:string;subtitle:string;url:string;g
 export interface KillAnnouncement {key:string;cue:KillCue;team:TeamId;killer:string;victim:string;at:number;count:number}
 export interface KillHighlight extends KillAnnouncement {age:number;life:number}
 const multi:Record<number,KillCue>={2:'double-kill',3:'triple-kill',4:'quadra-kill',5:'penta-kill'};
-const killKey=(e:MatchEvent)=>e.id||`${e.tick}:${e.type}:${e.robot}:${e.killer}`;
+export const killKey=(e:MatchEvent)=>e.id||`${e.tick}:${e.type}:${e.robot}:${e.killer}`;
 
 // Index once in simulation order. Seeking can then skip straight to a frame
 // without losing the first kill in a streak or replaying earlier speech.

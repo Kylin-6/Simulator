@@ -19,7 +19,8 @@ import {Html,OrbitControls,useGLTF} from '@react-three/drei';
 import type {OrbitControls as Controls} from 'three-stdlib';
 import * as THREE from 'three';
 import {Pause,Play,RotateCw,ScanLine,Wrench} from 'lucide-react';
-import {cloneForTeam,LED_COLORS} from './teamMaterials';
+import {studioRobot} from './studioRobot';
+import {LED_COLORS} from './teamMaterials';
 import {useRobotScene,isCustomAsset} from './customModels';
 import {DeckPreview} from './HangarDeck';
 import {applyArmorNumber,legRig,poseLegs} from './robotRig';
@@ -63,7 +64,7 @@ function SwappablePreview(props:PreviewProps){
 
 function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:PreviewProps&{alternate?:THREE.Object3D}){
   const scene=useRobotScene(alternate?gimbals[model.slot].base:model.asset),body=useRef<THREE.Group>(null);
-  const asset=useMemo(()=>{const robot=cloneForTeam(scene,team,true);installFeedLight(robot);return robot;},[scene,team]);
+  const asset=useMemo(()=>{const robot=studioRobot(scene,team);installFeedLight(robot);return robot;},[scene,team]);
   const studio=useThree(state=>state.scene);
   useLayoutEffect(()=>isCustomAsset(model.asset)?undefined:studioStrips(studio,asset,model.asset),[studio,asset,model.asset]);
   const dual=useMemo(()=>model.asset===HEAVY_DUAL?bindDualHeavy(asset,true):null,[asset,model.asset]);
@@ -71,7 +72,8 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
   const workshop=useMemo(()=>dual&&clock?dualWorkshop(dual,team):null,[dual,clock,team]);
   useEffect(()=>workshop?.dispose,[workshop]);
   const baseBounds=useMemo(()=>{
-    const box=new THREE.Box3().setFromObject(asset);
+    // Read the unmounted template. The live clone inherits the turntable transform.
+    const box=new THREE.Box3().setFromObject(scene);
     // The dual rig's wheel centres are one tyre radius above local zero.
     // Unused ore meshes parked at the origin would lower the floor.
     if(dual)box.min.y=0;
@@ -79,15 +81,16 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
     // length and lifts the body by the change in extension each frame.
     if(model.slot===305)box.min.y=model.hip_height_m!-model.leg_nominal_m!-model.wheel_radius_m;
     return {center:box.getCenter(new THREE.Vector3()),size:box.getSize(new THREE.Vector3()),floor:box.min.y};
-  },[asset,dual,model]);
+  },[scene,dual,model.slot,model.hip_height_m,model.leg_nominal_m,model.wheel_radius_m]);
   const sizing=useMemo(()=>{
     const {center,size,floor}=baseBounds;
+    if(clock)return {scale:1,center,floor};
     const legTravel=demo?(model.leg_max_m??0)-(model.leg_nominal_m??0):0;
     const extent=Math.max(size.x,size.z,size.y+Math.max(0,legTravel),...(demo&&model.arm_count?model.extended_m:[]));
     // Fit the diagonal swept by the projecting front drive and the aft wheels.
     const span=asset.getObjectByName('Chassis')?.userData.rm27==='dogleg'?Math.max(extent,Math.hypot(size.x,size.z)):extent;
     return {scale:1.8/span,center,floor};
-  },[baseBounds,model,demo,asset]);
+  },[baseBounds,model,demo,asset,clock]);
   const initialScale=useRef(sizing.scale);
   const foldOmni=useMemo(()=>bindFoldingOmni(asset),[asset]);
   const yawCover=useMemo(()=>{
@@ -113,7 +116,7 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
     wheels.sort((a,b)=>Number(a.name.slice(6))-Number(b.name.slice(6)));
     return {channels:wheelChannels(asset,wheels),drivePitch:bindBalanceDrive(asset),rollers:bindLauncherRollers(asset),optics:bindGroundOptics(asset),roll:asset.getObjectByName('Roll'),rollInput:asset.getObjectByName('TdtRollInput'),minor:asset.getObjectByName('SmallYaw'),arms,rotors,masts,wheels,legs:legRig(asset),turret:asset.getObjectByName('Turret'),pitch:asset.getObjectByName('GunPitch'),lift:asset.getObjectByName('GunElevator'),steering:[0,1,2,3].map(i=>asset.getObjectByName('SteerModule_'+i))};
   },[asset]);
-  useEffect(()=>applyArmorNumber(asset,String(slot)),[asset,slot]);
+  useLayoutEffect(()=>applyArmorNumber(asset,String(slot)),[asset,slot]);
   useEffect(()=>()=>{asset.traverse(node=>{if(node instanceof THREE.Mesh)(Array.isArray(node.material)?node.material:[node.material]).forEach(m=>m.dispose());});},[asset]);
   const shot=useRef<THREE.Mesh>(null),step=useRef<THREE.Mesh>(null);
   const bounds=useMemo(()=>new THREE.Box3(),[]);
@@ -123,7 +126,7 @@ function VehiclePreview({model,slot,team,demo,clock,alternate,reduced,stage}:Pre
   const three=!!alternate&&model.asset===gimbals[model.slot].alternate;
   const exchange=useMemo(()=>{
     if(!alternate)return;
-    const donor=cloneForTeam(alternate,team,true);
+    const donor=studioRobot(alternate,team);
     const swap=bindHeadSwap(asset,donor,three);
     return {donor,swap};
   },[asset,alternate,team]);

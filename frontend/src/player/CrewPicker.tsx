@@ -1,6 +1,7 @@
+import {MenuHeading} from './MenuBar';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Check,SlidersHorizontal,UserRound,X} from 'lucide-react';
+import {Check,SlidersHorizontal,UserRound} from 'lucide-react';
 import {characters,type Crew} from './crew';
 import {characterName,CrewArt} from './CrewArt';
 import {tr} from './options';
@@ -46,7 +47,7 @@ function PickerDialog({title,crew,disabled,apply,close}:Props&{title:string;clos
           <strong>{selected?characterName(selected):empty}</strong></div>
       </section>
       <section className="crew-controls">
-        <header><h2>{title}</h2><button aria-label={tr('关闭','關閉','Close','閉じる')} onClick={close}><X size={22}/></button></header>
+        <MenuHeading title={title} category="CREW" close={close}/>
         <div className="crew-roles">
           {(['operator','developer'] as const).map(key=>{
             const id=draft[key];

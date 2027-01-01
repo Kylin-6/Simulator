@@ -5,7 +5,7 @@ import {useEffect,useMemo,useRef,type MutableRefObject} from 'react';
 import {useFrame,useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {useRobotScene} from './customModels';
-import {cloneForTeam} from './teamMaterials';
+import {studioRobot} from './studioRobot';
 import {lightControl} from './techCore';
 import {heavyRound} from './heavyFeed';
 import {HEAVY_CONCEPT,bindHeavyConcept,previewHeavy,demoCore,demoSeat,heavyUnit,poseHeavyShot} from './heavyConcept';
@@ -41,7 +41,7 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
   useEffect(()=>lamps.dispose,[lamps]);
   useEffect(()=>core.dispose,[core]);
   const {asset,rig,ore}=useMemo(()=>{
-    const asset=cloneForTeam(source,team,true);
+    const asset=studioRobot(source,team);
     asset.traverse(o=>{
       if(!(o instanceof THREE.Mesh)||o.material.name!=='TeamGlow')return;
       o.material.emissive.set(team==='red'?0xff0b04:0x055cff);
@@ -90,7 +90,7 @@ export function HeavyPreview({team,demo,playing=true,playhead,onStage,clock}:{cl
     ore.visible=demo&&!chassis&&joint<0&&t<2.5;
     poseHeavyShot(ball.current!,rig.launcher,rig.root,demo?age:Infinity);
   },-.5);
-  return <group scale={demo?1.32:1.65} position={[demo?-.27:-.23,0,0]}>
+  return <group scale={clock?1:demo?1.32:1.65} position={[clock?-.27/1.32:demo?-.27:-.23,0,0]}>
     <primitive object={asset}/>
     <primitive object={core.root}/>
     <group ref={socket}>

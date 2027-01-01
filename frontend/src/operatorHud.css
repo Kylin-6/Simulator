@@ -30,9 +30,6 @@ html:not(.handset) .viewport.pilot-active.operator-ground :is(
 .operator-board .bc-clock-row{height:67px;background:linear-gradient(#0b1116ec,#06141af5 70%,#18363ee6);gap:24px;border-top:none;border-bottom:2px solid #c5e3e9}
 .operator-board .bc-clock-row strong{font-size:42px;min-width:102px;letter-spacing:2px;text-shadow:none}
 .operator-board .bc-wins{border-width:1px;font-size:30px;background:linear-gradient(#ffffff35,#010203 60%)}
-.operator-board .bc-coins{margin-top:32px;gap:3px;padding:3px 12px;background:linear-gradient(100deg,#520e19dd,#07111bea 45%,#07111bea 55%,#004569dd);clip-path:polygon(5% 0,95% 0,100% 50%,95% 100%,5% 100%,0 50%)}
-.operator-board .bc-coins>span{min-width:78px;text-align:center}
-.operator-board .bc-coins>span:last-child{font-size:17px}
 /* Keep changing clock and income glyphs out of polygon clips. The first
    income repaint otherwise blocks Edge's GPU raster queue during driving. */
 html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins){clip-path:none;border-radius:4px}
@@ -174,28 +171,30 @@ html:not(.handset) .operator-ground .operator-board :is(.bc-clock-row,.bc-coins)
 .operator-log .own{color:#7dfff0}
 .operator-log .warn{color:#ffad88}
 
-/* Chassis, energy and local telemetry. */
-.operator-ground .pilot-drive{width:320px;height:140px;bottom:78px;background:#07101993;border:1px solid #c2e3ed80;border-radius:7px;box-shadow:0 1px 6px #0006;clip-path:none;justify-content:space-between;align-items:flex-end;padding:12px 20px}
+/* Chassis, energy and local telemetry. Match the neutral score strip,
+   keeping the ground camera visible through the panels. */
+.operator-ground{--instrument-gray:44 46 47}
+.operator-ground .pilot-drive{width:320px;height:140px;bottom:78px;background:rgb(var(--instrument-gray) / .80);border:1px solid #dedede80;color:#eee;border-radius:7px;box-shadow:0 1px 6px #0006;clip-path:none;justify-content:space-between;align-items:flex-end;padding:12px 20px}
 .operator-ground .pilot-drive>svg,.operator-ground .pilot-drive>kbd{position:absolute;left:50%;transform:translateX(-50%)}
 .operator-ground .pilot-drive>svg{top:9px;width:102px;height:102px}
-.operator-ground .pilot-drive>kbd{top:61px;width:44px;height:44px;font-size:26px}
+.operator-ground .pilot-drive>kbd{top:61px;width:44px;height:44px;font-size:26px;background:linear-gradient(#5c6766,#2a3032);border-color:#bfbfbf}
 .operator-ground .pilot-drive>div{font-size:16px;color:white;font-weight:600;min-width:0;border:0;padding:0}
 .operator-ground .pilot-drive>div:last-child{text-align:right}
-.operator-ground .pilot-drive>div>span{font-size:12px;color:#c7d7de}
+.operator-ground .pilot-drive>div>span{font-size:12px;color:#dadada}
 .operator-ground .pilot-drive b{font-size:17px}
 .operator-ground .pilot-drive i{display:none}
 .operator-ground .pilot-drive .operator-supply{position:absolute;top:calc(100% + 13px);left:50%;transform:translateX(-50%);font-size:16px;font-weight:600}
 .operator-ground .pilot-cap{
   bottom:348px;right:60px;width:400px;height:43px;padding:0 12px;display:grid;
   grid-template-columns:auto 1fr 4em;align-items:center;gap:12px;white-space:nowrap;
-  background:#071119db;color:#edf7fb;line-height:1.3;font-size:18px;font-weight:600
+  background:rgb(var(--instrument-gray) / .91);color:#f4f4f4;line-height:1.3;font-size:18px;font-weight:600
 }
 .operator-ground .pilot-cap>div{text-align:right;font-family:var(--drive-num)}
-.operator-ground .pilot-cap i{grid-area:1/2;position:relative;height:13px;background:#354650}
+.operator-ground .pilot-cap i{grid-area:1/2;position:relative;height:13px;background:#596466}
 .operator-ground .pilot-cap i:after{
-  content:'';position:absolute;inset:0;background:linear-gradient(to right,transparent calc(100% - 2px),#071119 0) 0 0/10% 100%
+  content:'';position:absolute;inset:0;background:linear-gradient(to right,transparent calc(100% - 2px),rgb(var(--instrument-gray)) 0) 0 0/10% 100%
 }
-.operator-ground .pilot-cap em{display:block;height:100%;background:#b2f36a}
+.operator-ground .pilot-cap em{display:block;height:100%;background:#e0e0e0}
 .operator-ground .pilot-cap[data-level=mid] em{background:#ffcb42}
 .operator-ground .pilot-cap[data-level=low] em{background:#ff617d}
 .handset .operator-ground .pilot-cap{grid-template-columns:1fr auto;grid-template-rows:1fr 15px;padding:0 10px 6px;gap:0}

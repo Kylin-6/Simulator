@@ -5,6 +5,8 @@ import type {bindHeadSwap} from './headSwap';
 
 export type ViewName='立体'|'正面'|'侧面'|'俯视'|'工位'|'拆盖';
 export const views:ViewName[]=['立体','正面','侧面','俯视'];
+// All three display bays use metres. Only the available viewport changes the lens.
+export const displayScale=2;
 const limit=Math.PI/2-.001;
 
 export function createStage(air:boolean,clips:Clip[]=[]){

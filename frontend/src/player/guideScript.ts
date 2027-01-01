@@ -39,7 +39,7 @@ export function briefing(d:Drill,f:Frame,route:RouteCue){
       case 'point':return ['占下蓝方前哨阵地','你在蓝方中央卡上，稳住 5 秒。双方同时在场会暂停进度，离开会倒退。看上方控制度。','停车守点　Tab 查看战况','占领　'+(f.positions?.blue_outpost.controller==='red'?5:f.positions!.blue_outpost.progress).toFixed(1)+' / 5 秒',
         '我方重建了 500 血的前哨站！同时控制两处前哨阵地，每秒 +1 控制度。同时控制两处基地阵地，每秒再 +3。'];
       case 'fortress':return ['站堡垒，打开基地装甲','开赛满 3 分钟，且我方控制蓝方前哨阵地，才能启用敌方堡垒。站满 10 秒，离开超过 3 秒会清零。','停车守点　Tab 查看战况','堡垒　'+(r.fortress_hold??0).toFixed(1)+' / 10 秒','基地装甲打开了！占领过程中你会更容易受伤，实战要让队友掩护。飞镖也能打开装甲。'];
-      case 'fit':return ['装上 42 mm 发射机构',((r.model_slot??r.slot)===2712?'在工作台按住 J 装头 6 秒。':'在工作台按住 J 拆臂、装头，各需 5 秒。拆完臂可中断。')+'装头后自动初始化 5 秒。'+(l?'完成后试射一发定装。':''),r.launcher==='fitted'?'左键试射定装':launcherStage(r)?.automatic?'可松开 J':'按住 J 安装',launcherStage(r)?.text??('安装　'+Math.min(100,Math.round((r.launcher_progress??0)*100))+'%'),
+      case 'fit':return ['装上 42 mm 发射机构',((r.model_slot??r.slot)===2712?'在工作台按住 J 装头 6 秒，随后自动初始化 5 秒。':'在工作台按住 J 拆臂、装头，各需 4 秒。拆完臂可中断，装头后自动初始化 4 秒。')+(l?'完成后试射一发定装。':''),r.launcher==='fitted'?'左键试射定装':launcherStage(r)?.automatic?'可松开 J':'按住 J 安装',launcherStage(r)?.text??('安装　'+Math.min(100,Math.round((r.launcher_progress??0)*100))+'%'),
         '发射机构已就位，重装生命上限 '+r.max_hp+'。大弹丸单发威力强，射速慢，先瞄准再出手。'];
       case 'heavy':return ['重装追击 · 42 mm','刚才那台蓝方步兵还在，换重装收尾。大弹丸飞得慢，下坠更明显。盯住装甲，持续射击直到击毁。',fire,'蓝方 3 号　'+enemy.hp+' HP',
         hit+'，击毁！42 mm 基础伤害 200。'+(l?'蓝方阵亡一台，扣 10 点控制度。':'对方暂时失去火力，要等复活才能重新参战。趁这段时间进攻基地！')];

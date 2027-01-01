@@ -17,9 +17,10 @@ assert.equal(new URL(url).hostname,'127.0.0.1');
   const resize=async name=>{
     await button('游戏设置').tap();
     await game.getByText('界面大小',{exact:true}).waitFor();
-    await button(name).tap();
-    assert.equal(await button(name).getAttribute('aria-pressed'),'true');
-    await button('关闭').tap();
+    const option=game.locator('.bay-setting').filter({hasText:'界面大小'}).getByRole('button',{name,exact:true});
+    await option.tap();
+    assert.equal(await option.getAttribute('aria-pressed'),'true');
+    await game.locator('.menu-close').tap();
     return size();
   };
   try{

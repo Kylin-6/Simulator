@@ -139,6 +139,7 @@ const {impactSector,ammoLimit,assemblyExitLeft,postureWindow}=imports['./pilotHu
 imports['./OperatorHud']=load('OperatorHud.tsx');
 imports['./sentryPosture.css']={};
 imports['./SentryPosture']=load('SentryPosture.tsx');
+imports['./player/privateRig']={pressed:0};
 imports['./pilot']=load('pilot.tsx');
 const {PlayerCockpit}=imports['./pilot'];
 const {PostureChoices,PostureWheel,nearestPosture,touchWheelBounds}=imports['./SentryPosture'];
@@ -736,6 +737,8 @@ test('RMUL tactical map preserves the 12:8 scale and card ownership without show
 
 test('both report perspectives read opponents only through the side relay for all seats',()=>{
   for(const name of ['types','pilotHud','media','radarIntel','logistics'])imports['../'+name]=imports['./'+name];
+  imports['./latency.css']={};
+  imports['./Latency']=load('player/Latency.tsx');
   imports['./battleReport.css']={};
   imports['./controlScore.css']={};
   imports['../ControlScore']=load('ControlScore.tsx');

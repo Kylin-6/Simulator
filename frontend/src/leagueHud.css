@@ -30,6 +30,8 @@
 .league-club strong{display:block;font:800 1.42em/1.15 var(--num);letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis}
 .league-sub{font-size:.86em;color:#edf2f8;flex:none}
 .league-sub>span:first-child{color:var(--light)}
+.league-readings{grid-column:1/-1;display:flex;justify-self:center;background:#09121bef;font:700 1.12em/1.4 var(--num)}
+.league-readings>div{display:flex;gap:1em;padding-inline:1em;border-bottom:.12em solid var(--team)}
 .league-gold{color:#ffda82}
 .league-control{flex:none;gap:.36em;letter-spacing:.025em;min-width:9.1em}
 .league-control b{font:800 3.24em/1 var(--num);letter-spacing:0}
@@ -75,7 +77,7 @@
   .league-control b{font-size:3em}
   .league-time span{font-size:1em}
   .league-time strong{font-size:3.25em}
-  .league-damage{display:none}
+  .league-readings{font-size:1.34em}
   .league-zones{width:54em}
   .league-zone-title,.league-counters{font-size:1.27em}
 }

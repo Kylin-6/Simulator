@@ -11,7 +11,7 @@
   position:absolute;right:var(--rim);gap:2px;padding:0 4px
 }
 .pilot-guide :is(.guide-head,.guide-briefing,.guide-actions,.guide-loading) button:not(.bay-action){
-  background:transparent;border:1px solid transparent;color:var(--glow);min-height:36px;padding:5px 9px;border-radius:6px
+  background:transparent;border:1px solid transparent;color:var(--glow);min-height:36px;padding:5px 9px;border-radius:0
 }
 .pilot-guide :is(.guide-head,.guide-briefing,.guide-actions,.guide-loading) button:not(.bay-action):hover{color:white;background:#784cf630;border-color:var(--edge)}
 .guide-pilot{position:absolute;bottom:0;left:51%;translate:-50% 0;height:100%;max-height:100cqw;width:auto;max-width:none}
@@ -60,7 +60,7 @@
 .guide-bind kbd{font:inherit;line-height:1.38}
 .guide-actions{display:grid;gap:3px;text-align:center}
 .guide-actions button{font-size:1em;justify-content:center}
-.guide-actions .bay-action{height:3em;padding:0 .75em;gap:5px;border-radius:6px;touch-action:none}
+.guide-actions .bay-action{height:3em;padding:0 .75em;gap:5px;border-radius:0;touch-action:none}
 .guide-live[data-follow=true] .guide-copy{top:auto;bottom:4dvh}
 .guide-live:has(.pilot-panel,.battle-report) .guide-copy{visibility:hidden}
 @media(max-height:690px),(max-width:960px){

@@ -1,3 +1,4 @@
+import {MenuHeading} from './MenuBar';
 import {useLayoutEffect,useRef} from 'react';
 import {ArrowRight} from 'lucide-react';
 import {RMUL_MAP,SEASON_MAPS} from '../types';
@@ -38,11 +39,8 @@ export function CompetitionMenu({league,catalog,standard,leaguePlan,close,choose
   return <dialog className="bay-dialog" ref={dialog} aria-labelledby="competition-title"
     onCancel={event=>{event.preventDefault();dismiss();}} onClick={event=>{if(event.target===dialog.current)dismiss();}}>
     <div>
-      <div className="bay-dialog-head">
-        <div><div className="bay-overline"><i/>ROBOMASTER 2027</div>
-          <h2 id="competition-title">{tr('选择比赛模式','選擇比賽模式','Choose a mode','試合形式を選択')}</h2></div>
-        <button aria-label={tr('返回首页','返回首頁','Home','ホーム')} onClick={dismiss}>{tr('回到主页','回到主頁','Home','ホーム')}</button>
-      </div>
+      <MenuHeading id="competition-title" category="ROBOMASTER 2027" home={dismiss}
+        homeLabel={tr('返回首页','返回首頁','Home','ホーム')} title={tr('选择比赛模式','選擇比賽模式','Choose a mode','試合形式を選択')}/>
       <div className="competition-options" onKeyDown={event=>{
         if(event.repeat&&event.key==='Enter')event.preventDefault();
         const first=event.key==='ArrowLeft'||event.key==='ArrowUp';

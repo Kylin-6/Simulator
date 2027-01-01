@@ -1,5 +1,5 @@
 import {memo,useEffect,useRef,useState,type PointerEvent,type ReactNode} from 'react';
-import {Crosshair,Focus,Pause,ShoppingCart,MoreHorizontal} from 'lucide-react';
+import {Crosshair,Focus,Pause,ShoppingCart,MoreHorizontal,RotateCw,Zap,ChartNoAxesColumn,ArrowUpRight,ArrowBigUp,ArrowBigUpDash,Layers,ChevronsUp,ChevronsDown} from 'lucide-react';
 import type {Robot} from '../types';
 import {balanceInfantry,lowersChassis,directFold,nextFold} from '../pilotHud';
 import {runeOperator} from '../pilotRune';
@@ -100,7 +100,7 @@ export function Hold({label,code,action,children,className,tap,expanded,pressed,
 
 export type TouchPilot={
   posture:(phase:'start'|'move'|'end'|'cancel',event?:Pointer)=>void;
-  toggleBoost:()=>void;toggleAssist:()=>void;look:(x:number,y:number)=>void;
+  toggleSpin:()=>void;toggleBoost:()=>void;toggleAssist:()=>void;look:(x:number,y:number)=>void;
   trigger:(button:number,pressed:boolean)=>void;move:(x:number,y:number)=>void;
   arm:(order:'pick'|'release'|'return'|'assembly')=>void;
 };
@@ -144,7 +144,7 @@ function foldLabel(robot:Robot){
   return '折展';
 }
 
-type ControlProps={driveOnly?:boolean;league?:boolean;boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean;choosingPosture:boolean};
+type ControlProps={driveOnly?:boolean;league?:boolean;spinOn:boolean;boostOn:boolean;assistOn:boolean;standing:boolean;pilot:{current:TouchPilot|null};robot:Robot;legs:boolean;climb:boolean;dead:boolean;preparing:boolean;choosingPosture:boolean};
 export function TouchControls({robot,...props}:ControlProps){
   // The driver callbacks are read through the live pilot ref. Changing pose,
   // heat and HP must not rebuild the stick, icons and pointer handlers.
@@ -152,42 +152,43 @@ export function TouchControls({robot,...props}:ControlProps){
     dualLauncher={!!robot.dual_launcher} dualCargo={!!robot.dual_cargo} launcher={robot.launcher}
     fold={directFold(robot)?foldLabel(robot):null} rune={runeOperator(robot)}/>;
 }
-const TouchPad=memo(function TouchPad({driveOnly,league,boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,choosingPosture,
+const TouchPad=memo(function TouchPad({driveOnly,league,spinOn,boostOn,assistOn,standing,pilot,legs,climb,dead,preparing,choosingPosture,
   balance,role,dualLauncher,dualCargo,launcher,fold,rune}:Omit<ControlProps,'robot'>&{
     balance:boolean;role:Robot['role'];dualLauncher:boolean;dualCargo:boolean;
     launcher:Robot['launcher'];fold:string|null;rune:boolean
   }){
   const [extra,setExtra]=useState(false);
+  const spin=<Hold className="touch-spin" label="自旋" pressed={spinOn} tap={()=>pilot.current?.toggleSpin()}><RotateCw size={21}/></Hold>;
   const heavy=role==='heavy',infantry=role==='infantry',sentry=role==='sentry';
   return <div className="touch-controls touch-drive" data-posture-open={choosingPosture} data-drive-only={driveOnly} onContextMenu={e=>e.preventDefault()}>
     {!dead&&!driveOnly&&<LookPad look={(x,y)=>pilot.current?.look(x,y)}/>}
     {!driveOnly&&<div className="touch-top">
-      {!preparing&&<Hold label="战况" code="Tab"/>}
+      {!preparing&&<Hold label="战况" code="Tab"><ChartNoAxesColumn size={19}/></Hold>}
       <Hold label="暂停" code="KeyP"><Pause size={18}/></Hold>
     </div>}
     {!dead&&<>
       <Stick move={(x,y)=>pilot.current?.move(x,y)}/>
       <div className="touch-motion">
         <Hold label="加速" className="touch-boost" pressed={boostOn} tap={()=>pilot.current?.toggleBoost()}>
-          加速<b>{boostOn?'开':'关'}</b>
+          <Zap size={20}/>
         </Hold>
-        {driveOnly&&<Hold label="自旋" code="ShiftLeft"/>}
-        {climb&&<Hold label="登阶" code="KeyX"/>}
-        {!driveOnly&&!preparing&&dualLauncher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE"/>}
-        {legs&&<Hold label="跳跃" code="Space"/>}
-        {balance&&<Hold label="大跳" code="KeyZ"/>}
+        {driveOnly&&spin}
+        {climb&&<Hold label="登阶" code="KeyX"><ArrowUpRight size={21}/></Hold>}
+        {!driveOnly&&!preparing&&dualLauncher&&<Hold className="touch-stand" label={standing?'收起':'起身'} pressed={standing} code="KeyE">{standing?<ChevronsDown size={20}/>:<ChevronsUp size={20}/>}</Hold>}
+        {legs&&<Hold label="跳跃" code="Space"><ArrowBigUp size={21}/></Hold>}
+        {balance&&<Hold label="大跳" code="KeyZ"><ArrowBigUpDash size={22}/></Hold>}
       </div>
       {!driveOnly&&!preparing&&<>
         <div className="touch-fire">
           <Hold className="touch-assist" label="自瞄" pressed={assistOn} tap={()=>pilot.current?.toggleAssist()}>
-            <Focus size={19}/><span>自瞄</span><b>{assistOn?'开':'关'}</b>
+            <Focus size={23}/>
           </Hold>
-          <Hold className="touch-shoot" label="开火" drag={(dx,dy)=>pilot.current?.look(dx,dy)} action={down=>pilot.current?.trigger(0,down)}><Crosshair size={26}/>开火</Hold>
+          <Hold className="touch-shoot" label="开火" drag={(dx,dy)=>pilot.current?.look(dx,dy)} action={down=>pilot.current?.trigger(0,down)}><Crosshair size={28}/></Hold>
         </div>
         <div className={'touch-tools'+(sentry&&!league?' sentry':'')}>
           {sentry&&!league&&<Hold label="姿态" className="touch-posture" expanded={choosingPosture}
-            slide={(phase,event)=>pilot.current?.posture(phase,event)}/>}
-          <Hold label="自旋" code="ShiftLeft"/>
+            slide={(phase,event)=>pilot.current?.posture(phase,event)}><Layers size={20}/></Hold>}
+          {spin}
           {heavy&&<>
             {!league&&<><Hold label="取矿" action={down=>pilot.current?.arm(down?'pick':'release')}/>
             <Hold label="装配" tap={()=>pilot.current?.arm('assembly')}/></>}
@@ -197,8 +198,8 @@ const TouchPad=memo(function TouchPad({driveOnly,league,boostOn,assistOn,standin
           {fold&&<Hold label={fold} code="KeyE"/>}
         </div>
         <div className="touch-supply">
-          <Hold label="购弹" code="KeyO"><ShoppingCart size={15}/>购弹</Hold>
-          {(!league||balance||heavy)&&<Hold label="更多操作" expanded={extra} tap={()=>setExtra(v=>!v)}><MoreHorizontal size={19}/>更多</Hold>}
+          <Hold label="购弹" code="KeyO"><ShoppingCart size={19}/></Hold>
+          {(!league||balance||heavy)&&<Hold label="更多操作" expanded={extra} tap={()=>setExtra(v=>!v)}><MoreHorizontal size={20}/></Hold>}
         </div>
         {extra&&<div className="touch-extra">
           {league&&heavy&&<Hold label="拆除" code="KeyI"/>}
@@ -216,8 +217,8 @@ const TouchPad=memo(function TouchPad({driveOnly,league,boostOn,assistOn,standin
 export function TouchHelp({air,mast,heavy,league,sentry}:{air:boolean;mast?:boolean;heavy:boolean;league?:boolean;sentry?:boolean}){
   return <div className="touch-help">
     {air?<><p>{mast?'滑动可让云台水平旋转 360°，点「四分屏」查看无人机图传。':'滑动转动云台，点「换侧」切换画面。'}</p><p>打开「指挥」，选择机号或全队，再点任务。下滑可切换地图、指挥哨兵或控制飞镖。点「飞镖架近景」查看落镖和发射，点「返回原视角」退出。</p></>:
-      <><p>左手推摇杆移动，松手制动。右手滑动转向，按住「开火」也能拖动瞄准。</p><p>点「自瞄」进入待命，再点关闭。按住「开火」才追踪，松开后自由瞄准。「加速」也可点按切换。右侧切换姿态、加速和跳跃，左侧查看战况、购弹和补给。</p></>}
-    {sentry&&!league&&<p>按住「姿态」，滑向普通或强化姿态，松手确认。滑回轮盘中心松手取消。</p>}
+      <><p>左手推摇杆移动，松手制动。右手滑动转向，按住「开火」也能拖动瞄准。</p><p>点「自瞄」进入待命，再点关闭。按住「开火」才追踪，松开后自由瞄准。</p><p className="touch-legend"><RotateCw/>小陀螺 <Zap/>加速 <Focus/>自瞄　点按开关，亮圈表示开启。</p><p className="touch-legend"><ChartNoAxesColumn/>战况 <ShoppingCart/>购弹 <MoreHorizontal/>更多 <Crosshair/>开火</p></>}
+    {sentry&&!league&&<p>按住 <Layers size={16}/>「姿态」，滑向普通或强化姿态，松手确认。滑回轮盘中心松手取消。</p>}
     {heavy&&league&&<p>停在工作台前，按住「安装」，购弹后发射一枚 42 mm 弹丸完成定装。在工作台点「更多」里的「拆除」可拆下发射机构。</p>}
     {heavy&&!league&&<p>在己方矿区按住「取矿」，到装配区点「装配」选级，按提示操作并确认。关掉面板后再点「装配」可继续。在工位按住「安装」，装好后点「吊射」切换瞄具。双臂重装可在矿区点「更多」里的「归还」。发射机构解锁后，点「起身」保持展开，按住「开火」发射，点「收起」复位。</p>}
     <p>长按战况查看双方信息，点暂停可退出驾驶。</p>

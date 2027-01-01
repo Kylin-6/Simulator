@@ -1,0 +1,223 @@
+/* Menu chrome is shared by the player, participant and host entry points.
+   Keep layout, canvas bounds and team/status colours in the individual views. */
+:is(.bay,.rig-bay,.soul-archive,.bay-dialog,.crew-dialog,.pilot-guide,.watch-options,.soul-transport,.drive-recap){
+  font-variant-numeric:tabular-nums;
+  scrollbar-color:#8668c8 #130d24;
+}
+:is(.rig-bay,.crew-dialog,.pilot-guide,.watch-options){font-family:var(--display)}
+:is(.bay,.rig-bay,.soul-archive) .menu-bar{
+  display:flex;align-items:center;gap:clamp(10px,1.15vw,24px);white-space:nowrap;
+  color:white;position:relative;isolation:isolate;
+}
+.menu-bar.rig-bar,.soul-archive .menu-bar.archive-heading{
+  min-height:var(--menu-head);padding:0 var(--menu-gutter);background:var(--menu-bar);
+  border-bottom:1px solid var(--edge);
+}
+.soul-archive .menu-bar.archive-heading{
+  margin:0 calc(-1 * var(--menu-gutter)) 0;justify-content:flex-start;
+}
+.soul-archive .menu-bar .bay-overline{margin-left:auto;font-size:12px;color:var(--soft)}
+.soul-archive .archive-stats{border-top:0}
+:is(.bay,.rig-bay,.soul-archive) .menu-bar h1{
+  font:850 clamp(18px,1.46vw,26px)/1.2 var(--display);letter-spacing:.075em;margin:0;
+}
+:is(.bay,.rig-bay,.soul-archive) .menu-bar .menu-back{
+  display:inline-flex;align-items:center;justify-content:center;gap:.6em;flex:none;
+  background:transparent;color:var(--glow);font:650 clamp(13px,1vw,18px)/1.3 var(--display);
+  padding:.63em 1em .63em 0;border:0;border-right:1px solid var(--edge);border-radius:0;
+}
+.menu-bar .menu-back svg,.bay-top .bay-back svg{color:#c6adff;flex:none}
+.menu-bar button.menu-back:enabled:is(:hover,:focus-visible){color:white;background:var(--menu-control)}
+.menu-bar button.menu-back:enabled:is(:hover,:focus-visible) svg{color:var(--signal)}
+.menu-bar:after,.lan-head:after,.host .mast:after{
+  content:"";position:absolute;bottom:-1px;right:0;width:52px;height:2px;background:var(--violet);pointer-events:none;
+}
+.rig-bar.menu-bar:after,.archive-heading.menu-bar:after{right:var(--menu-gutter)}
+.bay .bay-top,.bay .lan-head,.host .mast{
+  background:linear-gradient(90deg,#120b2399,#39246640 54%,#120b2399);
+  border-bottom:1px solid var(--edge);
+}
+.bay .lan-head,.host .mast{position:relative}
+/* Leave space for the centre team switch at the largest interface size. */
+@media(max-width:1410px){
+  .bay-prepare .bay-top .bay-tools button span{display:none}
+}
+@media(max-width:1100px){
+  .bay-prepare .bay-top:has(.competition-picker) .bay-back{font-size:0;gap:0}
+  .bay-prepare .bay-top:has(.competition-picker) .bay-back svg{display:block}
+}
+@media(max-width:960px){
+  .bay-prepare .bay-top .bay-back{font-size:0;gap:0}
+  .bay-prepare .bay-top .bay-back svg{display:block}
+}
+@media(max-width:760px){
+  .bay-prepare .bay-top .bay-tools{gap:0}
+  .bay-prepare .bay-top .bay-tools button{min-width:32px;padding-inline:5px}
+}
+@media(max-width:600px) and (orientation:landscape){
+  .bay-prepare .bay-side-picker button{width:9vw;min-width:44px}
+  .bay-prepare .bay-top .bay-back{padding-inline:4px;min-width:28px}
+}
+
+.host .mast{padding-bottom:16px}
+.bay-prepare .bay-unit-title{container-type:inline-size}
+@media(min-width:961px) and (min-height:581px){
+  .bay-prepare .bay-unit-title h2{font-size:clamp(18px,min(5.15cqw,3.8vh),46px)}
+}
+.bay .bay-tools button,.bay-top .bay-back{
+  color:var(--glow);background:transparent;border:1px solid transparent;
+  font-family:var(--display);font-weight:650;letter-spacing:.035em;
+}
+.bay .bay-tools button:last-child{border-left-color:var(--edge)}
+.bay .bay-tools button svg{color:#cbb9ff}
+.bay .bay-tools button:enabled:is(:hover,:focus-visible),.bay-top .bay-back:enabled:is(:hover,:focus-visible){
+  color:white;background:#784cf633;border-color:var(--menu-border)
+}
+.bay .bay-tools button:enabled:is(:hover,:focus-visible) svg{color:var(--signal)}
+.bay .bay-top .bay-tools button:focus-visible,.menu-bar button:focus-visible{
+  outline:2px solid var(--signal);outline-offset:-3px
+}
+.bay-home .bay-modes button:not(.bay-action){
+  background:linear-gradient(108deg,#312052ec,#1a102fd9);border-color:var(--menu-border);
+}
+.bay-home .bay-modes button:not(.bay-action):is(:hover,:focus-visible){
+  background:linear-gradient(108deg,#503199,#301c59);border-color:#bda7ff;box-shadow:inset 3px 0 var(--signal)
+}
+.bay-home .bay-rotator>button,.atlas .atlas-view>button,.bay-prepare .bay-picker>button{
+  color:var(--glow);border:1px solid var(--menu-border);background:#160d2cd9;
+}
+.bay :is(.bay-rotator,.atlas-view,.bay-picker)>button:enabled:is(:hover,:focus-visible){
+  color:white;border-color:#cbb9ff;background:var(--menu-hover);
+}
+
+/* Shared dialog title, action and dismissal hierarchy. */
+dialog:is(.bay-dialog,.crew-dialog,.watch-options,.delete-match-dialog),.soul-archive .delete-match-dialog{
+  color:white;background:radial-gradient(ellipse at 90% 0,#774cdb33,transparent 50%),var(--menu-surface);
+  border:1px solid var(--menu-border);border-top:3px solid var(--violet);border-radius:0;
+  box-shadow:0 24px 90px #03010cb3;scrollbar-width:thin;
+}
+dialog:is(.bay-dialog,.crew-dialog,.watch-options,.delete-match-dialog)::backdrop{
+  background:#080510b8;backdrop-filter:blur(7px)
+}
+:is(.bay-dialog,.crew-dialog) .bay-dialog-head{
+  display:flex;align-items:center;gap:8px;justify-content:flex-start;text-align:left;
+}
+.bay-dialog-head>div:first-child{margin-right:auto;min-width:0}
+.bay-dialog-head .bay-overline{
+  display:flex;align-items:center;gap:9px;color:var(--soft);
+  font:700 12px/1.15 var(--mono);letter-spacing:.15em
+}
+.bay-dialog-head .bay-overline i{width:23px;height:10px}
+:is(.bay-dialog,.crew-dialog) .bay-dialog-head h2{
+  font:850 clamp(22px,2vw,30px)/1.18 var(--display);letter-spacing:.045em;margin:6px 0 0
+}
+:is(.bay-dialog,.crew-dialog) .bay-dialog-head button:not(.bay-action){
+  display:inline-flex;align-items:center;justify-content:center;flex:none;gap:7px;
+  padding:0 12px;height:38px;white-space:nowrap;background:#201638;
+  color:var(--glow);border:1px solid var(--menu-border);font-size:14px;font-weight:600
+}
+:is(.bay-dialog,.crew-dialog) .bay-dialog-head button.menu-close{width:38px;padding:0}
+:is(.bay-dialog,.crew-dialog) .bay-dialog-head button:enabled:is(:hover,:focus-visible){
+  color:white;background:var(--menu-hover);border-color:#cbb9ff
+}
+.bay-dialog .bay-bindings kbd,.bay-bottom kbd,.bay-deploy kbd,.bay-modes kbd{
+  border:1px solid var(--menu-border);border-radius:0;background:#1b1231;
+  color:var(--glow);font-family:var(--mono);box-shadow:inset 0 -2px #ac86ff33
+}
+.bay-dialog .bay-bindings span{line-height:1.45}
+.bay-dialog .bay-setting{border-color:var(--edge)}
+.bay-dialog .bay-setting button:not(.bay-action),.rig-bay .rig-actions button:not(.rig-use),
+.bay .atlas-pose button:not([aria-pressed=true]):not([data-ore=true]),.watch-options button{
+  background:var(--menu-control);color:var(--glow);border:1px solid var(--edge);border-radius:0
+}
+:is(.bay-dialog,.rig-bay,.atlas,.watch-options) :is(.bay-setting,.rig-actions,.atlas-pose) button:not(.rig-use):not([aria-pressed=true]):enabled:hover{
+  background:var(--menu-hover);border-color:#b99efb;color:white
+}
+
+/* Horizontal choices use an underline, vertical lists a leading rule. */
+.bay-dialog nav,.crew-dialog .crew-roles,.rig-bay .rig-dock nav{gap:3px;border-bottom:1px solid var(--edge)}
+:is(.bay-dialog nav,.crew-dialog .crew-roles,.rig-bay .rig-dock nav,.rooms .room-mode,.atlas .atlas-tools) button:not(.bay-action){
+  background:#180f2ec9;color:var(--soft);border:1px solid var(--edge);border-radius:0;font-weight:650
+}
+:is(.bay-dialog nav,.crew-dialog .crew-roles,.rig-bay .rig-dock nav,.rooms .room-mode,.atlas .atlas-tools) button:enabled:hover{
+  background:var(--menu-hover);color:white;border-color:var(--menu-border)
+}
+:is(.bay-dialog nav,.crew-dialog .crew-roles,.rig-bay .rig-dock nav,.rooms .room-mode,.atlas .atlas-tools,
+.bay-dialog .bay-setting,.atlas .pose-list,.watch-options,.bay-prepare .bay-quick,.bay-prepare .bay-control,.bay-dialog .prefs-languages) button[aria-pressed=true]{
+  color:white;background:var(--menu-selected);border:1px solid #a489ef99;box-shadow:inset 0 -2px var(--signal)
+}
+.bay-dialog nav button[aria-pressed=true]:after{display:none}
+.bay.atlas nav button[aria-pressed=true]{
+  background:linear-gradient(105deg,#54349d,#2e1f55);border-color:#b598ff99;box-shadow:inset 3px 0 var(--signal)
+}
+.bay.atlas :is(nav,aside,.atlas-pose),.rig-bay .rig-dock,.rooms .room-form,.host .occupancy>div{
+  background:var(--menu-surface);border-color:var(--edge)
+}
+.bay.atlas :is(nav,aside,.atlas-pose){border-top-color:var(--menu-border)}
+
+.rig-bay :is(input:not([type=range],[type=checkbox],[type=file]),textarea,select),
+.multiplayer :is(.room-field,select),.rooms :is(input:not([type=checkbox]),select),.host :is(input,select),.lan .lan-seat select,.bay-dialog .prefs-keys select{
+  background:var(--menu-field);border:1px solid var(--menu-border);border-radius:0;color:white;accent-color:var(--violet)
+}
+.rig-bay :is(input,textarea,select):focus,.multiplayer .room-field:focus-within,.rooms input:focus,.host input:focus{
+  border-color:var(--signal)
+}
+:is(.bay,.bay-dialog,.crew-dialog,.rig-bay,.soul-archive,.watch-options,.drive-recap,.soul-transport) :is(button,select,input,textarea,a,summary):focus-visible{
+  outline:2px solid var(--signal);outline-offset:-3px
+}
+:is(.rig-bay,.crew-dialog,.bay-dialog,.bay.atlas,.host,.soul-archive,.lan) button:disabled{
+  cursor:default;opacity:.48;filter:saturate(.48)
+}
+
+/* The same primary action is used in setup, the garage and after a match. */
+.bay.atlas footer button,.rig-bay .rig-actions button.rig-use,.crew-dialog button.crew-save,
+.soul-archive .empty-archive button,.bay.lan .lan-actions button.primary,.bay .rooms button.room-go,
+.bay.host button.main-action,#viewport.drive-view .cer-results .res-actions button:first-child{
+  color:white;font-weight:750;background:var(--menu-primary);border:0;border-radius:0;
+  clip-path:var(--menu-cut);box-shadow:inset 4px 0 var(--signal);
+}
+:is(.atlas footer button,.rig-actions .rig-use,.crew-save,.soul-archive .empty-archive button,.lan-actions .primary,.room-go,.host .main-action):enabled:hover{
+  filter:brightness(1.13)
+}
+.rig-actions .rig-use svg,.lan-actions button.primary svg,.room-go svg,.crew-save svg{color:var(--signal)}
+#viewport.drive-view :is(.cer-lineup,.cer-results,.cer-mvp,.walk-foot) :is(.cer-skip,.res-actions button){
+  border-radius:0;font-family:var(--display)
+}
+#viewport.drive-view .walk-foot .cer-skip{background:var(--menu-control);border-color:var(--menu-border)}
+#viewport.drive-view .walk-foot .cer-skip:hover{background:var(--menu-hover)}
+.soul-replay .soul-transport,.drive-recap .drive-stats,.pilot-guide .guide-head{
+  background:var(--menu-bar);border-color:var(--menu-border);border-radius:0
+}
+.soul-replay .soul-transport button[aria-pressed=true],.watch-options button[aria-pressed=true]{
+  background:var(--menu-selected);color:white;box-shadow:inset 0 -2px var(--signal)
+}
+#viewport.drive-view :is(.pilot-panel.drive-menu,.drive-watch,.pilot-actions button,.pilot-x,.seat-settings footer button){
+  border-radius:0;font-family:var(--display)
+}
+#viewport.drive-view .pilot-panel.drive-menu[data-settings=true]{
+  border-top:3px solid #a8a8a8
+}
+#viewport.drive-view .seat-settings footer button.pilot-act-resume{
+  clip-path:var(--menu-cut);box-shadow:inset 4px 0 var(--seat-highlight)
+}
+#viewport.drive-view :is(.drive-menu,.drive-watch,.seat-settings,.watch-options) button:focus-visible{
+  outline:2px solid #f2f2f2;outline-offset:-3px
+}
+@media(max-height:620px),(max-width:810px){
+  .menu-bar.rig-bar,.soul-archive .menu-bar.archive-heading{min-height:50px}
+  .rig-bay .menu-bar .rig-actions .rig-use{padding-inline:12px 16px}
+  :is(.bay,.rig-bay,.soul-archive) .menu-bar{gap:9px}
+  :is(.bay,.rig-bay,.soul-archive) .menu-bar h1{font-size:16px}
+  :is(.bay-dialog,.crew-dialog) .bay-dialog-head .bay-overline{display:none}
+  :is(.bay-dialog,.crew-dialog) .bay-dialog-head h2{font-size:20px;margin:0}
+  :is(.bay-dialog,.crew-dialog) .bay-dialog-head button:not(.bay-action){height:32px;padding:0 8px;font-size:13px}
+  .bay-dialog-head button:not(.menu-close) svg{display:none}
+  .soul-archive .menu-bar .bay-overline{display:none}
+}
+@media(max-width:700px){
+  :is(.bay,.rig-bay,.soul-archive) .menu-bar .menu-back{font-size:0;gap:0;padding:0;width:38px;height:36px}
+  .menu-bar .menu-back svg{width:17px;height:17px}
+}
+@media(prefers-reduced-motion:reduce){
+  :is(.rig-bay,.pilot-guide,.watch-options,.soul-transport) :is(button,select,summary){transition:none}
+}

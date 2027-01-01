@@ -8,7 +8,6 @@ import {CommanderStation} from '../CommanderStation';
 import {CourtScene} from '../CourtScene';
 import {PlayerCockpit} from '../pilot';
 import {OperatorLog} from '../OperatorHud';
-import {KillAnnouncement} from '../KillAnnouncement';
 import {useGimbalSensitivity} from '../GimbalSensitivity';
 import {DriveMenu,SeatOptions} from '../DriveHud';
 import {robotImage} from '../thumbnails';
@@ -48,7 +47,7 @@ function Lesson({catalog,league,seat,finish,sound,onSound,attempt,retry}:Props&{
   const f=view?.frame,d=view?.drill,r=f&&pilotFor(f,scene),route=view?.route;
   const copy=d&&f?briefing(d,f,route):null;
   const touchHint:Partial<Record<Scene,string>>={
-    drive:'购弹　选数量并确认购买',spin:'按住自旋，观察准星',jump:'点击大跳',rune:'更多 → 切换目标类型 → 启动 2 秒 → 自瞄开火',
+    drive:'购弹　选数量并确认购买',spin:'点圆箭头开启自旋，再点关闭',jump:'点击大跳',rune:'更多 → 切换目标类型 → 启动 2 秒 → 自瞄开火',
     ore:'停稳后按住取矿',exchange:d?.selected?'按工位提示操作':'装配　选择一级',command:copy?.keys,sentry:'姿态　防御',
     fit:r?.launcher==='fitted'?'开火试射':'在工作台按住安装',point:'停车守点',league:'停车守点',fortress:'停车守点'
   };
@@ -171,10 +170,9 @@ function Station({game,seat,leave,finish,retry,sound,onSound}:{game:Game;seat:Gu
     </DriveRecap>}
     {active&&!route&&<div className="guide-target" hidden ref={node=>{marker.current.node=node;}}/>}
     {ready&&!finished&&!flight&&!transfer&&<SeatOptions.Provider value={settings}>
-      <BroadcastHud fpv={commander?undefined:robot} frame={frame} metadata={null} stats={stats} director={director}
+      <BroadcastHud paused={open} fpv={commander?undefined:robot} frame={frame} metadata={null} stats={stats} director={director}
         images={images} selected={robot.id} onSelect={noop} round="Round 1/1" pilot={robot.team} player={robot.id} pin={pin} mapVisible={!touch||map}/>
       {!touch&&!commander&&<OperatorLog journal={journal}/>}
-      <KillAnnouncement fpvId={robot.id} director={director} frame={frame} images={images} paused={open}/>
       {active&&!open&&<BattleReport key={robot.id} frame={frame} robot={robot} images={images} pin={pin} onPin={setPin}/>}
       {commander?<>{!hideStation&&<CommanderStation guide gimbal={feed.current.hangarGimbal!} mouseScale={sensitivity.scale} frame={frame} hangar={robot} events={events} matchId={matchId}
         envelope={envelope} feedback={audio} paused={open||!active} onPause={()=>api.current.menu(!open)} onFullscreen={toggle}/>}

@@ -385,7 +385,7 @@ function VerticalPreview({model,team,demo,clock}:DeckPreviewProps){
       for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?spin?clock.phase*Math.PI*16*(k%2?1:-1):(chosen?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
     });
   },-.5);
-  return <group scale={4.65}>
+  return <group scale={clock?1:4.65}>
     <primitive object={deck.root}/>
     {craft.map(({body},i)=><primitive key={i} object={body}/>)}
   </group>;
@@ -469,7 +469,7 @@ function SpringPreview({model,team,demo,clock}:DeckPreviewProps){
       for(const [k,rotor] of rotors.entries())if(rotor)rotor.rotation.y=clock?spin?clock.phase*Math.PI*16*(k%2?1:-1):(chosen(i)?Math.max(0,Math.min(3,phase-2.5)):0)*Math.PI*20*(k%2?1:-1):rotor.rotation.y+dt*flight*63*(k%2?1:-1);
     });
   },-.5);
-  return <group scale={4.65}>
+  return <group scale={clock?1:4.65}>
     <primitive object={deck.root}/>
     {craft.map(({body},i)=><primitive key={i} object={body}/>)}
   </group>;

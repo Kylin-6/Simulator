@@ -44,7 +44,7 @@
   color:var(--glow);white-space:nowrap
 }
 .brief-inputs kbd{
-  padding:.18em .56em;color:white;font:700 .94em/1.5 var(--display);border-radius:5px;
+  padding:.18em .56em;color:white;font:700 .94em/1.5 var(--display);border-radius:0;
   background:#170c33;border:1px solid #b9a3f38c;border-bottom-width:3px
 }
 .brief-inputs kbd:not(:first-child){margin-left:1em}
@@ -70,8 +70,8 @@
 .brief-speaker span:before{content:"";display:inline-block;width:1.65em;height:3px;margin:0 .7em .26em 0;background:var(--signal)}
 .brief-dialogue p{font-size:1.12em;line-height:1.56;margin:.36em 0 .74em;text-wrap:pretty}
 .brief-nav{justify-content:flex-end;gap:1.05em}
-.brief-next.bay-action{width:auto;min-width:10em;min-height:44px;height:2.8em;border-radius:6px;gap:1em}
-.brief-next.bay-action:hover{background:linear-gradient(108deg,#6233db,var(--violet) 64%,#956bff)}
+.brief-next.bay-action{width:auto;min-width:10em;min-height:44px;height:2.8em;border-radius:0;gap:1em}
+.brief-next.bay-action:hover{background:var(--menu-primary)}
 .guide-briefing[data-page=choose] .soul-sky{--cx:50%;--cy:44%}
 .guide-briefing[data-page=choose] .soul-sky:after{background:#130c2933}
 .brief-choice{
@@ -84,7 +84,7 @@
   --emblem:#bfa8ff;
   display:flex;flex-direction:column;align-items:stretch;gap:.35em;
   padding:1.1em 1.6em 1.25em;text-align:left;line-height:1.45;
-  border:1px solid #c8b4ff7a;border-top:3px solid var(--emblem);border-radius:10px;
+  border:1px solid #c8b4ff7a;border-top:3px solid var(--emblem);border-radius:0;
   background:radial-gradient(ellipse at 50% 42%,#7244d794,transparent 53%),linear-gradient(154deg,#2d1959ef,#120b28fa);
   box-shadow:0 10px 38px #07021557;transition:border-color .2s,translate .2s
 }

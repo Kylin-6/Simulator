@@ -1,6 +1,11 @@
 import {formatControl,frameSeason,isLeague,type Frame,type TeamId} from './types';
 import './controlScore.css';
 
+export function teamDamage(frame:Frame,team:TeamId){
+  const state=frame.teams[team],value=state.attack_damage??state.score;
+  return Number.isFinite(value)?Math.floor(value):null;
+}
+
 export const controls=[['red_highland','红高地'],['central','中央'],['blue_highland','蓝高地']] as const;
 export const heldPoints=(frame:Frame,team:TeamId)=>controls.filter(([id])=>frame.zones[id]?.owner===team).length;
 

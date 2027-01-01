@@ -61,7 +61,7 @@
   .handset .lan-teams header{height:29px;gap:8px;padding:0 3%;font-size:12px}
   .handset .lan-teams header strong{font-size:16px}
   .handset .lan-teams header span{font-size:13px}
-  .handset .lan-seat{height:clamp(41px,11vh,54px);gap:8px;padding:0 2.5%}
+  .handset .lan-seat{height:clamp(38px,10vh,54px);gap:8px;padding:0 2.5%}
   .handset .lan-seat>b{font-size:16px}
   .handset .lan-model{display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:14px}
   .handset .lan-seat small,.handset .lan .lan-seat select{margin:0;font-size:12px}
@@ -216,36 +216,47 @@
 .touch-drive[data-posture-open=true] :is(.touch-motion,.touch-tools,.touch-fire,.touch-extra){opacity:0}
 .touch-drive[data-posture-open=true] :is(.touch-motion,.touch-tools,.touch-fire,.touch-extra) button{pointer-events:none}
 .touch-drive .touch-fire{right:var(--pad-x);bottom:var(--baseline);gap:14px}
-.touch-drive .touch-assist{width:auto;aspect-ratio:auto;flex-direction:row;gap:5px;border-radius:23px;height:46px;padding:0 10px;min-width:90px}
-.touch-drive :is(.touch-assist,.touch-boost) b{font-size:12px;border-radius:50%;display:grid;place-items:center;width:22px;height:22px;background:#4c5266}
-.touch-drive :is(.touch-assist,.touch-boost,.touch-stand)[aria-pressed=true]{background:#251d41;border:2px solid #afff00;color:#fff}
-.touch-drive :is(.touch-assist,.touch-boost)[aria-pressed=true] b{background:#afff00;color:#0f091f}
-.touch-drive .touch-shoot{width:var(--shot)}
+/* Keep the full touch target around the smaller visible disc. */
+.touch-drive :is(.touch-top,.touch-motion,.touch-tools,.touch-supply,.touch-fire) button{
+  position:relative;isolation:isolate;min-width:0;width:var(--tap);height:var(--tap);min-height:0;
+  padding:0;background:transparent;border:0;color:#fff;box-shadow:none;filter:drop-shadow(0 1px 2px #0006)
+}
+.touch-drive :is(.touch-top,.touch-motion,.touch-tools,.touch-supply,.touch-fire) button:before{
+  content:"";position:absolute;inset:4px;z-index:-1;border-radius:50%;border:1px solid #ffffff87;background:rgb(var(--instrument-gray,44 46 47) / .62)
+}
+.touch-drive .touch-tools button:not(:has(svg)){width:auto;min-width:var(--tap);padding-inline:9px}
+.touch-drive .touch-tools button:not(:has(svg)):before{border-radius:9px;inset:4px 1px}
+.touch-drive .touch-fire .touch-assist{width:calc(var(--tap) + 6px);height:calc(var(--tap) + 6px)}
+.touch-drive .touch-fire .touch-shoot{width:var(--shot);height:var(--shot)}
+.touch-drive .touch-fire .touch-shoot:before{inset:5px;background:#822b2199;border:2px solid #ffe0cbd9}
+.touch-drive button:is([aria-pressed=true],[aria-expanded=true],.pressed):before{
+  background:#f4f4f4;box-shadow:0 0 0 2px #ffffffc9,0 0 0 4px #181818a6
+}
+.handset .touch-drive button:is([aria-pressed=true],[aria-expanded=true],.pressed){color:#17191b;background:transparent}
+.handset .touch-drive .touch-fire .touch-shoot.pressed:before{background:#ffd5c7}
+.touch-drive .touch-stick{background:radial-gradient(circle,#2224 0 57%,#ffffff30 58% 60%,#2223 61%);border-color:#fffa}
+.touch-drive .touch-stick span{background:#dddddd88}
+.touch-help svg{width:17px;height:17px;vertical-align:middle}
+.touch-legend svg:not(:first-child){margin-left:10px}
 .touch-drive .touch-extra{inset:calc(20% + var(--tap)*2 + 12px) auto auto 18vw;max-width:30vw;justify-content:start;border:1px solid #967cc3}
 .handset #viewport.operator-ground .operator-modes{display:flex;right:auto;left:19%;top:calc(20% + 2 * clamp(42px,11vh,54px) + 12px);zoom:1;font-size:11px;gap:3px;max-height:28%;flex-wrap:wrap}
 .handset #viewport .operator-modes>strong,.handset #viewport .operator-modes>div:not(.on){display:none}
-.handset #viewport .operator-modes>div.on{height:auto;display:block;background:#0e1129cc;border-left:2px solid #afff00;padding:3px 6px}
+.handset #viewport .operator-modes>div.on{height:auto;display:block;background:#2c2e2fe6;border-left:2px solid #fff;padding:3px 6px}
 .handset #viewport .pilot-notice{max-width:50vw;white-space:normal;text-align:center}
 @media(max-height:370px),(max-width:720px){
  .touch-drive{--tap:38px;--shot:62px}
  .touch-drive :is(.touch-top,.touch-motion,.touch-tools,.touch-supply,.touch-extra) button{font-size:12px;padding:0 6px}
- .touch-drive .touch-supply svg{display:none}
  .touch-drive .touch-fire{gap:8px}
- .touch-drive .touch-assist{min-width:72px;height:41px;padding:0 6px}
- .touch-drive .touch-assist svg{display:none}
 }
 @media(orientation:portrait){
  .handset .drive-view .touch-drive{--tap:40px;--shot:64px;--baseline:14%}
  .touch-drive .touch-top,.touch-drive .touch-supply{left:3vw}
  .touch-drive .touch-fire{gap:6px}
- .touch-drive .touch-assist{min-width:70px;font-size:12px;padding:0 6px}
- .touch-drive .touch-assist svg{display:none}
  .touch-drive .touch-motion{max-width:49vw;flex-wrap:wrap;justify-content:end}
  .touch-drive .touch-tools{bottom:calc(var(--baseline) + var(--shot) + 2 * var(--tap) + 22px)}
  .touch-drive .touch-stick,.watch .touch-stick{width:26vw;left:5vw}
 }
 
-.touch-drive .touch-motion .touch-boost{display:flex;align-items:center;justify-content:center;gap:4px;flex-direction:row}
 .handset #viewport.operator-ground .pilot-prompts{zoom:1;bottom:24%;max-width:42vw}
 .handset #viewport .pilot-work.ore{padding:4px 7px;column-gap:5px}
 .handset #viewport.operator-ground .pilot-notice{font-size:12px;line-height:1.35;padding:4px 7px}
@@ -299,13 +310,13 @@
 .handset #viewport .seat-settings .seat-row{height:auto;min-height:36px;font-size:13px}
 .handset .seat-settings :is(.seat-row b,.seat-slider output){font-size:14px}
 .handset .seat-settings .seat-slider{height:52px;padding-bottom:28px;font-size:13px}
-.handset .seat-settings .seat-slider input{bottom:0;height:30px;appearance:auto;background:none;accent-color:#70dfc2;touch-action:pan-y}
+.handset .seat-settings .seat-slider input{bottom:0;height:30px;appearance:auto;background:none;accent-color:var(--seat-highlight);touch-action:pan-y}
 .handset .seat-brief .seat-performance fieldset{margin:0;min-width:0;gap:4px}
 .handset #viewport .seat-performance fieldset button small{white-space:normal}
 .handset .seat-brief .seat-performance legend{font-size:13px}
 .handset .seat-help{padding:0 6px 8px}
-.handset .seat-help summary{line-height:36px;color:var(--mint)}
-.handset #viewport .seat-settings footer{position:sticky;bottom:0;z-index:2;background:#171a1d;min-height:48px;height:auto;gap:6px;padding:4px 0;flex-wrap:wrap}
+.handset .seat-help summary{line-height:36px;color:var(--seat-highlight)}
+.handset #viewport .seat-settings footer{position:sticky;bottom:0;z-index:2;background:#191919;min-height:48px;height:auto;gap:6px;padding:4px 0;flex-wrap:wrap}
 .handset #viewport .seat-settings footer,.handset #viewport .seat-settings footer span{font-size:12px}
 .handset #viewport .seat-settings footer button:first-of-type{margin:0 auto 0 0;min-height:38px;padding:0 6px}
 .handset #viewport .seat-settings footer button:not(:first-of-type),

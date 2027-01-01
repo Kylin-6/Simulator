@@ -3,6 +3,7 @@ import {RoomFinder} from './player/RoomFinder';
 import {roomAddress} from './player/Multiplayer';
 import './launcher.css';
 import './player/identity.css';
+import './player/menu.css';
 
 createRoot(document.getElementById('root')!).render(
   <main className="bay-dialog multiplayer"><div>

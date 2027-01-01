@@ -1,6 +1,8 @@
+import {tr} from './options';
+import {MenuBar} from './MenuBar';
 import {GimbalPicker} from './GimbalPicker';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {ArrowLeft,ArrowUpRight,ChevronLeft,ChevronRight} from 'lucide-react';
+import {ArrowUpRight,ChevronLeft,ChevronRight} from 'lucide-react';
 import type {TeamId} from '../types';
 import {PrivateStage} from './PrivateBay';
 import {exportRig,useGarage,type StoredRig} from './garage';
@@ -58,9 +60,9 @@ export function RobotGallery({catalog,squad,team,initial,initialSkin,initialRig,
   });
   const specs=model.drone??model;
   return <div className="bay atlas">
-    <header><button className="bay-back" onClick={close}><ArrowLeft size={16}/>返回首页</button>
-      <h1>车库</h1><small>{rules.label}</small><b>{String(index+1).padStart(2,'0')} / {count}</b>
-    </header>
+    <MenuBar className="atlas-bar" title={tr('车库','車庫','Garage','ガレージ')} back={close}>
+      <small>{rules.label}</small><b>{String(index+1).padStart(2,'0')} / {count}</b>
+    </MenuBar>
     <nav aria-label="全部机体">
       {!!garage.length&&<h3>私人</h3>}
       {garage.map(r=><div key={r.name}>

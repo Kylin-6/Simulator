@@ -1,6 +1,6 @@
 .bay.atlas{
   display:grid;grid-template-columns:clamp(214px,21vw,360px) minmax(0,1fr) clamp(278px,25vw,450px);
-  --atlas-head:clamp(60px,8vh,86px);
+  --atlas-head:var(--menu-head);
   grid-template-rows:var(--atlas-head) minmax(0,1fr);padding:0 2vw 2vh;gap:0 1.2vw;
   font-size:calc(clamp(14px,1vw,19px) * var(--menu-scale,1));line-height:1.55;
   --edge:#cbb8ff38;--glass:#100922ea
@@ -10,7 +10,7 @@
 .atlas header{grid-column:1/-1;grid-row:1;gap:1em;white-space:nowrap;isolation:isolate}
 .atlas header:before{
   content:"";position:absolute;inset:0 -2vw;z-index:-1;border-bottom:1px solid var(--edge);
-  background:linear-gradient(110deg,#0c0719ed,#25164bf2 52%,#110a24ed)
+  background:var(--menu-bar)
 }
 .atlas header small{margin-left:auto}
 .atlas header b{color:var(--signal);font:700 1.1em var(--mono);padding-left:1em;border-left:1px solid var(--edge)}
@@ -46,8 +46,8 @@
 .atlas dl{display:flex;justify-content:space-between;margin:.7em 0}
 .atlas dd{font-weight:700}
 .atlas footer{height:auto;font-size:inherit;padding:1em;border-top:1px solid var(--edge)}
-.atlas footer button{flex:1;background:var(--signal);color:#100922;padding:.75em .25em;clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
-.atlas footer button:enabled:hover{background:#d2ff70}
+.atlas footer button{flex:1;padding:.75em .25em}
+
 .atlas footer button:disabled{opacity:.5;cursor:default}
 .atlas .soul-globe{width:min(96cqw,116cqh);opacity:.43}
 .atlas .soul-sky{
@@ -73,7 +73,7 @@
 .atlas-tools>div:last-child button:nth-child(2){font-family:var(--mono);width:4.2em}
 .atlas button:disabled{opacity:.58;cursor:default}
 .atlas-tools button:disabled{background:#1a122e;color:#ab9fc3;opacity:1}
-.atlas-pose{position:relative;padding:.85em 1em 1em;max-height:35%;flex:none}
+.atlas-pose{position:relative;padding:.85em 1em 1em;height:min(35%,17em);flex:none}
 .pose-tools{gap:1em;min-height:2.45em}
 .pose-tools h3{white-space:nowrap}
 .pose-tools small{flex:1}
@@ -113,6 +113,7 @@
   .atlas nav{grid-column:1/-1;display:flex;gap:.35em;margin:0 0 .5em;scroll-padding:0 1em}
   .atlas main{position:static}
   .atlas header small{display:none}
+  .atlas .menu-bar b{margin-left:auto}
   .atlas-tools{position:absolute;top:0;left:calc(2vw + 15em);right:calc(2vw + 7em);justify-content:center;gap:1.2em}
   .atlas-tools button{padding:.52em .6em}
   .atlas nav>div{flex:none}
@@ -139,7 +140,7 @@
   .pose-tools small{padding-left:.5em}
   .atlas-tools button{font-size:11px;padding:.5em .55em}
   .atlas-view>button{padding:.3em}
-  .atlas-pose{max-height:45%}
+  .atlas-pose{height:min(45%,7.5em)}
 }
 @media(max-height:520px) and (orientation:landscape){
   .bay.atlas{--atlas-head:42px}

@@ -29,6 +29,7 @@ import './player/identity.css';
 import {gameUrl,nativeHandset,offline,playerWindow,touch,webBuild} from './mobile/device';
 import './mobile/phone.css';
 import './player/assembly.css';
+import './player/menu.css';
 
 const LanLobby=lazy(()=>import('./player/LanLobby'));
 const HistoryPage=lazy(()=>import('./player/HistoryPage'));
@@ -288,6 +289,7 @@ export function Launcher(){
   const pilot=plan.squads[season][plan.team];
   const settingsTitle=tr('游戏设置','遊戲設定','Settings','設定');
   const soundTitle=sound?tr('关闭游戏声音','關閉遊戲聲音','Mute','ミュート'):tr('开启游戏声音','開啟遊戲聲音','Unmute','ミュート解除');
+  const controlsTitle=tr('操作说明','操作說明','Controls','操作説明');
   const settingsButton=<button title={settingsTitle} aria-label={settingsTitle} onClick={()=>setDialog('settings')}><Settings2 size={19}/><span>{settingsTitle}</span></button>;
   function chooseMode(value:boolean){
     setLeague(value);setDialog(undefined);navigate('seat');
@@ -337,7 +339,7 @@ export function Launcher(){
       </select>}
       <div className="bay-tools">
         {wide&&<button aria-label={guideTitle()} title={guideTitle()} aria-haspopup="dialog" onClick={()=>setDialog('guide')}><GraduationCap size={19}/><span>{guideTitle()}</span></button>}
-        <button aria-label={tr('操作说明','操作說明','Controls','操作説明')} onClick={()=>setDialog('help')}><Gamepad2 size={19}/><span>{tr('操作说明','操作說明','Controls','操作説明')}</span></button>
+        <button title={controlsTitle} aria-label={controlsTitle} onClick={()=>setDialog('help')}><Gamepad2 size={19}/><span>{controlsTitle}</span></button>
         <CrewPicker crew={crew} apply={applyCrew} onOpen={setPickingCrew}/>
         {settingsButton}
         <button data-sound="none" title={soundTitle} aria-label={soundTitle} onClick={toggleSound}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button>

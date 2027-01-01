@@ -1053,11 +1053,11 @@ export function poseHeavyFrame(rig:HeavyRig,frame:Frame,previous:Frame|null,r:Ro
   // The hardware still allows a later arm order after fitting. Give that operation the
   // tool, then restore the launcher. Older recordings use the original 9 s timeline.
   const progress=fitting(r,frame);
-  const staged=model?.launcher_install_s===15;
+  const staged=model?.launcher_install_s===12||model?.launcher_install_s===15;
   const paused=staged&&!fitted(r)&&r.launcher!=='installing'&&(r.launcher_progress??0)>=1/3;
   const prior=staged&&old.launcher!=='installing'&&!fitted(old)?old.launcher_progress??0:fitting(old,previous??frame);
   const timeline=(work||state.held||contact)&&fitted(r)?0:progress>0?lerp(prior,progress,t):0;
-  // Finish the physical exchange at 10 s. The detector and wheels then run independently.
+  // Finish the physical exchange after the first two stages. The detector and wheels then run independently.
   const install=!staged?timeline:timeline<1/3?.32*timeline*3:Math.min(1,.32+.68*(timeline*3-1));
   const powerProgress=staged?clamp(.77+.23*(timeline*3-2),0,1):undefined;
   // After the lift the third unit stays in the jaws. Keeping CARRY's fixed

@@ -11,32 +11,56 @@ import type {ControlPosition,Frame,MatchEvent,Metadata,Robot,TeamId} from './typ
 import {MODE_LABELS,PLAYER_TEAM_NAMES,baseProtected,frameSeason,isLeague,outpostHolder,RMUL_MAP} from './types';
 import {TEAM_LABEL,TEAMS,other,robotName,type MatchStats} from './matchStats';
 import {clock} from './media';
-import {ControlScore} from './ControlScore';
+import {ControlScore,teamDamage} from './ControlScore';
 import {LeagueHud} from './LeagueHud';
-import {KillAnnouncer,type KillAnnouncement,type KillHighlight} from './killAnnouncements';
+import {KillAnnouncer,KILL_CUES,killKey,type KillCue,type KillAnnouncement as KillCall} from './killAnnouncements';
 import {fortressCapture,type FortressCapture} from './fortressAlert';
 import {robotBuffs,type BuffChip} from './buffs';
 import {BuffChips} from './BuffChips';
 import {AgentLogo} from './agentLogos';
 import {agentLabel,providerOf,robotAgent,teamAgents,teamEmblem} from './agents';
 import './broadcast.css';
+import {KillAnnouncement} from './KillAnnouncement';
 import {MiniMap,useEnemyGhosts} from './MiniMap';
 export {MiniMap} from './MiniMap';
 
 // ---------------------------------------------------------------- director
 // Turns frames and events into the transient broadcast call-outs: banners, event cards and the kill feed.
-export type Callout={key:string;kind:'banner'|'toast'|'kill';team:TeamId;at:number;life:number;title:string;detail?:string;chips?:string[];icon?:'assembly'|'rune'|'outpost'|'revive';robot?:string;killer?:string;victim?:string};
+export const KILL_BANNER_MS=3000;
+export type Callout={cue?:KillCue;ace?:boolean;key:string;kind:'banner'|'toast'|'kill';team:TeamId;at:number;life:number;title:string;detail?:string;chips?:string[];icon?:'assembly'|'rune'|'outpost'|'revive';robot?:string;killer?:string;victim?:string};
 export class BroadcastDirector{
   items:Callout[]=[];private last:Frame|null=null;private seen=new Set<string>();private serial=0;
   // Sides whose fortress capture has already been announced, so a dropped snapshot cannot swallow
   // the call-out: it is keyed on the capture episode, not on the 0 s crossing.
   private captures=new Set<TeamId>();
-  highlight:KillHighlight|null=null;private kills=new KillAnnouncer();
-  reset(){this.items=[];this.last=null;this.seen.clear();this.captures.clear();this.kills.reset();this.highlight=null;}
-  restoreKills(frames:Frame[]){this.kills.restore(frames);this.highlight=null;}
-  announce(announcement:KillAnnouncement,seconds:number){this.highlight={...announcement,key:`${announcement.key}-${this.serial++}`,age:0,life:seconds*1000};}
-  advanceHighlight(milliseconds:number,paused:boolean){if(!this.highlight||paused)return;this.highlight.age+=milliseconds;if(this.highlight.age>=this.highlight.life)this.highlight=null;}
-  private push(c:Omit<Callout,'key'|'at'>,delay=0){this.items.push({...c,key:`${c.kind}-${this.serial++}`,at:performance.now()+delay});if(this.items.length>24)this.items.splice(0,this.items.length-24);}
+  private kills=new KillAnnouncer();
+  private pausedAt:number|null=null;
+  // Replays and remote spectator snapshots carry their own advancing clock.
+  constructor(private readonly clock:'live'|'match'='live'){}
+  reset(){this.items=[];this.last=null;this.seen.clear();this.captures.clear();this.kills.reset();this.pausedAt=null;}
+  restoreKills(frames:Frame[]){this.kills.restore(frames);this.items=this.items.filter(c=>c.kind!=='kill');}
+  pauseKills(paused:boolean,now=performance.now()){
+    if(paused){this.pausedAt??=now;return;}
+    if(this.pausedAt===null)return;
+    for(const c of this.items)if(c.kind==='kill')c.at+=now-this.pausedAt;
+    this.pausedAt=null;
+  }
+  // Filter before taking the latest event. An unrelated kill must not replace a personal one.
+  headline(now:number,fpvId?:string){
+    const clock=this.pausedAt??now;
+    const item=this.active('kill',clock,fpvId).at(-1);
+    if(!item)return;
+    const elapsed=clock-item.at;
+    const follow=item.ace&&elapsed>=KILL_BANNER_MS;
+    const age=elapsed-(follow?KILL_BANNER_MS:0);
+    if(age>=KILL_BANNER_MS)return;
+    return {item,age,cue:follow?'aced' as const:item.cue,remaining:KILL_BANNER_MS-age};
+  }
+  private push(c:Omit<Callout,'key'|'at'>,delay=0,stamp?:number){
+    const now=stamp??(c.kind==='kill'?this.pausedAt:null)??performance.now();
+    this.items.push({...c,key:`${c.kind}-${this.serial++}`,at:now+delay});
+    if(this.items.length>24)this.items.splice(0,this.items.length-24);
+  }
   active(kind:Callout['kind'],now=performance.now(),fpvId?:string){
     return this.items.filter(c=>c.kind===kind&&now>=c.at&&now<c.at+c.life&&
       (!fpvId||c.robot===fpvId||c.killer===fpvId||c.victim===fpvId));
@@ -60,12 +84,18 @@ export class BroadcastDirector{
     }
     if(last.remaining>60&&f.remaining<=60)this.push({kind:'banner',team:'red',life:3000,title:'比赛剩余 1 分钟'});
   }
-  events(list:MatchEvent[],frame:Frame|null){
-    const announcements=frame?this.kills.advance(frame,list):[];
+  events(list:MatchEvent[],frame:Frame|null,recorded?:KillCall[]){
+    const announcements=recorded??(frame?this.kills.advance(frame,list):[]);
     for(const e of list){
       const key=e.id||`${e.tick}:${e.type}:${e.robot}`;if(this.seen.has(key))continue;this.seen.add(key);
       const team=e.team as TeamId|undefined,payload=e as MatchEvent&Record<string,number|string|boolean|undefined>;
-      if(e.type==='destroy'&&e.robot)this.push({kind:'kill',team:(e.killer?.startsWith('red')?'red':'blue'),life:5200,title:'摧毁',killer:e.killer,victim:e.robot});
+      if(e.type==='destroy'&&e.robot){
+        const victim=frame?.robots.find(r=>r.id===e.robot),killer=frame?.robots.find(r=>r.id===e.killer);
+        const team=killer?.team??(victim?other(victim.team):e.killer?.startsWith('red')?'red':'blue');
+        const cues=announcements.filter(c=>c.key===killKey(e)+':'+c.cue);
+        const cue=cues[0]?.cue,ace=cues.length>1&&cues.some(c=>c.cue==='aced');
+        this.push({kind:'kill',team,life:ace?2*KILL_BANNER_MS:5200,title:'摧毁',killer:e.killer,victim:e.robot,cue,ace},0,this.clock==='match'&&frame?(e.time??frame.time)*1000:undefined);
+      }
       else if(e.type==='respawn'&&e.robot&&e.instant){const side=team||(e.robot.startsWith('red-')?'red':'blue');this.push({kind:'toast',team:side,robot:e.robot,life:4200,icon:'revive',title:`${TEAM_LABEL[side]} ${e.robot.split('-')[1]}号满血复活`,chips:[`花费 ${e.cost??'—'} 金币`,'3秒无敌']});}
       else if(e.type==='assembly_success'&&team){const d=Number(payload.difficulty)||1,cap=(frame?.teams[team] as {level_cap?:number}|undefined)?.level_cap;
         this.push({kind:'toast',team,life:4200,icon:'assembly',title:`${TEAM_LABEL[team]}工程成功装配 ${d} 级难度`,chips:[`+${Math.round(Number(payload.income_per_10s)||0)}/10s`,...(d>=3?[`防御 +${d===4?50:25}%`]:[]),...(cap?[`Lv.MAX ${cap}`]:[])]});}
@@ -99,7 +129,7 @@ export function Stage({children,className='',compactable=false,minHeight=0}:{chi
     ro.observe(el);
     return()=>ro.disconnect();
   },[compactable,minHeight]);
-  return <div ref={host} className={`bc-stage ${box.compact?'compact':''} ${className}`} style={{width:box.w,height:box.h,transform:`scale(${box.s})`}}>{children}</div>;
+  return <div ref={host} className={`bc-stage ${box.compact?'compact':''} ${className}`} style={{'--stage-height':box.h+'px','--frag-scale':Math.min(box.w/1920,box.h/940),width:box.w,height:box.h,transform:`scale(${box.s})`} as React.CSSProperties}>{children}</div>;
 }
 
 // ---------------------------------------------------------------- pieces
@@ -264,15 +294,25 @@ const ScoreSide=memo(function ScoreSide({team,metadata,pilot,outpost,holder,cont
 });
 
 // ---------------------------------------------------------------- HUD
-export function WatchScore({frame,metadata=null}:{frame:Frame;metadata?:Metadata|null}){
+function ribbon(frame:Frame,headline:ReturnType<BroadcastDirector['headline']>,images:Record<string,string>,paused:boolean,recorded=false){
+  if(!headline)return null;
+  const {item,cue,age}=headline;
+  return <KillAnnouncement key={item.key+'-'+cue} killer={frame.robots.find(r=>r.id===item.killer)}
+    victim={frame.robots.find(r=>r.id===item.victim)} team={item.team} title={cue?KILL_CUES[cue].title:item.title}
+    images={images} age={age} duration={KILL_BANNER_MS} paused={paused} recorded={recorded}/>;
+}
+
+export function WatchScore({frame,metadata=null,director,fpvId}:{frame:Frame;metadata?:Metadata|null;director?:BroadcastDirector;fpvId?:string}){
   return <Stage compactable minHeight={840}>
     <BroadcastTop frame={frame} metadata={metadata} round={isLeague(frame)?'Round 1/1':'RMUC '+frameSeason(frame)} pilot={null}/>
+    {ribbon(frame,director?.headline(frame.time*1000,fpvId),{},true,true)}
   </Stage>;
 }
 
 function BroadcastTop({frame,metadata,round,pilot,stats}:{frame:Frame;metadata:Metadata|null;round:string;pilot:TeamId|null;stats?:MatchStats}){
   const league=isLeague(frame),season=frameSeason(frame);
-  const damage=(t:TeamId)=>Math.floor((frame.teams[t] as {attack_damage?:number}).attack_damage??frame.teams[t].score),share=damage('red')+damage('blue')>0?damage('red')/(damage('red')+damage('blue'))*100:50;
+  const red=teamDamage(frame,'red'),blue=teamDamage(frame,'blue');
+  const share=red!=null&&blue!=null&&red+blue>0?red/(red+blue)*100:50;
   const wins=(t:TeamId)=>frame.status==='finished'&&frame.winner===t?1:0;
   return (
     league?<LeagueHud frame={frame} round={round} pilot={pilot} names={pilot?PLAYER_TEAM_NAMES:{red:teamName(metadata,'red'),blue:teamName(metadata,'blue')}}/>:<div className="bc-top">
@@ -289,22 +329,30 @@ function BroadcastTop({frame,metadata,round,pilot,stats}:{frame:Frame;metadata:M
         <small>{round}</small>
         <div className="bc-clock-row"><span className="bc-wins red">{wins('red')}</span><strong>{clock(frame.remaining).replace(/^0/,'')}</strong><span className="bc-wins blue">{wins('blue')}</span></div>
         <ControlScore frame={frame}/>
-        {pilot?<div className="bc-coins"><span>{Math.floor(frame.teams[pilot].resources)}</span><b aria-hidden>R</b><span>金币</span></div>:<>
+        {pilot?<div className="bc-coins driver-metrics" role="group" aria-label="己方金币和累计伤害">
+          <div>金币 <strong>{Math.floor(frame.teams[pilot].resources)}</strong></div>
+          <div>DAMAGE <strong>{(pilot==='red'?red:blue)??'—'}</strong></div>
+        </div>:<>
+        <div className="bc-coins"><span className="red">{Math.floor(frame.teams.red.resources)}{stats&&<small>/{Math.floor(stats.teams.red.economy)}</small>}</span><b>金币</b><span className="blue">{Math.floor(frame.teams.blue.resources)}{stats&&<small>/{Math.floor(stats.teams.blue.economy)}</small>}</span></div>
         <div className="bc-adv"><i style={{width:`${share}%`}}/><em style={{left:`${share}%`}}/></div>
-        <div className="bc-coins"><span className="red">{Math.floor(frame.teams.red.resources)}{stats&&<small>/{Math.floor(stats.teams.red.economy)}</small>}</span><b title="金币" aria-label="金币">¤</b><span className="blue">{Math.floor(frame.teams.blue.resources)}{stats&&<small>/{Math.floor(stats.teams.blue.economy)}</small>}</span></div>
-        <div className="bc-dmg"><span>{damage('red')}</span><small>DAMAGE</small><span>{damage('blue')}</span></div>
+        <div className="bc-dmg"><span>{red??'—'}</span><small>DAMAGE</small><span>{blue??'—'}</span></div>
         </>}
       </div>
     </div>
   );
 }
 
-export function BroadcastHud({frame,metadata,stats,director,images,selected,onSelect,round,pilot=null,player=null,pin,mapVisible=true,fpv}:{fpv?:Robot;mapVisible?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;director:BroadcastDirector;images:Record<string,string>;selected:string;onSelect:(id:string)=>void;round:string;pilot?:TeamId|null;player?:string|null;pin?:string|null}){
+export function BroadcastHud({frame,metadata,stats,director,images,selected,onSelect,round,pilot=null,player=null,pin,mapVisible=true,fpv,paused=false}:{paused?:boolean;fpv?:Robot;mapVisible?:boolean;frame:Frame;metadata:Metadata|null;stats:MatchStats;director:BroadcastDirector;images:Record<string,string>;selected:string;onSelect:(id:string)=>void;round:string;pilot?:TeamId|null;player?:string|null;pin?:string|null}){
   const now=performance.now(),[,tick]=useState(0);
+  useLayoutEffect(()=>{
+    director.pauseKills(paused);
+    return ()=>director.pauseKills(false);
+  },[director,paused]);
+  const headline=director.headline(now,fpv?.id);
   // A stopped or disconnected feed still needs one wake-up per callout boundary.
-  // During normal play, snapshots already update the clock and the score.
-  let wake=Infinity;
+  let wake=headline&&!paused?now+headline.remaining:Infinity;
   for(const item of director.items){
+    if(paused&&item.kind==='kill')continue;
     const boundary=item.at>now?item.at:item.at+item.life;
     if(boundary>now)wake=Math.min(wake,boundary);
   }
@@ -330,6 +378,7 @@ export function BroadcastHud({frame,metadata,stats,director,images,selected,onSe
     <ArmorNotice key={armor.selected_at} x={armor.center_mm[0]} y={armor.center_mm[1]} fraction={armor.fraction} age={frame.time-armor.selected_at} level={pilot?frame.radar?.[pilot]?.level:undefined}/>;
   return <Stage className={pilot?'operator-board':''} compactable={!pilot} minHeight={pilot?1020:840}>
     <BroadcastTop {...{frame,metadata,round,pilot,stats}}/>
+    {ribbon(frame,headline,images,paused)}
     {TEAMS.map(team=>{
       const list=frame.robots.filter(r=>r.team===team).sort((a,b)=>team==='red'?b.slot-a.slot:a.slot-b.slot);
       // MatchStats increments these counters in place. Snapshot their

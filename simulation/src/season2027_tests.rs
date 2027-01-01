@@ -950,7 +950,7 @@ fn launcher_single_arm_keeps_release_across_interruptions() {
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
     let hold = json!({"red":{"1":{"install_launcher":true,"brake":true}}});
     let release = json!({"red":{"1":{"brake":true}}});
-    for _ in 0..100 { m.step(&hold); }
+    for _ in 0..80 { m.step(&hold); }
     assert_eq!(m.robots[h].launcher_progress, 1.0 / 3.0);
     for _ in 0..4 { m.step(&release); }
     assert_eq!(m.robots[h].launcher_progress, 1.0 / 3.0);
@@ -961,11 +961,11 @@ fn launcher_single_arm_keeps_release_across_interruptions() {
     m.install_launcher(h);
     assert_eq!(m.robots[h].launcher_progress, 1.0 / 3.0);
     place(&mut m, h, x, y);
-    for _ in 0..100 { m.step(&hold); }
+    for _ in 0..80 { m.step(&hold); }
     assert!(m.robots[h].initializing_launcher());
     place(&mut m, h, x + 3.0, y);
     m.physics = Some(physics::PhysicsWorld::new(&m.court, &m.robots, &config().robot_designs));
-    for _ in 0..98 { m.step(&release); }
+    for _ in 0..78 { m.step(&release); }
     assert!(m.robots[h].initializing_launcher());
     for _ in 0..2 { m.step(&release); }
     assert_eq!(m.robots[h].launcher, "fitted");

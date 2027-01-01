@@ -3,7 +3,7 @@
     "lan": false,
     "local_hosting": false,
     "local_discovery": false,
-    "version": "1.3.3",
+    "version": "1.3.4",
     "rules": "rmuc-2027-v1.1.0-soul-v1",
     "season": "2027",
     "roster": [
@@ -599,7 +599,7 @@
         ],
         "launcher_module_voltage_v": 24,
         "launcher_capacitance_mf": 40,
-        "launcher_install_s": 15.0,
+        "launcher_install_s": 12.0,
         "muzzle_speed_mps": 15.6,
         "carried_units_max": 2,
         "referee_modules": [

@@ -201,7 +201,8 @@ test('league top strip keeps the owner while contested and reports both independ
     const cockpit=render(LeagueHud,{frame,pilot});
     assert.match(cockpit,pilot==='red'?/金币 410/:/金币 340/);
     assert.doesNotMatch(cockpit,pilot==='red'?/金币 340/:/金币 410/);
-    assert.doesNotMatch(cockpit,/伤害/);
+    assert.match(cockpit,pilot==='red'?/DAMAGE 250/:/DAMAGE 850/);
+    assert.doesNotMatch(cockpit,pilot==='red'?/DAMAGE 850/:/DAMAGE 250/);
   }
   frame.remaining=0;
   frame.teams.red.control=0;
@@ -210,6 +211,12 @@ test('league top strip keeps the owner while contested and reports both independ
   frame.bases={red:{hp:3000,max_hp:5000},blue:{hp:4000,max_hp:5000}};
   assert.match(render(WatchScore,{frame}),/bc-side red.*3000.*bc-side blue.*4000.*累计控制度/);
   assert.doesNotMatch(render(WatchScore,{frame}),/league-strip/);
+  assert.match(render(WatchScore,{frame}),/控制度.*410.*金币.*340.*250.*DAMAGE.*850/);
+  frame.teams.red.attack_damage=0;
+  delete frame.teams.blue.attack_damage;
+  assert.match(render(WatchScore,{frame}),/bc-dmg"><span>0<.*DAMAGE.*<span>—</);
+  frame.teams.blue.score=123;
+  assert.match(render(WatchScore,{frame}),/DAMAGE.*<span>123</);
 });
 
 test('league results describe the actual referee decision without base or outpost language',()=>{

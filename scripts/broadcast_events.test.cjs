@@ -7,7 +7,7 @@ const alertScope={exports:{}};vm.runInNewContext(alertCode,{exports:alertScope.e
 const buffsCode=ts.transpileModule(fs.readFileSync('frontend/src/buffs.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const buffsScope={exports:{}};
 const identityScope={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync('frontend/src/strategyIdentity.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,identityScope);
-const imports={'./player/Identity':{},'./InputStrip':{},'./mobile/device':{touch:false},'./radarIntel':{},'./player/AdaptiveArmor':{},'./player/adaptiveArmor.css':{},'./MiniMap':{},'./strategyIdentity':identityScope.exports,'./types':{},'./matchStats':{TEAM_LABEL:{red:'红方',blue:'蓝方'},TEAMS:['red','blue'],other:(t)=>t==='red'?'blue':'red'},'./media':{},'./broadcast.css':{},'./killAnnouncements':killScope.exports,'./agentLogos':{},'./agents':{},'./fortressAlert':alertScope.exports,'./buffs':buffsScope.exports,'./BuffChips':{BuffChips:()=>null}};
+const imports={'./KillAnnouncement':{},'./player/Identity':{},'./InputStrip':{},'./mobile/device':{touch:false},'./radarIntel':{},'./player/AdaptiveArmor':{},'./player/adaptiveArmor.css':{},'./MiniMap':{},'./strategyIdentity':identityScope.exports,'./types':{},'./matchStats':{TEAM_LABEL:{red:'红方',blue:'蓝方'},TEAMS:['red','blue'],other:(t)=>t==='red'?'blue':'red'},'./media':{},'./broadcast.css':{},'./killAnnouncements':killScope.exports,'./agentLogos':{},'./agents':{},'./fortressAlert':alertScope.exports,'./buffs':buffsScope.exports,'./BuffChips':{BuffChips:()=>null}};
 const runeScope={exports:{}};
 const typesScope={exports:{}};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('frontend/src/types.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,typesScope);
@@ -118,11 +118,52 @@ test('first person shows the current side’s rune clock and buff, and only pers
 test('natural revival is never announced as a full-health coin purchase',()=>{
  const director=new BroadcastDirector();director.events([{type:'respawn',id:'natural-1',robot:'blue-4',team:'blue',instant:false,cost:0,hp:15,max_hp:150}],null);assert.equal(director.active('toast').length,0);
 });
-test('the director presents speech-synchronized highlights, freezes them on pause, and clears a new match',()=>{
- const director=new BroadcastDirector();const a={key:'penta-1',cue:'penta-kill',team:'red',killer:'red-3',victim:'blue-7',at:20,count:5};
- director.announce(a,4);assert.equal(director.highlight.cue,'penta-kill');director.advanceHighlight(1000,false);director.advanceHighlight(10000,true);assert.equal(director.highlight.age,1000);
- director.advanceHighlight(3000,false);assert.equal(director.highlight,null);director.announce(a,4);director.reset();assert.equal(director.highlight,null);
+test('top ribbon runs for three seconds independently of speech and pauses with the match',()=>{
+ const d=new BroadcastDirector();
+ d.events([{type:'destroy',tick:1,killer:'red-3',robot:'blue-1'}],null);
+ const t=d.items[0].at=100;
+ assert.equal(d.headline(t).item.title,'摧毁');
+ assert.equal(d.headline(t+200,'blue-1').age,200);
+ assert.equal(d.headline(t+200,'red-4'),undefined);
+ d.pauseKills(true,t+1000);
+ assert.equal(d.headline(t+9000).age,1000);
+ d.pauseKills(false,t+9000);
+ assert.equal(d.headline(t+10999).remaining,1);
+ assert.equal(d.headline(t+11000),undefined);
+ assert.equal(d.active('kill',t+11000).length,1);
+ d.reset();assert.equal(d.headline(t+9000),undefined);
 });
+test('banner uses the exact kill for a double and keeps the wipe after the streak',()=>{
+ const d=new BroadcastDirector();
+ const frame={robots:['red-3','blue-1','blue-4','red-7'].map(id=>({id,team:id.split('-')[0],alive:true}))};
+ const hit=(tick,killer,robot)=>({type:'destroy',tick,killer,robot});
+ const events=[hit(1,'red-3','blue-1'),hit(2,'red-3','blue-4')];
+ frame.robots[1].alive=frame.robots[2].alive=false;
+ d.events(events,frame);d.events(events,frame);
+ const t=d.items[1].at=Math.ceil(d.items[1].at);
+ assert.equal(d.items.length,2);
+ assert.equal(d.headline(t,'blue-1').cue,'first-blood');
+ assert.equal(d.headline(t,'red-7'),undefined);
+ assert.equal(d.headline(t).cue,'double-kill');
+ assert.equal(d.headline(t).item.victim,'blue-4');
+ assert.equal(d.headline(t+3000).cue,'aced');
+ assert.equal(d.headline(t+6000),undefined);
+});
+
+test('replay seek restores the recorded streak and advances only on the match clock',()=>{
+ const d=new BroadcastDirector('match'),frame={time:26,robots:[{id:'red-3',team:'red'},{id:'blue-1',team:'blue'}]};
+ const e={type:'destroy',time:25.5,tick:510,id:'kill-510',killer:'red-3',robot:'blue-1'};
+ const calls=[{key:'kill-510:double-kill',cue:'double-kill'}];
+ d.events([e],frame,calls);
+ assert.equal(d.headline(25499),undefined);
+ assert.equal(d.headline(26000).age,500);
+ assert.equal(d.headline(26000).cue,'double-kill');
+ assert.equal(d.headline(28500),undefined);
+ d.reset();d.events([e],frame,calls);
+ assert.equal(d.headline(26000,'red-3').remaining,2500);
+ assert.equal(d.headline(26000,'blue-7'),undefined);
+});
+
 test('an enemy stepping onto the fortress announces the capture once, like a lost outpost',()=>{
  const zone='blue_fortress',attacker='red-4';
  const snapshot=(hold,armor=false)=>{const time=200+hold;return {status:'running',tick:4000+Math.round(hold*20),time,dt:.05,season:'2027',remaining:420,

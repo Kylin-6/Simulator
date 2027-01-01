@@ -15,7 +15,6 @@ import {EntryControls} from './EntryControls';
 import {usePlayerPost} from './PlayerPost';
 import {introAt,introSchedule,type IntroCut} from '../intro';
 import {mechanismSound} from '../interactionSound';
-import {KillAnnouncement} from '../KillAnnouncement';
 import {WalkOn,LaunchCue} from './WalkOn';
 import {Sweep} from '../MatchGraphics';
 import '../intro.css';
@@ -197,10 +196,10 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
         ?next.frame.robots.find(r=>r.id===listeningTo.current)??next.frame.robots[0]
         :watchRef.current||self?.role==='aerial'?undefined:self;
       const calls=director.events(events,next.frame);
-      // SoulAudio also starts the on-screen announcement when muted.
+      // The banner follows the event even when speech is queued or muted.
       for(const call of calls){
         if(listener&&call.killer!==listener.id&&call.victim!==listener.id)continue;
-        try{audio.announce(call,seconds=>director.announce(call,seconds));}catch{}
+        try{audio.announce(call,noop);}catch{}
       }
       const previous=state?.frame.robots.find(r=>r.id===self?.id);
       // Seat changes, gun/drive availability, live command video and the
@@ -367,7 +366,6 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
         {!config.spectate&&!walk&&<EntryControls league={isLeague(frame)} onSelection={setSelection} seat={{league:isLeague(frame),lan,portrait,sound,onSound,fullscreen,onFullscreen:toggle}} robot={robot} season={config.season} stage={stage.stage} check={stage} paused={paused} connection={connection} report={report} sensitivity={sensitivity}/>}
         {paused&&<button className="drive-unpause" onClick={()=>menu(false)}>继续赛前流程</button>}
       </>}
-      {drawn&&!stage&&!robot.red_card&&<KillAnnouncement fpvId={cockpit?.id} director={director} frame={frame} images={images} paused={paused}/>}
       {!touch&&drawn&&!stage&&!watching&&!commander&&!robot.red_card&&<OperatorLog journal={journal}/>}
       {drawn&&entered&&!ending&&!loading&&!paused&&!open&&!stage&&!watching&&!robot.red_card&&frame.status==='running'&&
         <BattleReport key={robot.id} frame={frame} robot={robot} images={images} pin={pin} onPin={setPin}/>}
@@ -383,7 +381,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
             <GimbalInstruments frame={frame} hangar={fpv} side={side} gimbal={spectatorLens.current}
               maxHP={frame.robot_models?.[fpv.model_slot??fpv.slot]?.drone?.impact_integrity??Math.max(0,...(fpv.drones??[]).map(d=>d.integrity))}/>
           </div></div>:<SpectatorCockpit frame={frame} robot={fpv} thresholds={[]} portrait={images[fpv.id]}/>)}
-        <BroadcastHud fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
+        <BroadcastHud paused={paused} fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
           images={images} selected={selected} onSelect={watchSeat} round={round}/>
         {touch&&<div className="drive-watch">
           <button onClick={()=>menu(!paused)}>{paused?tr('继续比赛','繼續比賽','Resume','試合再開'):tr('暂停','暫停','Pause','一時停止')}</button>
@@ -410,7 +408,7 @@ export default function PlayerMatch({effects,setEffects,onMusic,connection,confi
           confirming={confirming} onConfirm={setConfirming} onExit={stop}/>}
       </>}
       {drawn&&(!stage||countdown!==null)&&!watching&&!robot.red_card&&
-        <BroadcastHud fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
+        <BroadcastHud paused={paused} fpv={cockpit} frame={frame} metadata={live?.metadata??null} stats={stats} director={director}
           images={images} selected={robot.id} onSelect={noop} round={round} pilot={robot.team} player={robot.id} pin={pin} mapVisible={!touch||map}/>}
       {drawn&&!watching&&!commander&&((frame.tick>0&&!stage)||(!isLeague(frame)&&stage?.sample!==undefined))&&<PlayerCockpit nativeAim={nativeAim} motions={controlled?.motions} lan={lan} onWatch={()=>{setWatching(true);setFocus(robot.id);}} frame={frame} feed={feed} active={robot.id} view={view} open={open} onOpen={menu}
         paused={paused} onError={setNotice} fullscreen={fullscreen} onFullscreen={toggle} countdown={countdown} countdownSample={stage?.sample} broadcastCountdown={!!stage} portrait={portrait}

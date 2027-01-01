@@ -1,13 +1,12 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {CourtScene} from '../CourtScene';
-import {WatchScore} from '../broadcast';
+import {WatchScore,BroadcastDirector} from '../broadcast';
 import {WatchControls,views,useReplayLens} from '../WatchControls';
 import {Hold} from '../mobile/TouchControls';
 import {touch} from '../mobile/device';
 import {applySkins} from '../customModels';
 import {applyPlayerModels} from '../player/formation';
 import {audibleEvents} from '../audioPlaylist';
-import {KillAnnouncer} from '../killAnnouncements';
 import type {SoulAudio} from '../media';
 import type {CameraMode,Frame,RenderFeed} from '../types';
 import {lastTraining,type TrainingRecord} from './localMatch';
@@ -23,6 +22,7 @@ function Playback({record,audio,close,onHome}:{onHome:()=>void;record:TrainingRe
   const mount=useCallback((node:HTMLCanvasElement)=>{canvas.current=node;setReady(true);},[]);
   const [mode,setMode]=useState<CameraMode>('orbit'),[focus,select]=useState('');
   const [playing,play]=useState(true),[speed,rate]=useState(1),[round,restart]=useState(0);
+  const [director]=useState(()=>new BroadcastDirector('match'));
   const [ended,end]=useState(false);
   const feed=useRef<RenderFeed>({frame:null,previous:null,received:0,speed,paused:false,events:[],generation:'',replay:true});
   useEffect(()=>{
@@ -31,7 +31,7 @@ function Playback({record,audio,close,onHome}:{onHome:()=>void;record:TrainingRe
   },[playing,speed,ended,audio]);
   useEffect(()=>{
     const worker=new Worker(new URL('./engine.worker.ts',import.meta.url),{type:'module'});
-    const kills=new KillAnnouncer();
+    director.reset();
     let timer=0,index=0,due=0,current:Frame|undefined;
     function next(){
       if(feed.current.paused||document.hidden){due=0;timer=window.setTimeout(next,80);return;}
@@ -50,7 +50,7 @@ function Playback({record,audio,close,onHome}:{onHome:()=>void;record:TrainingRe
         applyPlayerModels(current);
         if(!previous)select(current.robots[0].id);
         const events=current.events??[];
-        const calls=kills.advance(current,events);
+        const calls=director.events(events,current);
         if(audio.enabled&&!feed.current.paused){
           for(const event of audibleEvents(events,previous,current))audio.play(event,current);
           for(const call of calls)audio.announce(call,noop);
@@ -63,14 +63,14 @@ function Playback({record,audio,close,onHome}:{onHome:()=>void;record:TrainingRe
     };
     worker.postMessage(record.start);
     return()=>{window.clearTimeout(timer);worker.terminate();audio.cancelAnnouncements();audio.cancelFinish();};
-  },[record,audio,round]);
+  },[record,audio,round,director]);
   const replay=()=>{end(false);play(true);restart(n=>n+1);};
   const lens=useReplayLens(feed,frame,mode,focus);
   return <div className="soul-replay training-replay">
     <div className="viewport" id="viewport">
       {error?<p role="alert">{error}</p>:!frame?<p>正在载入回放…</p>:<>
         <CourtScene frame={frame} feed={feed} mode={mode} selected={focus} audio={audio} pilot={lens.pilot} onSelect={mode==='ghost'||lens.pilot?noop:select} onCanvas={mount} onRender={noop}/>
-        <WatchScore frame={frame}/>
+        <WatchScore frame={frame} director={director} fpvId={lens.pilot}/>
         {ready&&<WatchControls side={lens.side} setSide={lens.setSide} canvas={canvas} frame={frame} mode={mode} setMode={setMode} focus={focus} setFocus={select}/>}
       </>}
     </div>

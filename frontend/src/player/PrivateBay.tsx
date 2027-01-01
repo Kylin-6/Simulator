@@ -1,4 +1,6 @@
+import {MenuBar} from './MenuBar';
 import {touch} from '../mobile/device';
+import {displayScale} from './hangarView';
 import {Hangar} from './Hangar';
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Canvas,type ThreeEvent} from '@react-three/fiber';
@@ -9,8 +11,8 @@ import {calibrated,isTdt,mountLayout,tdtPreview} from './privateOptics';
 import {MountEditor,MountMarkers} from './MountEditor';
 import type {MountKey} from './privateRig';
 import {MotionEditor} from './MotionEditor';
-import {options} from './options';
-import {ArrowLeft,ArrowRight,FileUp,Download,Save,RotateCcw,Box,ScanLine,Shield,SlidersHorizontal,Waypoints,Trash2,Mouse,LockKeyhole} from 'lucide-react';
+import {options,tr} from './options';
+import {ArrowRight,FileUp,Download,Save,RotateCcw,Box,ScanLine,Shield,SlidersHorizontal,Waypoints,Trash2,Mouse,LockKeyhole} from 'lucide-react';
 import {type Catalog} from './formation';
 import {exportRig,refreshGarage,useGarage,type StoredRig} from './garage';
 import {RepositoryImport,type Preset} from './RepositoryImport';
@@ -28,7 +30,7 @@ function Preview({rig,values,pick,editing,modulePick,armor=false,view=0}:{rig:Ri
   const [obj]=useState(()=>buildRig(rig));
   const [fit]=useState(()=>{
     const b=new Box3().setFromObject(obj.root);
-    return {center:b.getCenter(new Vector3()).multiplyScalar(-1),scale:2.35/Math.max(.001,b.getSize(new Vector3()).length())};
+    return {center:b.getCenter(new Vector3()).multiplyScalar(-1),scale:editing?2.35/Math.max(.001,b.getSize(new Vector3()).length()):displayScale};
   });
   useEffect(()=>()=>obj.dispose(),[obj]);
   useEffect(()=>{obj.root.scale.setScalar(rig.scale);obj.root.position.y=rig.lift;obj.update(0,undefined,0,values);},[obj,rig,values]);
@@ -184,15 +186,14 @@ export function PrivateBay({catalog,local,openGarage,openPreset,close}:{close:()
     onDragOver={e=>{e.preventDefault();highlight(true);}}
     onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))highlight(false);}}
     onDrop={e=>{e.preventDefault();highlight(false);readFile(e.dataTransfer.files[0]);}}>
-    <header className="rig-bar">
-      <button className="rig-back" disabled={busy} onClick={close}><ArrowLeft/>返回首页</button>
-      <h1>导入机体</h1><span className="rig-private"><LockKeyhole/>私人</span>
+    <MenuBar className="rig-bar" title={tr('导入机体','匯入機體','Import robot','機体を読み込む')} back={close} busy={busy}>
+      <span className="rig-private"><LockKeyhole/>私人</span>
       <div className="rig-actions">
         <button disabled={busy||!rig?.name.trim()} onClick={()=>void run(()=>save(true))}><Save/>保存草稿</button>
         <button disabled={busy||!rig} onClick={()=>void run(async()=>exportRig(rig!))}><Download/>导出</button>
         <button className="rig-use" disabled={busy||!rig?.name.trim()} onClick={()=>void run(()=>save(false))}>{busy?'处理中…':'保存到车库'}<ArrowRight/></button>
       </div>
-    </header>
+    </MenuBar>
     <section className="rig-workspace">
       <div className="rig-scene">
         {rig?<div className={'rig-preview'+(picking!==undefined||mountPick?' picking':'')}>

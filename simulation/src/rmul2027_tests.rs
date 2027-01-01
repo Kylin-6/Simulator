@@ -493,9 +493,9 @@ fn installed_launcher_counts_the_confirmation_shot_and_can_be_removed() {
     assert!(m.robots[i].invulnerable);
     let mut actions = vec![Action::default(); m.robots.len()];
     actions[i].rpc = json!({"install_launcher":true});
-    for t in 0..15 * SECOND {
-        if t == 5 * SECOND { assert_eq!(m.robots[i].launcher_progress, 1.0 / 3.0); }
-        if t == 10 * SECOND {
+    for t in 0..12 * SECOND {
+        if t == 4 * SECOND { assert_eq!(m.robots[i].launcher_progress, 1.0 / 3.0); }
+        if t == 8 * SECOND {
             assert!(m.robots[i].initializing_launcher());
             actions[i].rpc = json!({});
         }

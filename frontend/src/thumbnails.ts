@@ -11,7 +11,8 @@ import {attachRobotOcclusion,preloadRobotOcclusion} from './robotOcclusion';
 import atlas from './player/lineupArt.json';
 
 // The picker atlas is cropped. Keep the original framing for HUD and broadcast cards.
-const cards=import.meta.glob<string>('./player/cards/*.png',{eager:true,import:'default'});
+// Server-rendered menu tests have no browser or Vite asset pipeline.
+const cards:Record<string,string>=typeof window==='undefined'?{}:import.meta.glob<string>('./player/cards/*.png',{eager:true,import:'default'});
 
 // Studio renders of the robot GLBs for broadcast cards and the MVP screen, from one shared offscreen renderer.
 const SIZES={card:[360,240],showcase:[1100,900]} as const;
