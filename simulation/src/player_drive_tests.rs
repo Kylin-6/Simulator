@@ -48,6 +48,10 @@ fn player_strafe_brakes_the_old_course_without_snapping_or_losing_thrust() {
             m.advance(&drive(0., side));
             let r = &m.robots[0];
             if tick == 1 { assert!(r.vx > 1. && r.vy * side > 0.); }
+            if !legacy {
+                let drift = r.x - start;
+                assert!((0.0..0.5).contains(&drift), "{model} tick {tick}: drift {drift} m");
+            }
             assert!(r.powered && r.motor_power_w <= 60.01, "{model}: {} W", r.motor_power_w);
         }
         let r = &m.robots[0];
@@ -56,7 +60,7 @@ fn player_strafe_brakes_the_old_course_without_snapping_or_losing_thrust() {
         if legacy {
             assert!((1.6..1.8).contains(&drift), "old replay changed: {drift}");
         } else {
-            assert!(drift < 0.5 && r.vx.abs() < 0.05 && r.vy * side > 1.);
+            assert!(r.vx.abs() < 0.05 && r.vy * side > 1.);
         }
     }
 }

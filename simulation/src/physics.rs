@@ -2400,7 +2400,7 @@ impl PhysicsWorld {
             .min(grip);
             // New pilot inputs opt in so archived matches and AI keep their original controller.
             // Brake the old course independently of the power needed to accelerate on the new one.
-            if !legacy_drive && a.rpc["direction_brake"] == true && commanded && !disabled
+            if self.season == 2027 && a.rpc["direction_brake"] == true && commanded && !disabled
                 && matches!(r.role.as_str(), "infantry" | "sentry") && !legged
                 && a.yaw_rate.is_none() && a.climb == 0. && dog_step.is_none()
                 // Keep straight-line acceleration unchanged below 1 cm/s of lateral motion.
