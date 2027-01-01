@@ -89,3 +89,32 @@ test('physical keys swap or unbind, touch actions remain logical',()=>{
     assert.equal(tr('一','二','three','四'),'three');
   }finally{saveOptions(decodeOptions(null));}
 });
+test('both Shift keys swap with boost, persist, and stop spinning when unbound',()=>{
+  const stored=new Map(),ui=session(false,stored);
+  const keys=ui.assign(ui.defaults,'KeyC','ShiftLeft');
+  assert.equal(keys.ShiftLeft,'KeyC');
+  ui.saveOptions({...ui.options,keys});
+  const game=session(false,stored);
+  const press=code=>game.driveCode({isTrusted:true,code});
+  assert.equal(game.keyLabel('KeyC'),'Shift');
+  assert.equal(game.keyLabel('ShiftLeft'),'C');
+  assert.equal(press('KeyC'),'ShiftLeft');
+  for(const code of ['ShiftLeft','ShiftRight'])assert.equal(press(code),'KeyC');
+  assert.equal(game.driveCode({isTrusted:false,code:'ShiftLeft'}),'ShiftLeft');
+  game.saveOptions({...game.options,keys:game.assign(keys,'KeyC','KeyB')});
+  for(const code of ['ShiftLeft','ShiftRight'])assert.equal(press(code),'');
+  game.saveOptions({...game.options,keys:game.defaults});
+  for(const code of ['ShiftLeft','ShiftRight'])assert.equal(press(code),'ShiftLeft');
+});
+test('old driving layouts keep custom keys and gain the new default actions',()=>{
+  const keys={KeyW:'KeyB',KeyS:'KeyS',KeyA:'KeyA',KeyD:'KeyD',KeyC:'KeyC',KeyX:'KeyX',Space:'Space',
+    KeyZ:'KeyZ',KeyF:'KeyF',KeyQ:'KeyQ',KeyE:'KeyE',KeyU:'KeyU',KeyO:'KeyO',KeyH:'KeyH'};
+  const prefs=decodeOptions({keys});
+  assert.equal(prefs.keys.KeyW,'KeyB');
+  for(const code of ['ShiftLeft','KeyI','KeyJ','KeyR','KeyY','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']){
+    assert.equal(prefs.keys[code],code);
+    const swapped=assign(prefs.keys,code,'KeyB');
+    assert.equal(swapped.KeyW,code);
+    assert.equal(swapped[code],'KeyB');
+  }
+});

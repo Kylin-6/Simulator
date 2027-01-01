@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Check,Keyboard,Languages,Maximize2,Minimize2,Monitor,Users,Volume2,VolumeX} from 'lucide-react';
 import {touch} from '../mobile/device';
-import {actions,assign,choices,defaults,effectLevels,graphics,languages,motionLevels,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
+import {actions,assign,choices,codeLabel,defaults,effectLevels,graphics,languages,motionLevels,options,readMusic,robotDetails,saveOptions,tr,type Action,type Language} from './options';
 
 export type SettingsProps={
   onSound:()=>void;sound:boolean;effects:number;setEffects:(value:number)=>void;
@@ -11,11 +11,17 @@ function actionNames():Record<Action,string>{
   return {
     KeyW:tr('前进','前進','Forward','前進'),KeyS:tr('后退','後退','Reverse','後退'),
     KeyA:tr('左移','左移','Move left','左移動'),KeyD:tr('右移','右移','Move right','右移動'),
-    KeyC:tr('超电加速','超電加速','Boost','加速'),KeyX:tr('登阶','登階','Climb','段差越え'),
+    ShiftLeft:tr('底盘自旋','底盤自旋','Spin','旋回'),KeyC:tr('超电加速','超電加速','Boost','加速'),KeyX:tr('登阶','登階','Climb','段差越え'),
     Space:tr('跳跃 / 开火','跳躍 / 開火','Jump / Fire','ジャンプ / 射撃'),KeyZ:tr('大跳','大跳','High jump','大ジャンプ'),
     KeyF:tr('启动能量机关','啟動能量機關','Activate rune','ルーン起動'),KeyQ:tr('切换自瞄 / 重装头尾跟随','切換自瞄 / 重裝頭尾跟隨','Switch aim / heavy front or rear','照準切替 / 重装の前後切替'),
     KeyE:tr('变形','變形','Transform','変形'),KeyU:tr('起跳线','起跳線','Jump guide','踏切線'),
-    KeyO:tr('本地购弹','本地購彈','Buy ammo','弾薬購入'),KeyH:tr('远程补给','遠端補給','Resupply','遠隔補給')
+    KeyO:tr('本地购弹','本地購彈','Buy ammo','弾薬購入'),KeyH:tr('远程补给','遠端補給','Resupply','遠隔補給'),
+    KeyI:tr('取矿 / 装配 / 拆除','取礦 / 裝配 / 拆除','Mine / Assemble / Remove','採掘 / 組立 / 取外し'),
+    KeyJ:tr('安装发射机构','安裝發射機構','Install launcher','発射機構の取付け'),
+    KeyR:tr('吊射瞄具','吊射瞄具','Lob sight','曲射照準器'),
+    KeyY:tr('姿态轮盘 / 免费复活','姿態輪盤 / 免費復活','Stance / Free revive','姿勢選択 / 無料復活'),
+    ArrowUp:tr('云台上仰','雲台上仰','Aim up','上を向く'),ArrowDown:tr('云台下俯','雲台下俯','Aim down','下を向く'),
+    ArrowLeft:tr('云台左转','雲台左轉','Aim left','左を向く'),ArrowRight:tr('云台右转','雲台右轉','Aim right','右を向く')
   };
 }
 const tabIcons=[Monitor,Volume2,Keyboard,Languages,Users];
@@ -99,7 +105,7 @@ export function Settings({sound,onSound,effects,setEffects,hud,setHud,onMusic,on
         <p>{tr('驾驶键位 · 选择已用按键会交换两个动作。','駕駛按鍵 · 選擇已用按鍵會交換兩個動作。','Driving controls · Choosing a key in use swaps the two actions.','操縦キー · 使用中のキーを選ぶと割り当てが入れ替わります。')}</p>
         <div className="prefs-keys">{actions.map(a=><label key={a}>{names[a]}
           <select value={prefs.keys[a]} onChange={e=>update({keys:assign(prefs.keys,a,e.currentTarget.value)})}>
-            {choices.map(code=><option key={code} value={code}>{code==='Space'?tr('空格','空白鍵','Space','スペース'):code.slice(3)}</option>)}
+            {choices.map(code=><option key={code} value={code}>{codeLabel(code)}</option>)}
           </select></label>)}</div>
         <button onClick={()=>update({keys:defaults})}>{tr('恢复默认键位','還原預設按鍵','Reset controls','初期設定に戻す')}</button>
       </>}
